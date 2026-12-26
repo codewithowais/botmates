@@ -76,7 +76,7 @@ final class Side {
 }
 
 final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSWindowDelegate, UNUserNotificationCenterDelegate {
-  var window: NSWindow!, web: WKWebView!, server: Process?, tries = 0, quitSignal: DispatchSourceSignal?
+  var window: NSWindow!, web: WKWebView!, server: Process?, tries = 0, leaving = false, quitSignal: DispatchSourceSignal?
   let ear = Ear(); var sides: [String: Side] = [:], want: [String: Any] = [:]
 
   func applicationDidFinishLaunching(_ n: Notification) {
@@ -108,6 +108,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     p.executableURL = URL(fileURLWithPath: "/bin/zsh"); p.arguments = ["-lc", "cd \"$1\" && { [ -x \"$2\" ] || set -- \"$1\" node; } && exec \"$2\" \"$3\"", "botmates", folder, node, packed ? "server/boot.js" : "server/index.js"]
     if packed { p.environment = env.merging(["BOTMATES_PACKED": "1", "BOTMATES_DATA": dataFolder, "PORT": port]) { _, n in n } }
     let h = FileHandle(forWritingAtPath: log); p.standardOutput = h; p.standardError = h; p.standardInput = FileHandle.nullDevice
+    /* 75: it has checked that nobody works, and a new version waits for this app to end. The page says the same, but it may sleep while the window is closed. */
+    p.terminationHandler = { q in if q.terminationStatus == 75 { DispatchQueue.main.async { self.leave() } } }
     do { try p.run(); server = p } catch { problem("BotMates could not start: \(error.localizedDescription)") }
   }
   func open() { running { ok in
@@ -148,14 +150,17 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     if let d = b["dock"] as? [String: Any] { if env["BOTMATES_PART"] == nil { setDock(d) }; return }
     if let l = b["listen"] as? String { if l.isEmpty { ear.stop() } else { ear.start(l) { r in self.web.evaluateJavaScript("window.botmatesHeard && window.botmatesHeard(\(json(r)))", completionHandler: nil) } }; return }
     if let n = b["waiting"] as? Int { NSApp.dockTile.badgeLabel = n > 0 ? String(n) : nil }
+    if b["leave"] != nil { return leave() }
     /* the server went away, for example because it was started from a Terminal that was closed */
-    if b["lost"] != nil { running { ok in if !ok && self.server?.isRunning != true { self.start() } }; return }
+    if b["lost"] != nil { if leaving { return }; running { ok in if !ok && self.server?.isRunning != true { self.start() } }; return }
     if b["notify"] as? String == "settings" { if let u = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "local.botmates.app")") { NSWorkspace.shared.open(u) }; return }
     if let k = b["notify"] as? String { return k == "test" ? note("BotMates", "Notifications work.") { self.tell($0, sent: $0 == "allowed") } : notes { self.tell($0) } }
     guard let title = b["title"] as? String, !NSApp.isActive else { return }
     NSApp.requestUserAttention(.informationalRequest)
     note(title, b["text"] as? String ?? "", open: b["open"] as? [String: Any])
   }
+  /* an update: the server has already checked that nobody works */
+  func leave() { if leaving { return }; leaving = true; NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }
   func note(_ title: String, _ text: String, open: [String: Any]? = nil, _ done: @escaping (String) -> Void = { _ in }) {
     let u = UNUserNotificationCenter.current(), n = UNMutableNotificationContent(); n.title = title; n.body = text; n.sound = .default; if let o = open { n.userInfo = ["open": o] }
     u.requestAuthorization(options: [.alert, .sound]) { ok, e in
@@ -215,6 +220,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   @objc func reload(_ s: Any?) { web.reload() }
   func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
     guard let s = server, s.isRunning else { return .terminateNow }
+    if leaving { s.terminate(); return .terminateNow }
     state { j in
       let ps = j?["projects"] as? [[String: Any]] ?? [], busy = ps.contains { p in (p["tasks"] as? [[String: Any]] ?? []).contains { ["working", "waiting", "copying"].contains($0["state"] as? String ?? "") } || (p["agents"] as? [[String: Any]] ?? []).contains { (($0["chat"] as? [String: Any])?["status"] as? String ?? "idle") != "idle" } }
       if busy {

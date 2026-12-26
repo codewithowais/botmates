@@ -1,0 +1,97 @@
+/* Puts the new BotMates in the place of the old one. The app cannot replace itself while it runs, so a small helper of the system's own shell does it:
+   it waits until BotMates has ended, checks the new one once more, swaps the two, starts the new one, and puts the old one back when the new one does not start.
+   The text of the helper is handed over in memory and every path is an argument, so nothing on the disk or from the network becomes part of a command. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+/* A server that ends with this number asks the app around it to end as well, for an update (native/BotMates.swift, desktop/main.js). */
+export const LEAVE = 75;
+/* The downloaded app writes here whether it starts: "begun", then "open" or "failed". After an update the helper waits for "open" and else brings the old version back, so every version has to write this. */
+export function mark(word, data = process.env.BOTMATES_DATA) {
+  if (word === 'open') mark.open = true;
+  try { const dir = path.join(data, 'updates'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(dir, 'started'), `${JSON.parse(fs.readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version} ${word}\n`); } catch { /* only updates need it */ }
+}
+
+/* Mac and Linux. The new server writes "begun", then "open" or "failed" into the mark. */
+export const HELPER = `
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+kind=$1 app=$2 fresh=$3 proof=$4 old=$5 mark=$6 version=$7 mount=$8 sandbox=$9; new=
+say() { echo "$(date '+%F %T') $1"; }
+mine() {
+  if [ "$kind" = mac ]; then ps -axo pid=,comm= | while read -r p c; do case "$c" in "$app"/*) echo "$p";; esac; done
+  elif [ -n "$new" ]; then kill -0 "$new" 2>/dev/null && echo "$new"
+  else for e in /proc/[0-9]*/exe; do case "$(readlink "$e" 2>/dev/null)" in "$mount"/*) p=\${e#/proc/}; echo "\${p%/exe}";; esac; done; fi
+}
+good() {
+  if [ "$kind" = mac ]; then codesign --verify --deep --strict "$fresh" && [ "$(codesign -dvvv "$fresh" 2>&1 | sed -n 's/^CDHash=//p')" = "$proof" ]
+  else [ "$(sha256sum < "$fresh" | cut -c1-64)" = "$proof" ]; fi
+}
+swap() { # there: the new one comes in, back: the old one returns
+  if [ "$kind" = mac ]; then
+    if [ "$1" = there ]; then
+      if "$app/Contents/Resources/app/native/helper" swap "$app" "$fresh"; then mv "$fresh" "$old" || old=$fresh; return 0; fi
+      mv "$app" "$old" || return 1; mv "$fresh" "$app" && return 0; mv "$old" "$app"; return 1
+    fi
+    if "$old/Contents/Resources/app/native/helper" swap "$app" "$old"; then rm -rf "$old"; return 0; fi
+    mv "$app" "$fresh" && mv "$old" "$app" && rm -rf "$fresh"
+  elif [ "$1" = there ]; then { ln "$app" "$old" 2>/dev/null || cp -p "$app" "$old"; } && mv -f "$fresh" "$app"
+  else mv -f "$old" "$app"; fi
+}
+start() {
+  if [ "$kind" != mac ]; then if [ -n "$sandbox" ]; then "$app" --no-sandbox & else "$app" & fi; new=$!
+  elif [ -n "$BOTMATES_TEST" ]; then "$app/Contents/MacOS/BotMates" &
+  else open \${BOTMATES_DATA:+--env "BOTMATES_DATA=$BOTMATES_DATA"} \${PORT:+--env "PORT=$PORT"} "$app"; fi
+}
+ended() { n=0; while [ -n "$(mine)" ]; do n=$((n+1)); if [ $n -gt 480 ]; then say "BotMates is still open, so nothing was changed"; rm -rf "$fresh"; exit 1; fi; sleep 0.25; done; }
+ended; rm -f "$mark"
+if ! good; then say "the new version is not what was checked, so nothing was changed"; rm -rf "$fresh"; start; exit 1; fi
+ended # somebody may have opened it again meanwhile
+if ! swap there; then say "the new version could not be put in place, so nothing was changed"; rm -rf "$fresh"; start; exit 1; fi
+say "version $version is in place"; start; n=0 gone=0 begun= failed=
+while :; do
+  case "$(cat "$mark" 2>/dev/null)" in "$version open") say "version $version is open"; rm -rf "$old"; exit 0;; "$version failed") failed=1; break;; "$version begun") begun=1;; esac
+  n=$((n+1)); if [ -n "$(mine)" ]; then gone=0; else gone=$((gone+1)); fi
+  if [ $gone -gt 60 ] || { [ -z "$begun" ] && [ $n -gt 240 ]; }; then break; fi
+  sleep 0.5
+done
+say "version $version did not start, so the old one comes back"
+for s in TERM TERM KILL; do for p in $(mine); do kill -$s "$p"; done; n=0; while [ -n "$(mine)" ] && [ $n -lt 12 ]; do n=$((n+1)); sleep 0.25; done; done
+swap back || { say "the old version is at $old"; exit 1; }
+new=; if [ -n "$failed" ] || [ -z "$begun" ]; then start; fi; exit 1
+`;
+/* Windows. The installer stays locked against changes from the check until it has ended. */
+export const HELPER_WIN = `
+$exe = $env:BOTMATES_NEW_APP; $file = $env:BOTMATES_NEW_FILE; $sum = $env:BOTMATES_NEW_SUM; $log = $env:BOTMATES_NEW_LOG
+foreach ($k in 'APP','FILE','SUM','LOG') { [Environment]::SetEnvironmentVariable("BOTMATES_NEW_$k", $null) }
+function Say($t) { Add-Content -LiteralPath $log -Value ((Get-Date -Format s) + ' ' + $t) }
+$n = 0; while (Get-Process | Where-Object { $_.Path -eq $exe }) { $n++; if ($n -gt 480) { Say 'BotMates is still open, so nothing was changed'; exit 1 }; Start-Sleep -Milliseconds 250 }
+$lock = $null
+try {
+  $lock = [IO.File]::Open($file, 'Open', 'Read', 'Read')
+  $got = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($lock)).Replace('-', '').ToLower()
+  if ($got -ne $sum) { throw 'the installer is not what was checked, so nothing was changed' }
+  $i = New-Object Diagnostics.ProcessStartInfo; $i.FileName = $file; $i.Arguments = '/S --updated'; $i.UseShellExecute = $false
+  $p = [Diagnostics.Process]::Start($i); $p.WaitForExit(); Say ('the installer ended with ' + $p.ExitCode)
+} catch { Say $_.Exception.Message } finally { if ($lock) { $lock.Close() } }
+$i = New-Object Diagnostics.ProcessStartInfo; $i.FileName = $exe; $i.UseShellExecute = $false; [void][Diagnostics.Process]::Start($i)
+`;
+
+/* The new app must not get what belongs to this process: its Node mode, its agent kit, and the folders of a mounted AppImage. */
+export function cleanEnv(env = process.env) {
+  const out = { ...env }, inside = env.APPDIR; for (const k of ['ELECTRON_RUN_AS_NODE', 'BOTMATES_PACKED', 'BOTMATES_CLAUDE', 'BOTMATES_FOLDER', 'APPIMAGE', 'APPDIR', 'ARGV0', 'OWD', 'NODE_CHANNEL_FD', 'NODE_CHANNEL_SERIALIZATION_MODE']) delete out[k];
+  if (inside) for (const [k, v] of Object.entries(out)) if (v?.includes(inside)) { const rest = v.split(':').filter(p => p && !p.startsWith(inside)).join(':'); if (rest) out[k] = rest; else delete out[k]; }
+  return out;
+}
+/* what is started: the program, its arguments and its environment */
+export function swapPlan(j, env = process.env) {
+  const clean = cleanEnv(env);
+  if (j.kind === 'windows') return { program: path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', HELPER_WIN], env: { ...clean, BOTMATES_NEW_APP: j.app, BOTMATES_NEW_FILE: j.file, BOTMATES_NEW_SUM: j.proof, BOTMATES_NEW_LOG: j.log } };
+  return { program: '/bin/sh', args: ['-c', HELPER, 'botmates-update', j.kind, j.app, j.fresh, j.proof, j.old, j.mark, j.version, env.APPDIR || '/nowhere', env.BOTMATES_NO_SANDBOX ? 'off' : ''], env: clean };
+}
+export function startSwap(j) {
+  const { program, args, env } = swapPlan(j), log = fs.openSync(j.log, 'a', 0o600);
+  try { const p = spawn(program, args, { env, cwd: os.homedir(), detached: true, windowsHide: true, stdio: ['ignore', log, log] }); if (!p.pid) { p.on('error', () => {}); return false; } p.on('error', () => {}); p.unref(); return true; } finally { fs.closeSync(log); }
+}

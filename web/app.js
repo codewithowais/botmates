@@ -11,6 +11,7 @@ import { api, post, hooks, news as listen, pictureOf } from '/net.js';
 import { saved, pref, setPref } from '/prefs.js';
 import { enter as come, fly, origin, calm, OUT, lean, count as countUp } from '/motion.js';
 import { settingsPage } from '/settings.js';
+import { updateNote } from '/updates.js';
 import { marketPage } from '/market.js';
 import { homePages } from '/home.js';
 import { CMD, onMac, inApp, canDock, tell as tellMac } from '/shell.js';
@@ -108,8 +109,8 @@ const ways = { page: async name => showBoard(name), open: async c => { projectId
   hint: (text, ideas = []) => { const t = $('text'), box = $('thread').querySelector('.starters'); if (text) t.value = text; if (box) box.replaceChildren(...ideas.map(x => el('button', { type: 'button', className: 'quiet', onclick: () => { t.value = x; grow(); t.focus(); } }, x))); t.focus(); grow(); }, hatch: id => { projectId = id; $('newagent').click(); }, tryIt: (id, text) => { showBoard(id); const t = $('ask'); if (!t) return; t.value = text; t.oninput(); t.focus(); t.closest('.start').animate(calm() ? [] : [{ transform: 'scale(.98)' }, { transform: 'none' }], { duration: 380, easing: OUT }); } };
 /* the Mac around this page */
 const mac = { here: inApp, canDock, on: null, tell: tellMac, dock: () => { if (canDock) tellMac({ dock: { on: pref('dock') === 'on', island: pref('island') === 'on', edge: pref('dock-edge'), idle: pref('dock-idle') === 'on', top: pref('dock-top') === 'on' } }); } };
-const kit = { el, api, post, guard, toast, label, seat, when, state: () => state, project: () => state.projects.find(p => p.id === projectId), dialog: (...a) => dialog(...a), field: (...a) => field(...a), go: ways, mac, say: (...a) => say(...a) };
-extra.settings = settingsPage(kit); extra.market = marketPage(kit); Object.assign(extra, homePages(kit)); lean($('page'));
+const kit = { el, api, post, guard, toast, label, seat, when, state: () => state, project: () => state.projects.find(p => p.id === projectId), dialog: (...a) => dialog(...a), field: (...a) => field(...a), go: ways, mac, say: (...a) => say(...a), rich: t => rich(t) };
+extra.settings = settingsPage(kit); const upd = updateNote({ ...kit, keep: () => keepForLater(localStorage) }); extra.market = marketPage(kit); Object.assign(extra, homePages(kit)); lean($('page'));
 $('search').querySelector('kbd').textContent = `${CMD}K`; $('search').onclick = () => extra.palette(); addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('dlg').open) extra.palette(); } else if ((e.metaKey || e.ctrlKey) && e.key === ',' && !$('dlg').open) { e.preventDefault(); showBoard('settings'); } else if ((onMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'n' && !$('dlg').open && project() && !project().personal && !studioIs(projectId)) { e.preventDefault(); newTask(); } });
 
 /* ---------- left side ---------- */
@@ -134,7 +135,7 @@ function drawRail() {
   const mine = pinned(), top = PLACES.filter(([id]) => mine.includes(id) || board === id), more = el('button', { id: 'railmore', className: 'soft', onclick: () => morePlaces(more) }, icon('dots'), el('span', { className: 'name' }, 'More')); more.setAttribute('aria-expanded', 'false');
   $('railtop').replaceChildren(...top.map(([id, name, sign]) => item(name, () => showBoard(id), !all && board === id, id === 'all' && count(total, ''), icon(sign))), more);
   $('railbody').replaceChildren(...state.projects.filter(p => p.personal).map(tab), el('h3', { className: 'first' }, 'Projects'), ...rows, projects.length > few.length || everyProject ? soft(everyProject ? 'Show fewer' : `Show all ${projects.length}`, 'dots', () => { everyProject = !everyProject; drawRail(); }) : '', soft('Add project', 'plus', addProject)); $('railbody').scrollTop = keep;
-  const set = soft('Settings', 'settings', () => showBoard('settings'), board === 'settings'); if (!$('railend').firstChild) $('railend').append(set, ring); else $('railend').firstChild.replaceWith(set);
+  const set = soft('Settings', 'settings', () => showBoard('settings'), board === 'settings'); if (!$('railend').firstChild) $('railend').append(set, upd.note, ring); else $('railend').firstChild.replaceWith(set);
   const now = $('rail').querySelector('[aria-current=true]'); if (now) { now.dataset.key = now.textContent; const d = from && from.key !== now.dataset.key ? from.y - now.getBoundingClientRect().top : 0; if (d && !still.matches) now.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.9,.2,1)', pseudoElement: '::before' }); }
 }
 function morePlaces(b) {
@@ -577,14 +578,16 @@ function slip(r, after) {
 let lost = false, version = null, soonT = 0, drawT = 0;
 const soon = () => { clearTimeout(soonT); soonT = setTimeout(guard(refresh), 150); }, laterDraw = () => { drawT ||= setTimeout(() => { drawT = 0; drawRail(); if (board) drawBoard(); }, 60); };
 listen({ open: guard(async () => { if (lost) { lost = false; await refresh(); if (chat?.id) await showChat(chat); } }), lost: () => { if (!lost) toast('Lost contact with BotMates. Trying again…'); lost = true; tellMac({ lost: true }); }, message: onNews });
+/* what was open and what was being written comes back after a restart */
+function keepForLater(where) { keepDraft(); try { where.setItem('botmates-back', JSON.stringify({ id: chat?.id, projectId, drafts: [...drafts] })); } catch { /* private window */ } }
 function onNews(e) {
   if (e.type === 'hello') {
     /* BotMates was updated and started again: load the page that belongs to it, and keep what was being written */
-    if (version && version !== e.version) { keepDraft(); try { sessionStorage.setItem('botmates-back', JSON.stringify({ id: chat?.id, projectId, drafts: [...drafts] })); } catch { /* private window */ } location.reload(); }
+    if (version && version !== e.version) { keepForLater(sessionStorage); location.reload(); }
     version ||= e.version; return;
   }
   if (e.type === 'task') { const p = state.projects.find(p => p.id === e.projectId), i = p?.tasks.findIndex(t => t.id === e.task.id) ?? -1; if (i < 0) return soon(); const old = p.tasks[i]; p.tasks[i] = { ...old, ...e.task }; news(old, p.tasks[i]); if (chat?.id === e.task.id && chat.task) { chat.task = p.tasks[i]; drawTask(); } laterDraw(); return; }
-  if (e.type === 'tasks') return soon();
+  if (e.type === 'tasks') return soon(); if (e.type === 'update') return upd.on(e);
   if (e.type === 'connections') return refresh().then(() => { if (board === 'models') drawPage(); if (chat?.id) models.fill($('model'), chat.model || ''); });
   if (e.type === 'pins') { if (board === 'dashboard') drawPage(); return; } if (e.type === 'limits') { setTimeout(() => loadPlan().catch(() => {}), 1500); return; }
   if (e.type === 'nudge') return notify('remind', e.title, e.text, e.chatId ? { open: { words: 'Open', to: { id: e.chatId, projectId: e.projectId || state.projects.find(p => p.personal)?.id }, go: async () => ways.open({ id: e.chatId, projectId: e.projectId || state.projects.find(p => p.personal)?.id }) } } : {});
@@ -775,7 +778,7 @@ $('feedback').onclick = () => {
 };
 
 closeChat(); guard(async () => {
-  let back = null; try { back = JSON.parse(sessionStorage.getItem('botmates-back')); sessionStorage.removeItem('botmates-back'); } catch { /* nothing saved */ }
+  let back = null; try { back = JSON.parse(sessionStorage.getItem('botmates-back') || localStorage.getItem('botmates-back')); for (const s of [sessionStorage, localStorage]) s.removeItem('botmates-back'); } catch { /* nothing saved */ }
   if (back) { projectId = back.projectId; for (const [k, v] of back.drafts) drafts.set(k, v); }
-  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else firstPage(); mac.dock(); loadPlan().catch(() => {}); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
+  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else firstPage(); mac.dock(); loadPlan().catch(() => {}); upd.load(); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
 })();

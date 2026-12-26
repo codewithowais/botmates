@@ -6,8 +6,10 @@ import { pref, setPref, saved, ACCENTS, FONTS, SIZES, SCENES } from '/prefs.js';
 import { seg, deal } from '/motion.js';
 import { LANGS, voices, read, where, canListen } from '/voice.js';
 import { see } from '/net.js';
+import { updatesPart } from '/updates.js';
 
-export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, state }) {
+export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, state, rich }) {
+  const updates = updatesPart({ el, api, post, guard, toast, dialog, mac, rich });
   let open = 'general'; const button = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words);
   const pick = (opts, value, fn, name) => { const s = el('select', {}, ...opts.map(([v, t]) => el('option', { value: v }, t))); s.value = value; s.onchange = () => fn(s.value); s.setAttribute('aria-label', name); return s; };
   const row = (title, about, control, wide) => { const n = el(control?.type === 'checkbox' ? 'label' : 'div', { className: 'set' + (wide ? ' wide' : '') }, el('span', { className: 'grow' }, el('b', {}, title), about && el('small', {}, about)), control); if (control?.type === 'checkbox') control.setAttribute('aria-label', title); n.words = `${title} ${about || ''}`.toLowerCase(); return n; };
@@ -36,10 +38,6 @@ export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, sta
     const save = guard(async () => { try { await post('/api/checkin', { on: on.checked, reminders: remind.checked, every: every.value, at: at.value, topics: topics.filter(([, i]) => i.checked).map(([t]) => t.id) }); show(); } catch (e) { await checkin(b); throw e; } }); on.onchange = remind.onchange = at.onchange = save; for (const [, i] of topics) i.onchange = save; show();
     b.replaceChildren(box(row('Remind me about things that wait', 'Once for each: a question after half an hour, finished work after a day. Uses nothing of your plan.', remind)), box(row('Daily message from your assistant', 'It writes first and tells you what matters today. Uses one short answer of your plan.', on), more), button('Send it now', async () => { const r = await post('/api/checkin/now'); await go.open(r); }));
   }
-  async function updates(b) {
-    const v = await api('GET', '/api/version'), said = el('p', { className: 'fine' }), act = el('div', { className: 'acts' }); b.replaceChildren(box(row(`BotMates ${v.version}`, [v.commit && `Build ${v.commit}`, v.date && new Date(v.date).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join(', '), act)), said);
-    const check = button('Check for updates', async () => { check.disabled = true; check.textContent = 'Checking…'; try { const r = await post('/api/version/check'); said.textContent = { same: 'You have the newest version.', newer: 'A newer version is on GitHub.', unknown: 'GitHub could not be reached. Check the internet and try again.', none: 'This copy was not made with Git, so it cannot check by itself. Look at the project page on GitHub.' }[r.state]; if (r.page) act.replaceChildren(el('a', { className: 'main', href: r.page, target: '_blank', rel: 'noreferrer' }, 'Download it')); else if (r.state === 'newer') act.replaceChildren(button('Update in Terminal', () => dialog('Update BotMates?', 'Terminal opens, gets the newest version from GitHub, and builds the app again. If you changed BotMates\u2019s own code, Git stops and tells you. Afterwards quit BotMates and open it again.', [], 'Update', async () => { await post('/api/version/update'); }), true)); } finally { check.disabled = false; check.textContent = 'Check for updates'; } }); act.append(check);
-  }
   async function goOn(b) { const r = await api('GET', '/api/goon'); b.replaceChildren(box(row('Go on when the plan is full again', 'If your Claude plan is used up in the middle of a task, it continues by itself at the reset time, up to three times. BotMates must be open.', el('input', { type: 'checkbox', className: 'switch', checked: r.on, onchange: guard(e => post('/api/goon', { on: e.target.checked })) })))); }
   const wait = fill => { const b = el('div', { className: 'later' }, el('div', { className: 'bones' }, el('i'), el('i'))); fill(b).catch(e => b.replaceChildren(el('p', { className: 'err' }, e.message))); return b; };
   const tellDock = () => mac.dock(), starts = [['', 'The project I used last'], ['all', 'All work'], ['dashboard', 'Dashboard'], ['studio', 'App Studio']];
@@ -57,6 +55,8 @@ export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, sta
     ['updates', 'Updates', 'down', () => [wait(updates)]],
     ['safe', 'Privacy', 'shield', () => [box(row('Where your work is', 'Projects, chats and settings stay on this computer. Text goes to the model you chose, and to nobody else.', null), row('Browsers that were signed in', 'Every browser needs the link from npm start again. The desktop app signs in by itself.', button('Sign all out', () => dialog('Sign out every browser?', 'This page is signed out too. Agents go on working.', [], 'Sign out', async () => { await post('/api/signout'); location.reload(); }))))]],
   ];
+  /* another place may ask for one section */
+  addEventListener('botmates-settings', e => { open = e.detail; });
   return function settings(page) {
     const nav = el('nav', { ariaLabel: 'Settings' }), pane = el('div', { className: 'pane' }), find = el('input', { type: 'search', placeholder: 'Search settings', ariaLabel: 'Search settings' });
     const show = id => { open = id; mac.on = null; const p = PARTS.find(p => p[0] === id); find.value = ''; for (const b of nav.children) b.setAttribute('aria-current', b.id === `set-${id}`); pane.replaceChildren(el('h2', {}, p[1]), ...p[3]()); deal(pane.children, 24); };

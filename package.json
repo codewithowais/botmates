@@ -30,7 +30,8 @@
     "start": "node server/index.js",
     "test": "node --test",
     "app": "node native/build.js",
-    "site": "node site/build.js"
+    "site": "node site/build.js",
+    "release-key": "node desktop/release-key.mjs"
   },
   "engines": {
     "node": ">=22"
