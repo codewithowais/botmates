@@ -1,3 +1,4 @@
-/* Puts the pictures of a check on the page of the run, as text, where everybody can read them. */
+/* Puts the pictures of a check on the page of the run, in pieces of text, where everybody can read them. */
 import fs from 'node:fs'; import path from 'node:path';
-const dir = process.argv[2]; for (const f of fs.readdirSync(dir)) if (f.endsWith('.jpg')) { const b = fs.readFileSync(path.join(dir, f)); if (b.length < 45000) console.log(`::notice title=picture ${process.argv[3]} ${f}::${b.toString('base64')}`); else console.log(`::notice title=picture ${process.argv[3]} ${f}::too large, ${b.length}`); }
+const [dir, name] = process.argv.slice(2), room = [['notice', 'window'], ['warning', 'screen']];
+for (const [level, f] of room) { const p = path.join(dir, `${f}.jpg`); if (!fs.existsSync(p)) continue; const t = fs.readFileSync(p).toString('base64'), all = Math.ceil(t.length / 4000); console.log(`${f}: ${t.length}`); if (all <= 10) for (let i = 0; i < all; i++) console.log(`::${level} title=picture ${name} ${f} ${i}::${t.slice(i * 4000, i * 4000 + 4000)}`); }

@@ -30,14 +30,14 @@ jobs:
           (BOTMATES_TEST=1002 BOTMATES_SHOT=$PWD/shots/window.png dist/BotMates.app/Contents/MacOS/BotMates || true) & P=$!
           for i in $(seq 1 90); do [ -s shots/window.png ] && break; sleep 1; done; kill $P 2>/dev/null || true; pkill -f BotMates.app || true
           cat "$TMPDIR/botmates-app.log" | sed 's/key=.*/key=/' || true; [ -s shots/window.png ]
-          sips -s format jpeg -s formatOptions 45 --resampleWidth 1000 shots/window.png --out shots/window.jpg >/dev/null; node .github/show.mjs shots mac-${{ matrix.arch }}
+          sips -s format jpeg -s formatOptions 38 --resampleWidth 820 shots/window.png --out shots/window.jpg >/dev/null; node .github/show.mjs shots mac-${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
         with: { name: "mac-${{ matrix.arch }}", path: "dist/*.dmg", if-no-files-found: error }
   desktop:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ os: windows-latest, arch: x64, app: dist/win-unpacked/BotMates.exe }, { os: ubuntu-latest, arch: x64, app: dist/linux-unpacked/botmates-desktop }, { os: ubuntu-24.04-arm, arch: arm64, app: dist/linux-arm64-unpacked/botmates-desktop }]
+        include: [{ os: windows-latest, arch: x64, app: dist/win-unpacked/BotMates.exe }, { os: ubuntu-latest, arch: x64, app: dist/linux-unpacked/botmates }, { os: ubuntu-24.04-arm, arch: arm64, app: dist/linux-arm64-unpacked/botmates }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults: { run: { shell: bash } }

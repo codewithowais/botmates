@@ -1,5 +1,6 @@
 /* The bots on this page are the app's own (people.js is copied by site/build.js). */
 import { bot, face, SHAPES, COLORS, WEAR } from './people.js';
+import { brand } from './brands.js';
 const $ = s => document.querySelector(s), wait = ms => new Promise(r => setTimeout(r, ms)), still = matchMedia('(prefers-reduced-motion:reduce)');
 const CROWD = ['product', 'architect', 'frontend', '', 'backend', 'reviewer', 'qa', 'assistant'];
 $('.crowd').append(...CROWD.map(face)); $('.wave').append(...['assistant', 'qa', 'frontend', '', 'product', 'reviewer', 'architect', 'security'].map(face));
@@ -28,3 +29,10 @@ function paint() {
 }
 $('.luck').onclick = () => { for (const [k, o] of [['color', COLORS], ['shape', SHAPES], ['wear', WEAR]]) { const n = Object.keys(o); pick[k] = n[Math.floor(Math.random() * n.length)]; } paint(); }; paint();
 $('.copy').onclick = async e => { try { await navigator.clipboard.writeText($('.code code').textContent); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Select and copy'; } setTimeout(() => { e.target.textContent = 'Copy'; }, 1800); };
+
+/* ---- signs, games and the right download ---- */
+for (const n of document.querySelectorAll('[data-sign]')) n.append(brand(n.dataset.sign, n.parentNode.textContent.trim()));
+const frame = $('.screen iframe'), picks = [...document.querySelectorAll('.picks button')], choose = b => { for (const x of picks) x.setAttribute('aria-pressed', x === b); if (!frame.src.endsWith(`/${b.dataset.app}.html`)) { frame.src = `apps/${b.dataset.app}.html`; frame.title = b.querySelector('b').textContent; } };
+for (const b of picks) b.onclick = () => choose(b); choose(picks[0]);
+const ua = navigator.userAgent, os = /Android|iPhone|iPad/.test(ua) ? '' : /Mac/.test(ua) ? 'mac' : /Win/.test(ua) ? 'win' : /Linux|X11/.test(ua) ? 'linux' : '', mine = os && $(`[data-os=${os}]`);
+if (mine) { mine.classList.add('mine'); mine.parentNode.prepend(mine); $('.main-get').textContent = `Download for ${mine.querySelector('h3').textContent}`; }

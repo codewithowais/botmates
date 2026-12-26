@@ -2,7 +2,7 @@
 const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, screen, session, shell } = require('electron');
 const { fork } = require('node:child_process'), { createHmac, randomBytes } = require('node:crypto'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 
-const folder = process.env.BOTMATES_FOLDER || (app.isPackaged ? path.join(process.resourcesPath, 'app') : path.join(__dirname, 'app')), data = process.env.BOTMATES_DATA || path.join(os.homedir(), '.botmates', 'data');
+const folder = process.env.BOTMATES_FOLDER || (app.isPackaged ? path.join(process.resourcesPath, 'app') : path.join(__dirname, 'bundle')), data = process.env.BOTMATES_DATA || path.join(os.homedir(), '.botmates', 'data');
 const port = process.env.PORT || '4757', home = `http://127.0.0.1:${port}`, WIN = process.platform === 'win32', SMOKE = process.env.BOTMATES_SMOKE, HIDDEN = !!process.env.BOTMATES_HIDDEN;
 const pause = ms => new Promise(r => setTimeout(r, ms)), key = () => { try { return fs.readFileSync(path.join(data, 'key'), 'utf8').trim(); } catch { return ''; } };
 app.setName('BotMates'); if (WIN) app.setAppUserModelId('io.github.codewithowais.botmates');
@@ -41,7 +41,8 @@ async function open() {
   if (!await running()) { if (SMOKE) { console.error(last); return app.exit(1); } dialog.showErrorBox('BotMates cannot open', last || `Another program may be using port ${port}.`); leaving = true; return app.quit(); }
   ready = true; await win.loadURL(`${home}/?key=${key()}`); if (SMOKE) smoke().catch(e => { console.error(e); app.exit(1); });
 }
-const ask = async () => { try { return await (await fetch(`${home}/api/state`, { headers: { 'x-botmates-key': key() }, signal: AbortSignal.timeout(4000) })).json(); } catch { return null; } };
+/* the key goes only to a server that has just proved it knows it */
+const ask = async () => { if (!await running()) return null; try { return await (await fetch(`${home}/api/state`, { headers: { 'x-botmates-key': key() }, signal: AbortSignal.timeout(4000) })).json(); } catch { return null; } };
 
 /* ---------- the window ---------- */
 const kept = () => path.join(app.getPath('userData'), 'window.json');
@@ -107,7 +108,7 @@ function place(kind) {
 
 /* For the checks on GitHub: opens everything, takes pictures and ends. */
 async function smoke() {
-  await pause(6000); const save = (n, i) => fs.writeFileSync(path.join(SMOKE, `${n}.jpg`), (i.getSize().width > 1000 ? i.resize({ width: 1000 }) : i).toJPEG(52)); save('window', await win.webContents.capturePage());
+  await pause(6000); const save = (n, i) => fs.writeFileSync(path.join(SMOKE, `${n}.jpg`), (i.getSize().width > 820 ? i.resize({ width: 820, quality: 'best' }) : i).toJPEG(38)); save('window', await win.webContents.capturePage());
   const s = await ask(); if (!s?.projects) throw new Error('The page did not open.'); for (const [k, v] of sides) save(k, await v.win.webContents.capturePage());
   const shot = HIDDEN ? null : (await require('electron').desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1000, height: 700 } }).catch(() => []))[0]; if (shot) save('screen', shot.thumbnail);
   console.log(`smoke: open, ${sides.size} side windows, node ${process.versions.node}`); leaving = true; server?.send('quit'); await pause(1200); server?.kill(); app.exit(0);

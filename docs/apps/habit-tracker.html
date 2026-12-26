@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Good Habits</title>
+<meta name="description" content="Small things every day. Tick them off and watch the row grow."><meta name="botmates" content="yellow|heart|Remind me in the evening|Add a yearly view|Let me sort habits by dragging">
+<style>
+*{box-sizing:border-box}html{color-scheme:light dark;-webkit-text-size-adjust:100%}button,input,select{font:inherit;color:inherit}button{cursor:pointer}[hidden]{display:none!important}
+:root{--ink:light-dark(#2b2440,#f1ecff);--soft:light-dark(#6a6284,#a9a0c6);--card:light-dark(#fff,#262038);--line:light-dark(#e7e1f5,#3a3252)}body{margin:0;min-height:100vh;background:light-dark(#f5f1ff,#18132a);color:var(--ink);font:500 16px/1.45 ui-rounded,system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:26px 16px 60px}h1{font-size:28px;letter-spacing:-.03em;margin:0}.sub{color:var(--soft);margin:2px 0 20px}.days,.h{display:grid;grid-template-columns:minmax(0,1fr) repeat(7,42px);gap:4px;align-items:center}.days{color:var(--soft);font-size:14px;text-align:center;padding:0 14px 6px}.days b{color:var(--ink)}
+.h{background:var(--card);border-radius:20px;padding:12px 14px;margin-bottom:10px;border:1px solid var(--line)}.h .t{min-width:0;display:flex;flex-direction:column}.h .t b{overflow-wrap:anywhere}.h .t small{color:var(--soft)}.d{width:40px;height:40px;border-radius:50%;border:2px solid var(--line);background:none;padding:0;transition:transform .35s cubic-bezier(.2,1.8,.4,1),background-color .15s;position:relative}.d[aria-pressed=true]{background:var(--c);border-color:var(--c);transform:scale(1.04)}.d[aria-pressed=true]::after{content:"";position:absolute;left:14px;top:8px;width:7px;height:14px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(42deg)}.d.now{border-color:var(--c)}.d:active{transform:scale(.85)}
+form{display:flex;gap:8px;margin-top:18px}input{flex:1;min-width:0;min-height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card);padding:0 14px}.go{border:0;border-radius:14px;background:#6d3fd1;color:#fff;font-weight:700;padding:0 22px;min-height:48px}.x{border:0;background:none;color:var(--soft);text-align:left;padding:4px 0;font-size:14px;width:max-content;text-decoration:underline;text-underline-offset:3px}:focus-visible{outline:3px solid #6d3fd1;outline-offset:2px}.bar{height:10px;border-radius:9px;background:var(--line);overflow:hidden;margin-bottom:22px}.bar i{display:block;height:100%;background:#6d3fd1;border-radius:9px;transform-origin:0 0;transition:transform .5s cubic-bezier(.16,1,.3,1)}
+@media(max-width:560px){.days{grid-template-columns:repeat(7,1fr);padding:0 14px 6px}.days span:first-child{display:none}.h{grid-template-columns:repeat(7,1fr);justify-items:center}.h .t{grid-column:1/-1;justify-self:stretch;margin-bottom:8px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main><h1>Good Habits</h1><p class="sub" id="sub" aria-live="polite"></p><div class="bar" aria-hidden="true"><i id="bar"></i></div><div class="days" id="days"></div><div id="list"></div><form id="f"><input id="t" maxlength="60" placeholder="A new habit, for example: drink water" aria-label="A new habit"><button class="go">Add</button></form></main>
+<script>
+/* Remembers your data: in BotMates it keeps it, in a browser of its own the browser does. */
+const keep = (() => { const safe = (f, d) => { try { return f(); } catch { return d; } }, inside = parent !== window; return {
+  load: () => new Promise(done => { const end = v => { removeEventListener('message', hear); done(v); }, hear = e => { if (e.source === parent && e.data?.botmates === 'kept') end(safe(() => JSON.parse(e.data.data), null)); }; addEventListener('message', hear); if (inside) parent.postMessage({ botmates: 'load' }, '*'); setTimeout(() => end(safe(() => JSON.parse(localStorage.getItem(location.pathname)), null)), inside ? 600 : 0); }),
+  save: v => { const s = JSON.stringify(v); safe(() => localStorage.setItem(location.pathname, s)); if (inside) parent.postMessage({ botmates: 'save', data: s }, '*'); } }; })();
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null && k !== false)); return n; }, $ = id => document.getElementById(id);
+const C = ['#e4572e', '#1f9d61', '#3f7cff', '#d63384', '#c98a00', '#0c9aa8', '#7c4dff'], key = n => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }; let edit = null, list = [['Read ten pages', [1, 2, 3, 5]], ['Walk outside', [1, 2, 4]], ['No phone in bed', [1]]].map(([t, on], i) => ({ id: i + 1, t, c: i, on: Object.fromEntries(on.map(n => [key(n), 1])) }));
+const row = h => { let n = h.on[key(0)] ? 0 : 1, s = 0; while (h.on[key(n)]) { s++; n++; } return s; }, best = h => { const t = Object.keys(h.on).map(k => { const [a, b, c] = k.split('-').map(Number); return Math.round(Date.UTC(a, b - 1, c) / 864e5); }).sort((a, b) => a - b); let m = 0, s = 0, last = null; for (const d of t) { s = d === last + 1 && last !== null ? s + 1 : 1; last = d; m = Math.max(m, s); } return m; };
+function head() { const done = list.filter(h => h.on[key(0)]).length; $('sub').textContent = !list.length ? 'Start with one small thing.' : done === list.length ? 'All done for today. Lovely!' : `${done} of ${list.length} done today`; $('bar').style.transform = `scaleX(${list.length ? done / list.length : 0})`; }
+const words = h => { const r = row(h), b = best(h); return r ? `${r} ${r === 1 ? 'day' : 'days'} in a row${b > r ? `, best ${b}` : ''}` : b ? `Best row ${b} ${b === 1 ? 'day' : 'days'}` : 'Not started yet'; };
+function draw() {
+  const names = [6, 5, 4, 3, 2, 1, 0].map(n => { const d = new Date(); d.setDate(d.getDate() - n); return d; }); $('days').replaceChildren(el('span'), ...names.map((d, i) => el(i === 6 ? 'b' : 'span', { title: d.toLocaleDateString() }, d.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2)))); $('days').hidden = !list.length;
+  $('list').replaceChildren(...list.map(h => { const small = el('small', {}, words(h)), n = el('div', { className: 'h' }, el('div', { className: 't' }, el('b', {}, h.t), small, el('button', { className: 'x', textContent: edit === h.id ? 'Really remove it?' : 'Remove', onclick: () => { if (edit !== h.id) { edit = h.id; return draw(); } list = list.filter(x => x !== h); edit = null; keep.save({ list }); draw(); } })), ...names.map((d, i) => { const k = key(6 - i), b = el('button', { className: `d${i === 6 ? ' now' : ''}`, ariaLabel: `${h.t}, ${d.toLocaleDateString(undefined, { weekday: 'long' })}`, onclick: () => { if (h.on[k]) delete h.on[k]; else h.on[k] = 1; b.setAttribute('aria-pressed', !!h.on[k]); small.textContent = words(h); head(); keep.save({ list }); } }); b.setAttribute('aria-pressed', !!h.on[k]); return b; })); n.style.setProperty('--c', C[h.c % C.length]); return n; })); head();
+}
+$('f').onsubmit = e => { e.preventDefault(); const t = $('t').value.trim(); if (!t) return; list.push({ id: Date.now(), t, c: list.length ? Math.max(...list.map(h => h.c)) + 1 : 0, on: {} }); $('t').value = ''; keep.save({ list }); draw(); };
+draw(); keep.load().then(v => { if (v?.list) { list = v.list; draw(); } });
+</script>
+</body>
+</html>

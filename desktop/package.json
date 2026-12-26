@@ -20,10 +20,10 @@
     "appId": "io.github.codewithowais.botmates",
     "productName": "BotMates",
     "files": ["main.js", "preload.js", "icon.png"],
-    "extraResources": [{ "from": "app", "to": "app", "filter": ["**/*"] }],
+    "extraResources": [{ "from": "bundle", "to": "app", "filter": ["**/*", "!node_modules"] }, { "from": "bundle/node_modules", "to": "app/node_modules", "filter": ["**/*"] }],
     "npmRebuild": false,
     "win": { "target": ["nsis"], "icon": "icon.png", "artifactName": "BotMates-windows-${arch}.${ext}" },
     "nsis": { "oneClick": true, "perMachine": false, "deleteAppDataOnUninstall": false },
-    "linux": { "target": ["AppImage", "deb"], "icon": "icon.png", "category": "Development", "synopsis": "Your own team of AI coding agents", "maintainer": "codewithowais <62741318+codewithowais@users.noreply.github.com>", "artifactName": "BotMates-linux-${arch}.${ext}" }
+    "linux": { "executableName": "botmates", "target": ["AppImage", "deb"], "icon": "icon.png", "category": "Development", "synopsis": "Your own team of AI coding agents", "maintainer": "codewithowais <62741318+codewithowais@users.noreply.github.com>", "artifactName": "BotMates-linux-${arch}.${ext}" }
   }
 }

@@ -11,4 +11,4 @@ export function pack(to) {
   if (JSON.stringify(fs.readdirSync(path.join(to, 'node_modules'))).includes('anthropic')) throw new Error('Claude\u2019s agent kit must not be in the download.');
   return to;
 }
-if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(pack(process.argv[2] || path.join(root, 'desktop', 'app')));
+if (process.argv[1] === fileURLToPath(import.meta.url)) console.log(pack(process.argv[2] || path.join(root, 'desktop', 'bundle')));

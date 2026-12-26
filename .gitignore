@@ -4,5 +4,5 @@ data
 .env*
 native/helper
 .claude/
-desktop/app
+desktop/bundle
 desktop/dist

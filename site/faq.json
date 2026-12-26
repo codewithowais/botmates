@@ -1,8 +1,38 @@
-[["What is BotMates?","BotMates is a free, open-source app that gives you a team of AI coding agents on your own computer. You write one request, and a manager agent passes it to a product owner, an architect, engineers, a reviewer and a tester until it is finished."],
-["Is BotMates free?","Yes. The app is free under the MIT license. The AI itself uses what you already have: a Claude plan, a ChatGPT plan, an API key you pay for by use, or an open model on your Mac that costs nothing."],
-["Can I use it without a Claude subscription?","Yes. You can connect an API key from Anthropic, OpenRouter, DeepSeek, Z.ai or Kimi, or a local model from Ollama or LM Studio. You still need Claude Code installed, because it runs the team. Models other than Claude are experimental."],
-["Does it work with ChatGPT or Codex?","Yes, through Codex, with the ChatGPT login it has on your computer. Codex works alone on a chat or task and does not use the agent team."],
-["Does a team of agents use more tokens?","For a small question the manager answers alone. For real work, BotMates uses only the agents and tests a change needs, keeps each agent\u2019s memory separate, and stops work that repeats itself. A big task with every expert can still use more than one quick answer would. The Usage page shows it for each project."],
-["Is my code private?","BotMates has no server of its own and collects nothing. Your code goes only to the AI service you choose, as with Claude Code itself. With a local model it does not leave your computer."],
-["Does it run on Windows or Linux?","BotMates is tested on macOS. The server also starts on other systems with Node 22 or newer, but the desktop app and the computer control are for the Mac."],
-["How is it different from using Claude Code directly?","It is Claude Code underneath, with the same chats and agent files. BotMates adds the team process, a live view of who does what, several tasks in separate copies, QA screenshots, workflows and schedules."]]
+[
+ [
+  "What is BotMates?",
+  "BotMates is a free, open-source app that gives you a team of AI coding agents on your own computer. You write one request, and a manager agent passes it to a product owner, an architect, engineers, a reviewer and a tester until it is finished."
+ ],
+ [
+  "Is BotMates free?",
+  "Yes. The app is free under the MIT license. The AI itself uses what you already have: a Claude plan, a ChatGPT plan, an API key you pay for by use, or an open model on your computer that costs nothing."
+ ],
+ [
+  "Can I use it without a Claude subscription?",
+  "Yes. You can connect an API key from Anthropic, OpenRouter, DeepSeek, Z.ai or Kimi, or a local model from Ollama or LM Studio. Claude Code still runs the team; the download gets it for you if it is not on your computer. Models other than Claude are experimental."
+ ],
+ [
+  "Can I connect Slack, GitHub, Notion or Figma?",
+  "Yes. The marketplace has 63 apps, such as Slack, GitHub, Notion, Linear, Jira, Figma, Canva, Stripe, Supabase, Vercel and Sentry. You sign in on the service’s own page, and Claude Code keeps the connection."
+ ],
+ [
+  "Does it work with ChatGPT or Codex?",
+  "Yes, through Codex, with the ChatGPT login it has on your computer. Codex works alone on a chat or task and does not use the agent team."
+ ],
+ [
+  "Does a team of agents use more tokens?",
+  "For a small question the manager answers alone. For real work, BotMates uses only the agents and tests a change needs, keeps each agent’s memory separate, and stops work that repeats itself. A big task with every expert can still use more than one quick answer would. The Usage page shows it for each project."
+ ],
+ [
+  "Is my code private?",
+  "BotMates has no server of its own and collects nothing. Your code goes only to the AI service you choose, as with Claude Code itself. With a local model it does not leave your computer."
+ ],
+ [
+  "Does it run on Windows or Linux?",
+  "Yes. There are downloads for Mac, Windows and Linux, and the tests run on all three for every change. BotMates is used most on the Mac. Mouse and keyboard control, speech in the app itself and tasks in Claude’s cloud from Windows are not there on every system yet."
+ ],
+ [
+  "How is it different from using Claude Code directly?",
+  "It is Claude Code underneath, with the same chats and agent files. BotMates adds the team process, a live view of who does what, several tasks in separate copies, QA screenshots, workflows and schedules."
+ ]
+]
