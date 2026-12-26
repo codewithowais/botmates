@@ -69,7 +69,12 @@ function menu() {
 async function leave(update) {
   const s = !update && server && await ask(), busy = s?.projects?.some(p => p.tasks?.some(t => ['working', 'waiting', 'copying'].includes(t.state)) || p.agents?.some(a => (a.chat?.status || 'idle') !== 'idle'));
   if (busy) { const { response } = await dialog.showMessageBox({ type: 'question', message: 'Agents are still working', detail: 'Keep working lets them finish without the window. If you stop them, you can continue each task later.', buttons: ['Keep working', 'Stop and quit', 'Cancel'], cancelId: 2, noLink: true }); if (response === 0) return win.hide(); if (response === 2) return; }
-  leaving = true; const p = server; if (p?.connected) { p.send('quit'); await Promise.race([new Promise(r => p.once('exit', r)), pause(3000)]); } p?.kill(); app.exit(0);
+  leaving = true; const p = server; if (p?.connected) { p.send('quit'); await Promise.race([new Promise(r => p.once('exit', r)), pause(3000)]); } p?.kill(); await end();
+}
+/* Electron's own way out can hang for ever after its windows are gone, and then no timer of ours runs any more. Nobody works and the server has ended, so the page's own storage is written and this process ends at once; its helpers end with it. */
+async function end() {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.hide(); tray?.destroy(); try { session.defaultSession.flushStorageData(); await Promise.race([session.defaultSession.cookies.flushStore(), pause(500)]); } catch {}
+  await pause(300); process.kill(process.pid, 'SIGKILL');
 }
 app.on('before-quit', e => { if (!leaving && server) { e.preventDefault(); leave(); } });
 

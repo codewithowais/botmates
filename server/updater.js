@@ -79,7 +79,7 @@ export async function layMac({ image, work, app, fresh, version }) {
   } catch (e) { fs.rmSync(fresh, { recursive: true, force: true }); throw e; } finally { await tool('/usr/bin/hdiutil', 'detach', mount).catch(() => tool('/usr/bin/hdiutil', 'detach', '-force', mount)).catch(() => {}); }
 }
 
-/* idle, getting, checking, ready, waiting (for agents to finish), leaving */
+/* idle, getting, checking, ready, waiting (for agents to finish), starting (the helper), leaving */
 export class Updates {
   constructor({ root, dataDir, send = () => {}, busy = () => 0, leave = () => {}, end = () => process.emit('SIGTERM'), look = fetch, place, key = PUBLIC_KEY, lay = layMac, swap = startSwap, check = newer }) {
     Object.assign(this, { root, send, busy, onLeave: leave, end, look, key, lay, swap, git: check }); this.version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -98,7 +98,7 @@ export class Updates {
   }
   save() { fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(this.file + '.new', JSON.stringify(this.data), { mode: 0o600 }); fs.renameSync(this.file + '.new', this.file); }
   get newest() { const n = this.data.newest; return n && later(n.version, this.version) ? n : null; }
-  get leaving() { return this.state === 'leaving'; }
+  get leaving() { return this.state === 'leaving' || this.state === 'starting'; }
   view() {
     const n = this.newest, { state, have, all, problem } = this;
     return { version: this.version, kind: this.place.kind, on: this.data.off !== true, checkedAt: this.data.checkedAt || 0, newest: n && { version: n.version, notes: n.notes, size: n.size }, state, have, all, problem, cannot: n ? hindrance(this.place, this.need(n)) : '', page: PAGE, busy: ['ready', 'waiting'].includes(state) ? this.busy() : 0, command: this.command || '', news: this.data.news || null, failed: this.data.failed || null };
@@ -119,7 +119,7 @@ export class Updates {
   }
   tick(now = Date.now()) {
     if (this.sweepAt && now > this.sweepAt) { this.sweepAt = 0; this.sweep(); }
-    if (this.state === 'waiting' && !this.busy()) try { this.go(); } catch (e) { this.tell('ready', { problem: e.message }); }
+    if (this.state === 'waiting' && !this.busy()) this.go();
     if (this.data.off || now < this.next || this.state !== 'idle' || now - (this.data.checkedAt || 0) < DAY) return;
     this.next = now + 3 * 3600000;   /* without the internet it tries again later the same day */
     this.ask().catch(() => {});
@@ -176,10 +176,12 @@ export class Updates {
     const n = this.busy(); if (n && !wait) throw wrong(`${n === 1 ? 'An agent is' : `${n} agents are`} still working. BotMates can restart when they are done.`);
     if (n) this.tell('waiting'); else this.go(); return this.view();
   }
-  /* No await in here: nothing can start between the look at the agents and the end. */
+  /* The state changes at once, so nothing can start between the look at the agents and the end. BotMates ends only when the helper has said that it is there. */
   go() {
-    const { kind, app } = this.place, { version, notes, fresh, old, proof, file } = this.got; this.data.going = { version, from: this.version, notes }; delete this.data.failed; this.save();
-    if (!this.swap({ kind, app, fresh, old, proof, file, version, mark: path.join(this.dir, 'started'), log: path.join(this.dir, 'log.txt') })) { delete this.data.going; this.save(); throw wrong('The update could not be started. Nothing was changed.'); }
-    this.onLeave(); this.tell('leaving', { problem: '' }); setTimeout(() => this.end(), 1500);
+    const { kind, app } = this.place, { version, notes, fresh, old, proof, file } = this.got; this.data.going = { version, from: this.version, notes }; delete this.data.failed; this.save(); this.onLeave(true); this.tell('starting', { problem: '' });
+    this.job = (async () => this.swap({ kind, app, fresh, old, proof, file, version, mark: path.join(this.dir, 'started'), log: path.join(this.dir, 'log.txt') }))().catch(e => { console.error(e); return false; }).then(ok => {
+      if (ok) { this.tell('leaving'); setTimeout(() => this.end(), 1500); return; }
+      delete this.data.going; this.save(); this.drop(); this.onLeave(false); this.tell('idle', { problem: 'The update could not be started, so nothing was changed. Try again, or use the download page.' });
+    });
   }
 }

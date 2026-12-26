@@ -23,7 +23,7 @@ say() { echo "$(date '+%F %T') $1"; }
 mine() {
   if [ "$kind" = mac ]; then ps -axo pid=,comm= | while read -r p c; do case "$c" in "$app"/*) echo "$p";; esac; done
   elif [ -n "$new" ]; then kill -0 "$new" 2>/dev/null && echo "$new"
-  else for e in /proc/[0-9]*/exe; do case "$(readlink "$e" 2>/dev/null)" in "$mount"/*) p=\${e#/proc/}; echo "\${p%/exe}";; esac; done; fi
+  else ls -l /proc/[0-9]*/exe 2>/dev/null | while read -r l; do case "$l" in *" -> $mount/"*) p=\${l#*/proc/}; echo "\${p%%/exe*}";; esac; done; fi
 }
 good() {
   if [ "$kind" = mac ]; then codesign --verify --deep --strict "$fresh" && [ "$(codesign -dvvv "$fresh" 2>&1 | sed -n 's/^CDHash=//p')" = "$proof" ]
@@ -45,8 +45,16 @@ start() {
   elif [ -n "$BOTMATES_TEST" ]; then "$app/Contents/MacOS/BotMates" &
   else open \${BOTMATES_DATA:+--env "BOTMATES_DATA=$BOTMATES_DATA"} \${PORT:+--env "PORT=$PORT"} "$app"; fi
 }
-ended() { n=0; while [ -n "$(mine)" ]; do n=$((n+1)); if [ $n -gt 480 ]; then say "BotMates is still open, so nothing was changed"; rm -rf "$fresh"; exit 1; fi; sleep 0.25; done; }
-ended; rm -f "$mark"
+ended() {
+  n=0; while left=$(mine) && [ -n "$left" ]; do
+    n=$((n+1)); if [ $((n % 20)) = 1 ]; then say "still open: $(for p in $left; do ps -o pid=,stat=,args= -p "$p" | cut -c1-160; done | tr '\\n' ';')"; fi
+    if [ $n -gt 480 ]; then say "BotMates is still open, so nothing was changed"; rm -rf "$fresh"; exit 1; fi
+    # its server has checked that nobody works and has ended, so what hangs here can go
+    if [ "$kind" != mac ]; then case $n in 80) say "ending what is left"; kill $left;; 100) kill -9 $left;; esac; fi
+    sleep 0.25
+  done
+}
+say "waiting for BotMates to end"; ended; say "BotMates has ended"; rm -f "$mark"
 if ! good; then say "the new version is not what was checked, so nothing was changed"; rm -rf "$fresh"; start; exit 1; fi
 ended # somebody may have opened it again meanwhile
 if ! swap there; then say "the new version could not be put in place, so nothing was changed"; rm -rf "$fresh"; start; exit 1; fi
@@ -62,12 +70,26 @@ for s in TERM TERM KILL; do for p in $(mine); do kill -$s "$p"; done; n=0; while
 swap back || { say "the old version is at $old"; exit 1; }
 new=; if [ -n "$failed" ] || [ -z "$begun" ]; then start; fi; exit 1
 `;
-/* Windows. The installer stays locked against changes from the check until it has ended. */
+/* Windows ends this server's children together with it, but not theirs, and PowerShell does not run without a console. So one hidden PowerShell starts the helper in a second one. */
+export const LAUNCH_WIN = `
+$i = New-Object Diagnostics.ProcessStartInfo; $i.FileName = Join-Path $PSHOME 'powershell.exe'; $i.UseShellExecute = $false; $i.CreateNoWindow = $true
+$i.Arguments = '-NoLogo -NoProfile -NonInteractive -Command "& ([ScriptBlock]::Create($env:BOTMATES_NEW_RUN))"'
+[void][Diagnostics.Process]::Start($i)
+`;
+/* The installer stays locked against changes from the check until it has ended. */
 export const HELPER_WIN = `
 $exe = $env:BOTMATES_NEW_APP; $file = $env:BOTMATES_NEW_FILE; $sum = $env:BOTMATES_NEW_SUM; $log = $env:BOTMATES_NEW_LOG
-foreach ($k in 'APP','FILE','SUM','LOG') { [Environment]::SetEnvironmentVariable("BOTMATES_NEW_$k", $null) }
+foreach ($k in 'APP','FILE','SUM','LOG','RUN') { [Environment]::SetEnvironmentVariable("BOTMATES_NEW_$k", $null) }
 function Say($t) { Add-Content -LiteralPath $log -Value ((Get-Date -Format s) + ' ' + $t) }
-$n = 0; while (Get-Process | Where-Object { $_.Path -eq $exe }) { $n++; if ($n -gt 480) { Say 'BotMates is still open, so nothing was changed'; exit 1 }; Start-Sleep -Milliseconds 250 }
+Say 'waiting for BotMates to end'
+$n = 0; while ($left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) {
+  $n++; if ($n % 20 -eq 1) { Say ('still open: ' + (($left | ForEach-Object { $_.Id }) -join ' ')) }
+  if ($n -gt 480) { Say 'BotMates is still open, so nothing was changed'; exit 1 }
+  # its server has checked that nobody works and has ended, so what hangs here can go
+  if ($n -eq 80) { Say 'ending what is left'; $left | Stop-Process -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Milliseconds 250
+}
+Say 'BotMates has ended'
 $lock = $null
 try {
   $lock = [IO.File]::Open($file, 'Open', 'Read', 'Read')
@@ -88,10 +110,15 @@ export function cleanEnv(env = process.env) {
 /* what is started: the program, its arguments and its environment */
 export function swapPlan(j, env = process.env) {
   const clean = cleanEnv(env);
-  if (j.kind === 'windows') return { program: path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', HELPER_WIN], env: { ...clean, BOTMATES_NEW_APP: j.app, BOTMATES_NEW_FILE: j.file, BOTMATES_NEW_SUM: j.proof, BOTMATES_NEW_LOG: j.log } };
-  return { program: '/bin/sh', args: ['-c', HELPER, 'botmates-update', j.kind, j.app, j.fresh, j.proof, j.old, j.mark, j.version, env.APPDIR || '/nowhere', env.BOTMATES_NO_SANDBOX ? 'off' : ''], env: clean };
+  if (j.kind === 'windows') return { program: path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', LAUNCH_WIN], detached: false, env: { ...clean, BOTMATES_NEW_RUN: HELPER_WIN, BOTMATES_NEW_APP: j.app, BOTMATES_NEW_FILE: j.file, BOTMATES_NEW_SUM: j.proof, BOTMATES_NEW_LOG: j.log } };
+  return { program: '/bin/sh', args: ['-c', HELPER, 'botmates-update', j.kind, j.app, j.fresh, j.proof, j.old, j.mark, j.version, env.APPDIR || '/nowhere', env.BOTMATES_NO_SANDBOX ? 'off' : ''], detached: true, env: clean };
 }
-export function startSwap(j) {
-  const { program, args, env } = swapPlan(j), log = fs.openSync(j.log, 'a', 0o600);
-  try { const p = spawn(program, args, { env, cwd: os.homedir(), detached: true, windowsHide: true, stdio: ['ignore', log, log] }); if (!p.pid) { p.on('error', () => {}); return false; } p.on('error', () => {}); p.unref(); return true; } finally { fs.closeSync(log); }
+/* True when the helper has said that it is there. Only then may BotMates end, or it would never come back. */
+export async function startSwap(j, wait = 30000) {
+  const { program, args, env, detached } = swapPlan(j); fs.writeFileSync(j.log, '', { mode: 0o600 }); let dead = false;
+  /* on Windows a log that is open here could not be written there */
+  const log = detached ? fs.openSync(j.log, 'a') : null, out = detached ? log : 'ignore';
+  try { const p = spawn(program, args, { env, cwd: os.homedir(), detached, windowsHide: true, stdio: ['ignore', out, out] }); p.on('error', () => { dead = true; }); p.unref(); } catch { dead = true; } finally { if (log !== null) fs.closeSync(log); }
+  for (const end = Date.now() + wait; !dead && Date.now() < end;) { try { if (/waiting for BotMates/.test(fs.readFileSync(j.log, 'utf8'))) return true; } catch { /* being written */ } await new Promise(r => setTimeout(r, 50)); }
+  return false;
 }
