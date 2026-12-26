@@ -5,12 +5,14 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
 
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32', CI = !!process.env.CI, dist = path.resolve(process.argv[2] || (MAC ? 'dist' : 'desktop/dist')), base = path.resolve(process.argv[3] || path.join(os.tmpdir(), 'botmates-try')), real = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url))).version;
-const PORT = process.env.TRY_PORT || '4921', GITHUB = Number(PORT) - 1, wait = ms => new Promise(r => setTimeout(r, ms)), run = (f, ...a) => execFileSync(f, a, { stdio: ['ignore', 'pipe', 'pipe'] }).toString(), ok = (t, v) => { console.log(v ? 'PASS' : 'FAIL', t); if (!v) process.exitCode = 1; };
+const PORT = process.env.TRY_PORT || '4921', GITHUB = Number(PORT) - 1, wait = ms => new Promise(r => setTimeout(r, ms)), run = (f, ...a) => execFileSync(f, a, { stdio: ['ignore', 'pipe', 'pipe'] }).toString(), ok = (t, v) => { console.log(v ? 'PASS' : 'FAIL', t); if (!v) { loud(t); process.exitCode = 1; } };
+/* the log of a run needs a sign-in, a note on its page does not */
+function loud(t) { if (CI) console.log(`::warning title=update ${process.platform} ${process.arch}::${String(t).replace(/\?key=\w+/g, '').replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A').slice(0, 3500)}`); }
 const file = fs.readdirSync(dist).map(f => path.join(dist, f)).find(f => MAC ? f.endsWith('.dmg') : WIN ? /BotMates-windows-.*\.exe$/.test(f) : f.endsWith('.AppImage')); if (!file) throw new Error(`nothing to try in ${dist}`);
 const older = dir => { const p = path.join(dir, 'package.json'), j = JSON.parse(fs.readFileSync(p)); fs.writeFileSync(p, JSON.stringify({ ...j, version: '0.0.1' })); const u = path.join(dir, 'server/updater.js'), t = fs.readFileSync(u, 'utf8'), n = t.replace('swap = startSwap,', `swap = startSwap, __: _ = look = (u, o) => fetch('http://127.0.0.1:${GITHUB}/?u=' + encodeURIComponent(u), o),`); if (n === t) throw new Error('updater.js looks different now'); fs.writeFileSync(u, n); };
 const versionIn = dir => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'))).version; } catch { return ''; } };
 
-let serving; const github = http.createServer((q, r) => {
+let serving, seen = ''; const github = http.createServer((q, r) => {
   const u = new URL(new URL(q.url, 'http://x').searchParams.get('u')), name = u.pathname.split('/').pop(), send = (s, h, b) => { r.writeHead(s, h); r.end(b); };
   if (u.hostname === 'api.github.com') return send(200, {}, JSON.stringify({ tag_name: `v${real}`, body: '- **Better:** something new', assets: [{ name: path.basename(file), size: serving.length }] }));
   if (u.hostname === 'github.com') return send(302, { location: `https://release-assets.githubusercontent.com/x/${name}` });
@@ -32,7 +34,7 @@ async function round(name, bad) {
     fs.writeFileSync(app, `#!/bin/sh\nAPPIMAGE='${app}' APPDIR='${dir}' exec '${dir}/AppRun' "$@"\n`, { mode: 0o755 }); start = [app, '--no-sandbox'];
   }
   older(inside); serving = fs.readFileSync(bad ? broken(work) : file);
-  const env = { ...process.env, PORT, BOTMATES_DATA: data, BOTMATES_HIDDEN: '1', APPIMAGE_EXTRACT_AND_RUN: '1', ...(MAC && !CI ? { BOTMATES_TEST: '1002' } : {}) }; delete env.ELECTRON_RUN_AS_NODE; const old = spawn(start[0], start.slice(1), { env, stdio: 'ignore' }), was = MAC && fs.statSync(app).ino;
+  const env = { ...process.env, PORT, BOTMATES_DATA: data, BOTMATES_HIDDEN: '1', APPIMAGE_EXTRACT_AND_RUN: '1', ...(MAC && !CI ? { BOTMATES_TEST: '1002' } : {}) }; delete env.ELECTRON_RUN_AS_NODE; const old = spawn(start[0], start.slice(1), { env, stdio: ['ignore', 'pipe', 'pipe'] }); for (const o of [old.stdout, old.stderr]) o.on('data', d => { seen += d; }); old.on('error', e => { seen += e.message; }); const was = MAC && fs.statSync(app).ino;
   const key = () => { try { return fs.readFileSync(path.join(data, 'key'), 'utf8').trim(); } catch { return ''; } }, ask = async (m, p, b) => { const r = await fetch(`http://127.0.0.1:${PORT}${p}`, { method: m, headers: { 'x-botmates-key': key(), 'x-botmates': '1', origin: `http://127.0.0.1:${PORT}`, 'content-type': 'application/json' }, ...(b ? { body: JSON.stringify(b) } : {}) }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; };
   const until = async (what, f, s = 180) => { for (let i = 0; i < s * 4; i++) { try { const v = await f(); if (v) return v; } catch { /* not yet */ } await wait(250); } let log = ''; try { log = fs.readFileSync(path.join(data, 'updates/log.txt'), 'utf8'); } catch {} throw new Error(`${name}: ${what} did not happen. ${log}`); };
   await until('the old app opens', async () => (await ask('GET', '/api/update')).version === '0.0.1'); await wait(4000);   /* the page connects */
@@ -48,4 +50,4 @@ async function round(name, bad) {
   if (WIN) try { run('taskkill', '/F', '/IM', 'BotMates.exe'); } catch { /* ended */ }
   else for (let i = 0; i < 2; i++) { for (const l of run('/bin/ps', '-axo', 'pid=,args=').split('\n')) if (l.includes(MAC ? app : data) || (!MAC && CI && /BotMates|appimage_extracted|squashfs-root/.test(l) && !l.includes('try-update'))) try { process.kill(Number(l.trim().split(/\s+/)[0]), i ? 'SIGKILL' : 'SIGTERM'); } catch { /* ended */ } await wait(1500); }
 }
-try { await round('update', false); if (MAC) await round('broken', true); } catch (e) { console.log('FAIL', e.message); process.exitCode = 1; } process.exit();
+try { await round('update', false); if (MAC) await round('broken', true); } catch (e) { console.log('FAIL', e.message); loud(`${e.message}\n${seen.slice(-2000)}`); process.exitCode = 1; } process.exit();
