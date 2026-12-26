@@ -4,6 +4,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { WIN } from './platform.js';
 import { UserError } from './store.js';
 
@@ -23,17 +24,21 @@ const answers = port => new Promise(ok => { const s = net.connect({ port, host: 
 /* the address an app prints when it is ready */
 export const addressIn = text => { const all = [...text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').matchAll(/https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})/g)]; return all.length ? { port: Number(all[0][1]), secure: all[0][0].startsWith('https') } : null; };
 
-/* Plain pages need no command: a small server that only knows this folder. */
-async function pages(dir) {
-  const root = fs.realpathSync.native(dir), port = await freePort(), s = http.createServer((req, res) => {
-    const no = c => { res.writeHead(c, { 'Content-Type': 'text/plain' }); res.end(c === 404 ? 'Not found' : 'Not allowed'); }; if (!['GET', 'HEAD'].includes(req.method) || ![`localhost:${port}`, `127.0.0.1:${port}`].includes(req.headers.host)) return no(403);
+const inside = (root, f) => f === root || f.startsWith(root + path.sep), hidden = (root, f) => path.relative(root, f).split(path.sep).some(x => x.startsWith('.') || x === 'node_modules'), same = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+/* Plain pages need no command: a small server that only knows this folder, and only answers the browser that came with its link. */
+async function pages(copy) {
+  const home = fs.realpathSync.native(copy), root = fs.realpathSync.native(pageIn(copy)); if (!inside(home, root)) throw new Error('The page of this task lies outside its copy.');
+  const word = randomBytes(24).toString('hex'), port = await freePort(), s = http.createServer((req, res) => {
+    const no = c => { res.writeHead(c, { 'Content-Type': 'text/plain' }); res.end(c === 404 ? 'Not found' : 'Not allowed'); }; if (!['GET', 'HEAD'].includes(req.method) || ![`localhost:${port}`, `127.0.0.1:${port}`].includes(req.headers.host) || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']) && req.headers['sec-fetch-mode'] !== 'navigate') return no(403);
     try {
-      let name = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (name.endsWith('/')) name += 'index.html'; if (name.split('/').some(x => x.startsWith('.'))) return no(404);
-      const f = fs.realpathSync.native(path.join(root, name)); if (!f.startsWith(root + path.sep) || !fs.statSync(f).isFile()) return no(404);
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); fs.createReadStream(f).pipe(res);
+      const url = new URL(req.url, 'http://x'), cookie = `botmates-try-${port}`; if (same(url.searchParams.get('try'), word)) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'no-referrer', 'Set-Cookie': `${cookie}=${word}; Path=/; HttpOnly; SameSite=Strict`, 'Cache-Control': 'no-store' }); return res.end('<!doctype html><title>Opening</title><meta http-equiv="refresh" content="0;url=/">'); }   /* a redirect would lose the cookie when another program opened the link */
+      if (!same(String(req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith(`${cookie}=`))?.slice(cookie.length + 1), word)) return no(403);
+      let name = decodeURIComponent(url.pathname); if (/[\\\0]/.test(name)) return no(404); if (name.endsWith('/')) name += 'index.html';
+      const f = fs.realpathSync.native(path.join(root, name)); if (!inside(root, f) || hidden(root, f) || !fs.statSync(f).isFile()) return no(404);
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' }); fs.createReadStream(f).pipe(res);
     } catch { no(404); }
   });
-  await new Promise((ok, no) => { s.on('error', no); s.listen(port, '127.0.0.1', ok); }); return { port, end: () => { s.close(); s.closeAllConnections(); } };
+  await new Promise((ok, no) => { s.on('error', no); s.listen(port, '127.0.0.1', ok); }); return { port, url: `http://localhost:${port}/?try=${word}`, end: () => { s.close(); s.closeAllConnections(); } };
 }
 
 export class Previews {
@@ -44,7 +49,7 @@ export class Previews {
     if (!command && !pageIn(dir)) throw new UserError('Write the command that starts this app.');
     await this.stop(id); if ([...this.all.values()].filter(p => ['starting', 'open'].includes(p.state)).length >= 3) throw new UserError('Three apps are open already. Stop one first.');
     const p = { state: 'starting', url: '', error: '', said: '', end: () => {} }; this.all.set(id, p);
-    if (!command) { try { const s = await pages(pageIn(dir)); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: `http://localhost:${s.port}/`, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
+    if (!command) { try { const s = await pages(dir); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: s.url, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
     const port = await freePort(); if (this.all.get(id) !== p) return;
     const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...this.env(), PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } });
     const hear = d => { p.said = (p.said + d).slice(-8000); }; child.stdout.on('data', hear); child.stderr.on('data', hear);
