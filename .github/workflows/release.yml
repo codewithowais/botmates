@@ -31,9 +31,8 @@ jobs:
           for i in $(seq 1 90); do [ -s shots/window.png ] && break; sleep 1; done; kill $P 2>/dev/null || true; pkill -f BotMates.app || true
           cat "$TMPDIR/botmates-app.log" | sed 's/key=.*/key=/' || true; [ -s shots/window.png ]
           sips -s format jpeg -s formatOptions 38 --resampleWidth 820 shots/window.png --out shots/window.jpg >/dev/null; node .github/show.mjs shots mac-${{ matrix.arch }}
-      # an older copy of the app updates itself to this one; it may fail without stopping a release until it has been seen to pass here
+      # an older copy of the app updates itself to this one; without that there is no release
       - name: Update it once
-        continue-on-error: true
         timeout-minutes: 8
         run: node .github/try-update.mjs
       - uses: actions/upload-artifact@v4
@@ -61,7 +60,6 @@ jobs:
           mkdir -p shots; ls -la dist; export BOTMATES_SMOKE="$PWD/shots"; if [ "$RUNNER_OS" = Windows ]; then BOTMATES_SMOKE=$(cygpath -w "$PWD/shots"); "./${{ matrix.app }}" 2>&1 | sed 's/key=.*/key=/' | tail -30; else sudo apt-get install -y -qq xvfb >/dev/null; timeout 150 xvfb-run -a -s '-screen 0 1440x900x24' "./${{ matrix.app }}" --no-sandbox 2>&1 | sed 's/key=.*/key=/' | tail -30; fi
           ls -la shots; [ -s shots/window.jpg ]; node ../.github/show.mjs shots ${{ matrix.os }}
       - name: Update it once
-        continue-on-error: true
         timeout-minutes: 8
         run: if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node .github/try-update.mjs; else node .github/try-update.mjs; fi
       - uses: actions/upload-artifact@v4
