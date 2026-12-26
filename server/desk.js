@@ -1,0 +1,160 @@
+/* Runs several tasks side by side: makes their copies, keeps the rest in line, and adds finished work to the project. */
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { Copies, copiesRoot } from './tasks.js';
+import { findPatch, teleport } from './cloud.js';
+import { UserError } from './store.js';
+import { progress } from './progress.js';
+import { wordsOf } from './messages.js';
+
+const AT_ONCE = Math.max(1, Number(process.env.BOTMATES_TASKS) || 3);   /* more would slow the Mac down */
+
+export class Desk {
+  constructor({ store, runner, dataDir, changed, news = () => {}, atOnce = AT_ONCE, copies = new Copies(copiesRoot(dataDir)), awake = true, load = teleport }) {
+    Object.assign(this, { store, runner, changed, news, atOnce, copies, awake, load }); this.fetching = new Set(); this.sending = new Map(); this.closing = false; this.dataDir = dataDir; this.keeper = null; this.jobs = new Set();
+    /* these were working when BotMates was closed */
+    for (const c of store.data.chats) { if (c.open) { c.interrupted = true; delete c.open; } if (c.work && !c.work.dir && c.work.state === 'copying') c.work.state = 'queued'; }
+    store.save();
+  }
+  task(id) { const c = this.store.chat(id); if (!c.work) throw new UserError('That is not a task.'); return c; }
+  /* The project's own manager chat is listed too once it has given work to the team. */
+  list(projectId) {
+    const direct = this.store.data.chats.findLast(c => c.projectId === projectId && !c.agent && !c.work && (this.runner.live.has(c.id) || c.steps));
+    return this.store.data.chats.filter(c => c.projectId === projectId && (c === direct && (this.steps(c).some(Boolean) || this.runner.status(c.id) !== 'idle') || c.work && c.work.state !== 'removed')).map(c => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, projectId, ...this.view(c) })).reverse();
+  }
+  steps(c) { const l = this.runner.live.get(c.id); return l ? progress(l.items) : c.steps || []; }
+  view(c) {
+    const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
+    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed'].includes(c.interrupted), direct: !c.work, mode: c.mode || 'default', steps: this.steps(c), since: s !== 'idle' ? l?.since || 0 : 0,
+      now: s === 'idle' ? null : { who: t?.who || null, text: l?.retrying ? l.retrying.text : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
+  }
+  dirs(projectId) { return this.store.data.chats.filter(c => c.projectId === projectId && c.work?.dir).map(c => c.work.dir); }
+  /* the place in the project that belongs to a file of a task's copy */
+  home(project, file) { const r = path.relative(this.copies.root, file).split(path.sep); return this.copies.inside(file) ? path.join(project.path, ...r.slice(2)) : file; }
+  /* ---- tasks in Claude's cloud: BotMates only knows the link, the work is followed there ---- */
+  cloudLog(id) { return path.join(this.dataDir, 'cloud', `${id}.log`); }
+  cloud(projectId, text) {
+    const c = this.store.newChat(projectId, null, { title: text.replace(/\s+/g, ' ').slice(0, 80), work: { state: 'cloud' } }); fs.mkdirSync(path.dirname(this.cloudLog(c.id)), { recursive: true });
+    let n = 0; const look = setInterval(() => { if (++n > 200 || c.work.state !== 'cloud') return clearInterval(look); if (this.link(c)) { clearInterval(look); this.changed(projectId); } }, 3000); look.unref();
+    /* the project as it is sent, so the cloud's change fits exactly when it comes back */
+    this.sending.set(c.id, this.copies.make(this.store.project(projectId), c.id).then(({ dir }) => { if (c.work.state !== 'cloud') return this.copies.remove(c.id); c.work.dir = dir; this.store.save(); }).catch(() => {}).finally(() => this.sending.delete(c.id)));
+    this.changed(projectId); return c;
+  }
+  /* The finished cloud work becomes an ordinary task here: its own copy, the changes to look at, the chat to go on with. */
+  async fetch(id) {
+    const c = this.task(id), link = this.link(c); if (c.work.state !== 'cloud' || !link) throw new UserError('This task has no cloud session yet.');
+    if (this.fetching.has(id)) throw new UserError('This task is already on its way back.');
+    this.fetching.add(id); this.changed(c.projectId);
+    try {
+      await this.sending.get(id);
+      if (!c.work.dir || !fs.existsSync(c.work.dir)) c.work.dir = (await this.copies.make(this.store.project(c.projectId), id)).dir;
+      const session = await this.load(link.split('/').pop(), c.work.dir), patch = findPatch(JSON.stringify(await this.runner.readSession(session)));
+      if (!patch) throw new UserError('The cloud has not finished, or it changed no files. Open it on claude.ai to see. When it is finished, press Bring it back again.');
+      try { await this.copies.apply(c.work.dir, patch); } catch (e) { throw new UserError(`The cloud\u2019s change does not fit the project here: ${e.message}`); }
+      if (c.work.state !== 'cloud') return { files: 0 };
+      Object.assign(c, { sessionId: session }); c.work.state = 'ready'; c.updatedAt = Date.now(); this.store.save(); return { files: (await this.count(c)).length };
+    } finally { this.fetching.delete(id); this.changed(c.projectId); }
+  }
+  link(c) {
+    if (c.work.link) return c.work.link; let t; try { t = fs.readFileSync(this.cloudLog(c.id), 'utf8'); } catch { return ''; }
+    const id = t.match(/\b(session_[A-Za-z0-9]{10,}|cse_[A-Za-z0-9]{10,})/)?.[1]; if (!id) return '';
+    c.work.link = `https://claude.ai/code/${id}`; this.store.save(); return c.work.link;
+  }
+  busy() { return this.store.data.chats.filter(c => c.work && this.runner.status(c.id) === 'working').length + this.jobs.size; }
+
+  create(projectId, text, mode, model = '') {
+    const p = this.store.project(projectId); text = String(text || '').trim();
+    if (!text) throw new UserError('Write what should be done.'); if (p.personal) throw new UserError('Tasks are for projects.');
+    const c = this.store.newChat(projectId, null, { title: wordsOf(text).split('\n\nThis is a saved workflow.')[0].replace(/\s+/g, ' ').slice(0, 80), mode: mode || 'default', ...(model ? { model } : {}), work: { state: 'queued', text } });
+    this.next(); return c;
+  }
+  /* Starts waiting tasks while there is room. */
+  next() {
+    for (const c of this.store.data.chats) {
+      if (this.closing || this.busy() >= this.atOnce) break;
+      if (c.work?.state !== 'queued' || this.jobs.has(c.id)) continue;
+      c.work.state = 'copying'; this.jobs.add(c.id); this.store.save(); this.changed(c.projectId); this.begin(c);
+    }
+  }
+  async begin(c) {
+    try {
+      const project = this.store.project(c.projectId), { dir } = await this.copies.make(project, c.id);
+      if (c.work.state !== 'copying') return this.copies.remove(c.id);   /* taken back meanwhile */
+      Object.assign(c.work, { dir, state: 'ready' }); const text = c.work.text; delete c.work.text; this.store.save();
+      await this.runner.send(c, text, c.mode);
+    } catch (e) { if (c.work.state !== 'removed') { c.work.state = c.work.dir ? 'ready' : 'failed'; c.work.error = e.message; } this.store.save(); }
+    finally { this.jobs.delete(c.id); this.changed(c.projectId); this.next(); }
+  }
+  cancel(id) { const c = this.store.chat(id); if (!c.work || !['queued', 'copying'].includes(c.work.state)) return false; c.work.state = 'removed'; this.store.save(); this.changed(c.projectId); return true; }
+
+  status(chatId, status) {
+    const c = this.store.data.chats.find(c => c.id === chatId); if (!c || this.closing) return;
+    const open = status !== 'idle';
+    if (!!c.open !== open) { if (open) { c.open = true; delete c.interrupted; } else delete c.open; this.store.save(); }
+    if (!c.agent && this.runner.live.has(c.id)) c.steps = this.steps(c);
+    this.stayAwake();
+    if (!c.agent) this.changed(c.projectId); if (!c.work) return;
+    if (status !== 'working') this.next();
+    if (!open) this.count(c);
+  }
+  /* The owner stopped it, so it is not finished. */
+  halted(c) { if (this.runner.status(c.id) !== 'idle') return; c.interrupted = 'stopped'; this.store.save(); this.changed(c.projectId); }
+  /* Small live news about one task, at most a few times a second. */
+  tick(chatId) {
+    this.ticks ||= new Map(); if (this.ticks.has(chatId)) return;
+    this.ticks.set(chatId, setTimeout(() => { this.ticks.delete(chatId); const c = this.store.data.chats.find(c => c.id === chatId); if (c && !c.agent) this.news(c.projectId, { id: c.id, ...this.view(c) }); }, 250).unref());
+  }
+  /* What is going on inside a task right now, for a look without opening the chat */
+  async peek(id) {
+    const c = this.store.chat(id), v = this.view(c), who = v.now?.who || null, work = who ? (await this.runner.work(c)).get(who) || [] : await this.runner.items(c);
+    return { who, lines: work.filter(i => ['tool', 'text', 'notice', 'user'].includes(i.kind) && !i.who).slice(-6).map(i => ({ id: i.id, kind: i.kind, status: i.status || '', text: String(i.kind === 'tool' ? i.summary : i.text).slice(i.kind === 'text' ? -900 : 0).slice(0, 900) })), requests: this.runner.requests(id) };
+  }
+  async count(c) {
+    if (!c.work.dir || !fs.existsSync(c.work.dir)) return [];
+    try { const f = await this.copies.changes(c.work.dir); if (f.length !== c.work.files) { c.work.files = f.length; this.store.save(); this.changed(c.projectId); } return f; } catch (e) { console.error('Could not read the changes of a task:', e.message); return []; }
+  }
+  /* The Mac does not fall asleep by itself while somebody is working. Closing the lid still puts it to sleep. */
+  stayAwake() {
+    const need = this.awake && process.platform === 'darwin' && !this.closing && this.store.data.chats.some(c => this.runner.status(c.id) === 'working');
+    if (need && !this.keeper) { this.keeper = spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }); this.keeper.on('error', () => {}); this.keeper.unref(); }
+    else if (!need && this.keeper) { this.keeper.kill(); this.keeper = null; }
+  }
+
+  settled(id) {
+    const c = this.task(id); if (!c.work.dir || !fs.existsSync(c.work.dir)) throw new UserError('This task has no copy of the project any more.');
+    if (this.runner.status(id) !== 'idle') throw new UserError('The team is still working on this task. Wait until it is finished, or stop it first.');
+    return c;
+  }
+  async look(id) { const c = this.settled(id), p = this.store.project(c.projectId); return { files: await this.count(c), moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo }; }
+  diff(id, file) { return this.copies.diff(this.settled(id).work.dir, String(file || '')); }
+  /* Nobody may be changing the project's own files at that moment. */
+  free(c) {
+    const p = this.store.project(c.projectId);
+    if (this.store.data.chats.some(o => o.projectId === p.id && !o.work && this.runner.status(o.id) !== 'idle')) throw new UserError('Somebody is working directly in this project right now. Try again when that is finished.');
+    return p;
+  }
+  async add(id) {
+    const c = this.settled(id), r = await this.copies.add(this.free(c), c.work.dir);
+    if (!r.conflicts.length) { c.work.undo = r.undo; c.work.state = 'added'; c.work.files = 0; this.store.save(); this.changed(c.projectId); }
+    return { conflicts: r.conflicts };
+  }
+  async undo(id) {
+    const c = this.settled(id); if (!c.work.undo) throw new UserError('There is nothing to take back.');
+    const r = await this.copies.undo(this.free(c), c.work.dir, c.work.undo);
+    if (!r.conflicts.length) { delete c.work.undo; c.work.state = 'ready'; this.store.save(); await this.count(c); this.changed(c.projectId); }
+    return r;
+  }
+  /* The project has moved on: bring that into the copy and let the team check its work against it. */
+  async refresh(id) {
+    const c = this.settled(id), r = await this.copies.refresh(this.free(c), c.work.dir);
+    await this.runner.send(c, `The project has changed since this task started, and those changes are now in this copy. ${r.conflicts.length ? `These files were changed on both sides and have conflict marks: ${r.conflicts.join(', ')}. Give them to the right expert, who keeps what both sides wanted. ` : ''}Then have the reviewer and QA check this task together with the new changes, with only the tests that fit, and finish with the product check.`, c.mode || 'default');
+    return r;
+  }
+  async remove(id) {
+    const c = this.task(id); if (this.cancel(id)) return; if (this.fetching.has(id)) throw new UserError('This task is on its way back. Wait a moment.');
+    await this.sending.get(id);
+    if (this.runner.status(id) !== 'idle') throw new UserError('The team is still working on this task. Stop it first.');
+    this.runner.close(id); fs.rmSync(this.cloudLog(id), { force: true }); this.copies.remove(id); delete c.work.dir; delete c.work.undo; c.work.state = 'removed'; this.store.save(); this.changed(c.projectId);
+  }
+}

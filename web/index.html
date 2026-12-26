@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BotMates</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css">
+</head>
+<body data-view="chat">
+<div id="boot" aria-label="BotMates is starting"><i></i><i></i><i></i></div>
+<nav id="rail" aria-label="Main"><div class="brand"><img src="/icon.svg" alt="" width="26" height="26"><b>BotMates</b></div><button id="search"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg><span>Search</span><kbd>⌘K</kbd></button><div id="railtop"></div><div id="railbody"></div><div id="railend"></div></nav>
+<main id="desk">
+  <section id="board" aria-label="Project" hidden>
+    <header><button class="icon back" id="bback" aria-label="Back"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><div><h1 id="pname"></h1><p id="psub"></p></div>
+      <div class="menu"><button class="icon" id="pmore" aria-label="More for this project" aria-expanded="false">⋯</button><div class="pop" id="pmenulist" hidden><button id="tab-history">Past chats</button><button id="addagent">Add agents</button><button id="pmenu">Project options</button></div></div></header>
+    <div id="page"></div>
+  </section>
+  <section id="past" aria-label="Past chats" hidden><header><button class="icon" id="pback" aria-label="Back"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><h1 id="pastname"></h1></header><input type="search" id="find" placeholder="Search" aria-label="Search past chats"><div id="list"></div></section>
+  <header id="chead" hidden>
+    <button class="icon" id="back" aria-label="Back to the project"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+    <span id="cseal"></span><div class="who"><h2 id="cname"></h2><p id="ctitle"></p></div>
+    <div class="menu"><button class="icon" id="cmore" aria-label="More for this chat" aria-expanded="false">⋯</button><div class="pop" id="cmenulist" hidden><button id="newchat">Start a new chat</button><button id="profile" hidden>Profile and skills</button><button id="look">Change its look</button><button id="feedback" hidden>Say what went wrong</button><button id="copychat">Copy the whole chat</button><button id="handover" hidden>Continue on phone or in Terminal</button></div></div>
+  </header>
+  <div id="process" hidden><ol id="steps" aria-label="Team progress"></ol></div>
+  <div id="taskbar" hidden></div>
+  <div id="scroll"><div id="thread" role="log" aria-label="Chat"></div><div id="now" class="working" hidden></div></div>
+  <button id="latest" hidden>Go to latest</button>
+  <div id="readonly" hidden></div>
+  <form id="composer" hidden>
+    <div id="slips" aria-live="polite"></div>
+    <div class="box">
+      <textarea id="text" rows="1" aria-label="Message"></textarea>
+      <div class="bar">
+        <button type="button" class="icon" id="attach" title="Add files" aria-label="Add files"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m20 11-8.5 8.5a4.9 4.9 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.3 17a1.6 1.6 0 0 1-2.3-2.3L14.5 7.2"/></svg></button><label class="perm"><select id="mode" aria-label="Permissions"><option value="default">Ask me first</option><option value="acceptEdits">May change files</option><option value="auto">Work without asking</option><option value="plan">Plan only</option></select></label><label class="perm"><select id="model" aria-label="Model"><option value="">Usual model</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select></label>
+        <span class="grow"></span><button type="button" id="apart" class="quiet" hidden title="Starts this as its own task, in its own copy of the project">Start as new task</button><button type="button" id="stop" class="quiet" hidden>Stop</button><button type="submit" id="send" class="main round" aria-label="Send" title="Send"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      </div>
+    </div>
+  </form>
+</main>
+<aside id="paper" aria-label="Artifact" hidden><header><b id="papername"></b><button class="quiet" id="paperfile">Show in Finder</button><button class="quiet" id="paperagain">Reload</button><button class="quiet" id="paperbig">Larger</button><button class="quiet" id="papershut">Close</button></header><div id="paperbody"></div></aside>
+<dialog id="dlg"></dialog>
+<dialog id="palette" aria-label="Search"></dialog>
+<div id="toast" role="alert" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

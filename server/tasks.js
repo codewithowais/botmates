@@ -1,0 +1,129 @@
+/* Several tasks at once. Each task works in its own full copy of the project, so tasks cannot disturb each other or the project.
+   The copy is made by the disk (APFS clone), so it is quick and takes almost no space, and it has everything: installed packages, settings, unsaved work.
+   Nothing reaches the project until the owner adds the finished task to it. That step merges, so two tasks may even change the same file. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { UserError } from './store.js';
+
+const run = (cmd, args, opt = {}) => new Promise((resolve, reject) => execFile(cmd, args, { maxBuffer: 256 << 20, ...opt }, (e, out, err) => e && !opt.ok?.includes(e.code) ? reject(Object.assign(new Error((err || e.message).trim().slice(0, 600)), { code: e.code })) : resolve({ out, code: e ? e.code : 0 })));
+const BASE = 'refs/botmates/base';
+const SKIP = ['node_modules/', '.env', '.env.*', '!.env.example', 'dist/', 'build/', '.next/', '.venv/', 'venv/', '__pycache__/', '.DS_Store'];
+
+/* git with a private index, so neither the project's nor the copy's own staging area is touched */
+async function git(copy, tree, args, { index, ok } = {}) {
+  const env = { ...process.env, GIT_DIR: path.join(copy, '.git'), GIT_WORK_TREE: tree, GIT_AUTHOR_NAME: 'BotMates', GIT_AUTHOR_EMAIL: 'botmates@localhost', GIT_COMMITTER_NAME: 'BotMates', GIT_COMMITTER_EMAIL: 'botmates@localhost' };
+  if (index) env.GIT_INDEX_FILE = index;
+  return run('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'commit.gpgsign=false', '-c', 'advice.addEmbeddedRepo=false', ...args], { cwd: tree, env, ok });
+}
+/* The files in a folder as they are now, as a commit that no branch knows. The index stays, for a safe update of the same folder. */
+async function snapshot(copy, folder) {
+  const index = path.join(copy, '.git', `botmates-${randomUUID()}`), own = path.join(copy, '.git', 'index');
+  if (fs.existsSync(own)) fs.copyFileSync(own, index);
+  await git(copy, folder, ['add', '-A'], { index });
+  const tree = (await git(copy, folder, ['write-tree'], { index })).out.trim();
+  return { index, tree, commit: await commit(copy, tree), done: () => fs.rmSync(index, { force: true }) };
+}
+const commit = async (copy, tree) => (await git(copy, copy, ['commit-tree', tree, '-m', 'BotMates'])).out.trim();
+async function merge(copy, base, ours, theirs) {
+  const { out, code } = await git(copy, copy, ['merge-tree', '--write-tree', '--name-only', '-z', '--no-messages', `--merge-base=${base}`, ours, theirs], { ok: [1] });
+  const [tree, ...files] = out.split('\0').filter(Boolean); return { tree, conflicts: code === 1 ? [...new Set(files)] : [] };
+}
+const show = (copy, folder, from, to, index) => git(copy, folder, ['read-tree', '-m', '-u', from, to], { index });
+
+export class Copies {
+  constructor(root) { this.root = root; this.locks = new Map(); }
+  inside(p) { return p === this.root || p.startsWith(this.root + path.sep); }
+  /* one change to a project at a time */
+  lock(id, job) { const next = (this.locks.get(id) || Promise.resolve()).then(job, job); this.locks.set(id, next.catch(() => {})); return next; }
+
+  async make(project, id) {
+    const home = path.join(this.root, id), dir = path.join(home, path.basename(project.path));
+    fs.mkdirSync(home, { recursive: true });
+    try {
+      /* cp reports sockets and files that vanish meanwhile; whether the copy is complete is checked below */
+      await run('cp', process.platform === 'darwin' ? ['-cRp', project.path, dir] : ['-a', '--reflink=auto', project.path, dir], { ok: [1] });
+      const g = path.join(dir, '.git');
+      if (!fs.existsSync(g) || !fs.statSync(g).isDirectory()) {
+        fs.rmSync(g, { force: true }); await run('git', ['init', '-q', '-b', 'main', dir]);
+        fs.mkdirSync(path.join(g, 'info'), { recursive: true }); fs.writeFileSync(path.join(g, 'info', 'exclude'), SKIP.join('\n') + '\n');
+      }
+      for (const f of ['index.lock', 'HEAD.lock']) fs.rmSync(path.join(g, f), { force: true });
+      const mine = await snapshot(dir, dir); mine.done();
+      const nested = (await git(dir, dir, ['ls-tree', '-r', mine.tree])).out.split('\n').filter(l => l.startsWith('160000')).map(l => l.split('\t')[1]);
+      if (nested.length) throw new UserError(`This folder has other repositories inside it (${nested.slice(0, 3).join(', ')}). Add that folder as its own project, and start the task there.`);
+      const there = await snapshot(dir, project.path); there.done();
+      if (there.tree !== mine.tree) throw new UserError('The project was changing while it was being copied. Try again in a moment.');
+      await git(dir, dir, ['update-ref', BASE, mine.commit]);
+      return { dir };
+    } catch (e) { fs.rmSync(home, { recursive: true, force: true }); throw e; }
+  }
+
+  /* Makes the copy what it was at the start plus this change. */
+  async apply(dir, patch) {
+    const now = await snapshot(dir, dir), file = path.join(dir, '.git', 'botmates.patch');
+    try { await show(dir, dir, now.tree, (await git(dir, dir, ['rev-parse', `${BASE}^{tree}`])).out.trim(), now.index); fs.writeFileSync(file, patch); if (patch.length) await git(dir, dir, ['apply', '--whitespace=nowarn', file]); }
+    finally { now.done(); fs.rmSync(file, { force: true }); }
+  }
+  async changes(dir) {
+    const now = await snapshot(dir, dir); now.done();
+    const rows = (await git(dir, dir, ['diff', '--numstat', '--no-renames', '-z', BASE, now.commit])).out.split('\0').filter(Boolean);
+    return rows.map(r => { const [add, del, ...f] = r.split('\t'); return { file: f.join('\t'), add: Number(add) || 0, del: Number(del) || 0, binary: add === '-' }; });
+  }
+  async diff(dir, file) {
+    const now = await snapshot(dir, dir); now.done();
+    return (await git(dir, dir, ['diff', '--no-renames', BASE, now.commit, '--', `:(top,literal)${file}`])).out.slice(0, 200000);
+  }
+  /* Has the project moved on since this task last matched it? */
+  async moved(project, dir) {
+    const p = await snapshot(dir, project.path); p.done();
+    return (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', BASE, p.commit])).out.split('\0').filter(Boolean);
+  }
+
+  /* Puts the task's changes into the project. With a conflict nothing is changed. */
+  add(project, dir) {
+    return this.lock(project.id, async () => {
+      const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path);
+      try {
+        const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { conflicts: m.conflicts };
+        await show(dir, project.path, there.tree, m.tree, there.index);
+        await show(dir, dir, mine.tree, m.tree, mine.index);   /* the copy now equals the project, so the task can go on from here */
+        const after = await commit(dir, m.tree); await git(dir, dir, ['update-ref', BASE, after]);
+        return { conflicts: [], undo: { before: there.commit, after } };
+      } finally { mine.done(); there.done(); }
+    });
+  }
+  /* Takes one task's changes out again and keeps everything that was changed since. */
+  undo(project, dir, { before, after }) {
+    return this.lock(project.id, async () => {
+      const there = await snapshot(dir, project.path);
+      try {
+        const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { conflicts: m.conflicts };
+        await show(dir, project.path, there.tree, m.tree, there.index);
+        await git(dir, dir, ['update-ref', BASE, await commit(dir, m.tree)]);   /* the work stays in the copy and can be added again */
+        return { conflicts: [] };
+      } finally { there.done(); }
+    });
+  }
+  /* Brings the project's newer state into the copy. Files that clash get the usual conflict marks, for the team to solve. */
+  refresh(project, dir) {
+    return this.lock(project.id, async () => {
+      const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path); there.done();
+      try {
+        const m = await merge(dir, BASE, mine.commit, there.commit);
+        await show(dir, dir, mine.tree, m.tree, mine.index); await git(dir, dir, ['update-ref', BASE, there.commit]);
+        return { conflicts: m.conflicts };
+      } finally { mine.done(); }
+    });
+  }
+  remove(id) { if (/^[0-9a-f-]{36}$/i.test(id)) fs.rmSync(path.join(this.root, id), { recursive: true, force: true }); }
+}
+export const copiesRoot = dataDir => process.env.BOTMATES_COPIES || path.join(os.homedir(), '.botmates', 'copies', path.basename(path.dirname(path.resolve(dataDir))) + '-' + path.basename(dataDir));
+
+export const taskNote = (project, dir) => `This task has its own copy of the project: ${dir}
+Work only inside this copy. Never read or change ${project.path}; other tasks may be running at the same time in their own copies.
+- To see only what this task changed: git add -AN . && git diff ${BASE}
+- If you start a server, use a free port instead of the usual one, and stop it when you are done.
+- Do not commit, push or switch branches. The owner adds the finished work to the project with a button in BotMates.`;

@@ -1,0 +1,292 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { listSessions, getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
+import { Store, UserError } from './store.js';
+import { CLOUD } from './cloud.js';
+import { pastWork } from './pastwork.js';
+import { Runner, childEnv, findClaude, terminalPath } from './runner.js';
+import { cleanUserText, toItems } from './messages.js';
+import { readProfile, saveProfile, skillsFor } from './profile.js';
+import { Schedules, Workflows, setLook, MODELS, keepFile, usage } from './extras.js';
+import { ensurePersonal } from './personal.js';
+import { resumeCommand, quote } from './elsewhere.js';
+import { Desk } from './desk.js';
+import { execFile } from 'node:child_process';
+import { ROLES, instructionsFor } from './library.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const nm = p => path.join(root, 'node_modules', p);
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const FILES = {
+  '/': path.join(root, 'web/index.html'), '/app.js': path.join(root, 'web/app.js'), '/cards.js': path.join(root, 'web/cards.js'), '/board.js': path.join(root, 'web/board.js'), '/people.js': path.join(root, 'web/people.js'), '/icons.js': path.join(root, 'web/icons.js'), '/more.js': path.join(root, 'web/more.js'), '/style.css': path.join(root, 'web/style.css'), '/icon.svg': path.join(root, 'web/icon.svg'),
+  '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
+  '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
+};
+const HEADERS = {
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store',
+  /* Agents' replies are shown as rich text. They may not load anything from the internet or run scripts. */
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};
+
+/* Agents can run commands, so only this computer's own BotMates page may talk to the server. */
+export function allowed(req, port) {
+  const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  if (!hosts.includes(req.headers.host)) return false;
+  const origin = req.headers.origin;
+  if (origin && !hosts.some(h => origin === `http://${h}`)) return false;
+  if (req.method !== 'GET') return !!origin && req.headers['x-botmates'] === '1';
+  return !['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']) || req.url === '/';
+}
+
+const body = (req, max = 2e6) => new Promise((resolve, reject) => {
+  let s = ''; req.setEncoding('utf8');
+  req.on('data', d => { s += d; if (s.length > max) { reject(new UserError('That message is too long.')); req.destroy(); } });
+  req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch { reject(new UserError('The request could not be read.')); } });
+  req.on('error', reject);
+});
+
+/* The cloud has no BotMates, so the way of working goes along with the task. */
+const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, deskOptions = {}, open = f => execFile('open', [f]) } = {}) {
+  /* Opens a Terminal window with one command. It gets the full PATH, because such a window does not read the settings of interactive shells. */
+  const terminal = (name, command) => {
+    const f = path.join(dataDir, `${name}.command`), dirs = [path.dirname(findClaude() || '/usr/bin/x'), ...(process.env.PATH || '').split(':')];
+    fs.writeFileSync(f, `#!/bin/zsh -l\nexport PATH=${quote([...new Set(dirs)].join(':'))}\n${command}\n`, { mode: 0o700 }); open(f);
+  };
+  const store = new Store(dataDir), clients = new Set();
+  const send = e => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) c.write(line); };
+  let desk; const emit = e => { send(e); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
+  const runner = new Runner(store, emit, runnerOptions);
+  desk = new Desk({ store, runner, dataDir, changed: projectId => send({ type: 'tasks', projectId }), news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
+  const schedules = new Schedules(store, s => desk.create(s.projectId, s.text, s.mode), () => send({ type: 'schedules' }));
+  const workflows = new Workflows(store, (w, text) => desk.create(w.projectId, text, w.mode), () => send({ type: 'workflows' }));
+  /* The page is read once, at the start. An update on the disk can then never pair a new page with this older server. */
+  const files = new Map(Object.entries(FILES).map(([url, f]) => [url, fs.readFileSync(f)]));
+  const hash = createHash('sha256'); for (const b of files.values()) hash.update(b);
+  const version = hash.digest('hex').slice(0, 16);
+
+  const chatView = c => c && { id: c.id, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), status: runner.status(c.id), team: runner.team(c.id) };
+  const state = () => ({
+    looks: store.data.looks || {},
+    projects: store.data.projects.map(p => {
+      const missing = !fs.existsSync(p.path);
+      return { ...p, missing, tasks: desk.list(p.id), feedback: !missing && store.hasSkill(p, 'team-feedback'),
+        agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(a => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
+    }),
+  });
+  /* The same folder can be written in different ways, for example ~/projects and ~/Projects. */
+  const real = new Map(), realPath = p => { if (!p) return ''; if (!real.has(p)) { try { real.set(p, fs.realpathSync.native(p)); } catch { return p; } } return real.get(p); };
+  const temporary = p => desk.copies.inside(p) || /scratch-workspaces|\/\.claude\/|worktrees|^\/(private\/)?(tmp|var)\//.test(p);
+  const everySession = async () => (await sessions({ limit: 5000 })).map(s => ({ ...s, folder: realPath(s.cwd) }));
+  const newFolders = async () => {
+    const seen = new Map(), have = new Set(store.data.projects.map(p => p.path));
+    for (const s of await everySession()) if (s.folder && !have.has(s.folder) && !temporary(s.folder) && s.folder !== realPath(os.homedir())) {
+      const f = seen.get(s.folder) || { path: s.folder, chats: 0, last: 0 }; f.chats++; f.last = Math.max(f.last, s.lastModified); seen.set(s.folder, f);
+    }
+    return [...seen.values()].filter(f => fs.existsSync(f.path)).sort((a, b) => b.last - a.last);
+  };
+  const mine = () => new Map(store.data.chats.filter(c => c.sessionId).map(c => [c.sessionId, c]));
+  const row = (s, c) => ({ sessionId: s.sessionId, title: c?.title || sessionTitle(s), updatedAt: s.lastModified, chatId: c?.id || null, agent: c?.agent || null });
+  const newest = (a, b) => b.updatedAt - a.updatedAt;
+  const sessionTitle = s => (s.customTitle || cleanUserText(s.summary) || cleanUserText(s.firstPrompt) || 'Untitled chat').slice(0, 160);
+
+  const managerOf = c => c.agent ? store.chatFor(c.projectId, null) : null;
+  const target = async c => { const m = managerOf(c), run = await runner.runFor(m, c.agent, c.since); return run ? { chat: m, run } : { chat: c }; };
+
+  const api = {
+    'GET /api/state': () => state(),
+    'GET /api/folders': newFolders,
+    'POST /api/projects/import': async () => { const f = await newFolders(); for (const x of f) store.addProject(x.path); return { added: f.length }; },
+    'GET /api/history': async q => { const p = store.project(q.get('project')), own = mine(); return (await everySession()).filter(s => s.folder === p.path || own.get(s.sessionId)?.projectId === p.id).map(s => row(s, own.get(s.sessionId))).sort(newest); },
+    'GET /api/chats': async () => {
+      const own = mine(), by = new Map(store.data.projects.map(p => [p.path, p]));
+      const home = s => by.get(s.folder) || store.data.projects.find(p => p.id === own.get(s.sessionId)?.projectId);
+      return (await everySession()).map(s => ({ ...row(s, own.get(s.sessionId)), projectId: home(s)?.id || null, place: home(s)?.name || (s.folder ? path.basename(s.folder) : 'No folder'), folder: s.folder })).sort(newest);
+    },
+    'GET /api/session': async q => {
+      const id = q.get('id'); if (!/^[0-9a-f-]{36}$/i.test(id || '')) throw new UserError('That chat was not found.');
+      const all = toItems(await getSessionMessages(id)), n = q.get('all') ? all.length : 120;
+      return { items: all.slice(-n), hidden: Math.max(0, all.length - n) };
+    },
+    'GET /api/work': q => { const p = store.project(q.get('project')); return pastWork([p.path, realPath(p.path), ...desk.dirs(p.id)]); },
+    'GET /api/work/one': async q => {
+      const session = q.get('session'), id = q.get('id'); if (!/^[0-9a-f-]{36}$/i.test(session || '') || !/^[A-Za-z0-9_-]{1,80}$/.test(id || '')) throw new UserError('That work was not found.');
+      const all = toItems(await runner.readHelper(session, id), true).map(i => i.kind === 'user' ? { ...i, kind: 'task' } : i); return { items: all.slice(-60), hidden: Math.max(0, all.length - 60) };
+    },
+    'GET /api/agent': q => readProfile(store.project(q.get('project')), q.get('name')),
+    'POST /api/agent/save': b => { const p = store.project(b.projectId); saveProfile(p, b.name, b); runner.reload(p.id); return {}; },
+    'POST /api/agent/draft': b => { const p = store.project(b.projectId); return runner.draft(p, readProfile(p, b.name), b.request); },
+    'GET /api/chat': async q => {
+      const c = store.chat(q.get('id')); await runner.sync(c);
+      let all = await runner.items(c), requests = runner.requests(c.id), via = false, mode = c.mode, model = c.model;
+      const m = managerOf(c);
+      if (m) {
+        /* The agent's work for the manager belongs in its own chat too. */
+        const work = ((await runner.work(m)).get(c.agent) || []).filter(i => i.at >= (c.since || 0));
+        all = [...all, ...work].map((i, n) => [i, n]).sort((a, b) => (a[0].at || 0) - (b[0].at || 0) || a[1] - b[1]).map(x => x[0]);
+        requests = [...requests, ...runner.requests(m.id).filter(r => r.helper === c.agent)];
+        via = !!await runner.runFor(m, c.agent, c.since); if (via) { mode = m.mode; model = m.model; }
+      }
+      const n = q.get('all') ? all.length : 120;
+      return { ...chatView(c), mode: mode || null, model: model || '', via, copyOf: !!c.copyOf, items: all.slice(-n), hidden: Math.max(0, all.length - n), requests };
+    },
+    'POST /api/projects': b => store.addProject(b.path, b.name),
+    'POST /api/projects/remove': b => {
+      for (const c of store.data.chats) if (c.projectId === b.id && runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.');
+      store.removeProject(b.id); return {};
+    },
+    'POST /api/projects/edit': b => { store.editProject(b.id, b); return {}; },
+    'POST /api/projects/groups': b => { for (const [id, group] of Object.entries(b.groups || {})) store.editProject(id, { group: String(group || '') }); return {}; },
+    'POST /api/agents': b => { const name = store.createAgent(b.projectId, { name: b.name, title: b.title, instructions: b.instructions }); runner.reload(b.projectId); return { name }; },
+    'GET /api/library': () => ROLES.map(({ group, name, title }) => ({ group, name, title })),
+    'POST /api/team/suggest': b => runner.suggest(store.project(b.projectId)),
+    'POST /api/team/add': b => {
+      const p = store.project(b.projectId), have = new Set(store.agents(p).map(a => a.name)), roles = (b.roles || []).map(x => ({ ...ROLES.find(r => r.name === x.name), focus: x.focus })).filter(r => r.name && !have.has(r.name));
+      if (!roles.length) throw new UserError('Choose at least one expert.');
+      for (const r of roles) store.createAgent(p.id, { name: r.name, title: r.title, tools: r.tools, instructions: instructionsFor(r, { domain: b.domain, focus: r.focus }) });
+      runner.reload(p.id); return { added: roles.map(r => r.name) };
+    },
+    'POST /api/open': b => chatView(store.chatFor(b.projectId, b.agent) || store.newChat(b.projectId, b.agent)),
+    'POST /api/new': b => {
+      const old = store.chatFor(b.projectId, b.agent || null), m = b.agent && store.chatFor(b.projectId, null);
+      /* A new chat would hide work that is still going on. */
+      if ((old && runner.status(old.id) !== 'idle') || (m && runner.team(m.id).includes(b.agent))) throw new UserError(`${b.agent || 'The manager'} is still working. Wait until it is finished, or stop it first.`);
+      return chatView(store.newChat(b.projectId, b.agent, { since: Date.now() }));
+    },
+    'POST /api/history/open': b => {
+      const p = store.project(b.projectId);
+      if (b.chatId) { const c = store.chat(b.chatId); store.makeCurrent(c); return chatView(c); }
+      if (!/^[0-9a-f-]{36}$/i.test(b.sessionId || '')) throw new UserError('That chat was not found.');
+      /* The same chat goes on, so Claude Code sees what is added here. A copy leaves the original alone. */
+      const title = String(b.title || '').slice(0, 160), c = !b.copy && mine().get(b.sessionId);
+      if (c) { store.makeCurrent(c); return chatView(c); }
+      return chatView(store.newChat(p.id, null, b.copy ? { copyOf: b.sessionId, title } : { sessionId: b.sessionId, title }));
+    },
+    'POST /api/send': async b => {
+      const c = store.chat(b.chatId), { chat, run } = b.agent && !c.agent ? { chat: c, run: await runner.runFor(c, b.agent) } : await target(c);
+      return (run ? await runner.relay(chat, run, b.text, b.mode, !!b.anyway) : await runner.send(chat, b.text, b.mode, !!b.anyway)) || {};
+    },
+    'POST /api/mode': async b => { await runner.setMode((await target(store.chat(b.chatId))).chat, b.mode); return {}; },
+    'POST /api/copy': b => { const c = store.chat(b.chatId); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, title: c.title, mode: c.mode, since: c.since })); },
+    /* Hands the chat back to Claude Code. The process here ends first, so only one side writes to it. */
+    'POST /api/handover': async b => {
+      const c = store.chat(b.chatId); if (!c.sessionId) throw new UserError('Send a message first. An empty chat has nothing to continue.');
+      if (runner.status(c.id) !== 'idle') throw new UserError('Wait until this is finished, or stop it first.');
+      /* Claude Code opens an ordinary chat without a word when an organization has switched Remote Control off, so ask first. "--continue" starts nothing new. */
+      if (b.phone) { const said = await remoteSays(runner.dirOf(c)); if (/disabled by your organization/i.test(said)) throw new UserError('Your organization has switched Remote Control off for this Claude account. Its admin can allow it. For work you can follow on your phone now, start a new task in Claude\u2019s cloud.'); }
+      runner.close(c.id); const command = resumeCommand(runner.dirOf(c), c, !!b.phone);
+      if (b.open) { terminal('continue', command); }
+      return { command };
+    },
+    'POST /api/answer': async b => {
+      if (b.decision === 'auto') { const c = store.chat(b.chatId); if (!runner.requests(c.id).some(r => r.id === b.requestId)) throw new UserError('That request was already answered or has ended.'); await runner.setMode(c, 'auto'); b.decision = 'allow'; }
+      runner.answer(b.chatId, b.requestId, b); return {};
+    },
+    'POST /api/task': b => chatView(desk.create(b.projectId, b.text, b.mode, MODELS.has(b.model) ? b.model : '')),
+    'POST /api/model': async b => { if (b.model && !MODELS.has(b.model)) throw new UserError('Choose one of the models.'); await runner.setModel((await target(store.chat(b.chatId))).chat, b.model || ''); return {}; },
+    'POST /api/upload': b => { const p = store.project(b.projectId); return { path: keepFile(path.join(runner.proofDir(p), 'added'), b.name, b.data) }; },
+    'GET /api/skills': q => skillsFor(store.project(q.get('project'))).map(({ name, about, where }) => ({ name, about: String(about || '').slice(0, 160), where })),
+    'GET /api/workflows': () => workflows.list(),
+    'POST /api/workflows': b => workflows.save(b),
+    'POST /api/workflows/run': b => workflows.run(b.id, b.note),
+    'POST /api/workflows/remove': b => { workflows.remove(b.id); return {}; },
+    'POST /api/look': b => { setLook(store, b); return {}; },
+    'GET /api/schedules': () => schedules.list(),
+    'POST /api/schedules': b => schedules.save(b),
+    'POST /api/schedules/turn': b => { schedules.turn(b.id, b.on); return {}; },
+    'POST /api/schedules/run': b => { const r = schedules.run(schedules.one(b.id)); if (r.error) throw new UserError(r.error); return r; },
+    'POST /api/schedules/remove': b => { schedules.remove(b.id); return {}; },
+    'GET /api/usage': () => usage(store),
+    'POST /api/select': b => { const p = store.project(b.projectId); let c = b.chatId ? store.chat(b.chatId) : store.data.chats.findLast(c => c.projectId === p.id && !c.agent && !c.work); if (c) store.makeCurrent(c); else c = store.newChat(p.id, null); return chatView(c); },
+    'GET /api/peek': q => desk.peek(q.get('id')),
+    /* Only shows where a file is. It is never opened or run. */
+    'POST /api/reveal': b => { const f = within(store.project(b.projectId), b.path); if (!f) throw new UserError('That file was not found in this project.'); execFile('/usr/bin/open', ['-R', f], () => {}); return {}; },
+    'GET /api/task': q => desk.look(q.get('id')),
+    'GET /api/task/diff': async q => ({ diff: await desk.diff(q.get('id'), q.get('file')) }),
+    'POST /api/task/add': b => desk.add(b.id),
+    'POST /api/task/undo': b => desk.undo(b.id),
+    'POST /api/task/refresh': b => desk.refresh(b.id),
+    'POST /api/task/remove': async b => { await desk.remove(b.id); return {}; },
+    'POST /api/continue': async b => { const c = store.chat(b.chatId), r = await runner.send(c, `${c.interrupted === 'stopped' ? 'The owner stopped this work and now wants it to go on.' : c.interrupted === 'crashed' ? 'Claude Code stopped in the middle of this.' : 'BotMates was closed while you were working on this.'} First check what is already done, then go on from there.`, c.mode || 'default') || {};
+      if (r.elsewhere) throw new UserError(r.elsewhere.app === 'another BotMates' ? 'The earlier run of this chat is still closing. Press Continue again in about 20 seconds.' : `This chat is open in ${r.elsewhere.app}. Close it there, then press Continue.`); return r; },
+    /* Claude Code itself starts the cloud session in Terminal, so its own login, checks and questions apply. What it prints is kept, because the link to the session is in it. */
+    'POST /api/cloud': async b => {
+      const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.');
+      if (text.length > 8000) throw new UserError('That is too long for the cloud. Shorten it to 8,000 characters.');
+      const git = (...a) => new Promise(r => execFile('git', ['-C', p.path, ...a], (e, out) => r(e ? null : out)));
+      if (await git('rev-parse', 'HEAD') === null) throw new UserError('The cloud needs a Git project with at least one commit. This folder has none yet.');
+      const size = Number((await git('count-objects', '-v'))?.match(/size-pack: (\d+)/)?.[1] || 0) / 1024, c = desk.cloud(p.id, text);
+      /* send the project as it is here, not the older state on GitHub; Claude Code allows up to 100 MB */
+      const command = `cd ${quote(p.path)} && ${size < 90 ? 'CCR_FORCE_BUNDLE=1 ' : ''}/usr/bin/script -q ${quote(desk.cloudLog(c.id))} claude --cloud ${quote(`${text}\n\n${CLOUD}`)}`; terminal('cloud', command);
+      return { id: c.id, command, noTeam: store.agents(p).length > 0 && !(await git('ls-files', '.claude/agents'))?.trim() };
+    },
+    'POST /api/cloud/back': async b => {
+      if (!b.terminal) return desk.fetch(b.id);
+      const c = desk.task(b.id), link = desk.view(c).link; if (!link) throw new UserError('This task has no cloud session yet.');
+      const command = `cd ${quote(store.project(c.projectId).path)} && claude --teleport ${quote(link.split('/').pop())}`; terminal('cloud', command); return { command };
+    },
+    'GET /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access(false) } : { available: false },
+    'POST /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access(true) } : { available: false },
+    'POST /api/mac/try': async () => { if (runner.atMac && runner.status(runner.atMac.chat.id) !== 'idle') throw new UserError('An agent is using the Mac right now.'); return runner.device.practice(); },
+    'POST /api/stop': async b => { if (!desk.cancel(b.chatId)) { const c = store.chat(b.chatId), busy = runner.status(c.id) !== 'idle'; await runner.stop(c.id); if (busy && !c.agent) desk.halted(c); } return {}; },
+  };
+
+  /* A file an agent shows: only inside the project, its tasks' copies or its proof folder. */
+  const within = (p, name) => {
+    const wanted = path.resolve(p.path, String(name || ''));
+    /* a task that was added and removed: the same file is in the project now */
+    let f; try { f = fs.realpathSync.native(fs.existsSync(wanted) ? wanted : desk.home(p, wanted)); } catch { return null; }
+    return [p.path, runner.proofDir(p), ...desk.dirs(p.id)].some(d => { try { return f.startsWith(fs.realpathSync.native(d) + path.sep); } catch { return false; } }) && fs.statSync(f).isFile() ? f : null;
+  };
+  const PICTURES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+  const PAPERS = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.md': 'text/plain; charset=utf-8' };
+  const shownFile = (q, types) => { const f = within(store.project(q.get('project')), q.get('path')), type = f && types[path.extname(f).toLowerCase()]; return type ? { f, type } : null; };
+
+  const server = http.createServer(async (req, res) => {
+    const send = (code, data) => { res.writeHead(code, { ...HEADERS, 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
+    try {
+      if (!allowed(req, server.address().port)) return send(403, { error: 'BotMates only answers its own page on this computer.' });
+      const url = new URL(req.url, 'http://localhost');
+      if (req.method === 'GET' && Object.hasOwn(FILES, url.pathname)) {
+        const f = FILES[url.pathname];
+        res.writeHead(200, { ...HEADERS, 'Content-Type': TYPES[path.extname(f)] || TYPES['.js'] });
+        return res.end(files.get(url.pathname));
+      }
+      if (req.method === 'GET' && url.pathname === '/api/image') {
+        const i = shownFile(url.searchParams, PICTURES); if (!i) return send(404, { error: 'That picture was not found.' });
+        res.writeHead(200, { ...HEADERS, 'Content-Type': i.type }); return fs.createReadStream(i.f).pipe(res);
+      }
+      /* Pages made by agents run shut in: no internet, no saved data, no way to reach BotMates itself. */
+      if (req.method === 'GET' && url.pathname === '/api/paper') {
+        const i = shownFile(url.searchParams, PAPERS); if (!i) return send(404, { error: 'That file was not found, or it cannot be shown here.' });
+        res.writeHead(200, { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'Content-Type': i.type, 'Content-Security-Policy': "sandbox allow-scripts allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" });
+        return fs.createReadStream(i.f).pipe(res);
+      }
+      if (req.method === 'GET' && url.pathname === '/api/events') {
+        res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
+        res.write(`retry: 1500\ndata: ${JSON.stringify({ type: 'hello', version })}\n\n`); clients.add(res); req.on('close', () => clients.delete(res)); return;
+      }
+      const run = api[`${req.method} ${url.pathname}`];
+      if (!run) return send(404, { error: 'Not found.' });
+      send(200, await run(req.method === 'GET' ? url.searchParams : await body(req, url.pathname === '/api/upload' ? 21e6 : undefined)) ?? {});
+    } catch (e) {
+      if (!(e instanceof UserError)) console.error(e);
+      if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}` });
+    }
+  });
+  return { server, store, runner, desk, schedules };
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
+  process.env.PATH = await terminalPath();
+  const { server, store, runner, desk, schedules } = createApp({ dataDir });
+  ensurePersonal(store, dataDir);
+  server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
+  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}`); desk.next(); schedules.tick(); setInterval(() => schedules.tick(), 20000).unref(); });
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); setTimeout(() => process.exit(0), 300); });
+}

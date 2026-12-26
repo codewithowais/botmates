@@ -1,0 +1,96 @@
+/* Work that starts by itself, files the owner adds to a message, and what the work has used. */
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { UserError } from './store.js';
+
+const EVERY = new Set(['day', 'weekdays', 'week']), MODES = new Set(['default', 'acceptEdits', 'auto', 'plan']);
+export const MODELS = new Set(['opus', 'sonnet', 'haiku']);
+
+/* The next time a schedule is due, in the time zone of this computer. */
+export function nextTime({ every, day = 1, at }, from = Date.now()) {
+  const [h, m] = at.split(':').map(Number), d = new Date(from); d.setHours(h, m, 0, 0);
+  for (let i = 0; i < 9; i++) { const w = d.getDay(); if (d.getTime() > from && (every === 'day' || (every === 'weekdays' ? w > 0 && w < 6 : w === day))) return d.getTime(); d.setDate(d.getDate() + 1); d.setHours(h, m, 0, 0); }
+  throw new UserError('That time could not be used.');
+}
+
+export class Schedules {
+  constructor(store, start, changed = () => {}) { Object.assign(this, { store, start, changed }); store.data.schedules ||= []; }
+  list() { return this.store.data.schedules; }
+  one(id) { const s = this.list().find(s => s.id === id); if (!s) throw new UserError('That schedule was not found.'); return s; }
+  save(b) {
+    const text = String(b.text || '').trim(), every = String(b.every || ''), at = String(b.at || ''), day = Number(b.day ?? 1);
+    if (!text) throw new UserError('Write what should be done.');
+    if (!EVERY.has(every) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(at) || !Number.isInteger(day) || day < 0 || day > 6) throw new UserError('Choose the days and the time.');
+    if (this.store.project(b.projectId).personal) throw new UserError('Schedules are for projects.');
+    const s = b.id ? this.one(b.id) : { id: randomUUID(), on: true, last: null };
+    Object.assign(s, { projectId: b.projectId, text, every, day, at, mode: MODES.has(b.mode) ? b.mode : 'default' }); s.next = nextTime(s);
+    if (!b.id) this.list().push(s); this.store.save(); this.changed(); return s;
+  }
+  turn(id, on) { const s = this.one(id); s.on = !!on; if (s.on) s.next = nextTime(s); this.store.save(); this.changed(); }
+  remove(id) { this.one(id); this.store.data.schedules = this.list().filter(s => s.id !== id); this.store.save(); this.changed(); }
+  run(s, now = Date.now()) {
+    /* the next time is saved first, so a problem can never start the same work again and again */
+    s.next = nextTime(s, now); s.last = { at: now };
+    try { s.last.chatId = this.start(s).id; } catch (e) { s.last.error = e.message; }
+    this.store.save(); this.changed(); return s.last;
+  }
+  /* A time that passed while BotMates was closed counts once. */
+  tick(now = Date.now()) {
+    const gone = this.list().filter(s => !this.store.data.projects.some(p => p.id === s.projectId)); if (gone.length) { this.store.data.schedules = this.list().filter(s => !gone.includes(s)); this.store.save(); }
+    for (const s of [...this.list()]) if (s.on && s.next <= now) this.run(s, now);
+  }
+}
+
+/* Steps the owner uses again and again. Each run is a normal task whose text spells out the steps. */
+export class Workflows {
+  constructor(store, start, changed = () => {}) { Object.assign(this, { store, start, changed }); store.data.workflows ||= []; }
+  list() { const ids = new Set(this.store.data.projects.map(p => p.id)); return this.store.data.workflows.filter(w => ids.has(w.projectId)); }
+  one(id) { const w = this.list().find(w => w.id === id); if (!w) throw new UserError('That workflow was not found.'); return w; }
+  save(b) {
+    const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), p = this.store.project(b.projectId), team = new Set(this.store.agents(p).map(a => a.name));
+    const steps = (Array.isArray(b.steps) ? b.steps : []).map(s => ({ who: String(s?.who || ''), text: String(s?.text || '').trim().slice(0, 2000), ask: !!s?.ask })).filter(s => s.text);
+    if (!name) throw new UserError('Give the workflow a name.'); if (!steps.length) throw new UserError('Write at least one step.'); if (steps.length > 12) throw new UserError('A workflow can have up to 12 steps.');
+    if (p.personal) throw new UserError('Workflows are for projects.'); const gone = steps.find(s => s.who && !team.has(s.who)); if (gone) throw new UserError(`${gone.who} is not on the team of this project.`);
+    const w = b.id ? this.one(b.id) : { id: randomUUID() }; Object.assign(w, { projectId: p.id, name, steps, mode: MODES.has(b.mode) ? b.mode : 'default' });
+    if (!b.id) this.store.data.workflows.push(w); this.store.save(); this.changed(); return w;
+  }
+  remove(id) { this.one(id); this.store.data.workflows = this.store.data.workflows.filter(w => w.id !== id); this.store.save(); this.changed(); }
+  text(w, note = '') {
+    const about = String(note || '').trim().slice(0, 4000);
+    return `${w.name}${about ? `: ${about}` : ''}\n\nThis is a saved workflow. Do exactly these steps in this order, in place of the usual process. Give each step the results of the steps before it.\n${w.steps.map((s, i) => `${i + 1}. ${s.ask ? 'First show the owner the results so far and ask for approval with the AskUserQuestion tool. Go on only after a yes. Then: ' : ''}${s.who ? `Give this to the ${s.who} agent: ` : ''}${s.text}`).join('\n')}\n\nIf a step fails, stop and say which one and why.`;
+  }
+  run(id, note) { const w = this.one(id), c = this.start(w, this.text(w, note)); w.last = { at: Date.now(), chatId: c.id }; this.store.save(); this.changed(); return w.last; }
+}
+
+/* How the owner wants an agent to look. The drawings are in web/people.js. */
+const BODIES = new Set(['block', 'round', 'hex', 'tall', 'wide', 'shield', 'ghost', 'flower']), INKS = new Set(['blue', 'sky', 'teal', 'green', 'lime', 'yellow', 'orange', 'red', 'pink', 'violet', 'slate']);
+export function setLook(store, { name, shape, color, reset }) {
+  name = String(name || ''); if (!/^[a-z0-9-]{0,64}$/.test(name)) throw new UserError('That agent was not found.'); const looks = store.data.looks ||= {};
+  if (reset) delete looks[name]; else { if (!BODIES.has(shape) || !INKS.has(color)) throw new UserError('Choose a body and a colour.'); looks[name] = { shape, color }; } store.save();
+}
+
+/* Files the owner adds. They go beside the project, not into it. */
+export function keepFile(dir, name, data, max = 15e6) {
+  const bytes = Buffer.from(String(data || ''), 'base64'); if (!bytes.length) throw new UserError('That file is empty.');
+  if (bytes.length > max) throw new UserError('That file is too large. The limit is 15 MB.');
+  const clean = path.basename(String(name || 'file')).normalize('NFC').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[.-]+/, '').slice(-80) || 'file';
+  fs.mkdirSync(dir, { recursive: true }); const file = path.join(dir, `${randomUUID().slice(0, 8)}-${clean}`); fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 }); return file;
+}
+
+/* Claude Code reports a running total for each chat; only what is new since the last report is counted. */
+const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export function countUse(store, chat, m, now = Date.now()) {
+  const t = { cost: m.total_cost_usd || 0, input: 0, output: 0 }; for (const u of Object.values(m.modelUsage || {})) { t.input += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheCreationInputTokens || 0); t.output += u.outputTokens || 0; }
+  if (!t.cost && !t.input && !t.output) return;
+  const was = chat.used || { cost: 0, input: 0, output: 0 }, fresh = t.input < was.input || t.output < was.output;   /* a new count began */
+  const day = ((store.data.usage ||= {})[dayOf(now)] ||= {}), p = day[chat.projectId] ||= { cost: 0, input: 0, output: 0, turns: 0 };
+  /* a chat that began outside BotMates arrives with an earlier total: do not count that as today's work */
+  if (chat.used || !m.resumed) { for (const k of ['cost', 'input', 'output']) p[k] += Math.max(0, t[k] - (fresh ? 0 : was[k])); } p.turns++;
+  chat.used = t; store.save();
+}
+export function usage(store, days = 14, now = Date.now()) {
+  const list = Array.from({ length: days }, (_, i) => { const d = new Date(now); d.setDate(d.getDate() - (days - 1 - i)); return dayOf(d.getTime()); }), all = store.data.usage || {}, add = (a, b) => { for (const k of ['cost', 'input', 'output', 'turns']) a[k] = (a[k] || 0) + (b?.[k] || 0); return a; }, by = {};
+  const each = list.map(day => ({ day, ...Object.entries(all[day] || {}).reduce((sum, [id, u]) => { add(by[id] ||= {}, u); return add(sum, u); }, add({}, {})) }));
+  return { days: each, projects: Object.entries(by).map(([id, u]) => ({ name: store.data.projects.find(p => p.id === id)?.name || 'Removed project', ...u })).sort((a, b) => b.output - a.output), total: each.reduce(add, add({}, {})) };
+}
