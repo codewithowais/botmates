@@ -3,9 +3,19 @@
 const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 
+/* Agents often work with long commands and say nothing about them. The owner reads what one is for, not its first line; the whole command is one click away. */
+export function plainCommand(command) {
+  const c = String(command || '').trim().replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;|\n)\s*)+/, ''), files = list => { const n = [...new Set(list.map(base))]; return n.slice(0, 3).join(', ') + (n.length > 3 ? ` and ${n.length - 3} more` : ''); };
+  const wrote = [...c.matchAll(/(?:^|[\s;&])cat\s*>>?\s*["']?([^\s"'<;&|]+)["']?\s*<<|<<-?\s*["']?\w+["']?\s*>>?\s*["']?([^\s"'<;&|]+)/g)].map(m => m[1] || m[2]); if (wrote.length) return `Write ${files(wrote)}`;
+  const first = c.split(/&&|;|\||\n/)[0].trim();
+  if (/^(npm (run )?test|(pnpm|yarn|bun) (run )?test|node (\S+ )*--test|pytest|go test|cargo test)\b/.test(first)) return 'Run the tests';
+  if (/^(cat|head|tail|less|sed -n)\s/.test(first)) { const f = first.split(/\s+/).slice(1).map(x => x.replace(/^["']|["']$/g, '')).filter(x => /\.\w+$|\//.test(x) && !/^[-\d]/.test(x) && x !== '/dev/null'); if (f.length) return `Read ${files(f)}`; }
+  if (/^(ls|find|tree|pwd)\b/.test(first)) return 'Look at the files'; if (/^git (status|diff|log|show)\b/.test(first)) return 'Look at the changes';
+  return c;
+}
 export function describeTool(name, input = {}) {
   switch (name) {
-    case 'Bash': return cut(input.description || input.command || 'Run a command', 140);
+    case 'Bash': return cut(input.description || plainCommand(input.command) || 'Run a command', 140);
     case 'Read': return `Read ${base(input.file_path)}`;
     case 'Edit': case 'MultiEdit': return `Edit ${base(input.file_path)}`;
     case 'Write': return `Write ${base(input.file_path)}`;

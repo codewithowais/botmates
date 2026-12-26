@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Store, isFresh } from '../server/store.js';
+import { describeTool } from '../server/messages.js';
 import { Runner } from '../server/runner.js';
 import { createApp } from '../server/index.js';
 
@@ -39,4 +40,9 @@ test('a question brings the text it speaks about, because the board does not sho
   const c = store.newChat(p.id, null), until = async f => { for (let i = 0; i < 200 && !f(); i++) await new Promise(r => setTimeout(r, 5)); assert.ok(f()); }; await r.send(c, 'build it');
   await until(() => r.requests(c.id).length); const [q] = r.requests(c.id); assert.equal(q.said, 'Plan: a page and a database.'); r.answer(c.id, q.id, { decision: 'allow', answers: { 'Build the plan above?': 'Yes' } });
   await until(() => answer && r.requests(c.id).length); assert.equal(r.requests(c.id)[0].said, ''); r.closeAll();
+});
+test('a command without a description is told in plain words', () => {
+  for (const [command, words] of [["cd /a/b/copies/1/clinic && cat docs/design.md", 'Read design.md'], ["cd '/a b/c'; git status --short; ls", 'Look at the changes'], ["mkdir -p docs && cat > docs/design.md <<'EOF'\n# x > y\nEOF", 'Write design.md'], ["cat > a.js <<'E'\n1\nE\ncat > b.js <<'E'\n2\nE", 'Write a.js, b.js'], ["python3 - <<'E'\nprint(1)\nE", "python3 - <<'E' print(1) E"], ['npm test 2>&1 | tail -5', 'Run the tests'], ['node --no-warnings --test test/', 'Run the tests'], ["sed -n '1,20p' src/x.js", 'Read x.js'], ['ls -la', 'Look at the files'], ['node server.js', 'node server.js']])
+    assert.equal(describeTool('Bash', { command }).replace(/\s+/g, ' '), words);
+  assert.equal(describeTool('Bash', { command: 'ls', description: 'See what is there' }), 'See what is there');
 });
