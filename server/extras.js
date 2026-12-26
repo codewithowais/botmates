@@ -64,10 +64,11 @@ export class Workflows {
 }
 
 /* How the owner wants an agent to look. The drawings are in web/people.js. */
-const BODIES = new Set(['block', 'round', 'hex', 'tall', 'wide', 'shield', 'ghost', 'flower']), INKS = new Set(['blue', 'sky', 'teal', 'green', 'lime', 'yellow', 'orange', 'red', 'pink', 'violet', 'slate']);
-export function setLook(store, { name, shape, color, reset }) {
+const BODIES = new Set(['block', 'round', 'cat', 'bunny', 'bear', 'cloud', 'drop', 'star', 'hex', 'tall', 'wide', 'shield', 'ghost', 'flower']), WEARS = new Set(['none', 'glasses', 'bow', 'helmet', 'cap', 'crown', 'party', 'beret', 'phones', 'tie']);
+const INKS = new Set(['blue', 'sky', 'teal', 'mint', 'green', 'lime', 'yellow', 'sand', 'orange', 'coral', 'red', 'pink', 'magenta', 'violet', 'navy', 'brown', 'slate', 'cream']);
+export function setLook(store, { name, shape, color, wear = 'none', reset }) {
   name = String(name || ''); if (!/^[a-z0-9-]{0,64}$/.test(name)) throw new UserError('That agent was not found.'); const looks = store.data.looks ||= {};
-  if (reset) delete looks[name]; else { if (!BODIES.has(shape) || !INKS.has(color)) throw new UserError('Choose a body and a colour.'); looks[name] = { shape, color }; } store.save();
+  if (reset) delete looks[name]; else { if (!BODIES.has(shape) || !WEARS.has(wear) || !(INKS.has(color) || /^#[0-9a-f]{6}$/.test(color))) throw new UserError('Choose a body and a colour.'); looks[name] = { shape, color, wear }; } store.save();
 }
 
 /* Files the owner adds. They go beside the project, not into it. */

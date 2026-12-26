@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { UserError } from './store.js';
 
 const sum = t => createHash('sha256').update(String(t || '')).digest();
@@ -17,15 +17,40 @@ export function accessKey(dataDir) {
 }
 export const sameKey = (a, b) => timingSafeEqual(sum(a), sum(b));
 export const cookieName = port => `botmates-${port}`;   /* cookies do not know ports */
-export function hasKey(req, key, port) {
-  const cookie = (req.headers.cookie || '').split(';').map(c => c.trim().split('=')).find(c => c[0] === cookieName(port))?.[1];
-  return sameKey(req.headers['x-botmates-key'] || cookie, key);
+/* Proof that this server knows the key, without telling it. The Mac app asks for it before it sends the key. */
+export const proves = (key, nonce) => createHmac('sha256', key).update(`botmates-hello:${nonce}`).digest('hex');
+/* A browser that was signed in gets a ticket of its own, never the key: browsers send cookies to every port of this computer. Only its hash is kept. */
+const DAYS = 90 * 86400000;
+export class Tickets {
+  constructor(dataDir) { this.file = path.join(dataDir, 'tickets.json'); try { this.all = JSON.parse(read(this.file)); } catch { this.all = []; } if (!Array.isArray(this.all)) this.all = []; }
+  make(now = Date.now()) {
+    const t = randomBytes(32).toString('hex'); this.all = [...this.all.filter(x => now - x.at < DAYS), { hash: sum(t).toString('hex'), at: now }].slice(-30);
+    fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file + '.new', JSON.stringify(this.all), { mode: 0o600 }); fs.renameSync(this.file + '.new', this.file); return t;
+  }
+  has(t, now = Date.now()) { if (!/^[0-9a-f]{64}$/.test(t || '')) return false; const h = sum(t).toString('hex'); return this.all.some(x => now - x.at < DAYS && sameKey(x.hash, h)); }
+}
+export function hasKey(req, key, port, tickets) {
+  if (req.headers['x-botmates-key']) return sameKey(req.headers['x-botmates-key'], key);
+  return tickets.has((req.headers.cookie || '').split(';').map(c => c.trim().split('=')).find(c => c[0] === cookieName(port))?.[1]);
 }
 
 /* ---- trust ----
    A project's own settings can start programs without a question. Claude Code asks about this only in Terminal, so BotMates asks here. */
 const HARMLESS = new Set(['$schema', 'model', 'outputStyle', 'language', 'permissions', 'hooks']);
-const RISKY = /^(hooks|mcpServers|permissionMode|allowed-tools)\s*:/m;
+/* What the top part of an agent, skill or command may say without a question. Anything else, or anything that cannot be read with certainty, is shown. */
+const PLAIN = new Set(['name', 'title', 'description', 'model', 'color', 'tools', 'disallowedTools', 'disallowed-tools', 'skills', 'argument-hint', 'arguments', 'version', 'license', 'author', 'metadata', 'tags', 'category', 'homepage', 'compatibility', 'when_to_use', 'user-invocable', 'disable-model-invocation', 'effort', 'maxTurns', 'memory', 'background', 'paths']);
+function rights(text) {
+  if (!/^\uFEFF?\s*---/.test(text)) return '';
+  const lines = text.replace(/^\uFEFF?\s*/, '').split(/\r\n|[\n\r\u0085\u2028\u2029]/), end = lines.findIndex((l, i) => i && /^\s*(---|\.\.\.)/.test(l)), head = lines.slice(0, end < 0 ? 40 : end).join('\n');
+  if (end < 0 || lines[0].trim() !== '---') return head;
+  let begun = false;
+  for (const l of lines.slice(1, end)) {
+    if (!l.trim() || /^#/.test(l)) continue;
+    if (/^[ \t]/.test(l) || /^- /.test(l)) { if (begun) continue; return head; }
+    const key = l.match(/^([A-Za-z][\w-]*):(\s|$)/)?.[1]; if (!key || !PLAIN.has(key)) return head; begun = true;
+  }
+  return '';
+}
 export function ownCommands(dir) {
   const out = [], add = (file, what, text) => out.push({ file, what, text: typeof text === 'string' ? text : JSON.stringify(text, null, 1) });
   for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
@@ -38,7 +63,19 @@ export function ownCommands(dir) {
     const more = Object.fromEntries(Object.entries(s).filter(([k]) => !HARMLESS.has(k))); if (Object.keys(more).length) add(file, 'Other settings', more);
   }
   const mcp = read(path.join(dir, '.mcp.json')); if (mcp.trim()) add('.mcp.json', 'Programs that start with Claude Code', mcp);
-  const walk = d => { let l; try { l = fs.readdirSync(path.join(dir, d), { withFileTypes: true }); } catch { return; } for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) { const f = `${d}/${e.name}`; if (e.isDirectory()) walk(f); else if (f.endsWith('.md')) { const head = read(path.join(dir, f)).match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]; if (head && RISKY.test(head)) add(f, 'Rights of an agent, skill or command', head); } } };
+  let home = dir; try { home = fs.realpathSync.native(dir); } catch { /* gone */ }
+  const seen = new Set(), look = f => { const head = rights(read(path.join(dir, f))); if (head) add(f, 'Rights of an agent, skill or command', head); };
+  const walk = d => {
+    let real, l; try { real = fs.realpathSync.native(path.join(dir, d)); if (seen.has(real)) return; seen.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch { return; }
+    for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) {
+      const f = `${d}/${e.name}`; let folder = e.isDirectory();
+      if (e.isSymbolicLink()) {
+        let to = ''; try { to = fs.realpathSync.native(path.join(dir, f)); folder = fs.statSync(to).isDirectory(); } catch { /* leads nowhere */ }
+        if (!to.startsWith(home + path.sep)) add(f, 'A link to a place outside this project', to || 'Nowhere right now');
+      }
+      if (folder) walk(f); else if (/\.md$/i.test(f)) look(f);
+    }
+  };
   for (const d of ['.claude/agents', '.claude/skills', '.claude/commands']) walk(d);
   return out;
 }

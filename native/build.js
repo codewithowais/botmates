@@ -11,13 +11,13 @@ if (process.platform !== 'darwin') throw new Error('The app can only be built on
 if (fs.existsSync(app) && !/<string>local\.botmates\.app<\/string>/.test(fs.readFileSync(path.join(app, 'Contents/Info.plist'), 'utf8'))) throw new Error(`${app} is another app. Nothing was changed.`);
 const swift = (...a) => new Promise((ok, no) => spawn('swiftc', ['-module-cache-path', path.join(work, 'cache'), ...a], { stdio: ['ignore', 'ignore', 'inherit'] }).on('error', no).on('close', c => c ? no(new Error(`swiftc stopped with ${c}`)) : ok())), x = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /* macOS ties its permissions to the exact app. When nothing in the app itself changed, the installed one stays, and so do its permissions. */
-const from = createHash('sha256').update(['BotMates.swift', 'icon.swift', 'build.js'].map(f => fs.readFileSync(path.join(here, f), 'utf8')).join('\0') + root + process.execPath).digest('hex');
+const from = createHash('sha256').update(['BotMates.swift', 'icon.swift', 'build.js', '../web/icon.svg'].map(f => fs.readFileSync(path.join(here, f), 'utf8')).join('\0') + root + process.execPath).digest('hex');
 if (fs.existsSync(app) && fs.readFileSync(path.join(app, 'Contents/Info.plist'), 'utf8').includes(from)) { await swift('-O', '-o', path.join(here, 'helper'), path.join(here, 'helper.swift')); fs.rmSync(work, { recursive: true, force: true }); console.log(`BotMates.app is up to date: ${app}`); process.exit(0); }
 fs.mkdirSync(path.join(made, 'Contents/MacOS'), { recursive: true }); fs.mkdirSync(path.join(made, 'Contents/Resources'));
 /* the three small programs are compiled side by side */
 const icon = path.join(work, 'icon');
 await Promise.all([swift('-O', '-o', path.join(here, 'helper'), path.join(here, 'helper.swift')), swift('-O', '-o', path.join(made, 'Contents/MacOS/BotMates'), path.join(here, 'BotMates.swift')), swift('-o', icon, path.join(here, 'icon.swift'))]);
-sh(icon, work);
+sh(icon, work, path.join(root, 'web/icon.svg'));
 /* an .icns file is only a list of pictures with their names and lengths */
 const chunk = (name, data) => { const h = Buffer.alloc(8); h.write(name, 'latin1'); h.writeUInt32BE(data.length + 8, 4); return Buffer.concat([h, data]); };
 fs.writeFileSync(path.join(made, 'Contents/Resources/BotMates.icns'), chunk('icns', Buffer.concat(Object.entries({ ic11: 32, ic12: 64, ic07: 128, ic08: 256, ic09: 512, ic10: 1024 }).map(([name, px]) => chunk(name, fs.readFileSync(path.join(work, `${px}.png`)))))));

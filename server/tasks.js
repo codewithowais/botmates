@@ -13,7 +13,7 @@ const BASE = 'refs/botmates/base';
 const SKIP = ['node_modules/', '.env', '.env.*', '!.env.example', 'dist/', 'build/', '.next/', '.venv/', 'venv/', '__pycache__/', '.DS_Store'];
 
 /* A project's own Git settings can name programs that Git then runs. Only the owner's settings (global, system) may do that here. */
-const PROGRAM = /^(filter\..+\.(clean|smudge|process|required)|merge\..+\.driver|diff\.(external|.+\.(command|textconv)))$/;
+const PROGRAM = /^(filter\..+\.(clean|smudge|process|required)|merge\..+\.driver|diff\.(external|.+\.(command|textconv))|core\.(sshcommand|gitproxy|askpass|editor|pager|alternaterefscommand)|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|credential\.(.+\.)?helper|sequence\.editor|interactive\.difffilter|uploadpack\.packobjectshook)$/i;
 async function calm(copy, env) {
   const { out } = await run('git', ['config', '--list', '--show-scope', '-z'], { cwd: copy, env }), parts = out.split('\0'), mine = new Map(), theirs = new Set();
   for (let i = 0; i + 1 < parts.length; i += 2) { const n = parts[i + 1].indexOf('\n'), k = n < 0 ? parts[i + 1] : parts[i + 1].slice(0, n); if (!PROGRAM.test(k)) continue; if (parts[i] === 'local' || parts[i] === 'worktree') theirs.add(k); else mine.set(k, n < 0 ? 'true' : parts[i + 1].slice(n + 1)); }
@@ -22,7 +22,7 @@ async function calm(copy, env) {
 }
 /* git with a private index, so neither the project's nor the copy's own staging area is touched */
 async function git(copy, tree, args, { index, ok } = {}) {
-  const env = { ...process.env, GIT_DIR: path.join(copy, '.git'), GIT_WORK_TREE: tree, GIT_AUTHOR_NAME: 'BotMates', GIT_AUTHOR_EMAIL: 'botmates@localhost', GIT_COMMITTER_NAME: 'BotMates', GIT_COMMITTER_EMAIL: 'botmates@localhost' };
+  const env = { ...process.env, GIT_DIR: path.join(copy, '.git'), GIT_WORK_TREE: tree, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', GIT_AUTHOR_NAME: 'BotMates', GIT_AUTHOR_EMAIL: 'botmates@localhost', GIT_COMMITTER_NAME: 'BotMates', GIT_COMMITTER_EMAIL: 'botmates@localhost' };
   if (index) env.GIT_INDEX_FILE = index;
   await calm(copy, env); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', ...args.slice(1)];
   return run('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'commit.gpgsign=false', '-c', 'advice.addEmbeddedRepo=false', ...args], { cwd: tree, env, ok });

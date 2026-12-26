@@ -1,26 +1,46 @@
-<p align="center"><img src="docs/bots.png" alt="Eight BotMates robots" width="640"></p>
+<p align="center"><img src="docs/bots.png" alt="Eight small, colourful BotMates characters" width="720"></p>
 <h1 align="center">BotMates</h1>
-<p align="center">Your own team of AI agents, on your computer.</p>
+<p align="center"><b>Your own team of AI agents, right on your Mac.</b><br>Open source. Works with Claude Code, Codex, API keys and open models.</p>
 <p align="center"><a href="https://github.com/codewithowais/botmates/actions/workflows/test.yml"><img src="https://github.com/codewithowais/botmates/actions/workflows/test.yml/badge.svg" alt="Tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a> <img src="https://img.shields.io/badge/node-22%2B-2cc98a" alt="Node 22 or newer"> <img src="https://img.shields.io/badge/macOS-tested-6f80ff" alt="Tested on macOS"></p>
 
-Give one request. A product owner, an architect, engineers, a reviewer and a tester plan it, build it, check it and hand it to you. Claude Code does the work in the background, with the Claude plan you already have.
+Give one request. A product owner, an architect, engineers, a reviewer and a tester plan it, build it, check it and hand it to you with screenshots. The work runs in the background with the AI you already have.
 
-![A request goes through the team](docs/demo.gif)
+![A request goes through the team, and QA shows its screenshots](docs/demo.gif)
 
-## What it does
+## Why a team, and not one long chat
 
-- **A team for each project.** Pick from 17 ready experts, or let Claude read the project and suggest a team that knows its field.
-- **One request, the whole process.** The manager passes the work along. You approve the plan and see live who is doing what.
-- **Robots that show the state.** They read while they work, look up when they need you, smile when they are done and sleep until it is their turn. Choose a body and a colour for each one.
-- **Several tasks at once.** Each task works in its own copy. Your project changes only when you press "Add to project", and you can undo it.
+- **The same process every time.** Plan, design, build, review, test, final check. The rules are the same for each project and agent, so your app stays consistent.
+- **Finished means tested, with proof.** QA uses the changed screen in a real browser. Its screenshots are on the task, and a product check compares them with your request.
+- **Tokens go where they count.** Only the agents and tests that a change needs. Each agent keeps its own memory, work that goes in circles is stopped, and you see the use of each project. A big task with every expert can still use more than one quick answer.
+- **Nobody approves their own work.** One agent writes the code, another reads each changed line.
+- **Nothing gets mixed up.** Each task works in its own copy of the project. Your files change only when you press "Add to project", and you can undo it.
+
+![The project page: a task that asks something, its steps, and the team](docs/board.png)
+
+## Use the AI you already have
+
+| What you have | What you need | How it works |
+| --- | --- | --- |
+| Claude plan | [Claude Code](https://claude.com/claude-code), signed in | The whole team. Tested the most. |
+| ChatGPT plan | [Codex](https://github.com/openai/codex), signed in | Codex works alone on a chat or task, in its own sandbox. New. |
+| Models on your Mac | Ollama or LM Studio | The whole team, free, and the code stays on the Mac. Experimental. |
+| API key | Anthropic, OpenRouter, DeepSeek, Z.ai, Kimi, or any service that speaks the Anthropic API | The whole team, paid by use. Models other than Claude are experimental. |
+
+Open **Models** on the left to connect one, then choose it for a chat, a task or a single agent. *Experimental* means that Claude Code runs the team while another model does the thinking. Anthropic does not support that, and small models can fail at long tasks. Keys stay in a private file on your computer.
+
+## What else it does
+
+- **Make your own agents.** Choose a body, one of 18 colours or your own, something to wear, a job and a model. Or add some of the 17 ready experts, or let the app read the project and suggest a team that knows its field.
+
+  ![Making a new agent](docs/new-agent.png)
+- **Bots that show the state.** They type while they work, wave when they need you, and are happy when they are done.
 - **Workflows.** Save the steps you repeat, who does each one, and where the team must ask you first.
 - **Schedules.** Work that starts by itself: every day, on weekdays or once a week.
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
 - **Rich answers.** Check lists, charts, before and after pictures, coloured changes and small working pages.
 - **Search with ⌘K** across projects, agents, tasks and past Claude Code chats.
-- **Usage** by day and project, and a model choice for each chat or task.
 - **Same chats as Claude Code.** Continue here what you began in Terminal, and the other way round.
-- **Yours.** The server listens only on your computer. Your chats and project list stay in the `data/` folder; what agents work on goes to Anthropic, as with Claude Code itself.
+- **Yours.** The server listens only on your computer. Your chats and project list stay in the `data/` folder; what agents work on goes only to the AI service you choose.
 
 ![A saved workflow with five steps](docs/workflows.png)
 
@@ -65,7 +85,7 @@ The server also starts on other systems with Node 22, but only macOS is tested.
 - **Each agent's own chat** also shows what it does for the manager. Write there at any time: the manager passes it to that agent, so its memory and its work stay in one place.
 - **Auto: keep working** lets Claude Code's auto mode check each step, so agents stop only for real decisions such as approving the plan.
 - **One chat, two places**: past Claude Code chats go on here in the same chat. "Continue in Claude Code" takes a chat back to Terminal. A chat that is open in both places is not written to until you choose what to do.
-- **Add agents** has 17 experts, such as backend, database, queue, AI, DevOps and security. "Suggest a team" reads the project and picks the right ones with knowledge of its field.
+- **New agent** makes one of your own, with a look, a job and a model. **Add experts** has 17 experts, such as backend, database, queue, AI, DevOps and security. "Suggest a team" reads the project and picks the right ones with knowledge of its field.
 - **How teams work** is in `server/standards.js` and applies to every project: engineers check every use of what they change and touch only what is needed, QA runs the tests that fit the change and adds screenshots, and product checks the result and QA's proof at the end.
 - **Limits**: after each message from you, agents can be started at most 25 times, and one agent cannot repeat the very same step more than 8 times without changing a file. If it keeps trying, BotMates stops the chat and says so. After 15 silent minutes you get a note. The numbers are `LIMITS` in `server/runner.js`.
 - **Permission slips** come one at a time. "Allow and switch to Auto" stops the questions for ordinary steps in that chat.
@@ -77,22 +97,34 @@ The server also starts on other systems with Node 22, but only macOS is tested.
 - **Say what went wrong**, in an agent's menu, appears when a project has a `team-feedback` skill.
 - **Personal** is a private space in `data/personal/`. The assistant keeps its notes in `memory.md`.
 
+- **Models**: a chat stays with the service it began with, because its history belongs there. To change the service, BotMates offers a new chat.
+- **Codex** runs with `codex exec`. It changes files only when the chat may accept edits, and it does not use the agents of the team.
+
+## Questions
+
+**Can I use BotMates without a Claude subscription?** Yes, with an API key or a model on your Mac. Claude Code must still be installed, because it runs the team.
+
+**Does it run on Windows or Linux?** The server starts there with Node 22, but only macOS is tested, and the desktop app is for the Mac.
+
+**Is it a graphical interface for Claude Code?** Yes, and more: the same chats and agent files, plus the team process, separate copies for parallel tasks, QA screenshots, workflows and schedules.
+
 ## Safety
 
 - The server listens on this computer only and refuses requests from other websites.
 - Every request needs the private key in `data/key`. Programs you run under your own user can read that file, as they can read all your files.
 - A project can bring its own hooks, permissions and tool servers. BotMates shows them and asks before it uses them, unless you already trusted the folder in Claude Code.
 - "Ask me first" follows Claude Code's own rules: commands already allowed in your Claude settings run without asking.
+- Keys for other services are in `data/connections.json`, which only your user can read. A key is sent only to the address you connected it to.
 - `data/` is not saved in Git. The copies for tasks are in `~/.botmates/copies/` and go away with "Remove task".
 
 ## Login
 
-BotMates uses the Claude Code sign-in on this computer and is meant for your own use. To use an API key instead, start it with `BOTMATES_USE_API_KEY=1` and `ANTHROPIC_API_KEY` set. Anthropic's terms do not allow offering claude.ai login in a product for other people.
+BotMates uses the Claude Code sign-in on this computer and is meant for your own use. To use an API key instead, add it under Models. Anthropic's terms do not allow offering claude.ai login in a product for other people.
 
 ## Code
 
-`server/` is the web server, chat runner and storage. `web/` is the screen, with no build step. `native/` is the Mac app and the computer helper. Run `npm test` for the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+`server/` is the web server, chat runner and storage. `web/` is the screen, with no build step. `native/` is the Mac app and the computer helper. `site/` is the website; `npm run site` writes it to `docs/`. Run `npm test` for the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE). BotMates is an independent project and is not made or endorsed by Anthropic.
+[MIT](LICENSE). BotMates is an independent project and is not made or endorsed by Anthropic, OpenAI or the other services named here.

@@ -58,7 +58,7 @@ export class Store {
     return fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort().map(f => parseAgent(fs.readFileSync(path.join(dir, f), 'utf8'), f.slice(0, -3)));
   }
   hasSkill(project, name) { return fs.existsSync(path.join(project.path, '.claude', 'skills', name, 'SKILL.md')); }
-  createAgent(projectId, { name, title, instructions, tools }) {
+  createAgent(projectId, { name, title, instructions, tools, model }) {
     const p = this.project(projectId), id = slug(name);
     const line = s => String(s || '').replace(/\s+/g, ' ').trim();
     if (!id) throw new UserError('Give the agent a name using English letters or numbers.');
@@ -67,7 +67,7 @@ export class Store {
     const dir = path.join(p.path, '.claude', 'agents');
     fs.mkdirSync(dir, { recursive: true });
     const body = String(instructions || '').trim() || `You help with: ${line(title)}`;
-    try { fs.writeFileSync(path.join(dir, id + '.md'), `---\nname: ${id}\ndescription: ${JSON.stringify(line(title).slice(0, 300))}\n${tools ? `tools: ${line(tools)}\n` : ''}---\n${body}\n`, { flag: 'wx' }); }
+    try { fs.writeFileSync(path.join(dir, id + '.md'), `---\nname: ${id}\ndescription: ${JSON.stringify(line(title).slice(0, 300))}\n${tools ? `tools: ${line(tools)}\n` : ''}${['opus', 'sonnet', 'haiku'].includes(model) ? `model: ${model}\n` : ''}---\n${body}\n`, { flag: 'wx' }); }
     catch (e) { if (e.code === 'EEXIST') throw new UserError(`A file for ${id} already exists. Choose another name.`); throw e; }
     return id;
   }

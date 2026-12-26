@@ -1,0 +1,65 @@
+/* Runs OpenAI's Codex with the login it has on this computer, and tells BotMates about it in the same form as Claude Code does.
+   Codex works alone, not as a team, and inside its own sandbox: it can change files only in the folder it is given. */
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, execFile } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { randomUUID } from 'node:crypto';
+import { cleanUserText } from './messages.js';
+
+const find = (PATH = process.env.PATH || '') => [...PATH.split(':').filter(d => path.isAbsolute(d)), '/opt/homebrew/bin', '/usr/local/bin'].map(d => path.join(d, 'codex')).find(f => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } });
+/* 'missing', 'broken', 'signedout' or 'ready' */
+export const codexState = (file = find()) => new Promise(done => {
+  if (!file) return done('missing');
+  execFile(file, ['--version'], { timeout: 8000 }, e => e ? done('broken') : execFile(file, ['login', 'status'], { timeout: 8000 }, e2 => done(e2 ? 'signedout' : 'ready')));
+});
+
+/* Codex keeps its own memory of a chat. What was said is also kept here, so the chat can be read again. */
+export class CodexChats {
+  constructor(dataDir) { this.dir = path.join(dataDir, 'codex'); }
+  file(id) { return path.join(this.dir, `${id}.jsonl`); }
+  has(id) { return /^[0-9a-f-]{36}$/i.test(id || '') && fs.existsSync(this.file(id)); }
+  read(id) { return fs.readFileSync(this.file(id), 'utf8').split('\n').flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } }); }
+  keep(id, m) { fs.mkdirSync(this.dir, { recursive: true }); fs.appendFileSync(this.file(id), JSON.stringify({ uuid: randomUUID(), timestamp: new Date().toISOString(), ...m }) + '\n', { mode: 0o600 }); }
+}
+
+const TOOLS = { command_execution: i => ['Bash', { command: i.command }], file_change: i => ['Edit', { file_path: i.changes?.map(c => c.path).join(', ') || 'files', old_string: '', new_string: (i.changes || []).map(c => `${c.kind}: ${c.path}`).join('\n') }], mcp_tool_call: i => [`mcp__${i.server}__${i.tool}`, i.arguments || {}], web_search: i => ['WebSearch', { query: i.query }] };
+const said = i => i.aggregated_output || i.error?.message || (typeof i.result === 'string' ? i.result : i.result ? JSON.stringify(i.result) : i.status || 'done');
+
+/* prompt: the owner's messages as they come. write: may it change files? */
+export function codexQuery({ prompt, chats, sessionId, thread, onThread = () => {}, dir, extra = [], write, model, rules, env, used, file = find() }) {
+  const id = sessionId || randomUUID(), total = { inputTokens: used?.input || 0, outputTokens: used?.output || 0 }; let child = null, stopped = false;
+  async function* turn(text) {
+    const own = m => { chats.keep(id, m); return m; }, fail = result => ({ type: 'result', subtype: 'error_during_execution', is_error: true, result });
+    own({ type: 'user', message: { content: cleanUserText(text) || text } });
+    if (!file) return yield fail('Codex is not installed on this Mac.');
+    const flags = ['--json', '--skip-git-repo-check', '--sandbox', write() ? 'workspace-write' : 'read-only', '-C', dir, ...extra.flatMap(d => ['--add-dir', d]), ...(model ? ['-m', model] : [])];
+    child = spawn(file, ['exec', ...flags, ...(thread ? ['resume', thread, '-'] : ['-'])], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let err = '', bad = '', ended = null; const over = new Promise(r => { child.on('error', e => { err ||= e.message; r(1); }); child.on('close', r); });
+    child.stderr.on('data', d => { err = (err + d).slice(-2000); }); child.stdin.on('error', () => {}); child.stdin.end(thread ? text : `${rules}\n\nThe owner's request:\n${text}`);
+    const begun = new Set();
+    for await (const line of createInterface({ input: child.stdout })) {
+      let e; try { e = JSON.parse(line); } catch { continue; }
+      if (e.type === 'thread.started' && e.thread_id) onThread(thread = e.thread_id);
+      else if (e.type === 'turn.failed' || e.type === 'error') bad = e.error?.message || e.message || 'Codex stopped.';
+      else if (e.type === 'turn.completed') ended = e.usage || {};
+      else if (/^item\./.test(e.type || '') && e.item) {
+        const i = e.item;
+        if (i.type === 'agent_message' && e.type === 'item.completed' && i.text) yield own({ type: 'assistant', message: { content: [{ type: 'text', text: i.text }] } });
+        else if (TOOLS[i.type]) {
+          const t = `${thread || id}-${child.pid}-${i.id}`, [name, input] = TOOLS[i.type](i);
+          if (!begun.has(t)) { begun.add(t); yield own({ type: 'assistant', message: { content: [{ type: 'tool_use', id: t, name, input }] } }); }
+          if (e.type === 'item.completed') yield own({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: t, is_error: i.status === 'failed' || (i.exit_code ?? 0) !== 0, content: String(said(i)).slice(0, 20000) }] } });
+        }
+      }
+    }
+    const code = await over; child = null;
+    if (stopped) { stopped = false; return yield { type: 'result', subtype: 'success' }; }
+    if (bad || code || !ended) return yield fail(/log ?in|auth|401/i.test(bad + err) ? 'Codex is signed out on this Mac. Open Terminal, run "codex login", and send your message again.' : `Codex stopped: ${(bad || err.trim().split('\n').at(-1) || `code ${code}`).slice(0, 400)}`);
+    total.inputTokens += ended.input_tokens || 0; total.outputTokens += ended.output_tokens || 0;
+    yield { type: 'result', subtype: 'success', modelUsage: { codex: { ...total } } };
+  }
+  const run = (async function* () { let first = true; for await (const m of prompt) { if (first) { first = false; yield { type: 'system', subtype: 'init', session_id: id }; } yield* turn(String(m.message.content)); } })();
+  const end = () => { if (child) { stopped = true; child.kill('SIGINT'); const c = child; setTimeout(() => { if (c.exitCode === null) c.kill('SIGKILL'); }, 3000).unref(); } };
+  return Object.assign(run, { interrupt: async () => end(), close: end, setPermissionMode: async () => {}, setModel: async m => { model = m; } });
+}

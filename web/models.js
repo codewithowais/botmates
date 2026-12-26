@@ -1,0 +1,47 @@
+/* Which model does the thinking: the choice under each message, and the Models page where services are added. */
+import { icon } from '/icons.js';
+
+export function modelPicker({ el, api, post, guard, toast, dialog, field, state }) {
+  const group = (name, ...o) => { const g = el('optgroup', {}, ...o.map(([v, t]) => el('option', { value: v }, t))); g.label = name; return g; }, CLAUDE = [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']];
+  const short = m => m.split('/').pop();
+  const nameOf = v => !v ? 'Claude, usual model' : CLAUDE.find(c => c[0] === v)?.[1] || (/^codex/.test(v) ? 'Codex' : (([, id, m]) => { const c = state().connections?.find(c => c.id === id); return c ? `${short(m)}, ${c.name}` : 'Removed model'; })(v.match(/^c:([^:]+):(.+)$/) || []));
+  /* fills a choice list; the last line leads to the Models page */
+  function fill(select, value = '', { add = true, first } = {}) {
+    const s = state(), all = [el('option', { value: '' }, first || (s.usual ? `Usual: ${nameOf(s.usual)}` : 'Usual model')), group('Claude plan', ...CLAUDE), ...(s.connections || []).map(c => group(c.name, ...c.models.map(m => [`c:${c.id}:${m}`, c.kind === 'anthropic' ? CLAUDE.find(x => x[0] === m)?.[1] || m : short(m)]))), group('ChatGPT plan', ['codex', 'Codex']), ...(add ? [el('option', { value: '+' }, 'Add a model…')] : [])];
+    select.replaceChildren(...all); if (value && ![...select.options].some(o => o.value === value)) select.append(el('option', { value }, nameOf(value))); select.value = value;
+  }
+
+  function connect(k, old) {
+    const key = el('input', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: old?.hasKey ? 'Saved. Leave empty to keep it' : '' }), base = el('input', { value: old?.base || k.base, autocomplete: 'off', spellcheck: false, placeholder: 'https://example.com/anthropic' }), name = el('input', { value: old?.name || '', placeholder: k.name, maxLength: 40, autocomplete: 'off' });
+    const picked = new Set(old?.models || (k.fixed ? k.models : k.models.slice(0, 1))), known = new Set([...picked, ...k.models]), list = el('div', { className: 'pickmodels' }), find = el('input', { placeholder: 'Search, or type a model\u2019s exact name', autocomplete: 'off', spellcheck: false }), more = el('p', { className: 'fine' });
+    const draw = () => {
+      const q = find.value.trim().toLowerCase(), hits = [...known].filter(m => m.toLowerCase().includes(q)).sort((a, b) => picked.has(b) - picked.has(a));
+      list.replaceChildren(...hits.slice(0, 40).map(m => { const b = el('input', { type: 'checkbox', checked: picked.has(m), onchange: () => { if (b.checked) picked.add(m); else picked.delete(m); } }); return el('label', {}, b, el('span', {}, k.fixed ? CLAUDE.find(x => x[0] === m)?.[1] || m : m)); }),
+        ...(q && !k.fixed && !known.has(find.value.trim()) ? [el('button', { type: 'button', className: 'quiet', onclick: () => { const m = find.value.trim(); known.add(m); picked.add(m); find.value = ''; draw(); } }, `Use \u201c${find.value.trim()}\u201d`)] : []));
+      more.textContent = hits.length > 40 ? `${hits.length - 40} more. Search to find them.` : !known.size ? 'No models yet. Load the list, or type a name above.' : '';
+    };
+    find.oninput = draw; draw();
+    const body = () => ({ id: old?.id, kind: k.id, name: name.value, base: base.value, key: key.value });
+    const load = el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { load.disabled = true; load.textContent = 'Asking…'; try { for (const m of (await post('/api/connections/models', body())).models) known.add(m); draw(); if (!known.size) toast(`${k.name} has no models loaded yet.`); } finally { load.disabled = false; load.textContent = 'Load the list'; } }) }, 'Load the list');
+    dialog(old ? `Change ${old.name}` : `Connect ${k.name}`, k.hint || k.about, [
+      ...(k.local ? [] : [field('API key', key), el('p', { className: 'fine' }, 'The key stays in a file only you can read, on this Mac. It is sent to this service and nowhere else. ', k.site && el('a', { href: k.site, target: '_blank', rel: 'noreferrer' }, 'Get a key'))]),
+      ...(k.fixed ? [] : [k.id === 'custom' || k.local ? field('Address', base) : el('details', { className: 'own' }, el('summary', {}, 'Address'), base)]), ...(k.id === 'custom' ? [field('Name', name)] : []),
+      el('div', { className: 'modelhead' }, el('b', {}, 'Models'), ...(k.fixed ? [] : [load])), ...(k.fixed ? [] : [find]), list, more,
+      ...(k.fixed ? [] : [el('p', { className: 'fine' }, 'Claude Code runs the team, but this model does the thinking. Anthropic does not support that, and smaller models can fail at long tasks. Try a small task first.')])], old ? 'Save' : 'Connect', async () => {
+      const r = await post('/api/connections', { ...body(), models: [...picked] }), first = [...picked][0];
+      try { await post('/api/connections/test', { id: r.id, model: first }); toast(`${k.name} works. Choose it under any message.`); } catch (e) { toast(`Saved, but the test failed. ${e.message}`); }
+    });
+  }
+
+  async function page(box) {
+    const d = await api('GET', '/api/connections'), usual = el('select'), kind = id => d.kinds.find(k => k.id === id);
+    fill(usual, d.usual, { add: false, first: 'Claude, usual model' }); usual.onchange = guard(async () => { await post('/api/usual', { model: usual.value }); toast('New chats and tasks now use this model.'); }); usual.setAttribute('aria-label', 'Model for new work');
+    const card = (sign, name, about, right, state2 = '') => el('article', { className: state2 }, el('span', { className: 'sign' }, icon(sign)), el('div', { className: 'grow' }, el('b', {}, name), el('p', {}, about)), right);
+    const codex = { ready: ['Ready. Uses your ChatGPT login on this Mac. It works alone, without the team.', el('em', { className: 'ok' }, 'Ready')], signedout: ['Installed, but signed out. Run "codex login" in Terminal.', el('em', {}, 'Signed out')], broken: ['Installed, but it does not start. Run "npm install -g @openai/codex@latest" in Terminal.', el('em', {}, 'Needs repair')], missing: ['Not installed. Run "npm install -g @openai/codex" in Terminal, then "codex login".', el('em', {}, 'Not installed')] }[d.codex];
+    box.replaceChildren(el('div', { className: 'askbox usual' }, el('div', { className: 'grow' }, el('b', {}, 'Model for new work'), el('p', {}, 'You can still choose another one for each chat and task.')), usual),
+      el('section', {}, el('h2', {}, 'Ready to use'), el('div', { className: 'plans' }, card('spark', 'Claude plan', 'Uses your Claude Code login on this Mac. The whole team works with it.', el('em', { className: 'ok' }, 'Built in')), card('terminal', 'Codex', ...codex, d.codex === 'ready' ? '' : 'off'),
+        ...d.list.map(c => card(c.local ? 'laptop' : 'key', c.name, `${c.models.map(short).join(', ')}${c.local ? '. On this Mac' : ''}`, el('div', { className: 'acts' }, ...[['Test', async e => { const b = e.currentTarget; b.disabled = true; b.textContent = 'Testing…'; try { await post('/api/connections/test', { id: c.id, model: c.models[0] }); toast(`${c.name} works.`); } finally { b.disabled = false; b.textContent = 'Test'; } }], ['Edit', () => connect(kind(c.kind), c)], ['Remove', () => dialog(`Remove ${c.name}?`, 'Its key is deleted from this Mac. Chats that used it can still be read.', [], 'Remove', async () => { await post('/api/connections/remove', { id: c.id }); })]].map(([t, f]) => el('button', { type: 'button', className: 'quiet', onclick: guard(f) }, t))))))),
+      el('section', {}, el('h2', {}, 'Add more'), el('div', { className: 'kinds' }, ...d.kinds.map(k => el('button', { type: 'button', onclick: () => connect(k) }, icon(k.local ? 'laptop' : k.id === 'custom' ? 'plus' : 'key'), el('span', {}, el('b', {}, k.name), el('small', {}, k.about)))))));
+  }
+  return { fill, page, nameOf };
+}

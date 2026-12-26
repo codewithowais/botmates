@@ -1,0 +1,20 @@
+/* npm run site: puts the website into docs/, where GitHub Pages can show it. The bots and the font come from the app itself. */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url)), root = path.dirname(here), read = f => fs.readFileSync(path.join(root, f), 'utf8');
+export const URL_ = 'https://codewithowais.github.io/botmates/';
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+export function files() {
+  const faq = JSON.parse(read('site/faq.json')), ld = { '@type': 'FAQPage', mainEntity: faq.map(([name, text]) => ({ '@type': 'Question', name, acceptedAnswer: { '@type': 'Answer', text } })) };
+  return {
+    'index.html': read('site/index.html').replace('/*FAQ*/', () => ',' + JSON.stringify(ld).replace(/</g, '\\u003c')).replace('<!--FAQ-->', () => faq.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('\n')).replace('Codex & Open', 'Codex &amp; Open').replace(/"softwareVersion":"[^"]*"/, `"softwareVersion":"${JSON.parse(read('package.json')).version}"`),
+    'site.css': read('site/site.css'), 'site.js': read('site/site.js'), 'people.js': read('web/people.js').replace("from '/icons.js'", "from './icons.js'"), 'icons.js': read('web/icons.js'), 'icon.svg': read('web/icon.svg'),
+    'sitemap.xml': `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${URL_}</loc></url></urlset>\n`, '.nojekyll': '',
+  };
+}
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  for (const [name, text] of Object.entries(files())) fs.writeFileSync(path.join(root, 'docs', name), text);
+  fs.copyFileSync(path.join(root, 'node_modules/@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'), path.join(root, 'docs/font.woff2')); console.log('The website is in docs/');
+}

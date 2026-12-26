@@ -1,14 +1,34 @@
 {
   "name": "botmates",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Your own team of AI agents, on your computer. Powered by the Claude Agent SDK",
+  "description": "Your own team of AI coding agents on your Mac. Works with Claude Code, Codex, API keys and open models",
+  "homepage": "https://codewithowais.github.io/botmates/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codewithowais/botmates.git"
+  },
+  "keywords": [
+    "ai-agents",
+    "multi-agent",
+    "claude-code",
+    "codex",
+    "agent-orchestration",
+    "local-first",
+    "ollama",
+    "openrouter",
+    "deepseek",
+    "coding-agent",
+    "macos",
+    "developer-tools"
+  ],
   "scripts": {
     "start": "node server/index.js",
     "test": "node --test",
-    "app": "node native/build.js"
+    "app": "node native/build.js",
+    "site": "node site/build.js"
   },
   "engines": {
     "node": ">=22"

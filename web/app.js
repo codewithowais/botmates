@@ -2,7 +2,8 @@ import { marked } from '/lib/marked.js';
 import DOMPurify from '/lib/purify.js';
 import { isCard, drawCard } from '/cards.js';
 import { ago, says, lane, dots, live, rank } from '/board.js';
-import { face as seal, bot, setLooks, lookOf, SHAPES, COLORS, celebrate, glide, chime } from '/people.js';
+import { face as seal, bot, setLooks, lookOf, SHAPES, COLORS, celebrate, glide, chime, WEAR } from '/people.js';
+import { modelPicker } from '/models.js';
 import { icon } from '/icons.js';
 import { more, splitFiles, ATTACHED } from '/more.js';
 
@@ -95,8 +96,9 @@ $('desk').addEventListener('click', e => { if (e.target.tagName === 'IMG' && !e.
 /* ---------- search, schedules, usage, files ---------- */
 let chatFiles = { any: () => false, take: t => t, clear() {} };
 const extra = more({ el, api, post, guard, toast, label, seal, dialog: (...a) => dialog(...a), field: (...a) => field(...a), seat, when, state: () => state, project: () => project(), go: {
-  actions: () => [['All work', 'inbox', () => showBoard(null)], ['Schedules', 'clock', () => showBoard('schedules')], ['Workflows', 'flow', () => showBoard('workflows')], ['Usage', 'chart', () => showBoard('usage')], ['Add project', 'plus', addProject], ['All past chats', 'chat', showAll], ['Settings', 'settings', settings]],
+  actions: () => [['All work', 'inbox', () => showBoard(null)], ['Schedules', 'clock', () => showBoard('schedules')], ['Workflows', 'flow', () => showBoard('workflows')], ['Models', 'spark', () => showBoard('models')], ['Usage', 'chart', () => showBoard('usage')], ['Add project', 'plus', addProject], ['All past chats', 'chat', showAll], ['Settings', 'settings', settings]],
   page: async name => showBoard(name), project: id => pickProject(id), task: t => openIn(t), agent: async (id, name) => { projectId = id; saved.set('project', id); await openAgent(name); }, chat: async h => h.projectId ? showChat(await post('/api/history/open', { ...h, projectId: h.projectId })) : showSaved(h) } });
+const models = modelPicker({ el, api, post, guard, toast, dialog: (...a) => dialog(...a), field: (...a) => field(...a), state: () => state }); extra.models = models.page;
 $('search').onclick = () => extra.palette(); addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('dlg').open) extra.palette(); } });
 
 /* ---------- left side ---------- */
@@ -115,7 +117,7 @@ function drawRail() {
   if (total !== badge) tellMac({ waiting: badge = total });
   const before = $('rail').querySelector('[aria-current=true]'), from = before && { key: before.dataset.key, y: before.getBoundingClientRect().top };
   const keep = $('railbody').scrollTop, soft = (words, sign, fn, on) => { const b = item(words, fn, on, null, icon(sign)); b.classList.add('soft'); return b; };
-  $('railtop').replaceChildren(item('All work', () => showBoard(null), !all && board === 'all', count(total, ''), icon('inbox')), item('Schedules', () => showBoard('schedules'), board === 'schedules', null, icon('clock')), item('Workflows', () => showBoard('workflows'), board === 'workflows', null, icon('flow')), item('Usage', () => showBoard('usage'), board === 'usage', null, icon('chart')));
+  $('railtop').replaceChildren(item('All work', () => showBoard(null), !all && board === 'all', count(total, ''), icon('inbox')), item('Schedules', () => showBoard('schedules'), board === 'schedules', null, icon('clock')), item('Workflows', () => showBoard('workflows'), board === 'workflows', null, icon('flow')), item('Models', () => showBoard('models'), board === 'models', null, icon('spark')), item('Usage', () => showBoard('usage'), board === 'usage', null, icon('chart')));
   $('railbody').replaceChildren(...state.projects.filter(p => p.personal).map(tab), el('h3', { className: 'first' }, 'Projects'), ...rows, projects.length > few.length || everyProject ? soft(everyProject ? 'Show fewer' : `Show all ${projects.length}`, 'dots', () => { everyProject = !everyProject; drawRail(); }) : '', soft('Add project', 'plus', addProject)); $('railbody').scrollTop = keep;
   $('railend').replaceChildren(soft('Settings', 'settings', settings));
   const now = $('rail').querySelector('[aria-current=true]'); if (now) { now.dataset.key = now.textContent; const d = from && from.key !== now.dataset.key ? from.y - now.getBoundingClientRect().top : 0; if (d && !still.matches) now.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.9,.2,1)', pseudoElement: '::before' }); }
@@ -217,7 +219,7 @@ const openAgent = async name => showChat(await post('/api/open', { projectId, ag
 function closeChat() { keepDraft(); chat = null; $('now').hidden = $('chead').hidden = $('process').hidden = $('taskbar').hidden = $('readonly').hidden = $('composer').hidden = $('latest').hidden = true; $('thread').replaceChildren(); }
 
 /* ---------- work board ---------- */
-const PAGES = new Set(['all', 'schedules', 'workflows', 'usage']), ABOUT = { schedules: ['Schedules', 'Work that starts by itself'], workflows: ['Workflows', 'Steps you use again and again'], usage: ['Usage', 'The last 14 days, for work done in BotMates'] };
+const PAGES = new Set(['all', 'schedules', 'workflows', 'models', 'usage']), ABOUT = { models: ['Models', 'Your Claude or ChatGPT plan, API keys, and open models'], schedules: ['Schedules', 'Work that starts by itself'], workflows: ['Workflows', 'Steps you use again and again'], usage: ['Usage', 'The last 14 days, for work done in BotMates'] };
 let board = null; const jobs = new Map(), openJobs = new Set(), closedJobs = new Set();
 const taskOf = id => state.projects.flatMap(p => p.tasks).find(t => t.id === id);
 const waits = p => new Set([...p.agents.filter(a => a.chat?.status === 'waiting').map(a => a.chat.id), ...p.tasks.filter(t => t.state === 'waiting').map(t => t.id)]).size;
@@ -239,16 +241,16 @@ function drawBoard() {
   $('pname').textContent = every ? 'All work' : p ? seat(p) : 'BotMates'; $('pmore').hidden = every || !p; $('addagent').hidden = !p || p.missing;
   const n = s => list.filter(t => s.includes(t.state)).length, add = list.filter(t => t.files && !live(t)).length, parts = [n(['waiting']) && `${n(['waiting'])} waiting for you`, n(['working']) && `${n(['working'])} in progress`, n(['queued', 'copying']) && `${n(['queued', 'copying'])} waiting to start`, add && `${add} ready to add`].filter(Boolean);
   $('psub').textContent = parts.join(', ');
-  if (!every && !p) return box.replaceChildren(el('div', { className: 'hello' }, el('h3', {}, 'Add your first project'), el('p', {}, 'A project is a folder on this Mac.'), el('button', { className: 'main', onclick: addProject }, 'Add project')));
+  if (!every && !p) return box.replaceChildren(el('div', { className: 'hello' }, el('h3', {}, 'Add your first project'), el('p', {}, 'A project is a folder on this Mac.'), el('button', { className: 'main', onclick: addProject }, 'Add project'), el('ul', { className: 'why' }, ...[['reviewer', 'The same process every time', 'Plan, design, build, review, test and a final check, whoever does the work.'], ['qa', 'Tests with proof', 'QA uses the app itself and shows you the screenshots.'], ['architect', 'No wasted work', 'Only the experts and tests a change needs. Work that goes in circles is stopped.'], ['assistant', 'It stays yours', 'Runs on this Mac. You see every change before it reaches your project.']].map(([who, t, x]) => el('li', {}, seal(who), el('span', {}, el('b', {}, t), el('small', {}, x)))))));
   if (!every && p.missing) return box.replaceChildren(el('div', { className: 'hello' }, el('h3', {}, 'This folder is gone'), el('p', {}, `Move ${p.path} back, or take the project off the list under Project options.`)));
-  if (!box.firstChild) box.append(...(!every && !p.personal ? [ask(p)] : []), ...(every ? [] : [el('section', { className: 'team2' }, el('h2', {}, 'Team'), el('div', { className: 'crew' }))]), el('section', { className: 'work2' }, every ? '' : el('h2', {}, 'Work'), el('div', { className: 'jobs' }), el('div', { className: 'none' })));
+  if (!box.firstChild) box.append(...(!every && !p.personal ? [ask(p)] : []), ...(every ? [] : [el('section', { className: 'team2' }, el('div', { className: 'teamhead' }, el('h2', {}, 'Team'), !p.personal && el('button', { type: 'button', className: 'quiet', onclick: () => $('newagent').click() }, 'New agent'), !p.personal && el('button', { type: 'button', className: 'quiet', onclick: () => $('addagent').click() }, 'Add experts')), el('div', { className: 'crew' }))]), el('section', { className: 'work2' }, every ? '' : el('h2', {}, 'Work'), el('div', { className: 'jobs' }), el('div', { className: 'none' })));
   if (!every) drawTeam();
   const older = list.filter(t => rank(t) === 5), hide = box.dataset.older === board ? [] : older.slice(every ? 5 : 3), rows = list.filter(t => !hide.includes(t));
   for (const [id, j] of jobs) if (!rows.some(t => t.id === id)) { j.node.remove(); jobs.delete(id); }
   const want = rows.map(t => job(t, every)), holder = box.querySelector('.jobs');
   glide(() => [...holder.children], () => want.forEach((w, i) => { if (holder.children[i] !== w) holder.insertBefore(w, holder.children[i] || null); }));
   const none = box.querySelector('.none'); box.classList.toggle('single', every || !!p.personal);
-  none.replaceChildren(...(!list.length ? [every ? el('div', { className: 'hello' }, el('h3', {}, 'No work yet'), el('p', {}, 'Choose a project on the left and tell the team what to do.')) : el('p', { className: 'empty' }, 'Nothing yet. What you start above appears here, step by step.')] : hide.length ? [el('button', { className: 'quiet', onclick: () => { box.dataset.older = board; drawBoard(); } }, `Show ${hide.length} older`)] : []));
+  none.replaceChildren(...(!list.length ? [every ? el('div', { className: 'hello' }, el('h3', {}, 'No work yet'), el('p', {}, 'Choose a project on the left and tell the team what to do.')) : el('p', { className: 'empty' }, p?.personal ? 'Nothing yet. Press the assistant to write to it.' : 'Nothing yet. What you start above appears here, step by step.')] : hide.length ? [el('button', { className: 'quiet', onclick: () => { box.dataset.older = board; drawBoard(); } }, `Show ${hide.length} older`)] : []));
 }
 /* The one question of a project page */
 const IDEAS = [['Test the app', 'Test the main parts of this app like a user would, with screenshots, and fix what is broken.'], ['Review the last changes', 'Review the last changes for mistakes and fix the real ones.'], ['Find and fix a bug', 'Find one real bug in this project, fix it and add a test for it.'], ['Write missing tests', 'Find important parts without tests and write tests for them.']];
@@ -264,10 +266,10 @@ function job(t, every) {
   if (!j) {
     const way = el('span', { className: 'way' }), title = el('b', { dir: 'auto' }), sub = el('span', { className: 'sub', dir: 'auto' }), when2 = el('time'), top = el('button', { type: 'button', className: 'top', onclick: () => toggle(j) }, el('span', { className: 'fold' }), el('span', { className: 'words' }, title, sub), way, when2);
     const acts = el('div', { className: 'acts' }), line = el('div', { className: 'line' }), feed = el('div', { className: 'feed' }), slips = el('div', { className: 'inslips' }), more = el('div', { className: 'acts more2' });
-    const text = el('textarea', { rows: 1, dir: 'auto' }), who = el('select'), send2 = el('button', { className: 'main' }, 'Send'); who.setAttribute('aria-label', 'Who gets this message');
+    let shots; const text = el('textarea', { rows: 1, dir: 'auto' }), who = el('select'), send2 = el('button', { className: 'main' }, 'Send'); who.setAttribute('aria-label', 'Who gets this message');
     const form = el('form', { className: 'write', onsubmit: guard(async e => { e.preventDefault(); const v = text.value.trim(); if (!v) return; const r = await post('/api/send', { chatId: j.t.id, agent: who.value || null, text: v, mode: j.t.mode }); if (r.elsewhere) return openIn(j.t); text.value = ''; toast(`Sent to ${label(who.value || null)}.`); peek(j); }) }, who, text, send2);
     text.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
-    j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), el('div', { className: 'body', hidden: true }, slips, line, feed, form, more)), title, sub, when2, top, acts, more, line, way, feed, slips, text, who, form, key: '' }; j.body = j.node.lastChild; jobs.set(t.id, j);
+    j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), shots = el('div', { className: 'proof', hidden: true }), el('div', { className: 'body', hidden: true }, slips, line, feed, form, more)), title, sub, when2, top, acts, more, line, way, shots, feed, slips, text, who, form, key: '' }; j.body = j.node.lastChild; jobs.set(t.id, j);
   }
   j.t = t; const key = JSON.stringify([t.fetching, t.title, t.state, t.link, t.files, t.undo, t.steps, t.now?.who, t.error, t.asks]);
   const open = !closedJobs.has(t.id) && (openJobs.has(t.id) || t.state === 'waiting');
@@ -282,6 +284,7 @@ function job(t, every) {
     const names = [null, ...new Set((t.steps || []).filter(Boolean).map(s => s.who))], was = j.who.value; j.who.replaceChildren(...names.map(n => el('option', { value: n || '' }, label(n)))); j.who.value = j.touched ? was : t.now?.who || ''; j.who.onchange = () => { j.touched = true; };
     j.line.hidden = j.feed.hidden = t.state === 'cloud'; j.form.hidden = ['cloud', 'queued', 'copying', 'failed'].includes(t.state); j.text.placeholder = 'Write a message';
   }
+  const pics = live(t) ? [] : t.proof || [], pk = pics.map(p => p.path).join('\n'); if (j.pics !== pk) { j.pics = pk; j.shots.hidden = !pics.length; j.shots.replaceChildren(...(pics.length ? [el('b', {}, t.steps?.[4] ? 'Screenshots from QA' : 'Screenshots'), el('div', {}, ...pics.map(p => el('figure', {}, el('img', { src: `/api/image?project=${encodeURIComponent(t.projectId)}&path=${encodeURIComponent(p.path)}`, alt: p.alt || 'Screenshot', loading: 'lazy', tabIndex: 0, onerror: e => { e.target.parentNode.remove(); if (!j.shots.querySelector('img')) j.shots.hidden = true; }, onkeydown: e => { if (e.key === 'Enter') e.target.click(); } }), p.alt && el('figcaption', { dir: 'auto' }, p.alt))))] : [])); }
   j.sub.replaceChildren(...[every && el('span', { className: 'of' }, project2(t.projectId)), el('span', {}, says(t, label)), (t.state === 'failed' ? t.error : t.state === 'working' && t.now?.text) && el('span', { className: 'now' }, t.state === 'failed' ? t.error : t.now.text), t.direct && el('span', { className: 'now' }, 'Directly in the project')].filter(Boolean));
   j.sub.className = 'sub ' + t.state; j.when2.textContent = t.since && live(t) ? ago(Date.now() - t.since) : when(t.updatedAt);
   if (j.body.hidden === open) { j.body.hidden = !open; j.node.classList.toggle('open', open); } j.top.setAttribute('aria-expanded', open);
@@ -301,7 +304,7 @@ setInterval(() => { if (board && !document.hidden) drawBoard(); }, 30000);
 async function startTask(text, mode, model) { await post('/api/task', { projectId, text, model, mode: mode || saved.get('mode') || 'default' }); if (board !== projectId) showBoard(projectId); await refresh(); }
 function newTask(text = '', given) {
   const what = el('textarea', { rows: 5, dir: 'auto', value: text, placeholder: 'What should be done, and how will you know it is right?' }), mode = $('mode').cloneNode(true); mode.removeAttribute('id'); mode.value = saved.get('mode') || 'default';
-  const where = el('select', {}, el('option', { value: 'mac' }, 'On this Mac'), el('option', { value: 'cloud' }, 'In Claude\u2019s cloud')), about = el('p', {}), modeRow = field('Permissions', mode), model = $('model').cloneNode(true), modelRow = field('Model', model), clip = el('button', { type: 'button', className: 'quiet', id: 'taskfiles' }, 'Add files'); model.removeAttribute('id'); let files;
+  const where = el('select', {}, el('option', { value: 'mac' }, 'On this Mac'), el('option', { value: 'cloud' }, 'In Claude\u2019s cloud')), about = el('p', {}), modeRow = field('Permissions', mode), model = el('select'), modelRow = field('Model', model), clip = el('button', { type: 'button', className: 'quiet', id: 'taskfiles' }, 'Add files'); models.fill(model, '', { add: false }); let files;
   const tell = () => { modeRow.hidden = modelRow.hidden = clip.hidden = where.value === 'cloud'; about.textContent = where.value === 'cloud' ? 'Claude Code opens in Terminal and starts the task in the cloud with your Claude account. That sends the project\u2019s code and its Git history to Anthropic; files Git does not know yet stay here. It goes on while this Mac sleeps or is off. The board gives you the link to follow it, also on your phone.' : 'The task gets its own copy of the project. Your files change only when you press Add to project. This Mac stays awake while a team works, as long as the lid is open.'; }; where.onchange = tell; tell();
   dialog('New task', `For the team of ${project().name}. Up to three tasks run at the same time; more wait in line.`, [field('Task', what), clip, field('Where', where), about, modeRow, modelRow], 'Start task', async () => { if (!what.value.trim() && !files.any()) throw new Error('Write what should be done.'); if (where.value === 'cloud') { const r = await post('/api/cloud', { projectId, text: what.value }); toast(r.noTeam ? 'Starting in Terminal. The agents of this project are not in Git yet, so the cloud works without your team.' : 'Claude Code is starting it in Terminal. Answer its questions there.'); if (board !== projectId) showBoard(projectId); await refresh(); } else { await startTask(files.take(what.value), mode.value, model.value); if (text && chat) { $('text').value = ''; grow(); } } });
   files = extra.attach(what, $('dlg').firstChild, clip, () => projectId); given?.give(files);
@@ -349,7 +352,7 @@ async function showChat(c, all) {
   keepDraft(); leavePast(); chat = full; board = null; all = false; $('cmore').hidden = false; $('board').hidden = true; $('scroll').hidden = false; projectId = c.projectId; $('readonly').hidden = true; $('newchat').hidden = false; document.body.dataset.view = 'chat';
   if (!state.projects.some(p => p.agents.some(a => a.chat?.id === c.id))) await refresh(); else { drawRail(); drawStaff(); }
   drawHead(); drawThread(); drawSlips(); enter($('thread')); $('composer').hidden = false;
-  $('mode').value = chat.mode || saved.get('mode') || 'default'; $('model').value = chat.model || ''; if (chatFiles.of !== c.id) { chatFiles.clear(); chatFiles.of = c.id; }
+  $('mode').value = chat.mode || saved.get('mode') || 'default'; models.fill($('model'), chat.model || ''); if (chatFiles.of !== c.id) { chatFiles.clear(); chatFiles.of = c.id; }
   $('text').value = drafts.get(c.id) || ''; grow();
   if (all) { stay = false; $('scroll').scrollTop = 0; } else toEnd();
   if (chat.agent) loadWork(chat.projectId).catch(() => {});
@@ -518,6 +521,7 @@ events.onmessage = m => {
   }
   if (e.type === 'task') { const p = state.projects.find(p => p.id === e.projectId), i = p?.tasks.findIndex(t => t.id === e.task.id) ?? -1; if (i < 0) return soon(); const old = p.tasks[i]; p.tasks[i] = { ...old, ...e.task }; news(old, p.tasks[i]); if (chat?.id === e.task.id && chat.task) { chat.task = p.tasks[i]; drawTask(); } laterDraw(); return; }
   if (e.type === 'tasks') return soon();
+  if (e.type === 'connections') return refresh().then(() => { if (board === 'models') drawPage(); if (chat?.id) models.fill($('model'), chat.model || ''); });
   if (e.type === 'schedules' || e.type === 'workflows') { if (board === e.type) drawPage(); return; }
   const inside = chat?.id && chat.agent && e.chatId === managerId();
   if (e.type === 'item') {
@@ -557,13 +561,32 @@ $('composer').onsubmit = async e => {
   catch (err) { if (chat?.id === id && !$('text').value) { $('text').value = text; grow(); } toast(err.message); }
 };
 $('mode').value = saved.get('mode') || 'default'; $('mode').onchange = guard(async () => { saved.set('mode', $('mode').value); if (chat?.id) await post('/api/mode', { chatId: chat.id, mode: $('mode').value }); });
-$('model').onchange = guard(async () => { if (chat?.id) { await post('/api/model', { chatId: chat.id, model: $('model').value }); chat.model = $('model').value; } });
+$('model').onchange = guard(async () => {
+  const v = $('model').value; if (v === '+') { $('model').value = chat?.model || ''; return showBoard('models'); } if (!chat?.id) return;
+  try { await post('/api/model', { chatId: chat.id, model: v }); chat.model = v; }
+  catch (e) { $('model').value = chat.model || ''; if (!/Start a new chat/.test(e.message) || chat.task) throw e; const { projectId: p, agent } = chat; dialog('This needs a new chat', e.message, [], 'Start a new chat', async () => { const c = await post('/api/new', { projectId: p, agent }); await post('/api/model', { chatId: c.id, model: v }); await refresh(); await showChat(c); }); }
+});
 $('copychat').onclick = guard(async () => { const c = await api('GET', `/api/chat?id=${chat.id}&all=1`); await navigator.clipboard.writeText(c.items.map(i => i.kind === 'user' ? `## You\n\n${i.text}` : i.kind === 'text' ? `## ${label(c.agent)}\n\n${i.text}` : i.who ? `## ${label(i.who)}\n\n${i.job}${i.result ? `\n\n${i.result}` : ''}` : '').filter(Boolean).join('\n\n')); toast('Copied. Paste it anywhere.'); });
+function lookPicker(start) {
+  const pick = { wear: 'none', ...start }, show = el('div', { className: 'looks' }), group = (title, all, key, draw) => { const g = el('div', { className: `swatches ${key}s`, role: 'group' }, ...all.map(v => { const b = el('button', { type: 'button', title: v, onclick: () => { pick[key] = v; paint(); } }, draw(v)); b.dataset.v = v; b.setAttribute('aria-label', v); return b; })); g.setAttribute('aria-label', title); g.key = key; return g; };
+  const colors = group('Colour', Object.keys(COLORS), 'color', v => { const i = el('i'); i.style.background = COLORS[v]; return i; }), shapes = group('Body', Object.keys(SHAPES), 'shape', v => bot({ shape: v, color: pick.color })), wears = group('Wears', Object.keys(WEAR), 'wear', v => bot({ shape: 'round', color: pick.color, wear: v }));
+  const own = el('input', { type: 'color', title: 'Any colour', oninput: () => { pick.color = own.value; paint(); } }); own.setAttribute('aria-label', 'Any colour'); colors.append(own);
+  const luck = el('button', { type: 'button', className: 'quiet', onclick: () => { const any = o => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; }; Object.assign(pick, { shape: any(SHAPES), color: any(COLORS), wear: any(WEAR) }); paint(true); } }, 'Surprise me');
+  const paint = jump => { const b = bot(pick); show.replaceChildren(b, luck); if (!still.matches) b.animate([{ transform: `scale(${jump ? .7 : .92})` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,1.7,.4,1)' }); own.value = COLORS[pick.color] || pick.color; for (const g of [colors, shapes, wears]) for (const b of g.children) if (b.dataset.v) b.setAttribute('aria-pressed', b.dataset.v === pick[g.key]); own.classList.toggle('on', !COLORS[pick.color]); for (const b of shapes.children) b.replaceChildren(bot({ shape: b.dataset.v, color: pick.color })); for (const b of wears.children) b.replaceChildren(bot({ shape: 'round', color: pick.color, wear: b.dataset.v })); }; paint();
+  return { pick, paint, parts: [show, el('b', {}, 'Colour'), colors, el('b', {}, 'Body'), shapes, el('b', {}, 'Wears'), wears] };
+}
 $('look').onclick = () => {
-  const name = chat.agent || '', pick = { ...lookOf(name) }, show = el('div', { className: 'looks' }), group = (title, all, key, draw) => { const g = el('div', { className: 'swatches', role: 'group' }, ...all.map(v => { const b = el('button', { type: 'button', title: v, onclick: () => { pick[key] = v; paint(); } }, draw(v)); b.dataset.v = v; b.setAttribute('aria-label', v); return b; })); g.setAttribute('aria-label', title); g.key = key; return g; };
-  const colors = group('Colour', Object.keys(COLORS), 'color', v => { const i = el('i'); i.style.background = COLORS[v]; return i; }), shapes = group('Body', Object.keys(SHAPES), 'shape', v => bot({ shape: v, color: pick.color }));
-  const paint = () => { show.replaceChildren(bot(pick)); for (const g of [colors, shapes]) for (const b of g.children) b.setAttribute('aria-pressed', b.dataset.v === pick[g.key]); for (const b of shapes.children) b.replaceChildren(bot({ shape: b.dataset.v, color: pick.color })); }; paint();
-  dialog(`The look of ${label(name)}`, 'It looks like this in every project.', [show, el('b', {}, 'Body'), shapes, el('b', {}, 'Colour'), colors, el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { await post('/api/look', { name, reset: true }); $('dlg').close(); await refresh(); if (chat?.id) drawThread(); }) }, 'Use the normal look')], 'Save look', async () => { await post('/api/look', { name, ...pick }); await refresh(); if (chat?.id) drawThread(); });
+  const name = chat.agent || '', p = lookPicker(lookOf(name));
+  dialog(`The look of ${label(name)}`, 'It looks like this in every project.', [...p.parts, el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { await post('/api/look', { name, reset: true }); $('dlg').close(); await refresh(); if (chat?.id) drawThread(); }) }, 'Use the normal look')], 'Save look', async () => { await post('/api/look', { name, ...p.pick }); await refresh(); if (chat?.id) drawThread(); });
+};
+/* Ideas to start from. The owner can change every word. */
+const NEW = [['Bug hunter', 'bug-hunter', 'Finds the real cause of bugs and fixes them', 'Make the bug happen first. Find the cause before you change anything. Fix it with the smallest change and add a test that fails without the fix.', 'cat', 'orange', 'helmet'], ['Docs writer', 'docs-writer', 'Writes clear guides, README files and release notes', 'Read the code before you describe it. Write short sentences for people who are new here. Never describe something that does not exist.', 'bunny', 'mint', 'beret'], ['Speed coach', 'performance-engineer', 'Finds what makes the app slow and makes it faster', 'Measure before and after every change and report both numbers. Fix the slowest thing first. Never trade correct results for speed.', 'star', 'yellow', 'cap'], ['Release helper', 'release-helper', 'Prepares releases and checks nothing is missing', 'Look at everything that changed since the last release. Run the checks this project has. List risks first, then write short release notes. Never publish or deploy yourself.', 'bear', 'coral', 'crown']];
+$('newagent').onclick = () => {
+  const id = projectId, p = lookPicker({ shape: Object.keys(SHAPES)[Math.floor(Math.random() * 14)], color: Object.keys(COLORS)[Math.floor(Math.random() * 18)], wear: 'none' }), name = el('input', { placeholder: 'For example: Finance expert', autocomplete: 'off', maxLength: 40, required: true }), title = el('input', { placeholder: 'For example: checks calculations, ledgers and rounding', required: true, maxLength: 200 }), how = el('textarea', { rows: 4, placeholder: 'What it should know, how it should work, and what it must not do' });
+  const model = el('select', {}, ...[['', 'Same as the chat'], ['opus', 'Opus, for hard thinking'], ['sonnet', 'Sonnet, for everyday work'], ['haiku', 'Haiku, quick and light on your plan']].map(([v, t]) => el('option', { value: v }, t)));
+  dialog('New agent', '', [el('div', { className: 'hatch' }, el('div', {}, ...p.parts), el('div', {}, field('Name', name), field('What should it help with?', title), field('Instructions (optional)', how), field('Claude model', model), el('b', {}, 'Or start from an idea'), el('div', { className: 'ideas' }, ...NEW.map(([t, n, about, text, shape, color, wear]) => el('button', { type: 'button', onclick: () => { name.value = n; title.value = about; how.value = text; Object.assign(p.pick, { shape, color, wear }); p.paint(true); $('dlg').scrollTo({ top: 0, behavior: still.matches ? 'auto' : 'smooth' }); } }, bot({ shape, color, wear }), el('span', {}, el('b', {}, t), el('small', {}, about))))))) ], 'Create agent', async () => {
+    const a = await post('/api/agents', { projectId: id, name: name.value, title: title.value, instructions: how.value, model: model.value }); await post('/api/look', { name: a.name, ...p.pick }); await refresh(); await openAgent(a.name);
+  }, true); name.focus();
 };
 $('stop').onclick = guard(() => post('/api/stop', { chatId: chat.id }));
 $('newchat').onclick = guard(async () => { const c = await post('/api/new', { projectId: chat.projectId, agent: chat.agent }); await refresh(); await showChat(c); });
@@ -616,18 +639,14 @@ $('addagent').onclick = guard(async () => {
     } catch (e) { said.textContent = e.message; }
     said.hidden = false; go.disabled = false; go.textContent = 'Suggest a team'; count();
   } }, 'Suggest a team');
-  const name = el('input', { placeholder: 'finance-expert', autocomplete: 'off', oninput: count }), title = el('input', { placeholder: 'Checks calculations, ledgers and rounding' }), how = el('textarea', { rows: 5, placeholder: 'What it should know, how it should work, and what it must not do' });
   const chosen = () => [...boxes.values()].filter(b => b.checked && !b.disabled).map(b => ({ name: b.value, focus: focus.get(b.value) || '' }));
   dialog('Add agents', `They will work in ${project().name}. You can change each one later in its profile.`, [
-    el('div', { className: 'askbox' }, el('b', {}, 'Not sure who you need?'), el('p', {}, 'Claude reads the project and picks the experts, with knowledge of its field. Nothing is added until you press the button below.'), go, said), field2, ...groups,
-    el('details', { className: 'own' }, el('summary', {}, 'Write your own agent'), field('Name', name), field('What it helps with', title), field('Instructions', how))], 'Add agents', async () => {
-    const list = chosen(); if (!list.length && !name.value.trim()) throw new Error('Choose at least one expert, or write your own.');
-    let first = list[0]?.name;
-    if (name.value.trim()) { const a = await post('/api/agents', { projectId: id, name: name.value, title: title.value, instructions: how.value }); first ||= a.name; }
-    if (list.length) await post('/api/team/add', { projectId: id, domain, roles: list });
-    await refresh(); const n = list.length + !!name.value.trim(); if (n === 1) await openAgent(first); else toast(`${n} agents joined ${project().name}. Give the manager one request and it will use them.`);
+    el('div', { className: 'askbox' }, el('b', {}, 'Not sure who you need?'), el('p', {}, 'Claude reads the project and picks the experts, with knowledge of its field. Nothing is added until you press the button below.'), go, said), field2, ...groups], 'Add agents', async () => {
+    const list = chosen(); if (!list.length) throw new Error('Choose at least one expert.');
+    await post('/api/team/add', { projectId: id, domain, roles: list });
+    await refresh(); const n = list.length; if (n === 1) await openAgent(list[0].name); else toast(`${n} agents joined ${project().name}. Give the manager one request and it will use them.`);
   }, true);
-  function count() { const n = chosen().length + !!name.value.trim(), b = $('dlg').querySelector('.acts .main'); if (b) b.textContent = n > 1 ? `Add ${n} agents` : 'Add agent'; }
+  function count() { const n = chosen().length, b = $('dlg').querySelector('.acts .main'); if (b) b.textContent = n > 1 ? `Add ${n} agents` : 'Add agent'; }
   count();
 });
 $('profile').onclick = guard(async () => {

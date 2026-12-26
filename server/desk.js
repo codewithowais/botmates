@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { findPatch, teleport } from './cloud.js';
 import { mustTrust } from './access.js';
 import { UserError } from './store.js';
-import { progress } from './progress.js';
+import { progress, proofOf } from './progress.js';
 import { wordsOf } from './messages.js';
 
 const AT_ONCE = Math.max(1, Number(process.env.BOTMATES_TASKS) || 3);   /* more would slow the Mac down */
@@ -26,9 +26,10 @@ export class Desk {
     return this.store.data.chats.filter(c => c.projectId === projectId && (c === direct && (this.steps(c).some(Boolean) || this.runner.status(c.id) !== 'idle') || c.work && c.work.state !== 'removed')).map(c => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, projectId, ...this.view(c) })).reverse();
   }
   steps(c) { const l = this.runner.live.get(c.id); return l ? progress(l.items) : c.steps || []; }
+  proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items) : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
-    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed'].includes(c.interrupted), direct: !c.work, mode: c.mode || 'default', steps: this.steps(c), since: s !== 'idle' ? l?.since || 0 : 0,
+    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed'].includes(c.interrupted), direct: !c.work, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), since: s !== 'idle' ? l?.since || 0 : 0,
       now: s === 'idle' ? null : { who: t?.who || null, text: l?.retrying ? l.retrying.text : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
   }
   dirs(projectId) { return this.store.data.chats.filter(c => c.projectId === projectId && c.work?.dir).map(c => c.work.dir); }
@@ -94,7 +95,7 @@ export class Desk {
     const c = this.store.data.chats.find(c => c.id === chatId); if (!c || this.closing) return;
     const open = status !== 'idle';
     if (!!c.open !== open) { if (open) { c.open = true; delete c.interrupted; } else delete c.open; this.store.save(); }
-    if (!c.agent && this.runner.live.has(c.id)) c.steps = this.steps(c);
+    if (!c.agent && this.runner.live.has(c.id)) { c.steps = this.steps(c); c.proof = this.proof(c); }
     this.stayAwake();
     if (!c.agent) this.changed(c.projectId); if (!c.work) return;
     if (status !== 'working') this.next();

@@ -1,11 +1,12 @@
 // BotMates as a Mac app: a window for the page, and the server started with it. All work is done by server/index.js.
 import AppKit
+import CryptoKit
 import UserNotifications
 import WebKit
 
 let info = Bundle.main.infoDictionary ?? [:], env = ProcessInfo.processInfo.environment
 let folder = env["BOTMATES_FOLDER"] ?? info["BotMatesFolder"] as? String ?? "", node = info["BotMatesNode"] as? String ?? "/usr/local/bin/node"
-let port = env["PORT"] ?? "4747", home = URL(string: "http://localhost:\(port)")!
+let port = env["PORT"] ?? "4747", home = URL(string: "http://127.0.0.1:\(port)")!
 /* the server lets in only who knows the key it keeps in its data folder */
 var key: String { ((try? String(contentsOfFile: (env["BOTMATES_DATA"] ?? folder + "/data") + "/key", encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -23,7 +24,15 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     if quiet { signal(SIGUSR1, SIG_IGN); quitSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main); quitSignal?.setEventHandler { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }; quitSignal?.resume() } else { NSApp.activate(ignoringOtherApps: true) }
   }
   func running(_ done: @escaping (Bool) -> Void) { state { done($0 != nil) } }
-  func state(_ done: @escaping ([String: Any]?) -> Void) {
+  /* Another program could sit on this port. The server first proves that it knows the key; only then it gets it. */
+  func verified(_ done: @escaping (Bool) -> Void) {
+    let k = key, nonce = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined(); guard !k.isEmpty else { return done(false) }
+    let want = HMAC<SHA256>.authenticationCode(for: Data("botmates-hello:\(nonce)".utf8), using: SymmetricKey(data: Data(k.utf8))).map { String(format: "%02x", $0) }.joined()
+    var r = URLRequest(url: URL(string: "/api/hello?nonce=\(nonce)", relativeTo: home)!); r.timeoutInterval = 4; r.cachePolicy = .reloadIgnoringLocalCacheData
+    URLSession.shared.dataTask(with: r) { d, _, _ in let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }; DispatchQueue.main.async { done(j?["proof"] as? String == want) } }.resume()
+  }
+  func state(_ done: @escaping ([String: Any]?) -> Void) { verified { ok in if ok { self.ask(done) } else { done(nil) } } }
+  func ask(_ done: @escaping ([String: Any]?) -> Void) {
     var r = URLRequest(url: home.appendingPathComponent("api/state")); r.timeoutInterval = 4; r.cachePolicy = .reloadIgnoringLocalCacheData; r.setValue(key, forHTTPHeaderField: "x-botmates-key")
     URLSession.shared.dataTask(with: r) { d, a, _ in let j = (a as? HTTPURLResponse)?.statusCode != 200 ? nil : d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }; DispatchQueue.main.async { done(j) } }.resume()
   }
@@ -36,7 +45,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   }
   func open() { running { ok in
     if ok { self.web.load(URLRequest(url: URL(string: "/?key=\(key)", relativeTo: home)!)); return }
-    if quiet { print("waiting for the server") }; self.tries += 1; if self.tries > 40 { return self.problem("BotMates did not start. Its folder should be at \(folder), and Node 22 or newer must be installed.") }
+    if quiet { print("waiting for the server") }; self.tries += 1; if self.tries > 40 { return self.problem("BotMates did not start. Its folder should be at \(folder), and Node 22 or newer must be installed. Another program may also be using port \(port).") }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.open() }
   } }
   func problem(_ s: String) { let a = NSAlert(); a.messageText = "BotMates cannot open"; a.informativeText = s; a.runModal(); NSApp.terminate(nil) }
@@ -44,7 +53,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   // Links open in the normal browser. The window only ever shows BotMates.
   func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler d: @escaping (WKNavigationActionPolicy) -> Void) {
     guard let u = a.request.url else { return d(.cancel) }
-    if u.host == "localhost" && u.port == home.port || a.targetFrame?.isMainFrame == false { return d(.allow) }
+    if u.host == home.host && u.port == home.port || a.targetFrame?.isMainFrame == false { return d(.allow) }
     if a.navigationType == .linkActivated, ["https", "http", "mailto"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) }
     d(.cancel)
   }

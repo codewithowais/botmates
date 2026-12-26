@@ -11,11 +11,13 @@ import { pastWork } from './pastwork.js';
 import { Runner, childEnv, findClaude, terminalPath } from './runner.js';
 import { cleanUserText, toItems } from './messages.js';
 import { readProfile, saveProfile, skillsFor } from './profile.js';
-import { Schedules, Workflows, setLook, MODELS, keepFile, usage } from './extras.js';
+import { Schedules, Workflows, setLook, keepFile, usage } from './extras.js';
+import { KINDS } from './connections.js';
+import { codexState } from './codex.js';
 import { ensurePersonal } from './personal.js';
 import { resumeCommand, quote } from './elsewhere.js';
 import { Desk } from './desk.js';
-import { accessKey, sameKey, hasKey, cookieName, mustTrust, ownCommands, versionOf } from './access.js';
+import { accessKey, sameKey, hasKey, proves, Tickets, cookieName, mustTrust, ownCommands, versionOf } from './access.js';
 import { execFile } from 'node:child_process';
 import { ROLES, instructionsFor } from './library.js';
 
@@ -23,7 +25,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const nm = p => path.join(root, 'node_modules', p);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const FILES = {
-  '/': path.join(root, 'web/index.html'), '/app.js': path.join(root, 'web/app.js'), '/cards.js': path.join(root, 'web/cards.js'), '/board.js': path.join(root, 'web/board.js'), '/people.js': path.join(root, 'web/people.js'), '/icons.js': path.join(root, 'web/icons.js'), '/more.js': path.join(root, 'web/more.js'), '/style.css': path.join(root, 'web/style.css'), '/icon.svg': path.join(root, 'web/icon.svg'),
+  '/': path.join(root, 'web/index.html'), '/app.js': path.join(root, 'web/app.js'), '/cards.js': path.join(root, 'web/cards.js'), '/board.js': path.join(root, 'web/board.js'), '/people.js': path.join(root, 'web/people.js'), '/icons.js': path.join(root, 'web/icons.js'), '/more.js': path.join(root, 'web/more.js'), '/models.js': path.join(root, 'web/models.js'), '/style.css': path.join(root, 'web/style.css'), '/icon.svg': path.join(root, 'web/icon.svg'),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
 };
@@ -58,7 +60,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     const f = path.join(dataDir, `${name}.command`), dirs = [path.dirname(findClaude() || '/usr/bin/x'), ...(process.env.PATH || '').split(':')];
     fs.writeFileSync(f, `#!/bin/zsh -l\nexport PATH=${quote([...new Set(dirs)].join(':'))}\n${command}\n`, { mode: 0o700 }); open(f);
   };
-  const store = new Store(dataDir), clients = new Set(), key = accessKey(dataDir);
+  const store = new Store(dataDir), clients = new Set(), key = accessKey(dataDir), tickets = new Tickets(dataDir);
   const send = e => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) c.write(line); };
   let desk; const emit = e => { send(e); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
@@ -72,7 +74,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
 
   const chatView = c => c && { id: c.id, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), status: runner.status(c.id), team: runner.team(c.id) };
   const state = () => ({
-    looks: store.data.looks || {},
+    looks: store.data.looks || {}, connections: runner.connections.list(), usual: runner.usual(),
     projects: store.data.projects.map(p => {
       const missing = !fs.existsSync(p.path);
       return { ...p, missing, tasks: desk.list(p.id), feedback: !missing && store.hasSkill(p, 'team-feedback'),
@@ -102,7 +104,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/state': () => state(),
     'GET /api/folders': newFolders,
     'POST /api/projects/import': async () => { const f = await newFolders(); for (const x of f) store.addProject(x.path); return { added: f.length }; },
-    'GET /api/history': async q => { const p = store.project(q.get('project')), own = mine(); return (await everySession()).filter(s => s.folder === p.path || own.get(s.sessionId)?.projectId === p.id).map(s => row(s, own.get(s.sessionId))).sort(newest); },
+    'GET /api/history': async q => { const p = store.project(q.get('project')), own = mine(); return (await everySession()).filter(s => s.folder === p.path || own.get(s.sessionId)?.projectId === p.id).map(s => row(s, own.get(s.sessionId))).concat(store.data.chats.filter(c => c.projectId === p.id && runner.codexChats.has(c.sessionId)).map(c => row({ sessionId: c.sessionId, lastModified: c.updatedAt }, c))).sort(newest); },
     'GET /api/chats': async () => {
       const own = mine(), by = new Map(store.data.projects.map(p => [p.path, p]));
       const home = s => by.get(s.folder) || store.data.projects.find(p => p.id === own.get(s.sessionId)?.projectId);
@@ -148,7 +150,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     },
     'POST /api/projects/edit': b => { store.editProject(b.id, b); return {}; },
     'POST /api/projects/groups': b => { for (const [id, group] of Object.entries(b.groups || {})) store.editProject(id, { group: String(group || '') }); return {}; },
-    'POST /api/agents': b => { const name = store.createAgent(b.projectId, { name: b.name, title: b.title, instructions: b.instructions }); runner.reload(b.projectId); return { name }; },
+    'POST /api/agents': b => { const name = store.createAgent(b.projectId, { name: b.name, title: b.title, instructions: b.instructions, model: b.model }); runner.reload(b.projectId); return { name }; },
     'GET /api/library': () => ROLES.map(({ group, name, title }) => ({ group, name, title })),
     'POST /api/team/suggest': b => runner.suggest(store.project(b.projectId)),
     'POST /api/team/add': b => {
@@ -178,14 +180,15 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       return (run ? await runner.relay(chat, run, b.text, b.mode, !!b.anyway) : await runner.send(chat, b.text, b.mode, !!b.anyway)) || {};
     },
     'POST /api/mode': async b => { await runner.setMode((await target(store.chat(b.chatId))).chat, b.mode); return {}; },
-    'POST /api/copy': b => { const c = store.chat(b.chatId); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, title: c.title, mode: c.mode, since: c.since })); },
+    'POST /api/copy': b => { const c = store.chat(b.chatId); if (runner.connections.who(c.model) === 'codex') throw new UserError('A Codex chat cannot be copied. Start a new chat.'); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, title: c.title, mode: c.mode, since: c.since, ...(c.model ? { model: c.model } : {}) })); },
     /* Hands the chat back to Claude Code. The process here ends first, so only one side writes to it. */
     'POST /api/handover': async b => {
       const c = store.chat(b.chatId); if (!c.sessionId) throw new UserError('Send a message first. An empty chat has nothing to continue.');
       if (runner.status(c.id) !== 'idle') throw new UserError('Wait until this is finished, or stop it first.');
+      const who = runner.connections.who(c.model); if (who === 'codex' ? b.phone || !c.thread : who !== 'claude') throw new UserError(`This chat runs on ${runner.serviceName(c.model)}. It can only go on here.`);
       /* Claude Code opens an ordinary chat without a word when an organization has switched Remote Control off, so ask first. "--continue" starts nothing new. */
       if (b.phone) { const said = await remoteSays(runner.dirOf(c)); if (/disabled by your organization/i.test(said)) throw new UserError('Your organization has switched Remote Control off for this Claude account. Its admin can allow it. For work you can follow on your phone now, start a new task in Claude\u2019s cloud.'); }
-      runner.close(c.id); const command = resumeCommand(runner.dirOf(c), c, !!b.phone);
+      runner.close(c.id); const command = who === 'codex' ? `cd ${quote(runner.dirOf(c))} && codex resume ${quote(c.thread)}` : resumeCommand(runner.dirOf(c), c, !!b.phone);
       if (b.open) { terminal('continue', command); }
       return { command };
     },
@@ -193,14 +196,20 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (b.decision === 'auto') { const c = store.chat(b.chatId); if (!runner.requests(c.id).some(r => r.id === b.requestId)) throw new UserError('That request was already answered or has ended.'); await runner.setMode(c, 'auto'); b.decision = 'allow'; }
       runner.answer(b.chatId, b.requestId, b); return {};
     },
-    'POST /api/task': b => chatView(desk.create(b.projectId, b.text, b.mode, MODELS.has(b.model) ? b.model : '')),
-    'POST /api/model': async b => { if (b.model && !MODELS.has(b.model)) throw new UserError('Choose one of the models.'); await runner.setModel((await target(store.chat(b.chatId))).chat, b.model || ''); return {}; },
+    'POST /api/task': b => { runner.connections.resolve(b.model); return chatView(desk.create(b.projectId, b.text, b.mode, b.model || '')); },
+    'POST /api/model': async b => { await runner.setModel((await target(store.chat(b.chatId))).chat, b.model || ''); return {}; },
     'POST /api/upload': b => { const p = store.project(b.projectId); return { path: keepFile(path.join(runner.proofDir(p), 'added'), b.name, b.data) }; },
     'GET /api/skills': q => skillsFor(store.project(q.get('project'))).map(({ name, about, where }) => ({ name, about: String(about || '').slice(0, 160), where })),
     'GET /api/workflows': () => workflows.list(),
     'POST /api/workflows': b => workflows.save(b),
     'POST /api/workflows/run': b => workflows.run(b.id, b.note),
     'POST /api/workflows/remove': b => { workflows.remove(b.id); return {}; },
+    'GET /api/connections': async () => ({ kinds: Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, about: k.about, base: k.base, models: k.models, site: k.site || '', hint: k.hint || '', local: !!k.local, fixed: !!k.fixed })), list: runner.connections.list(), usual: runner.usual(), codex: await codexState() }),
+    'POST /api/connections/models': b => runner.connections.models(b),
+    'POST /api/connections': b => { const r = runner.connections.add(b); send({ type: 'connections' }); return r; },
+    'POST /api/connections/test': b => runner.connections.test(b.id, b.model),
+    'POST /api/connections/remove': b => { if (store.data.chats.some(c => runner.connections.who(c.model) === b.id && runner.status(c.id) !== 'idle')) throw new UserError('An agent is using this right now. Stop it first.'); runner.connections.remove(b.id); send({ type: 'connections' }); return {}; },
+    'POST /api/usual': b => { runner.connections.resolve(b.model); if (b.model) store.data.usual = b.model; else delete store.data.usual; store.save(); send({ type: 'connections' }); return {}; },
     'POST /api/look': b => { setLook(store, b); return {}; },
     'GET /api/schedules': () => schedules.list(),
     'POST /api/schedules': b => schedules.save(b),
@@ -261,14 +270,15 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       /* The link with the key signs this browser in once; after that the page has a cookie no script can read. */
       if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('key')) {
         if (!sameKey(url.searchParams.get('key'), key)) return send(403, { error: 'This link is not valid any more.' });
-        res.writeHead(303, { ...HEADERS, Location: '/', 'Set-Cookie': `${cookieName(port)}=${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000` }); return res.end();
+        res.writeHead(303, { ...HEADERS, Location: '/', 'Set-Cookie': `${cookieName(port)}=${tickets.make()}; Path=/; HttpOnly; SameSite=Strict; Max-Age=7776000` }); return res.end();
       }
       if (req.method === 'GET' && Object.hasOwn(FILES, url.pathname)) {
         const f = FILES[url.pathname];
         res.writeHead(200, { ...HEADERS, 'Content-Type': TYPES[path.extname(f)] || TYPES['.js'] });
         return res.end(files.get(url.pathname));
       }
-      if (!hasKey(req, key, port)) return send(401, { error: 'Open BotMates from its app, or with the link that npm start shows.' });
+      if (req.method === 'GET' && url.pathname === '/api/hello') { const n = url.searchParams.get('nonce') || ''; return /^[0-9a-f]{32,128}$/.test(n) ? send(200, { proof: proves(key, n) }) : send(400, { error: 'Not found.' }); }
+      if (!hasKey(req, key, port, tickets)) return send(401, { error: 'Open BotMates from its app, or with the link that npm start shows.' });
       if (req.method === 'GET' && url.pathname === '/api/image') {
         const i = shownFile(url.searchParams, PICTURES); if (!i) return send(404, { error: 'That picture was not found.' });
         res.writeHead(200, { ...HEADERS, 'Content-Type': i.type }); return fs.createReadStream(i.f).pipe(res);

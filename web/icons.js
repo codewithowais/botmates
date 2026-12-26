@@ -1,5 +1,6 @@
 /* One set of line icons, drawn on a 24 by 24 field. */
 const P = {
+  spark: '<path d="M12 3c.6 5.200 3.800 8.400 9 9-5.200.6-8.400 3.800-9 9-.6-5.200-3.800-8.400-9-9 5.200-.6 8.400-3.800 9-9z"/>', key: '<circle cx="8" cy="15.500" r="4"/><path d="m11 12.500 8.500-8.500M16 7.500l3 3"/>', laptop: '<path d="M5 5h14v10.500H5zM2.500 19h19"/>', terminal: '<path d="M3.500 5h17v14h-17zM7 9.500l3 2.500-3 2.500M12.500 15H17"/>',
   flow: '<circle cx="5.500" cy="6" r="2.500"/><circle cx="18.500" cy="12" r="2.500"/><circle cx="5.500" cy="18" r="2.500"/><path d="M8 6h4c3 0 2 6 4 6M8 18h4c3 0 2-6 4-6"/>',
   inbox: '<path d="M3 13h5l1.5 3h5L16 13h5M5.5 5h13L21 13v6H3v-6z"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.2 2"/>', chart: '<path d="M4 20h16M6.5 16v-5M12 16V5M17.5 16v-8"/>', plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>',
   settings: '<path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="8.5" cy="17" r="2.3"/>', clip: '<path d="m20 11-8.5 8.5a4.9 4.9 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7L9.3 17a1.6 1.6 0 0 1-2.3-2.3L14.5 7.2"/>', up: '<path d="M12 19V5M6 11l6-6 6 6"/>', back: '<path d="m15 5-7 7 7 7"/>', dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
