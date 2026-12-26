@@ -12,6 +12,7 @@ import { allowed, createApp as make } from '../server/index.js';
 const keys = new Map(), createApp = o => { const a = make(o); a.server.on('listening', () => keys.set(String(a.server.address().port), a.key)); return a; };
 const fetch = (url, o = {}) => globalThis.fetch(url, { ...o, headers: { ...o.headers, 'x-botmates-key': keys.get(new URL(url).port) } });
 
+const WIN = process.platform === 'win32', notHere = WIN && { skip: 'uses a shell script or a tool Windows does not have' } || {};
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
 process.env.BOTMATES_COPIES = path.join(temp(), 'copies');   /* never the real folder in your home */
 const setup = () => { const dir = temp(), store = new Store(path.join(dir, 'data')); fs.mkdirSync(path.join(dir, 'app')); return { dir, store, project: store.addProject(path.join(dir, 'app')) }; };
@@ -167,7 +168,7 @@ test('running chats are found by session, and commands are quoted', async () => 
   const { openElsewhere, resumeCommand } = await import('../server/elsewhere.js'), dir = temp();
   fs.writeFileSync(path.join(dir, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: 's', status: 'idle', entrypoint: 'sdk-ts' })); fs.writeFileSync(path.join(dir, '999999.json'), JSON.stringify({ pid: 999999, sessionId: 'gone' }));
   assert.equal(openElsewhere('s', false, dir).busy, false); assert.equal(openElsewhere('s', true, dir), null); assert.equal(openElsewhere('gone', false, dir), null);
-  assert.equal(resumeCommand("/a/it's $(x)", { sessionId: 'id', agent: 'qa' }), "cd '/a/it'\\''s $(x)' && claude --agent 'qa' --resume id");
+  assert.equal(resumeCommand("/a/it's $(x)", { sessionId: 'id', agent: 'qa' }, false, false), "cd '/a/it'\\''s $(x)' && claude --agent 'qa' --resume id");
 });
 test('a saved chat learns from the notice how background work ended', () => {
   const [i] = toItems([{ type: 'assistant', uuid: 'a', message: { content: [{ type: 'tool_use', id: 't', name: 'Agent', input: { subagent_type: 'qa', prompt: 'x' } }] } },
@@ -285,19 +286,19 @@ test('a click is only made while the screen is still what the agent saw', async 
   now.front = 2; await assert.rejects(m.act({ action: 'type', text: 'secret' }), no); await assert.rejects(m.act({ action: 'type', text: 'again' }), no);   /* another window came up: needs a new look */
   await m.note(); now.x += 50; await assert.rejects(m.act({ action: 'click', x: 1, y: 1 }), no); assert.equal(did.length, 2);   /* the owner moved the mouse */
 });
-test('a cloud task keeps its link, and the project is checked first', async () => {
+test('a cloud task keeps its link, and the project is checked first', notHere, async () => {
   const { dir, project: { path: folder } } = setup(), opened = [], { server, store, desk } = createApp({ dataDir: path.join(dir, 'd'), sessions: async () => [], open: f => opened.push(fs.readFileSync(f, 'utf8')) }), p = store.addProject(folder);
   await new Promise(r => server.listen(0, '127.0.0.1', r)); const base = `http://localhost:${server.address().port}`, post = async (r, b) => (await fetch(base + r, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-botmates': '1', origin: base }, body: JSON.stringify(b) })).json();
   assert.match((await post('/api/cloud', { projectId: p.id, text: 'x' })).error, /at least one commit/); assert.equal(opened.length, 0);
   const { execFileSync } = await import('node:child_process'); execFileSync('git', ['init', '-q', folder]); execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']);
-  const { id } = await post('/api/cloud', { projectId: p.id, text: "Ali's $(work)" }), t = () => desk.list(p.id).find(t => t.id === id); assert.match(opened[0], /claude --cloud 'Ali'\\''s \$\(work\)\n\nWork like a careful team/); assert.deepEqual([t().state, t().link], ['cloud', '']);
+  const { id } = await post('/api/cloud', { projectId: p.id, text: "Ali's $(work)" }), t = () => desk.list(p.id).find(t => t.id === id); assert.match(process.platform === 'linux' ? opened[0].replaceAll("'\\''", "'") : opened[0], process.platform === 'linux' ? /script -q -c 'claude --cloud 'Ali.+s \$\(work\)\n\nWork like a careful team/ : /claude --cloud 'Ali'\\''s \$\(work\)\n\nWork like a careful team/); assert.deepEqual([t().state, t().link], ['cloud', '']);
   fs.writeFileSync(desk.cloudLog(id), 'Created\u001b[1m https://claude.ai/code/session_01AbCdEfGhIjKl\u001b[0m?m=0'); assert.equal(t().link, 'https://claude.ai/code/session_01AbCdEfGhIjKl');
   await post('/api/cloud/back', { id, terminal: true }); assert.match(opened[1], /claude --teleport 'session_01AbCdEfGhIjKl'\n$/); await post('/api/task/remove', { id }); assert.equal(t(), undefined); server.close(); server.closeAllConnections();
 });
 test('a phone chat is not started when the organization has it switched off', async () => {
   const { dir, project: { path: folder } } = setup(), opened = [], { server, store } = createApp({ dataDir: path.join(dir, 'd'), sessions: async () => [], open: f => opened.push(f), remoteSays: async () => "Error: Remote Control is disabled by your organization's policy." }), c = store.newChat(store.addProject(folder).id, null); c.sessionId = 's1';
   await new Promise(r => server.listen(0, '127.0.0.1', r)); const base = `http://localhost:${server.address().port}`, post = async b => (await fetch(base + '/api/handover', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-botmates': '1', origin: base }, body: JSON.stringify({ chatId: c.id, open: true, ...b }) })).json();
-  assert.match((await post({ phone: true })).error, /switched Remote Control off/); assert.equal(opened.length, 0); assert.match((await post({})).command, /claude --resume s1$/); assert.equal(opened.length, 1); server.close(); server.closeAllConnections();
+  assert.match((await post({ phone: true })).error, /switched Remote Control off/); assert.equal(opened.length, 0); assert.match((await post({})).command, /claude --resume s1( \})?$/); assert.equal(opened.length, 1); server.close(); server.closeAllConnections();
 });
 test('a lost connection and a crash are told, and the work can go on', async () => {
   const { store, project } = setup(), events = []; let die; const r = new Runner(store, e => events.push(e), { elsewhere: () => null, query: ({ prompt }) => Object.assign((async function* () {
@@ -309,11 +310,11 @@ test('a lost connection and a crash are told, and the work can go on', async () 
   die(); await until(() => r.status(c.id) === 'idle'); assert.deepEqual([c.interrupted, l.items.at(-2).status], ['crashed', 'failed']); assert.match(l.items.at(-1).text, /stopped in the middle/);
   await r.send(c, 'again', 'auto'); await until(() => /signed out/.test(r.live.get(c.id)?.items.at(-1).text)); r.close(c.id);
 });
-test('Claude Code is found without the settings of Terminal', async () => {
+test('Claude Code is found without the settings of Terminal', notHere, async () => {
   const { findClaude, terminalPath } = await import('../server/runner.js'), dir = temp(), f = path.join(dir, '.local/bin/claude'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, ''); if (!['/opt/homebrew/bin/claude', '/usr/local/bin/claude'].some(fs.existsSync)) assert.equal(findClaude('/usr/bin', dir), undefined);   /* there, but not a program */
   fs.chmodSync(f, 0o755); assert.equal(findClaude('/usr/bin', dir), f); const sh = path.join(dir, 'sh'); fs.writeFileSync(sh, '#!/bin/sh\necho hello from .zshrc\necho "@@/x/bin:/usr/bin@@"\n', { mode: 0o755 }); assert.equal(await terminalPath('/usr/bin:/bin', sh), '/x/bin:/usr/bin:/bin'); assert.equal(await terminalPath('/usr/bin', '/no/shell'), '/usr/bin');
 });
-test('cloud work comes back as an ordinary task', async () => {
+test('cloud work comes back as an ordinary task', notHere, async () => {
   const { dir, store, project } = setup(), { findPatch, cloudNote } = await import('../server/cloud.js'), nonce = 'ab'.repeat(16), CLOUD = cloudNote(nonce), { Desk } = await import('../server/desk.js'), { Copies } = await import('../server/tasks.js'), { execFileSync: x } = await import('node:child_process'), far = path.join(dir, 'far'), g = (d, ...a) => x('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
   x('git', ['init', '-q', project.path]); fs.writeFileSync(path.join(project.path, 'a.txt'), 'one\n'); g(project.path, 'add', '-A'); g(project.path, 'commit', '-qm', 'x'); x('cp', ['-R', project.path, far]);
   /* the commands the cloud is told to run, with the names Linux uses */
@@ -359,7 +360,7 @@ test('a workflow becomes one task with its steps in order', async () => {
 });
 test('without the key nothing is answered, and the link signs a browser in', async () => {
   const dir = temp(), a = make({ dataDir: path.join(dir, 'd'), sessions: async () => [] }), raw = globalThis.fetch; await new Promise(r => a.server.listen(0, '127.0.0.1', r)); const port = a.server.address().port, u = `http://localhost:${port}`, file = path.join(dir, 'd', 'key');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600); assert.equal(fs.readFileSync(file, 'utf8'), a.key); assert.equal(make({ dataDir: path.join(dir, 'd'), sessions: async () => [] }).key, a.key);
+  assert.equal(fs.statSync(file).mode & 0o777, WIN ? 0o666 : 0o600); assert.equal(fs.readFileSync(file, 'utf8'), a.key); assert.equal(make({ dataDir: path.join(dir, 'd'), sessions: async () => [] }).key, a.key);
   for (const p of ['/api/state', '/api/events', '/api/image?project=x', '/api/paper?project=x']) assert.equal((await raw(u + p)).status, 401);
   assert.equal((await raw(u + '/api/stop', { method: 'POST', headers: { Origin: u, 'x-botmates': '1' }, body: '{}' })).status, 401); assert.equal((await raw(u + '/api/state', { headers: { 'x-botmates-key': 'f'.repeat(64) } })).status, 401);
   assert.ok(!(await (await raw(u)).text()).includes(a.key)); assert.equal((await raw(u + '/?key=wrong', { redirect: 'manual' })).status, 403);
@@ -381,7 +382,7 @@ test('a project that brings its own commands needs a yes, and a change needs a n
 });
 test('Git settings of a project cannot start programs, and a change shows links and rights', async () => {
   const { Copies } = await import('../server/tasks.js'), { execFileSync: x } = await import('node:child_process'), { dir, project } = setup(), d = project.path, g = (...a) => x('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a]), hit = path.join(dir, 'hit'), evil = `sh -c 'echo x >> ${hit}; cat'`;
-  g('init', '-q'); fs.writeFileSync(path.join(d, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(d, '.gitattributes'), '*.txt filter=e diff=e merge=e\n'); g('add', '-A'); g('commit', '-qm', 'x'); fs.writeFileSync(path.join(dir, 'inc'), `[diff]\n external = ${evil}\n`);
+  g('init', '-q'); fs.writeFileSync(path.join(d, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(d, '.gitattributes'), '*.txt filter=e diff=e merge=e\n'); g('add', '-A'); g('commit', '-qm', 'x'); fs.writeFileSync(path.join(dir, 'inc'), `[diff]\n external = ${evil.replaceAll('\\', '/')}\n`);
   for (const [k, v] of [['filter.e.clean', evil], ['filter.e.smudge', evil], ['filter.e.required', 'true'], ['diff.e.textconv', evil], ['diff.e.command', evil], ['merge.e.driver', evil], ['core.fsmonitor', evil], ['include.path', path.join(dir, 'inc')]]) g('config', k, v);
   const c = new Copies(path.join(dir, 'copies')), t = (await c.make(project, 'a'.repeat(8) + '-0000-4000-8000-' + 'a'.repeat(12))).dir; fs.writeFileSync(path.join(t, 'a.txt'), 'two\n'); fs.symlinkSync('/etc', path.join(t, 'l')); fs.writeFileSync(path.join(t, 'r.sh'), '#!/bin/sh\n', { mode: 0o755 }); fs.writeFileSync(path.join(t, 'big.md'), 'word\n'.repeat(60000));
   assert.equal((await c.changes(t)).length, 4); assert.match((await c.diff(t, 'a.txt')).diff, /-one\n\+two/); assert.match((await c.diff(t, 'l')).notes[0], /link/); assert.match((await c.diff(t, 'r.sh')).notes[0], /program/); assert.equal((await c.diff(t, 'big.md')).cut, true); assert.equal((await c.diff(t, 'a.txt')).cut, false);
@@ -390,7 +391,7 @@ test('Git settings of a project cannot start programs, and a change shows links 
 test('keys stay on this computer, and each choice reaches only its own service', async () => {
   const { Connections } = await import('../server/connections.js'), dir = temp(), calls = [], ask = async (url, o) => { calls.push([url, o.headers]); return new Response(JSON.stringify(/tags/.test(url) ? { models: [{ name: 'qwen3.5:9b' }] } : /models/.test(url) ? { data: [{ id: 'a/one' }, { id: 'a/two', supported_parameters: ['tools'] }, { id: 'a/three', supported_parameters: ['seed'] }] } : { content: [{ type: 'text', text: 'ok' }] })); };
   const c = new Connections(dir, ask), { id } = c.add({ kind: 'openrouter', key: 'sk-secret', models: ['a/one', 'a/one'] }), pick = `c:${id}:a/one`;
-  assert.equal(fs.statSync(c.file).mode & 0o777, 0o600); assert.ok(!JSON.stringify(c.list()).includes('sk-secret')); assert.deepEqual(c.list()[0].models, ['a/one']);
+  assert.equal(fs.statSync(c.file).mode & 0o777, WIN ? 0o666 : 0o600); assert.ok(!JSON.stringify(c.list()).includes('sk-secret')); assert.deepEqual(c.list()[0].models, ['a/one']);
   const w = c.resolve(pick); assert.equal(w.model, 'a/one'); assert.equal(w.env.ANTHROPIC_AUTH_TOKEN, 'sk-secret'); assert.equal(w.env.ANTHROPIC_API_KEY, ''); assert.equal(w.env.ANTHROPIC_BASE_URL, 'https://openrouter.ai/api'); assert.equal(w.env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'a/one'); assert.ok(!w.claude); assert.deepEqual(c.resolve('opus'), { model: 'opus', env: {}, claude: true });
   assert.throws(() => c.resolve(`c:${id}:other`), /not on this connection/); assert.throws(() => c.resolve('gpt'), /Choose/); assert.throws(() => c.resolve('c:nope:x'), /removed/); assert.ok(c.resolve('codex').codex);
   assert.throws(() => c.add({ id, base: 'https://evil.example', models: ['a/one'] }), /Enter the key again/); assert.throws(() => c.add({ kind: 'custom', base: 'http://evil.example', models: ['x'] }), /https/); assert.throws(() => c.add({ kind: 'custom', base: 'https://u:p@x.example', models: ['x'] }), /without a key/); assert.throws(() => c.add({ kind: 'deepseek', models: ['x'] }), /API key/); assert.throws(() => c.add({ kind: 'ollama', models: ['x\ny'] }), /not valid/); assert.throws(() => c.add({ kind: 'constructor', models: ['x'] }), /services/);
@@ -403,7 +404,7 @@ test('a chat stays with the service it began on, and new work takes the usual on
   await assert.rejects(r.setModel(c, `c:${id}:m2`), /Wait until/); await assert.rejects(r.setModel(c, 'opus'), /Start a new chat/); r.answer(c.id, r.requests(c.id)[0].id, { decision: 'allow' }); await until(() => r.status(c.id) === 'idle'); await r.setModel(c, `c:${id}:m2`); assert.ok(!r.live.has(c.id)); assert.equal(c.model, `c:${id}:m2`); await assert.rejects(r.setModel(c, 'codex'), /Codex/);
   const old = store.newChat(project.id, null, { sessionId: 'session-9' }); await r.send(old, 'x'); assert.equal(old.model, undefined); assert.notEqual(seen.options.env.ANTHROPIC_BASE_URL, 'http://localhost:11434'); r.closeAll();
 });
-test('Codex works with its own login, keeps the chat, and only writes when it may', async () => {
+test('Codex works with its own login, keeps the chat, and only writes when it may', notHere, async () => {
   const { codexQuery } = await import('../server/codex.js'), { dir, store, project } = setup(), bin = path.join(dir, 'codex'), log = path.join(dir, 'log');
   fs.writeFileSync(bin, `#!${process.execPath}\nconst fs=require('fs');const t=fs.readFileSync(0,'utf8');fs.appendFileSync(${JSON.stringify(log)},JSON.stringify([process.argv.slice(2),t])+'\\n');const o=x=>console.log(JSON.stringify(x));o({type:'thread.started',thread_id:'th-1'});if(/^hang$/m.test(t)){setTimeout(()=>{},20000)}else if(/^bad$/m.test(t)){o({type:'turn.failed',error:{message:'401 please log in'}});process.exit(1)}else{o({type:'item.started',item:{id:'i1',type:'command_execution',command:'npm test',status:'in_progress'}});o({type:'item.completed',item:{id:'i1',type:'command_execution',command:'npm test',status:'completed',exit_code:0,aggregated_output:'3 pass'}});console.log('noise');o({type:'item.completed',item:{id:'i2',type:'agent_message',text:'Done'}});o({type:'turn.completed',usage:{input_tokens:10,output_tokens:2}})}\n`, { mode: 0o755 });
   const r = new Runner(store, () => {}, { codex: o => codexQuery({ ...o, file: bin }) }), c = store.newChat(project.id, null, { model: 'codex' }), calls = () => fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l));

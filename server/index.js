@@ -294,6 +294,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     /* Claude Code itself starts the cloud session in Terminal, so its own login, checks and questions apply. What it prints is kept, because the link to the session is in it. */
     'POST /api/cloud': async b => {
       const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.'); mustTrust(p);
+      if (WIN) throw new UserError('Tasks in Claude\u2019s cloud can be started from a Mac or Linux only, for now. Here, start the task on this computer.');
       if (text.length > 8000) throw new UserError('That is too long for the cloud. Shorten it to 8,000 characters.');
       const git = (...a) => new Promise(r => execFile('git', ['-C', p.path, ...a], (e, out) => r(e ? null : out)));
       if (await git('rev-parse', 'HEAD') === null) throw new UserError('The cloud needs a Git project with at least one commit. This folder has none yet.');
