@@ -40,8 +40,10 @@ export const relayText = (agent, agentId, text) => `[Message from the owner for 
 /* the words of a message, without the list of files that went with it: for titles and previews */
 export const signedOut = text => /^\s*(not logged in|invalid api key)\W+please run \/login\s*$/i.test(String(text || ''));
 export const wordsOf = text => String(text ?? '').split('\n\nAttached files:\n')[0];
+/* A fact from BotMates that goes along with a message. The team reads it, the chat does not show it. A command must stay at the start of the text. */
+export const withNote = (text, note) => { const n = `<system-reminder>\nBotMates: ${note}\n</system-reminder>`; return text.startsWith('/') ? `${text}\n\n${n}` : `${n}\n\n${text}`; };
 export function cleanUserText(text) {
-  let t = String(text ?? '');
+  let t = String(text ?? '').replace(/\s*<system-reminder>\nBotMates: [\s\S]*?\n<\/system-reminder>\s*/g, '');
   const relay = t.match(RELAY); if (relay) return `To ${relay[1]}: ${t.slice(relay[0].length)}`;
   const passed = t.match(/^The coordinator sent a message while you were working:\n([\s\S]*?)\n\nAddress this before completing your current task\.\s*$/); if (passed) t = passed[1];
   const cmd = t.match(/<command-name>\s*([^<]+?)\s*<\/command-name>/);

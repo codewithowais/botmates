@@ -11,15 +11,15 @@ export class Resume {
   get on() { return this.store.data.goOn !== false; }
   turn(on) { this.store.data.goOn = !!on; if (!on) for (const c of this.store.data.chats) if (c.goOnAt) { delete c.goOnAt; this.changed(c); } this.store.save(); }
   async hit(chat, text) {
-    if (chat.agent || !this.on) return; chat.interrupted = 'limit'; this.store.save(); this.changed(chat); if ((chat.goOnTries || 0) >= MOST) return;
+    if (chat.agent || !this.on || chat.interrupted === 'budget') return; chat.interrupted = 'limit'; this.store.save(); this.changed(chat); if ((chat.goOnTries || 0) >= MOST) return;
     let l = null; try { l = await this.limits(); } catch { /* without a time it waits for the owner */ }
-    const at = fullAgain(text, l); if (!at || chat.interrupted !== 'limit' || this.busy(chat)) return; chat.goOnAt = at + 60000; this.store.save(); this.changed(chat);
+    const at = fullAgain(text, l); if (!at || chat.interrupted !== 'limit' || this.busy(chat) || chat.work?.state === 'removed') return; chat.goOnAt = at + 60000; this.store.save(); this.changed(chat);
   }
   /* any other start of this chat, or finished work, ends the waiting */
   clear(chat, done) { if (!chat.goOnAt && !(done && chat.goOnTries)) return; delete chat.goOnAt; if (done) delete chat.goOnTries; this.store.save(); this.changed(chat); }
   async tick(now = Date.now()) {
     for (const c of [...this.store.data.chats]) {
-      if (!c.goOnAt || c.goOnAt > now) continue; delete c.goOnAt; if (this.busy(c) || c.work?.state === 'removed') { this.store.save(); continue; }
+      if (!c.goOnAt || c.goOnAt > now) continue; delete c.goOnAt; if (this.busy(c) || c.work?.state === 'removed' || c.interrupted === 'budget') { this.store.save(); continue; }
       c.goOnTries = (c.goOnTries || 0) + 1; this.store.save();   /* counted first, so it can never go round for ever */
       try { await this.go(c); } catch (e) { console.error('Could not go on by itself:', e.message); } this.changed(c);
     }
