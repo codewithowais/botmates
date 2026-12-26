@@ -1,0 +1,66 @@
+/* Runs the app of a finished task from the task's own copy, so the owner can try it before it is added to the project. */
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { WIN } from './platform.js';
+import { UserError } from './store.js';
+
+const has = f => fs.existsSync(f), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
+/* How this app is probably started. The owner sees it and can change it. */
+export function guess(dir) {
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts || {}, name = ['dev', 'start', 'serve', 'preview'].find(n => typeof s[n] === 'string');
+    if (name) return `${has(path.join(dir, 'pnpm-lock.yaml')) ? 'pnpm' : has(path.join(dir, 'yarn.lock')) ? 'yarn' : has(path.join(dir, 'bun.lock')) || has(path.join(dir, 'bun.lockb')) ? 'bun' : 'npm'} run ${name}`;
+  } catch { /* no package.json, or it cannot be read */ }
+  if (has(path.join(dir, 'manage.py'))) return WIN ? 'python manage.py runserver' : 'python3 manage.py runserver';
+  return '';
+}
+export const pageIn = dir => ['', 'public', 'dist', 'site', 'docs'].map(d => path.join(dir, d)).find(d => has(path.join(d, 'index.html'))) || '';
+const freePort = () => new Promise((ok, no) => { const s = net.createServer(); s.on('error', no); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+const answers = port => new Promise(ok => { const s = net.connect({ port, host: 'localhost', autoSelectFamily: true }); s.setTimeout(1000, () => { s.destroy(); ok(false); }); s.on('connect', () => { s.destroy(); ok(true); }); s.on('error', () => ok(false)); });
+/* the address an app prints when it is ready */
+export const addressIn = text => { const all = [...text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').matchAll(/https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})/g)]; return all.length ? { port: Number(all[0][1]), secure: all[0][0].startsWith('https') } : null; };
+
+/* Plain pages need no command: a small server that only knows this folder. */
+async function pages(dir) {
+  const root = fs.realpathSync.native(dir), port = await freePort(), s = http.createServer((req, res) => {
+    const no = c => { res.writeHead(c, { 'Content-Type': 'text/plain' }); res.end(c === 404 ? 'Not found' : 'Not allowed'); }; if (!['GET', 'HEAD'].includes(req.method) || ![`localhost:${port}`, `127.0.0.1:${port}`].includes(req.headers.host)) return no(403);
+    try {
+      let name = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (name.endsWith('/')) name += 'index.html'; if (name.split('/').some(x => x.startsWith('.'))) return no(404);
+      const f = fs.realpathSync.native(path.join(root, name)); if (!f.startsWith(root + path.sep) || !fs.statSync(f).isFile()) return no(404);
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); fs.createReadStream(f).pipe(res);
+    } catch { no(404); }
+  });
+  await new Promise((ok, no) => { s.on('error', no); s.listen(port, '127.0.0.1', ok); }); return { port, end: () => { s.close(); s.closeAllConnections(); } };
+}
+
+export class Previews {
+  constructor({ env = () => process.env, changed = () => {}, patience = 120000 } = {}) { Object.assign(this, { env, changed, patience }); this.all = new Map(); }
+  view(id) { const p = this.all.get(id); return p ? { state: p.state, url: p.url, error: p.error } : null; }
+  async start(id, dir, command) {
+    command = String(command || '').trim(); if (command.length > 500 || /[\r\n\0]/.test(command)) throw new UserError('Write the command in one line.');
+    if (!command && !pageIn(dir)) throw new UserError('Write the command that starts this app.');
+    await this.stop(id); if ([...this.all.values()].filter(p => ['starting', 'open'].includes(p.state)).length >= 3) throw new UserError('Three apps are open already. Stop one first.');
+    const p = { state: 'starting', url: '', error: '', said: '', end: () => {} }; this.all.set(id, p);
+    if (!command) { try { const s = await pages(pageIn(dir)); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: `http://localhost:${s.port}/`, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
+    const port = await freePort(); if (this.all.get(id) !== p) return;
+    const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...this.env(), PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } });
+    const hear = d => { p.said = (p.said + d).slice(-8000); }; child.stdout.on('data', hear); child.stderr.on('data', hear);
+    let gone = false; p.over = new Promise(ok => { child.on('error', e => { p.said += e.message; gone = true; ok(); }); child.on('close', () => { gone = true; ok(); }); });
+    /* the command starts others; all of them end together */
+    p.end = async () => { if (!child.pid || gone) return; const hit = s => { try { if (WIN) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {}); else process.kill(-child.pid, s); } catch { /* it has ended */ } }; hit('SIGTERM'); let t; await Promise.race([p.over, new Promise(ok => { t = setTimeout(ok, 2500); })]); clearTimeout(t); if (!gone) hit('SIGKILL'); };
+    p.kill = () => { try { if (!gone && !WIN) process.kill(-child.pid, 'SIGKILL'); else if (!gone) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref(); } catch { /* it has ended */ } };
+    this.changed(id); p.over.then(() => { if (this.all.get(id) !== p || p.stopped) return; const was = p.state; Object.assign(p, { state: was === 'open' ? 'ended' : 'failed', url: '', error: p.said.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n').filter(l => l.trim() && !/^\s+at |^\s*\^+\s*$|^Node\.js v/.test(l)).slice(-10).join('\n').slice(-900) || 'It ended without a word.' }); this.changed(id); });
+    const until = Date.now() + this.patience, look = async () => {
+      if (gone || p.stopped || this.all.get(id) !== p) return; const said = addressIn(p.said), at = said && await answers(said.port) ? said : await answers(port) ? { port } : null; if (gone || p.stopped) return;
+      if (at) { Object.assign(p, { state: 'open', url: `http${at.secure ? 's' : ''}://localhost:${at.port}/` }); return this.changed(id); }
+      if (Date.now() > until) { p.stopped = true; await p.end(); Object.assign(p, { state: 'failed', error: 'It did not open a page within two minutes.' }); return this.changed(id); }
+      setTimeout(look, 400).unref();
+    }; look();
+  }
+  async stop(id) { const p = this.all.get(id); if (!p) return; p.stopped = true; this.all.delete(id); await p.end(); this.changed(id); }
+  /* BotMates is closing: nothing may stay behind */
+  closeAll() { for (const p of this.all.values()) { p.stopped = true; if (p.kill) p.kill(); else p.end(); } this.all.clear(); }
+}

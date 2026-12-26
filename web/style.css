@@ -120,7 +120,7 @@ kbd{font:500 12.5px Familjen,system-ui;color:var(--soft);border:1px solid var(--
 .job .head{display:flex;align-items:center;gap:10px;padding:10px 14px 10px 6px}
 .job .top{flex:1;min-width:0;display:grid;grid-template-columns:22px minmax(0,1fr) auto auto;column-gap:14px;align-items:center;border:0;background:none;text-align:left;padding:2px 4px;border-radius:8px}
 .job .way{width:112px}.job .fold{width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(-45deg);margin-left:5px;transition:transform .18s}.job .top[aria-expanded=true] .fold{transform:translateY(-2px) rotate(45deg)}
-.job .words{min-width:0}.job .words b{display:block;font-weight:650;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.job .words{min-width:0}.job .words b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-weight:650;line-height:1.35;overflow:hidden;overflow-wrap:anywhere}
 .job .sub{display:block;font-size:14.5px;line-height:1.4;font-weight:500;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.job .sub span+span{margin-left:10px}.job .sub .now{color:var(--soft);font-weight:400}.job .sub .of{color:var(--ink)}.job .sub.working{color:var(--busy)}.job .sub.waiting{color:var(--stamp);font-weight:650}.job .sub:is(.failed,.interrupted){color:var(--bad)}
 .job time{font-size:13.5px;color:var(--soft);white-space:nowrap}
 .job .acts{display:flex;gap:6px;flex:none}.job .acts :is(button,a){padding:5px 11px;font-size:14.5px}

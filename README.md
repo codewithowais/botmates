@@ -40,6 +40,10 @@ QA's proof lies on the finished task, before you add anything to your project:
 
 ![A finished task with two screenshots from QA and its six steps](docs/proof.webp)
 
+Not sure yet? Open the changed app from the task's own copy with "Try it", or press a changed line, write a note, and send your notes to the team:
+
+![A note on a changed line](docs/notes.webp)
+
 One page for each project, with the work and the team:
 
 ![The project page: a task that asks something, its steps, and the team](docs/board.webp)
@@ -81,7 +85,10 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Check-ins.** BotMates reminds you of questions and finished work that wait. If you like, your assistant writes first each day.
 - **Your look.** Light or dark, eight colours, text size, font, backgrounds or your own picture, and lively or calm movement.
 - **Workflows.** Save the steps you repeat, who does each one, and where the team must ask you first.
-- **Schedules.** Work that starts by itself: every day, on weekdays or once a week.
+- **Schedules.** Work that starts by itself: every hour, every day, on weekdays, once a week, or only when you press it. The history shows every run.
+- **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. Switch it off under Settings, General.
+- **The cost of each task**, in tokens and as Claude Code's own estimate.
+- **Tidy up** removes finished tasks and their copies in one step.
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
 - **Rich answers.** Check lists, charts, before and after pictures, coloured changes and small working pages.
 - **Search with ⌘K** (Ctrl+K) across projects, agents, tasks and past Claude Code chats.
@@ -115,6 +122,7 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - **Schedules** start normal tasks while BotMates is open. A time that passed while it was closed starts once, when you open it again.
 - **Added files** are kept in `data/`, beside the project, not in it.
 - **Usage** is Claude Code's own count. The price is an estimate at API prices, not a bill.
+- **Try it** runs one command, which you see and can change first, inside the task's copy. BotMates gives it a free port in `PORT`, waits for a page, and ends everything it started when you press Stop or close BotMates. Plain pages need no command. The app itself can still write to its usual database.
 - **Several tasks at once**: each new task gets its own copy of the project, so tasks cannot disturb each other. Three work at the same time and more wait in line (`BOTMATES_TASKS` changes the number). Your project changes only with "Add to project", which can be undone. If two tasks changed the same lines, nothing is overwritten and the team can solve it.
 - **After a stop or restart** a task shows where it stopped, and "Continue" goes on from there.
 - **Sleep**: the Mac stays awake while a team works, as long as the lid is open. For work that must go on with the lid closed, choose "In Claude's cloud" for a new task. Claude Code starts it in Terminal and may first ask if you trust the folder. It sends the project's code and Git history to Anthropic; files Git does not know yet stay here, so commit `.claude/agents` if the cloud should use your team. The board shows the link. "Bring it back" loads the finished chat and its changed files into the task's own copy, also when the project is not on GitHub; then look at the changes and press "Add to project".

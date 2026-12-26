@@ -26,6 +26,8 @@ import { CheckIn } from './checkin.js';
 import { versionNow, newer, updateCommand } from './update.js';
 import { accessKey, sameKey, hasKey, maySee, proves, Tickets, cookieName, mustTrust, ownCommands, versionOf } from './access.js';
 import { execFile } from 'node:child_process';
+import { Previews } from './preview.js';
+import { Resume } from './resume.js';
 import { ROLES, instructionsFor } from './library.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -70,16 +72,19 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
     fs.writeFileSync(f, script(command, [...new Set(dirs)]), { mode: 0o700 }); if (open(f) === false) throw new UserError(`No terminal was found. Run this yourself: ${command}`);
   };
+  const previews = new Previews({ env: childEnv, changed: id => { const c = store.data.chats.find(c => c.id === id); if (c) send({ type: 'tasks', projectId: c.projectId }); } });
   const store = new Store(dataDir), clients = new Set(), key = accessKey(dataDir), tickets = new Tickets(dataDir);
   const send = e => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) c.write(line); };
   let desk, checkin; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
   desk = new Desk({ store, runner, dataDir, changed: projectId => send({ type: 'tasks', projectId }), news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
+  desk.previews = previews;
   const schedules = new Schedules(store, s => desk.create(s.projectId, s.text, s.mode), () => send({ type: 'schedules' }));
   const workflows = new Workflows(store, (w, text) => desk.create(w.projectId, text, w.mode), () => send({ type: 'workflows' }));
   const market = new Market(marketOptions), board = new Dashboard(store, () => send({ type: 'pins' })), shelf = new Shelf(store, runner), studio = new Studio(store, dataDir);
   const limits = askLimits || new Limits({ query: runner.query, options: () => ({ env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }) });
   runner.heard = (chat, text) => { if (chat.agent) return; board.heard(chat, text); shelf.heard(chat, text); }; runner.limited = () => { limits.stale(); send({ type: 'limits' }); };
+  const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => send({ type: 'tasks', projectId: c.projectId }), go: c => api['POST /api/continue']({ chatId: c.id }) }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true);
   const assistant = () => { const p = store.data.projects.find(p => p.personal && !p.studio), a = p && fs.existsSync(p.path) && store.agents(p)[0]; if (!a) throw new UserError('Your assistant is not there any more.'); return store.chatFor(p.id, a.name) || store.newChat(p.id, a.name); };
   checkin = new CheckIn({ store, say: n => send({ type: 'nudge', ...n }),
     send: async text => { const c = assistant(); if (runner.status(c.id) !== 'idle') throw new UserError('Your assistant was busy at that time.'); checkin.wait = c.id; const r = await runner.send(c, text, 'default'); if (r?.elsewhere) { checkin.wait = null; throw new UserError(`The assistant\u2019s chat is open in ${r.elsewhere.app}.`); } },
@@ -287,12 +292,17 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     /* Only shows where a file is. It is never opened or run. */
     'POST /api/reveal': b => { const f = within(store.project(b.projectId), b.path); if (!f) throw new UserError('That file was not found in this project.'); reveal(f); return {}; },
     'GET /api/task': q => desk.look(q.get('id')),
+    'GET /api/task/try': q => desk.trying(q.get('id')),
+    'POST /api/task/try': async b => { await desk.try(b.id, b.command); return {}; },
+    'POST /api/task/try/stop': async b => { await previews.stop(b.id); return {}; },
+    'GET /api/goon': () => ({ on: resume.on }),
+    'POST /api/goon': b => { if (b.chatId) resume.clear(store.chat(b.chatId)); else resume.turn(b.on); return {}; },
     'GET /api/task/diff': q => desk.diff(q.get('id'), q.get('file')),
     'POST /api/task/add': b => desk.add(b.id),
     'POST /api/task/undo': b => desk.undo(b.id),
     'POST /api/task/refresh': b => desk.refresh(b.id),
     'POST /api/task/remove': async b => { await desk.remove(b.id); return {}; },
-    'POST /api/continue': async b => { const c = store.chat(b.chatId), r = await runner.send(c, `${c.interrupted === 'stopped' ? 'The owner stopped this work and now wants it to go on.' : c.interrupted === 'crashed' ? 'Claude Code stopped in the middle of this.' : 'BotMates was closed while you were working on this.'} First check what is already done, then go on from there.`, c.mode || 'default') || {};
+    'POST /api/continue': async b => { const c = store.chat(b.chatId), r = await runner.send(c, `${c.interrupted === 'stopped' ? 'The owner stopped this work and now wants it to go on.' : c.interrupted === 'crashed' ? 'Claude Code stopped in the middle of this.' : c.interrupted === 'limit' ? 'The usage limit of the plan was reached in the middle of this. It is free again now.' : 'BotMates was closed while you were working on this.'} First check what is already done, then go on from there.`, c.mode || 'default') || {};
       if (r.elsewhere) throw new UserError(r.elsewhere.app === 'another BotMates' ? 'The earlier run of this chat is still closing. Press Continue again in about 20 seconds.' : `This chat is open in ${r.elsewhere.app}. Close it there, then press Continue.`); return r; },
     /* Claude Code itself starts the cloud session in Terminal, so its own login, checks and questions apply. What it prints is kept, because the link to the session is in it. */
     'POST /api/cloud': async b => {
@@ -371,15 +381,15 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
   process.env.PATH = await terminalPath();
-  const { server, store, runner, desk, schedules, checkin, key } = createApp({ dataDir });
+  const { server, store, runner, desk, schedules, checkin, key, resume, previews } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
-  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); const tick = () => { schedules.tick(); checkin.tick(); }; tick(); setInterval(tick, 20000).unref(); });
-  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); setTimeout(() => process.exit(0), 300); });
+  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); const tick = () => { schedules.tick(); checkin.tick(); resume.tick(); }; tick(); setInterval(tick, 20000).unref(); });
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); previews.closeAll(); setTimeout(() => process.exit(0), 300); });
 }

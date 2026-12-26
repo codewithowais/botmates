@@ -1,3 +1,13 @@
+### New in 0.5
+
+- **Try it:** open the changed app of a finished task from its own copy, before you add it to your project.
+- **Notes on changed lines:** press a line, write what should be different, and send all notes to the team.
+- **Goes on by itself** when your Claude plan was used up and is full again.
+- **Tokens and estimated cost** on each task.
+- **Schedules** can run every hour or only by hand, and show their history. More ready ideas for schedules and workflows.
+- **Tidy up** removes finished tasks together.
+- A **Sign in** button where BotMates is signed out, for people without Claude Code in their terminal.
+
 **Choose your file**
 
 | System | File |

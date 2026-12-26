@@ -520,3 +520,29 @@ test('Claude\u2019s agent kit comes from npm only, and only undamaged', notHere,
 test('the downloads carry the same version as BotMates', () => {
   const v = f => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', f), 'utf8')).version; assert.equal(v('desktop/package.json'), v('package.json')); assert.equal(v('package-lock.json'), v('package.json'));
 });
+
+test('the app of a task can be tried: found, started, opened, stopped with everything it started', async () => {
+  const { Previews, guess, addressIn, pageIn } = await import('../server/preview.js'), dir = temp(), put = (f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+  assert.equal(guess(dir), ''); assert.equal(pageIn(dir), ''); put('package.json', '{"scripts":{"start":"x","dev":"y"}}'); assert.equal(guess(dir), 'npm run dev'); put('pnpm-lock.yaml', ''); assert.equal(guess(dir), 'pnpm run dev');
+  assert.deepEqual(addressIn('  \x1b[32mLocal:\x1b[39m http://localhost:\x1b[1m5173\x1b[22m/'), { port: 5173, secure: false }); assert.equal(addressIn('see https://example.com'), null);
+  put('app.mjs', "import http from 'node:http'; http.createServer((q, r) => r.end('hello from the copy')).listen(process.env.PORT, '127.0.0.1');"); const p = new Previews(), node = `"${process.execPath}"`;
+  await p.start('a', dir, `${node} app.mjs`); assert.equal(p.view('a').state, 'starting'); for (let i = 0; i < 100 && p.view('a').state === 'starting'; i++) await new Promise(r => setTimeout(r, 100)); const { url, state } = p.view('a'); assert.equal(state, 'open'); assert.equal(await (await fetch(url)).text(), 'hello from the copy');
+  await p.stop('a'); assert.equal(p.view('a'), null); if (process.platform !== 'win32') await assert.rejects(fetch(url));
+  await p.start('b', dir, `${node} -e "console.error('no database');process.exit(1)"`); for (let i = 0; i < 100 && p.view('b').state === 'starting'; i++) await new Promise(r => setTimeout(r, 50)); assert.equal(p.view('b').state, 'failed'); assert.match(p.view('b').error, /no database/);
+  await assert.rejects(p.start('c', dir, 'a\nb'), /one line/); await assert.rejects(p.start('c', dir, ''), /Write the command/);
+  put('public/index.html', '<h1>plain</h1>'); put('public/.env', 'SECRET'); put('secret.txt', 'no'); await p.start('d', dir, ''); const d = p.view('d'); assert.equal(d.state, 'open'); assert.match(await (await fetch(d.url)).text(), /plain/); assert.equal((await fetch(d.url + '.env')).status, 404); assert.equal((await fetch(d.url + '..%2fsecret.txt')).status, 404); p.closeAll(); assert.equal(p.view('d'), null);
+});
+test('work goes on by itself when the plan is full again, but never for ever', async () => {
+  const { Resume, usedUp, fullAgain } = await import('../server/resume.js'), now = Date.now(), hour = 3600000;
+  for (const t of ["You've hit your session limit · resets 3pm", 'Claude AI usage limit reached|1798318014', "You've hit your limit · resets 5pm (Asia/Karachi)"]) assert.ok(usedUp(t), t); for (const t of ['Not logged in', 'The rate limiter is ready', '']) assert.ok(!usedUp(t), t);
+  assert.equal(fullAgain('', { windows: [{ left: 0, resets: now + hour }, { left: 0, resets: now + 9 * hour }, { left: 40, resets: now + 20 * hour }] }, now), now + 9 * hour); assert.equal(fullAgain('', { windows: [{ left: 50, resets: now + hour }] }, now), 0); assert.equal(fullAgain('limit reached|' + Math.round((now + hour) / 1000), null, now), Math.round((now + hour) / 1000) * 1000);
+  const { store, project } = setup(), went = [], c = store.newChat(project.id, null), r = new Resume({ store, limits: async () => ({ windows: [{ left: 0, resets: Date.now() + hour }] }), busy: () => false, go: async c => went.push(c.id) });
+  await r.hit(c, 'x'); assert.equal(c.interrupted, 'limit'); assert.ok(c.goOnAt > now); await r.tick(now); assert.equal(went.length, 0); for (let i = 0; i < 6; i++) { await r.tick(now + 2 * hour); await r.hit(c, 'x'); } assert.equal(went.length, 3);
+  r.clear(c, true); await r.hit(c, 'x'); assert.ok(c.goOnAt); r.turn(false); assert.equal(c.goOnAt, undefined); await r.hit(c, 'x'); assert.equal(c.goOnAt, undefined);
+});
+test('a schedule can run every hour or only by hand, and keeps its history', async () => {
+  const { Schedules, nextTime } = await import('../server/extras.js'), { store, project } = setup(); let ok = true; const s = new Schedules(store, () => { if (!ok) throw new Error('folder is gone'); return { id: 'c' }; });
+  const t = new Date(2026, 5, 1, 10, 20).getTime(); assert.equal(nextTime({ every: 'hour', at: '09:30' }, t), new Date(2026, 5, 1, 10, 30).getTime()); assert.equal(nextTime({ every: 'hour', at: '09:20' }, t), new Date(2026, 5, 1, 11, 20).getTime());
+  const hand = s.save({ projectId: project.id, text: 'a', every: 'never', at: '09:00' }), h = s.save({ projectId: project.id, text: 'b', every: 'hour', at: '09:00' }); assert.equal(hand.next, null); s.tick(Date.now() + 9e9); assert.equal(hand.runs, undefined); assert.equal(h.runs.length, 1); assert.ok(h.runs[0].late); assert.equal(h.runs[0].by, 'time');
+  ok = false; s.run(hand); assert.deepEqual([hand.runs[0].by, hand.runs[0].error], ['owner', 'folder is gone']); for (let i = 0; i < 30; i++) s.run(hand); assert.equal(hand.runs.length, 20);
+});

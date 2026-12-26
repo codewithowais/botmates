@@ -4,12 +4,13 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
 
-const EVERY = new Set(['day', 'weekdays', 'week']), MODES = new Set(['default', 'acceptEdits', 'auto', 'plan']);
+const EVERY = new Set(['hour', 'day', 'weekdays', 'week', 'never']), MODES = new Set(['default', 'acceptEdits', 'auto', 'plan']);
 export const MODELS = new Set(['opus', 'sonnet', 'haiku']);
 
 /* The next time a schedule is due, in the time zone of this computer. */
 export function nextTime({ every, day = 1, at }, from = Date.now()) {
-  const [h, m] = at.split(':').map(Number), d = new Date(from); d.setHours(h, m, 0, 0);
+  if (every === 'never') return null;   /* only when the owner presses Run now */
+  const [h, m] = at.split(':').map(Number), d = new Date(from); if (every === 'hour') { d.setMinutes(m, 0, 0); return d.getTime() > from ? d.getTime() : d.getTime() + 3600000; } d.setHours(h, m, 0, 0);
   for (let i = 0; i < 9; i++) { const w = d.getDay(); if (d.getTime() > from && (every === 'day' || (every === 'weekdays' ? w > 0 && w < 6 : w === day))) return d.getTime(); d.setDate(d.getDate() + 1); d.setHours(h, m, 0, 0); }
   throw new UserError('That time could not be used.');
 }
@@ -29,16 +30,16 @@ export class Schedules {
   }
   turn(id, on) { const s = this.one(id); s.on = !!on; if (s.on) s.next = nextTime(s); this.store.save(); this.changed(); }
   remove(id) { this.one(id); this.store.data.schedules = this.list().filter(s => s.id !== id); this.store.save(); this.changed(); }
-  run(s, now = Date.now()) {
+  run(s, now = Date.now(), by = 'owner') {
     /* the next time is saved first, so a problem can never start the same work again and again */
-    s.next = nextTime(s, now); s.last = { at: now };
+    const late = by === 'time' && now - s.next > 10 * 60000; s.next = nextTime(s, now); s.last = { at: now, by, ...(late ? { late } : {}) }; s.runs = [s.last, ...(s.runs || [])].slice(0, 20);
     try { s.last.chatId = this.start(s).id; } catch (e) { s.last.error = e.message; }
     this.store.save(); this.changed(); return s.last;
   }
   /* A time that passed while BotMates was closed counts once. */
   tick(now = Date.now()) {
     const gone = this.list().filter(s => !this.store.data.projects.some(p => p.id === s.projectId)); if (gone.length) { this.store.data.schedules = this.list().filter(s => !gone.includes(s)); this.store.save(); }
-    for (const s of [...this.list()]) if (s.on && s.next <= now) this.run(s, now);
+    for (const s of [...this.list()]) if (s.on && s.next && s.next <= now) this.run(s, now, 'time');
   }
 }
 

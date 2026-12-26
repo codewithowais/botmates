@@ -38,6 +38,7 @@ export const relayText = (agent, agentId, text) => `[Message from the owner for 
 
 /* What the person really typed, without the notes the app adds around it. Null when nothing is left. */
 /* the words of a message, without the list of files that went with it: for titles and previews */
+export const signedOut = text => /^\s*(not logged in|invalid api key)\W+please run \/login\s*$/i.test(String(text || ''));
 export const wordsOf = text => String(text ?? '').split('\n\nAttached files:\n')[0];
 export function cleanUserText(text) {
   let t = String(text ?? '');
@@ -73,6 +74,7 @@ export function toItems(messages, helper = false) {
       }
     } else if (m.type === 'assistant') {
       for (const b of Array.isArray(content) ? content : []) {
+        if (b.type === 'text' && signedOut(b.text)) continue;
         if (b.type === 'text' && b.text.trim()) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.text });
         else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { if (b.input?.message && !handback(items, b.input.message)) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.input.message }); }
         else if (b.type === 'tool_use') { const t = toolItem(b); tools.set(b.id, t); items.push(t); }

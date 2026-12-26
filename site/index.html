@@ -17,7 +17,7 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="nav"><a class="brand" href="#top"><img src="icon.svg" alt="" width="34" height="34">BotMates</a><nav aria-label="Main"><a href="#studio">App Studio</a><a href="#apps">Apps</a><a href="#models">Models</a><a href="#download">Download</a><a class="git" href="https://github.com/codewithowais/botmates">GitHub</a></nav></header>
+<header class="nav"><a class="brand" href="#top"><img src="icon.svg" alt="" width="34" height="34">BotMates</a><nav aria-label="Main"><a href="#studio">App Studio</a><a href="#apps">Apps</a><a href="#compare">Compare</a><a href="guides.html">Guides</a><a href="#download">Download</a><a class="git" href="https://github.com/codewithowais/botmates">GitHub</a></nav></header>
 <main id="main">
 <section class="hero" id="top">
   <h1>Your own team of AI agents, right on your computer</h1>
@@ -45,6 +45,19 @@
     <li data-bot="frontend"><h3>Several tasks, no mess</h3><p>Each task works in its own copy of the project. Your files change only when you press “Add to project”, and you can undo it.</p></li>
     <li data-bot="product"><h3>Experts who know your field</h3><p>Choose from 17 experts, or let the app read the project and suggest a team that knows finance, printing, schools or whatever yours is about.</p></li>
   </ul>
+</section>
+
+<section class="real" id="real">
+  <h2>A real run, by the clock</h2>
+  <p class="lead">Two requests to a tiny shop project, started together on 27 December 2026. Both were written in Roman Urdu, and the team answered in it. These are the times from the log.</p>
+  <div class="runs"><article><h3>“Ignore spaces around the text in the search box. With a test.”</h3><ol class="run" aria-label="Steps of the first request"><li style="--a:6.1%;--w:11.7%"><span class="who" data-bot="product"></span><b>Plan</b><i class="product"></i><small>0:14 to 0:41</small></li><li style="--a:19.6%;--w:10.9%"><span class="who" data-bot="frontend"></span><b>Build</b><i class="frontend"></i><small>0:45 to 1:10</small></li><li style="--a:32.2%;--w:4.8%"><span class="who" data-bot="reviewer"></span><b>Review</b><i class="reviewer"></i><small>1:14 to 1:25</small></li><li style="--a:38.7%;--w:31.3%"><span class="who" data-bot="qa"></span><b>Test</b><i class="qa"></i><small>1:29 to 2:41</small></li><li style="--a:72.2%;--w:8.3%"><span class="who" data-bot="product"></span><b>Final check</b><i class="product"></i><small>2:46 to 3:05</small></li></ol><p>Finished after 3:12. Two files, one new test. While it ran, the owner added “check capital letters too”, and the team did.</p></article><article><h3>“Show the number of all items under the total. With a test.”</h3><ol class="run" aria-label="Steps of the second request"><li style="--a:6.5%;--w:11.3%"><span class="who" data-bot="product"></span><b>Plan</b><i class="product"></i><small>0:15 to 0:41</small></li><li style="--a:22.2%;--w:22.6%"><span class="who" data-bot="frontend"></span><b>Build</b><i class="frontend"></i><small>0:51 to 1:43</small></li><li style="--a:47.0%;--w:6.5%"><span class="who" data-bot="reviewer"></span><b>Review</b><i class="reviewer"></i><small>1:48 to 2:03</small></li><li style="--a:55.7%;--w:27.4%"><span class="who" data-bot="qa"></span><b>Test</b><i class="qa"></i><small>2:08 to 3:11</small></li><li style="--a:85.2%;--w:11.3%"><span class="who" data-bot="product"></span><b>Final check</b><i class="product"></i><small>3:16 to 3:42</small></li></ol><p>Finished after 3:50. Three files, new tests. The team first asked whether a search should change the number.</p></article></div>
+  <div class="found"><figure><img src="real.webp" alt="The shop page in the search test: one product, its total, and the number of all items" width="700" height="285" loading="lazy"><figcaption>One of the pictures QA took</figcaption></figure><div><p>Both were added to the project without a clash, and all 8 tests passed together. The team also noticed that the project’s own test command was broken before they came, and said so.</p><p>By Claude Code’s own count each request would cost a little under one dollar at API prices. With a Claude plan it counts toward the plan. A larger change takes longer and uses more.</p></div></div>
+</section>
+
+<section class="keep" id="keep">
+  <h2>Look before you keep it</h2>
+  <div class="two"><figure><img src="try.webp" alt="A finished task with screenshots from QA, its six steps, and the running app with an Open button" width="1096" height="1248" loading="lazy"><figcaption><b>Try it.</b> Open the changed app from the task’s own copy. Your project is still as it was.</figcaption></figure>
+  <figure><img src="notes.webp" alt="The changed lines of a file with a note written under one of them" width="1400" height="864" loading="lazy"><figcaption><b>Not quite right? Write on the line.</b> Press a changed line, write a note, and send all notes to the team together. When you are happy, press “Add to project”. You can still undo it.</figcaption></figure></div>
 </section>
 
 <section class="beside">
@@ -92,12 +105,39 @@
     <dt>Dashboard</dt><dd>Charts, numbers and lists that agents look up in your project and keep for you.</dd>
     <dt>Speak, and listen</dt><dd>Say what you want, also in Urdu, and have the answer read aloud.</dd>
     <dt>Workflows</dt><dd>Save the steps you repeat, who does each one, and where they must ask you.</dd>
-    <dt>Schedules</dt><dd>Tests every morning, a summary every Friday.</dd>
+    <dt>Schedules, with a history</dt><dd>Tests every morning, a summary every Friday, or a release check when you press it.</dd>
+    <dt>Goes on by itself</dt><dd>If your Claude plan is used up in the middle of a task, it continues when the plan is full again.</dd>
+    <dt>The cost of each task</dt><dd>Tokens and Claude Code’s own estimate, on the task itself.</dd>
     <dt>Same chats as Claude Code</dt><dd>Begin in Terminal and go on here, or the other way round.</dd>
     <dt>Mouse and keyboard, only when you allow it</dt><dd>On a Mac an agent can use a real app. It asks first.</dd>
     <dt>Rich answers</dt><dd>Charts, check lists, before and after pictures, small working pages.</dd>
     <dt>Private</dt><dd>The app answers only on your computer. No account with us, no tracking.</dd>
   </dl></div>
+</section>
+
+<section class="versus" id="compare">
+  <h2>How it compares, also where others win</h2>
+  <p class="lead">Choose BotMates for a team with a fixed process that is free at work too. Choose another if you live in pull requests or want your own phone app.</p>
+  <div class="table"><table><thead><tr><th scope="col"></th><th scope="col">BotMates</th><th scope="col">Claude Code desktop</th><th scope="col">Conductor</th><th scope="col">OpenBot</th></tr></thead><tbody>
+<tr><th scope="row">Runs on</th><td>Mac, Windows, Linux</td><td>Mac, Windows, Linux (beta)</td><td>Mac</td><td>Mac, Windows, Linux</td></tr>
+<tr><th scope="row">Licence</th><td>MIT: free, also at work</td><td class="n">No public source found</td><td class="n">No public source found</td><td>PolyForm Noncommercial: work needs a paid licence</td></tr>
+<tr><th scope="row">A fixed team process: plan, build, review, test</th><td class="y">Yes</td><td class="n">Not found</td><td class="n">Not found</td><td>Agents hand tasks on, you build the workflow</td></tr>
+<tr><th scope="row">Several tasks in separate copies</th><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td>A workspace for each agent</td></tr>
+<tr><th scope="row">Try the app of a task</th><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes, experimental</td><td class="n">Not found</td></tr>
+<tr><th scope="row">Notes on changed lines</th><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td><td class="n">Not found</td></tr>
+<tr><th scope="row">Schedules</th><td>On this computer</td><td>On this computer and in the cloud</td><td>In the cloud</td><td class="y">Yes</td></tr>
+<tr><th scope="row">Models</th><td>Claude, Codex, API keys, Ollama, LM Studio. Others than Claude are experimental</td><td>Claude</td><td>Claude, Codex, Cursor and more</td><td>Claude, Codex, Gemini, Grok, Ollama and more</td></tr>
+<tr><th scope="row">Pull requests and CI in the app</th><td class="n">No</td><td class="y">Yes</td><td class="y">Yes</td><td class="n">Not found</td></tr>
+<tr><th scope="row">Own phone app</th><td class="n">No. A chat can be shared with the Claude app</td><td>Tasks from the Claude app</td><td>iPhone</td><td>iPhone and Android</td></tr>
+  </tbody></table></div>
+  <p class="fine">From the makers’ own pages, read on 27 December 2026: <a href="https://code.claude.com/docs/en/desktop">Claude Code desktop</a>, <a href="https://www.conductor.build/changelog">Conductor</a>, <a href="https://github.com/openbot-hub/openbot">OpenBot</a>. “Not found” means we did not see it there, not that it is missing. Something wrong or out of date? <a href="https://github.com/codewithowais/botmates/issues">Tell us</a>.</p>
+</section>
+
+<section class="safe" id="safety">
+  <h2>What it may do, and what it cannot promise</h2>
+  <div class="sides"><div><h3>How it protects you</h3><ul><li>Agents ask before they run something or change files, until you choose otherwise.</li><li>Every task works in its own copy. Your files change only when you press “Add to project”.</li><li>The app answers only on your own computer. No account with us, no tracking.</li><li>Programs that a project wants to start by itself are shown to you first.</li></ul></div>
+  <div><h3>What you should know</h3><ul><li>Your code goes to the AI service you choose, unless the model runs on your computer.</li><li>Agents make mistakes. Read the changes before you add them.</li><li>Other programs that run under your user can read BotMates’ files, also its keys.</li><li>The downloads are not signed with a paid certificate yet.</li></ul></div></div>
+  <p><a href="https://github.com/codewithowais/botmates/blob/main/SECURITY.md">The details, and how to report a problem</a></p>
 </section>
 
 <section class="start" id="download">
@@ -108,6 +148,12 @@
     <li data-os="win"><span class="sig" data-sign="windows"></span><div><h3>Windows</h3><p>Windows 10 or 11, 64 bit. Installs for you only, no administrator needed.</p></div><p class="get"><a class="go" href="https://github.com/codewithowais/botmates/releases/latest/download/BotMates-windows-x64.exe">Download</a></p></li>
     <li data-os="linux"><span class="sig" data-sign="linux"></span><div><h3>Linux</h3><p>The .deb is for Ubuntu, Debian and Mint. Also <a href="https://github.com/codewithowais/botmates/releases/latest/download/BotMates-linux-arm64.deb">.deb for ARM</a> and <a href="https://github.com/codewithowais/botmates/releases/latest/download/BotMates-linux-arm64.AppImage">AppImage for ARM</a>.</p></div><p class="get"><a class="go" href="https://github.com/codewithowais/botmates/releases/latest/download/BotMates-linux-amd64.deb">.deb</a><a class="plain" href="https://github.com/codewithowais/botmates/releases/latest/download/BotMates-linux-x86_64.AppImage">AppImage</a></p></li>
   </ul>
+  <div class="table systems"><table><caption>What works where</caption><thead><tr><th scope="col"></th><th scope="col">Mac</th><th scope="col">Windows</th><th scope="col">Linux</th></tr></thead><tbody>
+  <tr><th scope="row">Team, App Studio, marketplace, schedules</th><td class="y">Yes</td><td class="y">Yes</td><td class="y">Yes</td></tr>
+  <tr><th scope="row">Island and dock</th><td class="y">Yes</td><td class="y">Yes</td><td>With X11 or XWayland</td></tr>
+  <tr><th scope="row">Agents use mouse and keyboard</th><td class="y">Yes</td><td class="n">Not yet</td><td class="n">Not yet</td></tr>
+  <tr><th scope="row">Speaking to the app</th><td class="y">Yes</td><td>With Windows + H</td><td class="n">Not yet</td></tr>
+  <tr><th scope="row">Tasks in Claude’s cloud</th><td class="y">Yes</td><td class="n">Not yet</td><td class="y">Yes</td></tr></tbody></table></div>
   <details><summary>Your computer will warn you. Here is why, and what to press</summary><p>Signing certificates cost money every year, and this free project does not have them yet. Your system therefore says that it does not know the maker. <b>Mac:</b> open BotMates once, then go to System Settings, Privacy &amp; Security, and press “Open Anyway”. <b>Windows:</b> press “More info”, then “Run anyway”. All files are built in public on GitHub from the code you can read, and SHA256SUMS.txt on the <a href="https://github.com/codewithowais/botmates/releases/latest">release page</a> lets you check them.</p></details>
   <details><summary>Run it from the code instead</summary><p>You need Node 22 or newer. Then open the link that BotMates shows.</p>
   <div class="code"><pre><code>git clone https://github.com/codewithowais/botmates.git
@@ -120,6 +166,6 @@ npm start</code></pre><button type="button" class="plain copy">Copy</button></di
 <!--FAQ-->
 </section>
 </main>
-<footer><div class="wave" aria-hidden="true"></div><p><b>BotMates</b> is free and open source under the MIT license.</p><p><a href="https://github.com/codewithowais/botmates">GitHub</a> <a href="https://github.com/codewithowais/botmates/issues">Report a problem</a> <a href="https://github.com/codewithowais/botmates/blob/main/SECURITY.md">Security</a></p><p class="fine">An independent project. Not made or endorsed by Anthropic, OpenAI or the other services named here.</p></footer>
+<footer><div class="wave" aria-hidden="true"></div><p><b>BotMates</b> is free and open source under the MIT license.</p><p><a href="guides.html">Guides</a> <a href="https://github.com/codewithowais/botmates/releases">What is new</a> <a href="https://github.com/codewithowais/botmates">GitHub</a> <a href="https://github.com/codewithowais/botmates/issues">Report a problem</a> <a href="https://github.com/codewithowais/botmates/blob/main/SECURITY.md">Security</a></p><p class="fine">An independent project. Not made or endorsed by Anthropic, OpenAI or the other services named here.</p></footer>
 <script type="module" src="site.js"></script>
 </body></html>

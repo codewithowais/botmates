@@ -9,6 +9,7 @@ import { mustTrust } from './access.js';
 import { UserError } from './store.js';
 import { progress, proofOf } from './progress.js';
 import { wordsOf } from './messages.js';
+import { guess, pageIn } from './preview.js';
 
 const AT_ONCE = Math.max(1, Number(process.env.BOTMATES_TASKS) || 3);   /* more would slow the Mac down */
 
@@ -29,7 +30,7 @@ export class Desk {
   proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items) : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
-    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed'].includes(c.interrupted), direct: !c.work, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), since: s !== 'idle' ? l?.since || 0 : 0,
+    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit'].includes(c.interrupted), direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: c.used || null, canTry: !!c.work?.dir, app: this.previews?.view(c.id) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), since: s !== 'idle' ? l?.since || 0 : 0,
       now: s === 'idle' ? null : { who: t?.who || null, text: l?.retrying ? l.retrying.text : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
   }
   dirs(projectId) { return this.store.data.chats.filter(c => c.projectId === projectId && c.work?.dir).map(c => c.work.dir); }
@@ -94,7 +95,7 @@ export class Desk {
   status(chatId, status) {
     const c = this.store.data.chats.find(c => c.id === chatId); if (!c || this.closing) return;
     const open = status !== 'idle';
-    if (!!c.open !== open) { if (open) { c.open = true; delete c.interrupted; } else delete c.open; this.store.save(); }
+    if (!!c.open !== open) { if (open) { c.open = true; delete c.interrupted; delete c.goOnAt; } else delete c.open; this.store.save(); }
     if (!c.agent && this.runner.live.has(c.id)) { c.steps = this.steps(c); c.proof = this.proof(c); }
     this.stayAwake();
     if (!c.agent) this.changed(c.projectId); if (!c.work) return;
@@ -130,6 +131,12 @@ export class Desk {
     return c;
   }
   async look(id) { const c = this.settled(id), p = this.store.project(c.projectId); return { files: await this.count(c), moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo }; }
+  /* ---- trying the app of a task before it is added ---- */
+  trying(id) { const c = this.settled(id); return { command: this.store.project(c.projectId).tryWith ?? guess(c.work.dir), page: !!pageIn(c.work.dir) }; }
+  async try(id, command) {
+    const c = this.settled(id), p = this.store.project(c.projectId); mustTrust(p, c.work.dir, c.id); command = String(command || '').trim(); await this.previews.start(id, c.work.dir, command);
+    if (command !== guess(c.work.dir)) p.tryWith = command; else delete p.tryWith; this.store.save(); this.changed(c.projectId);
+  }
   diff(id, file) { return this.copies.diff(this.settled(id).work.dir, String(file || '')); }
   /* Nobody may be changing the project's own files at that moment. */
   free(c) {
@@ -158,6 +165,6 @@ export class Desk {
     const c = this.task(id); if (this.cancel(id)) return; if (this.fetching.has(id)) throw new UserError('This task is on its way back. Wait a moment.');
     await this.sending.get(id);
     if (this.runner.status(id) !== 'idle') throw new UserError('The team is still working on this task. Stop it first.');
-    this.runner.close(id); fs.rmSync(this.cloudLog(id), { force: true }); this.copies.remove(id); delete c.work.dir; delete c.work.undo; c.work.state = 'removed'; this.store.save(); this.changed(c.projectId);
+    await this.previews?.stop(id); this.runner.close(id); fs.rmSync(this.cloudLog(id), { force: true }); this.copies.remove(id); delete c.work.dir; delete c.work.undo; c.work.state = 'removed'; this.store.save(); this.changed(c.projectId);
   }
 }

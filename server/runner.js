@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { query as sdkQuery, getSessionMessages, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
-import { wordsOf, toItems, toolItem, finishTool, describeTool, toolDetail, handback, relayText, cleanUserText } from './messages.js';
+import { wordsOf, toItems, toolItem, finishTool, describeTool, toolDetail, handback, relayText, cleanUserText, signedOut } from './messages.js';
+import { usedUp } from './resume.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
 import { taskNote } from './tasks.js';
@@ -25,6 +26,7 @@ const IDLE_CLOSE_MS = 30 * 60 * 1000;
 /* Hard stops, so that work can never go round for ever. All of them count from the owner's last message.
    agents: how often agents may be started or sent back. same: how often one agent may repeat the very same step without changing a file.
    repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. */
+export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, then send your message again.';
 const LIMITS = { agents: 25, same: 8, repeat: 25, quiet: 15, pause: 1500 };
 const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', isEdit = n => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n);
 
@@ -339,6 +341,7 @@ export class Runner {
     } else if (m.type === 'assistant') {
       for (const b of m.message.content) {
         if (b.type === 'text' && b.text.trim()) {
+          if (signedOut(b.text)) continue;   /* the message below says it in better words */
           const item = l.streaming || { kind: 'text', id: randomUUID(), text: '' };
           item.text = b.text;
           if (l.streaming) { l.streaming = null; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
@@ -356,9 +359,10 @@ export class Runner {
       l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
       for (const t of l.tools.values()) if (t.status === 'running' && l.stopping) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
       if (l.stopping) this.add(l, { kind: 'notice', id: randomUUID(), text: l.why || 'You stopped this.' });
-      else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? m.result || (m.errors || []).join('\n') || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? 'Claude Code is signed out on this computer. Open Terminal, run "claude", sign in, and send your message again.' : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
+      else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? m.result || (m.errors || []).join('\n') || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
+      const full = m.is_error && !l.stopping && this.connections.who(chat.model) === 'claude' && usedUp(m.result || (m.errors || []).join(' ')); if (!m.is_error) this.finished?.(chat);
       l.stopping = false;
-      this.changed(l);
+      this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' '));
       clearTimeout(l.idle);
       if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); }
     }
