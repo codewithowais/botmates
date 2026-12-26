@@ -1,12 +1,12 @@
-### New in 0.5
+### New in 0.6
 
-- **Try it:** open the changed app of a finished task from its own copy, before you add it to your project.
-- **Notes on changed lines:** press a line, write what should be different, and send all notes to the team.
-- **Goes on by itself** when your Claude plan was used up and is full again.
-- **Tokens and estimated cost** on each task.
-- **Schedules** can run every hour or only by hand, and show their history. More ready ideas for schedules and workflows.
-- **Tidy up** removes finished tasks together.
-- A **Sign in** button where BotMates is signed out, for people without Claude Code in their terminal.
+- **Pull requests and checks:** open one from a finished task, see GitHub's checks and comments there, and give them to the team with one button.
+- **Updates inside the app:** BotMates tells you about a new version and installs it when you say so. If you come from 0.5 or older, download this one by hand once.
+- **Livelier and lighter:** bots think, type, read, test, raise a hand and sleep. Rows, dialogs and answers move smoothly, with about a third of the work for the computer while three tasks run.
+- **Go back** to before a message, and undo that.
+- **A limit in dollars** for one task or one day.
+- **Backup and restore**, without keys.
+- **Fixed:** "Suggest a team" and changing an agent in your own words did not work at all. A damaged data file or a full disk no longer stops BotMates. And more than ten smaller mistakes.
 
 **Choose your file**
 

@@ -64,7 +64,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Make your own agents.** Choose a body, one of 18 colours or your own, something to wear, a job and a model. Or add some of the 17 ready experts, or let the app read the project and suggest a team that knows its field.
 
   ![Making a new agent](docs/new-agent.webp)
-- **Bots that show the state.** They type while they work, wave when they need you, and are happy when they are done.
+- **Bots that show what is going on.** They think, type, read and test, raise a hand when they need you, and fall asleep when nothing happens. Choose Calm under Appearance to switch all movement off.
 - **App Studio.** One sentence becomes a small app, game or tool that opens beside the chat. Or begin with one of eight finished apps: a budget, an invoice maker, a habit tracker, a focus garden, a colour lab, a bill splitter and two games. They work at once, remember your data, and change when you ask. Earlier versions are kept.
 
   ![The App Studio with finished apps](docs/studio.webp)
@@ -86,6 +86,11 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Your look.** Light or dark, eight colours, text size, font, backgrounds or your own picture, and lively or calm movement.
 - **Workflows.** Save the steps you repeat, who does each one, and where the team must ask you first.
 - **Schedules.** Work that starts by itself: every hour, every day, on weekdays, once a week, or only when you press it. The history shows every run.
+- **Pull requests and checks.** Open a pull request from a finished task. It holds only the changes of that task, never your other unsaved work, and nothing is sent before you press the button. The checks and comments of GitHub appear on the task; one button gives them to the team, another sends the fix. Merging stays with you. Needs the GitHub CLI (`gh`), which keeps your sign-in.
+- **Go back.** Set the files of a task back to before any of your last 30 messages, and undo that if you change your mind.
+- **A limit in dollars** for one task or one day. The team finishes its step, stops and asks you. The price is an estimate, so it can go a little over.
+- **Updates inside the app.** The downloaded app looks for a new version once a day and tells you. You decide when to install it, and it never restarts while an agent works. On a Mac and with the AppImage the old version comes back by itself if the new one does not start. Version 0.5.0 and older cannot do this yet: download the next version once.
+- **Backup** of what you made in one file, without keys and sign-ins. Restore only the parts you choose.
 - **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. Switch it off under Settings, General.
 - **The cost of each task**, in tokens and as Claude Code's own estimate.
 - **Tidy up** removes finished tasks and their copies in one step.

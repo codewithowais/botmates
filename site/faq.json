@@ -16,6 +16,10 @@
   "Yes. The marketplace has 63 apps, such as Slack, GitHub, Notion, Linear, Jira, Figma, Canva, Stripe, Supabase, Vercel and Sentry. You sign in on the service’s own page, and Claude Code keeps the connection."
  ],
  [
+  "Can it open pull requests on GitHub?",
+  "Yes, from a finished task, with GitHub’s own program gh and your sign-in there. The pull request holds only the changes of that task. BotMates shows the checks and comments and can give them to the team. It never merges."
+ ],
+ [
   "Does it work with ChatGPT or Codex?",
   "Yes, through Codex, with the ChatGPT login it has on your computer. Codex works alone on a chat or task and does not use the agent team."
  ],
