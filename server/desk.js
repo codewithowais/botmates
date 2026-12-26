@@ -30,7 +30,7 @@ export class Desk {
   proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items) : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
-    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit'].includes(c.interrupted), direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: c.used || null, canTry: !!c.work?.dir, app: this.previews?.view(c.id) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), since: s !== 'idle' ? l?.since || 0 : 0,
+    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit'].includes(c.interrupted), direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: c.used || null, canTry: !!c.work?.dir, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), since: s !== 'idle' ? l?.since || 0 : 0,
       now: s === 'idle' ? null : { who: t?.who || null, text: l?.retrying ? l.retrying.text : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
   }
   dirs(projectId) { return this.store.data.chats.filter(c => c.projectId === projectId && c.work?.dir).map(c => c.work.dir); }
@@ -116,7 +116,7 @@ export class Desk {
   }
   async count(c) {
     if (!c.work.dir || !fs.existsSync(c.work.dir)) return [];
-    try { const f = await this.copies.changes(c.work.dir); if (f.length !== c.work.files) { c.work.files = f.length; this.store.save(); this.changed(c.projectId); } return f; } catch (e) { console.error('Could not read the changes of a task:', e.message); return []; }
+    try { const f = await this.copies.changes(c.work.dir); if (f.length !== c.work.files) { c.work.files = f.length; this.store.save(); this.changed(c.projectId); } this.pulls?.stale(c).catch(e => console.error('Could not compare a task with its pull request:', e.message)); return f; } catch (e) { console.error('Could not read the changes of a task:', e.message); return []; }
   }
   /* The Mac does not fall asleep by itself while somebody is working. Closing the lid still puts it to sleep. */
   stayAwake() {
@@ -146,13 +146,14 @@ export class Desk {
   }
   async add(id) {
     const c = this.settled(id), r = await this.copies.add(this.free(c), c.work.dir);
-    if (!r.conflicts.length) { c.work.undo = r.undo; c.work.state = 'added'; c.work.files = 0; this.store.save(); this.changed(c.projectId); }
+    /* the parts that went into the project, for a pull request with all of the task */
+    if (!r.conflicts.length) { c.work.parts = [...(c.work.parts ?? (c.work.undo ? [c.work.undo] : [])), r.undo]; c.work.undo = r.undo; c.work.state = 'added'; c.work.files = 0; this.store.save(); this.changed(c.projectId); }
     return { conflicts: r.conflicts };
   }
   async undo(id) {
     const c = this.settled(id); if (!c.work.undo) throw new UserError('There is nothing to take back.');
     const r = await this.copies.undo(this.free(c), c.work.dir, c.work.undo);
-    if (!r.conflicts.length) { delete c.work.undo; c.work.state = 'ready'; this.store.save(); await this.count(c); this.changed(c.projectId); }
+    if (!r.conflicts.length) { c.work.parts?.pop(); delete c.work.undo; c.work.state = 'ready'; this.store.save(); await this.count(c); this.changed(c.projectId); }
     return r;
   }
   /* The project has moved on: bring that into the copy and let the team check its work against it. */
@@ -165,6 +166,6 @@ export class Desk {
     const c = this.task(id); if (this.cancel(id)) return; if (this.fetching.has(id)) throw new UserError('This task is on its way back. Wait a moment.');
     await this.sending.get(id);
     if (this.runner.status(id) !== 'idle') throw new UserError('The team is still working on this task. Stop it first.');
-    await this.previews?.stop(id); this.runner.close(id); fs.rmSync(this.cloudLog(id), { force: true }); this.copies.remove(id); delete c.work.dir; delete c.work.undo; c.work.state = 'removed'; this.store.save(); this.changed(c.projectId);
+    await this.previews?.stop(id); this.runner.close(id); fs.rmSync(this.cloudLog(id), { force: true }); this.copies.remove(id); delete c.work.dir; delete c.work.undo; delete c.work.parts; c.work.state = 'removed'; this.store.save(); this.changed(c.projectId);
   }
 }

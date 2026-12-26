@@ -91,6 +91,8 @@ export class Copies {
     if (/^(Binary files|GIT binary patch)/m.test(head)) notes.push('This is not a text file, so its content cannot be shown here.');
     return { diff: out.slice(0, max), cut: out.length > max, notes };
   }
+  /* What the task changed, as two states: before and now */
+  span(project, dir) { return this.lock(project.id, async () => { const now = await snapshot(dir, dir); now.done(); return { from: (await git(dir, dir, ['rev-parse', `${BASE}^{commit}`])).out.trim(), to: now.commit, tree: now.tree }; }); }
   /* Has the project moved on since this task last matched it? */
   async moved(project, dir) {
     const p = await snapshot(dir, project.path); p.done();

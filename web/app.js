@@ -14,6 +14,7 @@ import { settingsPage } from '/settings.js';
 import { marketPage } from '/market.js';
 import { homePages } from '/home.js';
 import { CMD, onMac, inApp, canDock, tell as tellMac } from '/shell.js';
+import { pulls } from '/pull.js';
 import { mic, read, stopListening, wasSpoken } from '/voice.js';
 
 const $ = id => document.getElementById(id);
@@ -301,13 +302,13 @@ function job(t, every) {
   let j = jobs.get(t.id);
   if (!j) {
     const way = el('span', { className: 'way' }), title = el('b', { dir: 'auto' }), sub = el('span', { className: 'sub', dir: 'auto' }), when2 = el('time'), top = el('button', { type: 'button', className: 'top', onclick: () => toggle(j) }, el('span', { className: 'fold' }), el('span', { className: 'words' }, title, sub), way, when2);
-    const acts = el('div', { className: 'acts' }), line = el('div', { className: 'line' }), feed = el('div', { className: 'feed' }), trial = el('div', { className: 'trial', hidden: true }), slips = el('div', { className: 'inslips' }), more = el('div', { className: 'acts more2' });
+    const acts = el('div', { className: 'acts' }), line = el('div', { className: 'line' }), feed = el('div', { className: 'feed' }), trial = el('div', { className: 'trial', hidden: true }), pull = el('div', { className: 'pull', hidden: true }), slips = el('div', { className: 'inslips' }), more = el('div', { className: 'acts more2' });
     let shots; const text = el('textarea', { rows: 1, dir: 'auto' }), who = el('select'), send2 = el('button', { className: 'main' }, 'Send'); who.setAttribute('aria-label', 'Who gets this message');
     const form = el('form', { className: 'write', onsubmit: guard(async e => { e.preventDefault(); const v = text.value.trim(); if (!v) return; const r = await post('/api/send', { chatId: j.t.id, agent: who.value || null, text: v, mode: j.t.mode }); if (r.elsewhere) return openIn(j.t); text.value = ''; toast(`Sent to ${label(who.value || null)}.`); peek(j); }) }, who, text, send2);
     text.onkeydown = e => { if (sends(e)) { e.preventDefault(); form.requestSubmit(); } };
-    j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), shots = el('div', { className: 'proof', hidden: true }), el('div', { className: 'body', hidden: true }, slips, line, trial, feed, form, more)), title, sub, when2, top, acts, more, line, way, shots, trial, feed, slips, text, who, form, key: '' }; j.body = j.node.lastChild; jobs.set(t.id, j);
+    j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), shots = el('div', { className: 'proof', hidden: true }), el('div', { className: 'body', hidden: true }, slips, line, pull, trial, feed, form, more)), title, sub, when2, top, acts, more, line, way, shots, trial, pull, feed, slips, text, who, form, key: '' }; j.body = j.node.lastChild; jobs.set(t.id, j);
   }
-  j.t = t; const key = JSON.stringify([t.fetching, t.title, t.state, t.link, t.files, t.undo, t.steps, t.now?.who, t.error, t.asks, t.goOnAt, t.app, t.used, t.canTry]);
+  j.t = t; const key = JSON.stringify([t.fetching, t.title, t.state, t.link, t.files, t.undo, t.steps, t.now?.who, t.error, t.asks, t.goOnAt, t.app, t.pull, t.used, t.canTry]);
   const open = !closedJobs.has(t.id) && (openJobs.has(t.id) || t.state === 'waiting');
   if (j.key !== key) {
     const fresh = !!j.key; j.key = key; j.node.className = 'job ' + t.state;
@@ -315,8 +316,8 @@ function job(t, every) {
     j.line.replaceChildren(lane({ el, seal, label }, t, who => guard(() => openIn(t, who))())); if (fresh) j.line.firstChild.classList.add('moved');
     const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words), later = !live(t);
     const cloud = t.state === 'cloud', main = [t.state === 'interrupted' && act('Continue', () => post('/api/continue', { chatId: t.id }), true), t.files > 0 && later && act('Add to project', () => addWork(t), t.state !== 'interrupted'), cloud && t.link && !t.fetching && act('Bring it back', () => bringBack(t), true)].filter(Boolean);
-    j.acts.replaceChildren(...main.slice(0, 1)); drawTrial(j, t, act);
-    j.more.replaceChildren(...[...main.slice(1), !cloud && act('Open chat', () => openIn(t)), t.canTry && later && !t.app && act('Try it', () => tryApp(t)), t.goOnAt && act('Do not go on by itself', () => post('/api/goon', { chatId: t.id })), cloud && t.link && el('a', { className: 'quiet', href: t.link, target: '_blank', rel: 'noreferrer' }, 'Open on claude.ai'), !t.direct && later && t.undo && act('Undo', () => undoWork(t)), ['queued', 'copying'].includes(t.state) && act('Cancel', () => post('/api/stop', { chatId: t.id })), ['working', 'waiting'].includes(t.state) && act('Stop', () => post('/api/stop', { chatId: t.id })), cloud && !t.fetching ? act('Take off the list', () => post('/api/task/remove', { id: t.id })) : later && !cloud && !t.direct && act('Remove', () => removeTask(t)), t.used?.output > 0 && el('span', { className: 'cost', title: 'Claude Code\u2019s own estimate. With a Claude plan you are not billed for each answer.' }, `${short(t.used.output)} tokens written${t.used.cost ? `, about ${money(t.used.cost)} at API prices` : ''}`)].filter(Boolean));
+    j.acts.replaceChildren(...main.slice(0, 1)); drawTrial(j, t, act); hub.draw(j, t, act);
+    j.more.replaceChildren(...[...main.slice(1), !cloud && act('Open chat', () => openIn(t)), t.canTry && later && !t.app && act('Try it', () => tryApp(t)), later && hub.button(t, act), t.goOnAt && act('Do not go on by itself', () => post('/api/goon', { chatId: t.id })), cloud && t.link && el('a', { className: 'quiet', href: t.link, target: '_blank', rel: 'noreferrer' }, 'Open on claude.ai'), !t.direct && later && t.undo && act('Undo', () => undoWork(t)), ['queued', 'copying'].includes(t.state) && act('Cancel', () => post('/api/stop', { chatId: t.id })), ['working', 'waiting'].includes(t.state) && act('Stop', () => post('/api/stop', { chatId: t.id })), cloud && !t.fetching ? act('Take off the list', () => post('/api/task/remove', { id: t.id })) : later && !cloud && !t.direct && act('Remove', () => removeTask(t)), t.used?.output > 0 && el('span', { className: 'cost', title: 'Claude Code\u2019s own estimate. With a Claude plan you are not billed for each answer.' }, `${short(t.used.output)} tokens written${t.used.cost ? `, about ${money(t.used.cost)} at API prices` : ''}`)].filter(Boolean));
     const names = [null, ...new Set((t.steps || []).filter(Boolean).map(s => s.who))], was = j.who.value; j.who.replaceChildren(...names.map(n => el('option', { value: n || '' }, label(n)))); j.who.value = j.touched ? was : t.now?.who || ''; j.who.onchange = () => { j.touched = true; };
     j.line.hidden = j.feed.hidden = t.state === 'cloud'; j.form.hidden = ['cloud', 'queued', 'copying', 'failed'].includes(t.state); j.text.placeholder = 'Write a message';
   }
@@ -324,6 +325,7 @@ function job(t, every) {
   j.sub.replaceChildren(...[every && el('span', { className: 'of' }, project2(t.projectId)), el('span', {}, says(t, label)), (t.state === 'failed' ? t.error : t.state === 'working' && t.now?.text) && el('span', { className: 'now' }, t.state === 'failed' ? t.error : t.now.text), t.direct && el('span', { className: 'now' }, 'Directly in the project')].filter(Boolean));
   j.sub.className = 'sub ' + t.state; j.when2.textContent = t.since && live(t) ? ago(Date.now() - t.since) : when(t.updatedAt);
   if (j.body.hidden === open) { j.body.hidden = !open; j.node.classList.toggle('open', open); } j.top.setAttribute('aria-expanded', open);
+  hub.seen(t, open);
   if (open && t.state !== 'cloud') { clearTimeout(j.wait); j.wait = setTimeout(guard(() => peek(j)), 120); }
   return j.node;
 }
@@ -335,6 +337,8 @@ async function peek(j) {
   const [r, ...rest] = d.requests; if (j.slips.dataset.id !== (r?.id || '') && !j.slips.querySelector('.done')) { j.slips.dataset.id = r?.id || ''; j.slips.replaceChildren(...(r ? [slip(r, () => { j.slips.dataset.id = 'gone'; j.slips.replaceChildren(); peek(j).catch(() => {}); }), rest.length ? el('p', { className: 'more' }, `${rest.length} more after this one`) : ''] : [])); }
 }
 setInterval(() => { if (board && !document.hidden) drawBoard(); }, 30000);
+/* pull requests: web/pull.js */
+const hub = pulls({ el, api, post, guard, toast, live, dialog: (...a) => dialog(...a), field: (...a) => field(...a), close: () => $('dlg').close(), text: (...a) => say(...a), refresh: () => refresh(), openIn: t => openIn(t) });
 
 /* ---------- tasks ---------- */
 async function startTask(text, mode, model) { await post('/api/task', { projectId, text, model, mode: mode || saved.get('mode') || 'default' }); if (board !== projectId) showBoard(projectId); await refresh(); }
@@ -387,7 +391,7 @@ async function undoWork(t) { dialog('Take this task out again?', 'Its changes le
 function drawTask() {
   const t = chat?.task, bar = $('taskbar'); if (!chat?.id || (!t && !chat.interrupted)) { bar.hidden = true; return; }
   const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words), row = t && { ...t, id: chat.id, projectId: chat.projectId }, later = t && !live(t);
-  bar.hidden = false; bar.className = t?.state || ''; bar.replaceChildren(el('span', { className: 'grow' }, t ? `${says(t, label)}${t.state === 'failed' ? `: ${t.error}` : ''}` : chat.interrupted === 'stopped' ? 'You stopped this' : chat.interrupted === 'crashed' ? 'Claude Code stopped in the middle' : 'BotMates was closed while this was going on'), ...[(t?.state === 'interrupted' || !t) && act('Continue', () => post('/api/continue', { chatId: chat.id }), true), later && t.files > 0 && act('Add to project', () => addWork(row), t.state !== 'interrupted'), later && t.undo && act('Undo', () => undoWork(row)), later && !t.direct && act('Remove task', () => removeTask(row))].filter(Boolean));
+  bar.hidden = false; bar.className = t?.state || ''; bar.replaceChildren(el('span', { className: 'grow' }, t ? `${says(t, label)}${t.state === 'failed' ? `: ${t.error}` : ''}` : chat.interrupted === 'stopped' ? 'You stopped this' : chat.interrupted === 'crashed' ? 'Claude Code stopped in the middle' : 'BotMates was closed while this was going on'), ...[(t?.state === 'interrupted' || !t) && act('Continue', () => post('/api/continue', { chatId: chat.id }), true), later && t.files > 0 && act('Add to project', () => addWork(row), t.state !== 'interrupted'), later && t.undo && act('Undo', () => undoWork(row)), later && (hub.button(row, act) || hub.link(row)), later && !t.direct && act('Remove task', () => removeTask(row))].filter(Boolean));
 }
 function removeTask(t) { dialog('Remove this task?', t.files ? `Its ${t.files} changed ${t.files === 1 ? 'file is' : 'files are'} not in the project and will be deleted with its copy.` : 'Its copy of the project is deleted. What was added to the project stays, and the chat stays under Past chats.', [], 'Remove task', async () => { await post('/api/task/remove', { id: t.id }); showBoard(t.projectId); await refresh(); }); }
 /* Tell the owner when a task needs them or is finished. */
