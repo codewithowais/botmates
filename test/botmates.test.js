@@ -588,7 +588,7 @@ test('an update is found, downloaded, checked and laid beside the app; it restar
   const f = await fakeRelease(t), v = await f.go(); assert.equal(v.problem, ''); assert.equal(v.state, 'ready'); assert.equal(v.newest.notes, 'Better');
   assert.ok(f.asked.includes(REL + `v99.0.0/${f.name}`)); const got = f.u.got; assert.equal(path.dirname(got.fresh), path.dirname(f.app)); assert.deepEqual(fs.readFileSync(got.fresh), f.data); if (!WIN) assert.ok(fs.statSync(got.fresh).mode & 0o100);
   f.busy = 1; assert.throws(() => f.u.restart(false), /still working/); assert.equal(f.u.restart(true).state, 'waiting'); f.u.tick(); assert.equal(f.swaps.length, 0);
-  f.busy = 0; f.u.tick(); assert.equal(f.u.state, 'leaving'); assert.equal(f.swaps.length, 1); assert.equal(f.swaps[0].proof, sha(f.data)); f.u.tick(); assert.equal(f.swaps.length, 1);
+  f.busy = 0; f.u.tick(); assert.equal(f.u.state, 'starting'); assert.ok(f.u.leaving); await f.u.job; assert.equal(f.u.state, 'leaving'); assert.equal(f.swaps.length, 1); assert.equal(f.swaps[0].proof, sha(f.data)); f.u.tick(); assert.equal(f.swaps.length, 1);
   /* started again, but still the old version */
   const back = f.make(); assert.equal(back.view().failed.version, '99.0.0'); assert.equal(back.view().news, null); back.seen(); assert.ok(f.make().view().failed.told);
   const s = path.join(f.dir, 'data/updates/state.json'), now = f.u.version; fs.writeFileSync(s, JSON.stringify({ going: { version: now, from: '0.0.1', notes: 'Better' } })); assert.deepEqual(f.make().view().news, { version: now, notes: 'Better' }); f.u.seen(); assert.equal(f.make().view().news, null);
@@ -625,14 +625,14 @@ test('the helper gets every path as a value, never as part of a command, and not
   const evil = `/a b/$(touch x)'";/BotMates.AppImage`, j = { kind: 'appimage', app: evil, fresh: evil + '1', old: evil + '2', proof: 'p', mark: 'm', version: '9.0.0', file: evil, log: 'l' };
   const sh = swapPlan(j, { APPDIR: '/tmp/.mount_1', PATH: '/tmp/.mount_1/usr/bin:/usr/bin', LD_LIBRARY_PATH: '/tmp/.mount_1/lib', APPIMAGE: 'x', ELECTRON_RUN_AS_NODE: '1', BOTMATES_CLAUDE: '/kit/claude', HOME: '/h' });
   assert.equal(sh.program, '/bin/sh'); assert.ok(!sh.args[1].includes('touch x')); assert.deepEqual(sh.args.slice(3), ['appimage', evil, evil + '1', 'p', evil + '2', 'm', '9.0.0', '/tmp/.mount_1', '']); assert.deepEqual(sh.env, { PATH: '/usr/bin', HOME: '/h' });
-  const w = swapPlan({ ...j, kind: 'windows' }, { SystemRoot: 'D:\\Win' }); assert.equal(w.program, 'D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'); assert.ok(!w.args.join().includes('touch x')); assert.equal(w.env.BOTMATES_NEW_FILE, evil); assert.match(w.args.at(-1), /'\/S --updated'/); assert.equal(cleanEnv({ A: '1' }).A, '1');
+  const w = swapPlan({ ...j, kind: 'windows' }, { SystemRoot: 'D:\\Win' }); assert.equal(w.program, 'D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'); assert.ok(!w.args.join().includes('touch x')); assert.equal(w.env.BOTMATES_NEW_FILE, evil); assert.match(w.env.BOTMATES_NEW_RUN, /'\/S --updated'/); assert.equal(w.detached, false); assert.ok(sh.detached); assert.equal(cleanEnv({ A: '1' }).A, '1');
 });
 const summing = !WIN && ['/usr/bin', '/bin', '/sbin', '/usr/sbin'].some(d => fs.existsSync(path.join(d, 'sha256sum')));
 test('the helper swaps an AppImage, and brings the old one back when the new one fails or was changed', !summing && { skip: 'needs sha256sum' } || {}, async () => {
   for (const [word, changed] of [['open'], ['failed'], ['open', true]]) {
     const dir = temp(), app = path.join(dir, 'my "apps"', 'Bot.AppImage'), at = n => path.join(path.dirname(app), n), out = path.join(dir, 'ran'), m = path.join(dir, 'mark'); fs.mkdirSync(path.dirname(app)); const prog = (n, w) => `#!/bin/sh\necho ${n} >> '${out}'\necho '9.0.0 ${w}' > '${m}'\nsleep 1\n`;
     fs.writeFileSync(app, prog('old', 'x'), { mode: 0o755 }); fs.writeFileSync(at('.new'), prog('new', word), { mode: 0o755 }); const proof = sha(fs.readFileSync(at('.new'))); if (changed) fs.appendFileSync(at('.new'), '#');
-    assert.ok(startSwap({ kind: 'appimage', app, fresh: at('.new'), old: at('.old'), proof, version: '9.0.0', mark: m, log: path.join(dir, 'log') }));
+    assert.ok(await startSwap({ kind: 'appimage', app, fresh: at('.new'), old: at('.old'), proof, version: '9.0.0', mark: m, log: path.join(dir, 'log') }));
     const want = changed ? 'old\n' : word === 'open' ? 'new\n' : 'new\nold\n'; for (let i = 0; i < 160 && !(fs.existsSync(out) && fs.readFileSync(out, 'utf8') === want && fs.readdirSync(path.dirname(app)).length === 1); i++) await new Promise(r => setTimeout(r, 50));
     assert.equal(fs.readFileSync(out, 'utf8'), want, fs.readFileSync(path.join(dir, 'log'), 'utf8')); assert.deepEqual(fs.readdirSync(path.dirname(app)), ['Bot.AppImage']); assert.equal(fs.readFileSync(app, 'utf8').includes('echo new'), want === 'new\n');
   }
@@ -834,4 +834,20 @@ test('a team is suggested and a profile is rewritten, and no class has two metho
   const { store, project } = setup(), asked = []; const r = new Runner(store, () => {}, { query: o => { asked.push(o); return (async function* () { yield { type: 'result', structured_output: { summary: 'ok' } }; })(); } });
   assert.deepEqual(await r.suggest(project), { summary: 'ok' }); assert.ok(asked[0].options.env); assert.deepEqual(await r.draft(project, { knowledge: [], available: [], version: 1 }, 'be kinder'), { summary: 'ok' });
   for (const f of fs.readdirSync(path.join(import.meta.dirname, '../server')).filter(f => f.endsWith('.js'))) for (const m of fs.readFileSync(path.join(import.meta.dirname, '../server', f), 'utf8').matchAll(/^export class (\w+)[^\n]*\n(.*?)^}/gms)) { const names = [...m[2].matchAll(/^  (?:async )?(\w+)\(/gm)].map(x => x[1]).filter(n => !['if', 'for'].includes(n)); assert.equal(new Set(names).size, names.length, `${f} ${m[1]}: ${names.filter((n, i) => names.indexOf(n) !== i)}`); }
+});
+test('BotMates does not end when the helper does not answer, and work goes on', async t => {
+  const left = [], f = await fakeRelease(t, { more: { swap: async () => false, end: () => left.push('end'), leave: on => left.push(on) } }); await f.go(); f.u.restart(false); await f.u.job;
+  assert.deepEqual(left, [true, false]); assert.equal(f.u.leaving, false); assert.equal(f.u.state, 'idle'); assert.match(f.u.view().problem, /nothing was changed/); assert.equal(f.u.data.going, undefined); f.clean();
+});
+test('on Windows the real helper starts outside this server, says so, and changes nothing when the installer is not the checked one', WIN ? {} : { skip: 'only on Windows' }, async () => {
+  const dir = temp(), log = path.join(dir, 'log.txt'), file = path.join(dir, 'a.exe'), app = path.join(process.env.SystemRoot, 'System32', 'whoami.exe'); fs.writeFileSync(file, 'x');
+  assert.ok(await startSwap({ kind: 'windows', app, file, proof: 'f'.repeat(64), version: '9.0.0', log }), fs.readFileSync(log, 'utf8'));
+  for (let i = 0; i < 200 && !/not what was checked/.test(fs.readFileSync(log, 'utf8')); i++) await new Promise(r => setTimeout(r, 100)); assert.match(fs.readFileSync(log, 'utf8'), /has ended[\s\S]*not what was checked/);
+});
+test('what still hangs of an ended AppImage is ended before the swap', process.platform === 'linux' ? {} : { skip: 'reads /proc' }, async () => {
+  const dir = temp(), mount = path.join(dir, 'mount'), app = path.join(dir, 'apps', 'Bot.AppImage'), m = path.join(dir, 'mark'), log = path.join(dir, 'log'); fs.mkdirSync(mount); fs.mkdirSync(path.dirname(app)); fs.copyFileSync(fs.realpathSync('/proc/self/exe'), path.join(mount, 'hang')); fs.chmodSync(path.join(mount, 'hang'), 0o755);
+  const { spawn } = await import('node:child_process'), p = spawn(path.join(mount, 'hang'), ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { stdio: 'ignore' }), over = new Promise(r => p.on('exit', (c, s) => r(s)));
+  fs.writeFileSync(app, 'old'); const fresh = path.join(dir, 'apps', '.new'); fs.writeFileSync(fresh, `#!/bin/sh\necho '9.0.0 open' > '${m}'\nsleep 1\n`, { mode: 0o755 }); const was = process.env.APPDIR; process.env.APPDIR = mount;
+  try { assert.ok(await startSwap({ kind: 'appimage', app, fresh, old: path.join(dir, 'apps', '.old'), proof: sha(fs.readFileSync(fresh)), version: '9.0.0', mark: m, log })); } finally { if (was === undefined) delete process.env.APPDIR; else process.env.APPDIR = was; }
+  assert.equal(await over, 'SIGKILL'); for (let i = 0; i < 200 && !fs.existsSync(m); i++) await new Promise(r => setTimeout(r, 50)); assert.ok(fs.existsSync(m), fs.readFileSync(log, 'utf8'));
 });

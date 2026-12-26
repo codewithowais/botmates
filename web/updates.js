@@ -22,7 +22,7 @@ export function updatesPart({ el, api, post, guard, toast, dialog, mac, rich }) 
       if (u.state === 'ready' && !mac.here) return [fine('It is here and checked. Open this page in the BotMates app itself to finish the update.')];
       if (u.state === 'ready') return [fine(u.busy ? 'It is here and checked. Agents are still working, so BotMates restarts only when they are done.' : `It is here and checked. BotMates closes and opens again by itself.${u.kind === 'mac' ? ' macOS may ask again for the microphone or the screen, because this app is not signed with a paid certificate yet.' : ''}`), acts(button(u.busy ? 'Restart when they are done' : 'Restart to finish', does(['restart', { wait: !!u.busy }]), true), button('Not now', does(['cancel'])))];
       if (u.state === 'waiting') return [fine('BotMates restarts by itself as soon as no agent is working.'), acts(button('Do not restart yet', does(['cancel'])))];
-      if (u.state === 'leaving') return [fine('BotMates closes now and opens again by itself.')];
+      if (['starting', 'leaving'].includes(u.state)) return [fine('BotMates closes now and opens again by itself.')];
       if (u.cannot) return [fine(u.cannot), acts(page('Open the download page'))];
       return [fine(u.size), acts(button('Update now', does(['get']), true))];
     }
@@ -47,7 +47,7 @@ export function updatesPart({ el, api, post, guard, toast, dialog, mac, rich }) 
 export function updateNote({ el, api, post, dialog, toast, go, mac, rich, keep }) {
   const words = el('span', { className: 'name' }), note = el('button', { type: 'button', id: 'updnote', hidden: true, onclick: () => open() }, el('i'), words), open = () => { dispatchEvent(new CustomEvent('botmates-settings', { detail: 'updates' })); return go.page('settings'); };
   function on(u) {
-    note.hidden = !u.newest; words.textContent = { getting: `Getting the update${u.all ? `, ${Math.floor(u.have / u.all * 100)}%` : ''}`, checking: 'Checking the update', ready: u.kind === 'deb' ? 'Update ready to install' : 'Restart to finish the update', waiting: 'Restarts when agents are done', leaving: 'Restarting' }[u.state] || 'Update ready to get'; note.title = u.newest ? `BotMates ${u.newest.version}` : '';
+    note.hidden = !u.newest; words.textContent = { getting: `Getting the update${u.all ? `, ${Math.floor(u.have / u.all * 100)}%` : ''}`, checking: 'Checking the update', ready: u.kind === 'deb' ? 'Update ready to install' : 'Restart to finish the update', waiting: 'Restarts when agents are done', starting: 'Restarting', leaving: 'Restarting' }[u.state] || 'Update ready to get'; note.title = u.newest ? `BotMates ${u.newest.version}` : '';
     dispatchEvent(new CustomEvent('botmates-update', { detail: u })); if (u.state === 'leaving') { keep(); mac.tell({ leave: true }); }
   }
   async function load() {
