@@ -17,7 +17,7 @@ import { codexState } from './codex.js';
 import { ensurePersonal } from './personal.js';
 import { resumeCommand } from './elsewhere.js';
 import { connectSteps } from './apps.js';
-import { WIN, MAC, goTo, openTerminal, quote, reveal, script, scriptName, steps } from './platform.js';
+import { WIN, MAC, goTo, openTerminal, quote, reveal, script, scriptName, steps, git as gitProgram } from './platform.js';
 import { Desk } from './desk.js';
 import { Market } from './market.js';
 import { Dashboard, Shelf, Studio, templates } from './home.js';
@@ -296,11 +296,11 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.'); mustTrust(p);
       if (WIN) throw new UserError('Tasks in Claude\u2019s cloud can be started from a Mac or Linux only, for now. Here, start the task on this computer.');
       if (text.length > 8000) throw new UserError('That is too long for the cloud. Shorten it to 8,000 characters.');
-      const git = (...a) => new Promise(r => execFile('git', ['-C', p.path, ...a], (e, out) => r(e ? null : out)));
+      const git = (...a) => new Promise(r => execFile(gitProgram(), ['-C', p.path, ...a], (e, out) => r(e ? null : out)));
       if (await git('rev-parse', 'HEAD') === null) throw new UserError('The cloud needs a Git project with at least one commit. This folder has none yet.');
       const size = Number((await git('count-objects', '-v'))?.match(/size-pack: (\d+)/)?.[1] || 0) / 1024, c = desk.cloud(p.id, text);
       /* send the project as it is here, not the older state on GitHub; Claude Code allows up to 100 MB */
-      const command = (claude => `${goTo(p.path)} && ${size < 90 ? 'CCR_FORCE_BUNDLE=1 ' : ''}script -q ${MAC ? `${quote(desk.cloudLog(c.id))} ${claude}` : `-c ${quote(claude)} ${quote(desk.cloudLog(c.id))}`}`)(`claude --cloud ${quote(`${text}\n\n${cloudNote(c.work.nonce)}`)}`); terminal('cloud', command);
+      const command = (claude => `${goTo(p.path)} && ${size < 90 ? 'CCR_FORCE_BUNDLE=1 ' : ''}${MAC ? '' : 'SHELL=/bin/sh '}script -q ${MAC ? `${quote(desk.cloudLog(c.id))} ${claude}` : `-c ${quote(claude)} ${quote(desk.cloudLog(c.id))}`}`)(`claude --cloud ${quote(`${text}\n\n${cloudNote(c.work.nonce)}`)}`); terminal('cloud', command);
       return { id: c.id, command, noTeam: store.agents(p).length > 0 && !(await git('ls-files', '.claude/agents'))?.trim() };
     },
     'POST /api/cloud/back': async b => {

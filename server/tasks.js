@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
-import { copyFolder } from './platform.js';
+import { copyFolder, git as program } from './platform.js';
 
 const run = (cmd, args, opt = {}) => new Promise((resolve, reject) => execFile(cmd, args, { maxBuffer: 256 << 20, ...opt }, (e, out, err) => e && !opt.ok?.includes(e.code) ? reject(Object.assign(new Error((err || e.message).trim().slice(0, 600)), { code: e.code })) : resolve({ out, code: e ? e.code : 0 })));
 const BASE = 'refs/botmates/base';
@@ -16,7 +16,7 @@ const SKIP = ['node_modules/', '.env', '.env.*', '!.env.example', 'dist/', 'buil
 /* A project's own Git settings can name programs that Git then runs. Only the owner's settings (global, system) may do that here. */
 const PROGRAM = /^(filter\..+\.(clean|smudge|process|required)|merge\..+\.driver|diff\.(external|.+\.(command|textconv))|core\.(sshcommand|gitproxy|askpass|editor|pager|alternaterefscommand)|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|credential\.(.+\.)?helper|sequence\.editor|interactive\.difffilter|uploadpack\.packobjectshook)$/i;
 async function calm(copy, env) {
-  const { out } = await run('git', ['config', '--list', '--show-scope', '-z'], { cwd: copy, env }), parts = out.split('\0'), mine = new Map(), theirs = new Set();
+  const { out } = await run(program(), ['config', '--list', '--show-scope', '-z'], { cwd: copy, env }), parts = out.split('\0'), mine = new Map(), theirs = new Set();
   for (let i = 0; i + 1 < parts.length; i += 2) { const n = parts[i + 1].indexOf('\n'), k = n < 0 ? parts[i + 1] : parts[i + 1].slice(0, n); if (!PROGRAM.test(k)) continue; if (parts[i] === 'local' || parts[i] === 'worktree') theirs.add(k); else mine.set(k, n < 0 ? 'true' : parts[i + 1].slice(n + 1)); }
   const set = [...theirs].map(k => [k, mine.get(k) ?? (k.endsWith('.required') ? 'false' : k.startsWith('merge.') ? 'git merge-file %A %O %B' : '')]), n = Number(env.GIT_CONFIG_COUNT) || 0;
   if (set.length) env.GIT_CONFIG_COUNT = String(n + set.length); set.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${n + i}`] = k; env[`GIT_CONFIG_VALUE_${n + i}`] = v; });
@@ -26,7 +26,7 @@ async function git(copy, tree, args, { index, ok } = {}) {
   const env = { ...process.env, GIT_DIR: path.join(copy, '.git'), GIT_WORK_TREE: tree, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', GIT_AUTHOR_NAME: 'BotMates', GIT_AUTHOR_EMAIL: 'botmates@localhost', GIT_COMMITTER_NAME: 'BotMates', GIT_COMMITTER_EMAIL: 'botmates@localhost' };
   if (index) env.GIT_INDEX_FILE = index;
   await calm(copy, env); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', ...args.slice(1)];
-  return run('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'commit.gpgsign=false', '-c', 'advice.addEmbeddedRepo=false', ...args], { cwd: tree, env, ok });
+  return run(program(), ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'commit.gpgsign=false', '-c', 'advice.addEmbeddedRepo=false', ...args], { cwd: tree, env, ok });
 }
 /* The files in a folder as they are now, as a commit that no branch knows. The index stays, for a safe update of the same folder. */
 async function snapshot(copy, folder) {
@@ -56,7 +56,7 @@ export class Copies {
       await copyFolder(project.path, dir);   /* whether it is complete is checked below */
       const g = path.join(dir, '.git');
       if (!fs.existsSync(g) || !fs.statSync(g).isDirectory()) {
-        fs.rmSync(g, { force: true }); await run('git', ['init', '-q', '-b', 'main', dir]);
+        fs.rmSync(g, { force: true }); await run(program(), ['init', '-q', '-b', 'main', dir]);
         fs.mkdirSync(path.join(g, 'info'), { recursive: true }); fs.writeFileSync(path.join(g, 'info', 'exclude'), SKIP.join('\n') + '\n');
       }
       for (const f of ['index.lock', 'HEAD.lock']) fs.rmSync(path.join(g, f), { force: true });

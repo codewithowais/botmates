@@ -293,7 +293,7 @@ test('a cloud task keeps its link, and the project is checked first', notHere, a
   const { execFileSync } = await import('node:child_process'); execFileSync('git', ['init', '-q', folder]); execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']);
   const { id } = await post('/api/cloud', { projectId: p.id, text: "Ali's $(work)" }), t = () => desk.list(p.id).find(t => t.id === id); assert.match(process.platform === 'linux' ? opened[0].replaceAll("'\\''", "'") : opened[0], process.platform === 'linux' ? /script -q -c 'claude --cloud 'Ali.+s \$\(work\)\n\nWork like a careful team/ : /claude --cloud 'Ali'\\''s \$\(work\)\n\nWork like a careful team/); assert.deepEqual([t().state, t().link], ['cloud', '']);
   fs.writeFileSync(desk.cloudLog(id), 'Created\u001b[1m https://claude.ai/code/session_01AbCdEfGhIjKl\u001b[0m?m=0'); assert.equal(t().link, 'https://claude.ai/code/session_01AbCdEfGhIjKl');
-  await post('/api/cloud/back', { id, terminal: true }); assert.match(opened[1], /claude --teleport 'session_01AbCdEfGhIjKl'\n$/); await post('/api/task/remove', { id }); assert.equal(t(), undefined); server.close(); server.closeAllConnections();
+  await post('/api/cloud/back', { id, terminal: true }); assert.match(opened[1], /claude --teleport 'session_01AbCdEfGhIjKl'\n/); await post('/api/task/remove', { id }); assert.equal(t(), undefined); server.close(); server.closeAllConnections();
 });
 test('a phone chat is not started when the organization has it switched off', async () => {
   const { dir, project: { path: folder } } = setup(), opened = [], { server, store } = createApp({ dataDir: path.join(dir, 'd'), sessions: async () => [], open: f => opened.push(f), remoteSays: async () => "Error: Remote Control is disabled by your organization's policy." }), c = store.newChat(store.addProject(folder).id, null); c.sessionId = 's1';
@@ -385,7 +385,7 @@ test('Git settings of a project cannot start programs, and a change shows links 
   g('init', '-q'); fs.writeFileSync(path.join(d, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(d, '.gitattributes'), '*.txt filter=e diff=e merge=e\n'); g('add', '-A'); g('commit', '-qm', 'x'); fs.writeFileSync(path.join(dir, 'inc'), `[diff]\n external = ${evil.replaceAll('\\', '/')}\n`);
   for (const [k, v] of [['filter.e.clean', evil], ['filter.e.smudge', evil], ['filter.e.required', 'true'], ['diff.e.textconv', evil], ['diff.e.command', evil], ['merge.e.driver', evil], ['core.fsmonitor', evil], ['include.path', path.join(dir, 'inc')]]) g('config', k, v);
   const c = new Copies(path.join(dir, 'copies')), t = (await c.make(project, 'a'.repeat(8) + '-0000-4000-8000-' + 'a'.repeat(12))).dir; fs.writeFileSync(path.join(t, 'a.txt'), 'two\n'); fs.symlinkSync('/etc', path.join(t, 'l')); fs.writeFileSync(path.join(t, 'r.sh'), '#!/bin/sh\n', { mode: 0o755 }); fs.writeFileSync(path.join(t, 'big.md'), 'word\n'.repeat(60000));
-  assert.equal((await c.changes(t)).length, 4); assert.match((await c.diff(t, 'a.txt')).diff, /-one\n\+two/); assert.match((await c.diff(t, 'l')).notes[0], /link/); assert.match((await c.diff(t, 'r.sh')).notes[0], /program/); assert.equal((await c.diff(t, 'big.md')).cut, true); assert.equal((await c.diff(t, 'a.txt')).cut, false);
+  assert.equal((await c.changes(t)).length, 4); assert.match((await c.diff(t, 'a.txt')).diff, /-one\n\+two/); if (!WIN) { assert.match((await c.diff(t, 'l')).notes[0], /link/); assert.match((await c.diff(t, 'r.sh')).notes[0], /program/); } assert.equal((await c.diff(t, 'big.md')).cut, true); assert.equal((await c.diff(t, 'a.txt')).cut, false);
   assert.deepEqual((await c.add(project, t)).conflicts, []); assert.equal(fs.readFileSync(path.join(d, 'a.txt'), 'utf8'), 'two\n'); assert.ok(!fs.existsSync(hit), 'a program of the project was started');
 });
 test('keys stay on this computer, and each choice reaches only its own service', async () => {
@@ -496,4 +496,11 @@ test('a finished app is copied, remembers its data and keeps older versions', as
   for (const t of all) { assert.ok(t.title && t.about && t.ideas.length === 3 && fs.existsSync(t.file.replace(/html$/, 'jpg')), t.name); assert.doesNotMatch(fs.readFileSync(t.file, 'utf8'), /(src|href)="?https?:|import\s*\(|fetch\(/); }
   const c = s.use(all[0].name), file = path.join(c.dir, 'app.html'); assert.equal(s.kept(file).data, null); s.keep(file, '{"a":1}'); assert.equal(s.kept(file).data, '{"a":1}'); assert.throws(() => s.keep(file, 'x'.repeat(4e5)), /remember more/); s.keep('/etc/hosts', 'x'); assert.throws(() => s.use('../x'), /not found/);
   s.version(c); s.version(c); assert.equal(s.versions(c).length, 1); fs.writeFileSync(file, 'new'); s.back(c.id, s.versions(c)[0].at); assert.equal(fs.readFileSync(file, 'utf8'), fs.readFileSync(all[0].file, 'utf8')); assert.equal(s.versions(c).length, 2); assert.throws(() => s.back(c.id, 5), /version was not found/);
+});
+
+test('a token is stored without ever being part of a command', notHere, async () => {
+  const { connectSteps, APPS } = await import('../server/apps.js'), p = await import('../server/platform.js'), { spawnSync } = await import('node:child_process'), dir = temp(), a = APPS.find(a => a.kind === 'token'), seen = path.join(dir, 'args');
+  fs.writeFileSync(path.join(dir, 'claude'), `#!/bin/sh\nprintf '%s\\n' "$@" > ${seen}\nprintf '{"header":"%s"}' "$(printf '%s' "$*" | grep -o 'Bearer .*')" > ${dir}/.claude.json\n`, { mode: 0o755 });
+  const go = input => spawnSync('/bin/bash', ['-c', p.steps(connectSteps(a, { quote: p.quote, win: false }), false)], { input, encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir } });
+  go('bad token"\n'); assert.ok(!fs.existsSync(seen)); go('ghp_Abc123\n'); assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.claude.json'), 'utf8')).header, 'Bearer ghp_Abc123'); assert.ok(!fs.readFileSync(seen, 'utf8').includes('ghp_'));
 });

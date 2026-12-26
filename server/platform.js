@@ -12,6 +12,10 @@ export function findProgram(name, inside = [], PATH = process.env.PATH || '', ho
   for (const d of places(PATH, home)) for (const f of WIN ? [`${name}.exe`, ...inside.map(p => path.join('node_modules', p))] : [name]) if (works(path.join(d, f))) return path.join(d, f);
 }
 
+/* Windows would also look for a program in the folder a command runs in, and that may be a project with its own git.exe. */
+if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = '1';
+let found; export const git = () => found ||= WIN ? findProgram('git') || 'git' : 'git';
+
 /* ---- the text of a command, for the shell the terminal here uses: sh, or PowerShell on Windows ---- */
 export const quote = (s, win = WIN) => win ? `'${String(s).replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&').replace(/"/g, '\u201d')}'` : `'${String(s).replace(/'/g, `'\\''`)}'`;
 /* each step only when the one before went well */

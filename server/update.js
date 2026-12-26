@@ -2,9 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { MAC, goTo, quote, steps } from './platform.js';
+import { git as program, MAC, goTo, quote, steps } from './platform.js';
 
-const git = (root, ...a) => new Promise(r => execFile('git', ['-C', root, ...a], { timeout: 15000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (e, out) => r(e ? null : out.trim())));
+const git = (root, ...a) => new Promise(r => execFile(program(), ['-C', root, ...a], { timeout: 15000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (e, out) => r(e ? null : out.trim())));
 export async function versionNow(root) { const v = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, id = await git(root, 'rev-parse', 'HEAD'); return { version: v, commit: id ? id.slice(0, 7) : '', date: id ? await git(root, 'log', '-1', '--format=%cI') : '' }; }
 /* The app from the download page has no Git. It asks for the newest release and leaves the download to the owner's browser. */
 const PAGE = 'https://github.com/codewithowais/botmates/releases/latest', later = (a, b) => { const n = v => v.replace(/^v/, '').split('.').map(Number), [x, y] = [n(a), n(b)]; for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };

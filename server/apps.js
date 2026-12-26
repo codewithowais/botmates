@@ -83,6 +83,11 @@ export function connectSteps(a, { quote, win }) {
   const add = `claude mcp add --transport http --scope user ${a.id} ${quote(a.url || '', win)}`, tell = s => `echo ${quote(s, win)}`;
   if (a.kind === 'open') return [add, tell(`${a.name} is connected. Your agents can use it in every new chat.`)];
   if (a.kind === 'plugin') return [`claude plugin marketplace add anthropics/claude-plugins-official; claude plugin install --scope user ${a.plugin}`, tell(`If ${a.name} asks for a sign-in: type /mcp, choose it and follow your browser.`), 'claude'];
-  if (a.kind === 'token') return [tell(`Make an access token for ${a.name} on its website, then paste it here. BotMates does not see it.`), ...(win ? ['$t = Read-Host "Token"', `${add} --header "Authorization: Bearer $t"`] : [`printf 'Token (stays hidden): '; stty -echo; read -r T; stty echo; echo`, `${add} --header "Authorization: Bearer $T"`]), tell(`${a.name} is connected. Your agents can use it in every new chat.`)];
+  /* The token never becomes part of a command, where other programs could read it: Claude Code notes a placeholder, and the terminal then puts the token in its place. */
+  if (a.kind === 'token') {
+    const hole = `botmates_token_${a.id}`, put = `${add} --header "Authorization: Bearer ${hole}"`, hello = tell(`Make an access token for ${a.name} on its website, then paste it here. BotMates does not see it.`), done = tell(`${a.name} is connected. Your agents can use it in every new chat.`);
+    return win ? [hello, '$t = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR((Read-Host "Token (stays hidden)" -AsSecureString))).Trim()', `if ($t -notmatch '^[A-Za-z0-9_.-]+$') { throw 'That is not a token. Nothing was changed.' }`, put, `$f = Join-Path $(if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { $HOME }) '.claude.json'; [IO.File]::WriteAllText($f, [IO.File]::ReadAllText($f).Replace('${hole}', $t))`, done]
+      : [hello, `printf 'Token (stays hidden): '; stty -echo; read -r T; stty echo; echo`, `case "$T" in ''|*[!A-Za-z0-9_.-]*) echo 'That is not a token. Nothing was changed.'; false;; esac`, put, `T="$T" perl -pi -e 's/${hole}/$ENV{T}/g' "\${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"`, done];
+  }
   return [add, tell(`Now type /mcp, choose ${a.id} and sign in. Your browser opens for that.`), 'claude'];
 }
