@@ -10,7 +10,7 @@ const head = more => ({ ...more, 'x-botmates-page': words?.page || '' });
 async function ask(url, options = {}) { const go = () => fetch(url, { ...options, headers: head(options.headers) }); let r = await go(); if (r.status === 401) { const was = words?.page; load(); if (words?.page !== was) r = await go(); } return r; }
 export async function api(method, url, data) {
   let r; try { r = await ask(url, method === 'GET' ? {} : { method, headers: { 'content-type': 'application/json', 'x-botmates': '1' }, body: JSON.stringify(data ?? {}) }); } catch { throw new Error('BotMates is not running. Start it again with npm start.'); }
-  const j = await r.json(); if (r.status === 401) hooks.locked(j.error); if (j.trust) setTimeout(() => hooks.trust(j.trust)); if (!r.ok && j.budget) setTimeout(() => hooks.budget(j.budget)); if (!r.ok) throw new Error(j.error); return j;
+  const j = await r.json(); if (r.status === 401) hooks.locked(j.error); if (j.trust) setTimeout(() => hooks.trust(j.trust)); if (!r.ok && j.budget) setTimeout(() => hooks.budget(j.budget)); if (!r.ok) throw Object.assign(new Error(j.error), { missing: !!j.missing }); return j;
 }
 export const post = (url, data) => api('POST', url, data);
 /* the address of a picture, for places that cannot say the word themselves */

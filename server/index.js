@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { listSessions, getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
-import { Store, UserError } from './store.js';
+import { Store, UserError, isFresh } from './store.js';
 import { cloudNote } from './cloud.js';
 import { pastWork } from './pastwork.js';
 import { Runner, childEnv, findClaude, terminalPath } from './runner.js';
@@ -117,7 +117,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
     projects: store.data.projects.filter(p => !p.studio).map(p => {
       const missing = !fs.existsSync(p.path);
-      return { ...p, missing, tasks: desk.list(p.id), feedback: !missing && store.hasSkill(p, 'team-feedback'),
+      return { ...p, missing, fresh: !missing && isFresh(p.path), tasks: desk.list(p.id), feedback: !missing && store.hasSkill(p, 'team-feedback'),
         agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(a => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
     }),
   });
@@ -177,7 +177,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       all = desk.marked(c, all); const n = q.get('all') ? all.length : 120;
       return { ...chatView(c), mode: mode || null, model: model || '', via, copyOf: !!c.copyOf, items: all.slice(-n), hidden: Math.max(0, all.length - n), requests };
     },
-    'POST /api/projects': b => store.addProject(b.path, b.name),
+    'POST /api/projects': b => store.addProject(b.path, b.name, !!b.make),
     /* The owner has read what the project would run. The version makes sure it is still the same. */
     'POST /api/projects/trust': b => {
       const p = store.project(b.projectId), c = b.chatId && store.chat(b.chatId); if (c && c.projectId !== p.id) throw new UserError('That chat was not found.');
@@ -194,7 +194,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/projects/groups': b => { for (const [id, group] of Object.entries(b.groups || {})) store.editProject(id, { group: String(group || '') }); return {}; },
     'POST /api/agents': b => { const name = store.createAgent(b.projectId, { name: b.name, title: b.title, instructions: b.instructions, model: b.model }); runner.reload(b.projectId); return { name }; },
     'GET /api/library': () => ROLES.map(({ group, name, title }) => ({ group, name, title })),
-    'POST /api/team/suggest': b => runner.suggest(store.project(b.projectId)),
+    'POST /api/team/suggest': b => runner.suggest(store.project(b.projectId), b.about),
     'POST /api/team/add': b => {
       const p = store.project(b.projectId), have = new Set(store.agents(p).map(a => a.name)), roles = (b.roles || []).map(x => ({ ...ROLES.find(r => r.name === x.name), focus: x.focus })).filter(r => r.name && !have.has(r.name));
       if (!roles.length) throw new UserError('Choose at least one expert.');
@@ -418,7 +418,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       send(200, await run(req.method === 'GET' ? url.searchParams : await body(req, url.pathname === '/api/upload' ? 21e6 : url.pathname === '/api/backdrop' ? 17e6 : /^\/api\/backup\/(look|restore)$/.test(url.pathname) ? 130e6 : undefined)) ?? {});
     } catch (e) {
       if (!(e instanceof UserError)) console.error(e);
-      if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}) });
+      if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}), ...(e.missing ? { missing: true } : {}) });
     }
   });
   return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup };

@@ -16,6 +16,9 @@ export function parseAgent(source, fallbackName) {
 
 export const slug = s => String(s || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
+/* nothing in it yet: what somebody new begins with */
+export function isFresh(dir) { try { return !fs.readdirSync(dir).some(f => !f.startsWith('.')); } catch { return false; } }
+
 export class Store {
   constructor(dataDir) {
     this.file = path.join(dataDir, 'state.json');
@@ -48,17 +51,19 @@ export class Store {
 
   project(id) { const p = this.data.projects.find(p => p.id === id); if (!p) throw new UserError('That project is not in BotMates any more.'); return p; }
   /* a folder that may be a project */
-  folder(input) {
+  folder(input, make = false) {
     let dir = String(input || '').trim();
     if (dir === '~' || /^~[\\/]/.test(dir)) dir = os.homedir() + dir.slice(1);
     if (!path.isAbsolute(dir)) throw new UserError(`Enter the full folder path, for example ${process.platform === 'win32' ? 'C:\\Projects\\my-app' : '~/Projects/my-app'}.`);
+    /* only the last part may be new, so a typing mistake does not make a whole tree */
+    if (!fs.existsSync(dir) && fs.existsSync(path.dirname(dir))) { if (!make) throw Object.assign(new UserError('There is no folder at that path yet.'), { missing: true }); fs.mkdirSync(dir); }
     if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UserError('There is no folder at that path.');
     dir = fs.realpathSync.native(dir);
     if (dir === path.parse(dir).root || dir === fs.realpathSync.native(os.homedir())) throw new UserError('Choose a project folder, not your whole home folder. Agents can change files in it.');
     return dir;
   }
-  addProject(input, name) {
-    const dir = this.folder(input);
+  addProject(input, name, make = false) {
+    const dir = this.folder(input, make);
     const known = this.data.projects.find(p => p.path === dir);
     if (known) return known;
     /* a project that comes back gets its tasks and chats back */

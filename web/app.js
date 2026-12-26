@@ -304,12 +304,14 @@ function tidyButton(list) {
 const sends = e => e.key === 'Enter' && !e.isComposing && !e.defaultPrevented && (pref('send') === 'cmd' ? e.metaKey || e.ctrlKey : !e.shiftKey);
 /* The one question of a project page */
 const IDEAS = [['Test the app', 'Test the main parts of this app like a user would, with screenshots, and fix what is broken.'], ['Review the last changes', 'Review the last changes for mistakes and fix the real ones.'], ['Find and fix a bug', 'Find one real bug in this project, fix it and add a test for it.'], ['Write missing tests', 'Find important parts without tests and write tests for them.']];
+/* an empty folder has nothing to test or to repair yet */
+const FIRST = [['A list I can keep', 'Build a small web app where I can add, search, change and delete entries. Ask me first what the entries are.'], ['A page for my business', 'Build a simple web page for my business. Ask me first for the name and what it should say.'], ['A small tool', 'Build a small tool that does one thing for me. Ask me first what that is.']];
 function ask(p) {
-  const t = el('textarea', { rows: 2, dir: 'auto', id: 'ask', placeholder: 'For example: add "Forgot password" to the login page' }), go = el('button', { className: 'main', disabled: true }, 'Start'), clip = el('button', { type: 'button', className: 'icon', title: 'Add files', ariaLabel: 'Add files' }, icon('clip')); let files;
+  const t = el('textarea', { rows: 2, dir: 'auto', id: 'ask', placeholder: p.fresh ? 'For example: an appointment book for a small clinic, with patients and a list for each day' : 'For example: add "Forgot password" to the login page' }), go = el('button', { className: 'main', disabled: true }, 'Start'), clip = el('button', { type: 'button', className: 'icon', title: 'Add files', ariaLabel: 'Add files' }, icon('clip')); let files;
   const ready = () => t.value.trim() || files?.any(); t.oninput = () => { go.disabled = !ready(); for (const b of form.querySelectorAll('.peek button')) b.classList.toggle('called', !!b.dataset.name && t.value.includes('@' + b.dataset.name)); }; t.addEventListener('keydown', e => { if (sends(e)) { e.preventDefault(); if (ready()) e.currentTarget.form.requestSubmit(); } });
   const form = el('form', { className: 'start', onsubmit: guard(async e => { e.preventDefault(); if (!ready()) return; stopListening(); go.disabled = true; form.querySelector('.peek')?.classList.add('go'); const v = files.take(t.value); try { await startTask(v); t.value = ''; } catch (x) { t.value = v; throw x; } finally { go.disabled = !ready(); setTimeout(() => form.querySelector('.peek')?.classList.remove('go'), 900); } }) }, el('div', { className: 'peek' }), el('label', { htmlFor: 'ask' }, 'What should the team do?'), t, el('div', { className: 'acts' }, clip, mic({ el, toast }, t), p.agents.length < 2 && el('small', {}, 'No agents yet. Claude does it alone.'), el('span', { className: 'grow' }), el('button', { type: 'button', className: 'quiet', id: 'newtask', onclick: () => newTask(t.value, files) }, 'More options'), go));
   extra.hints(t, form, () => p.id); files = extra.attach(t, form, clip, () => p.id);
-  return el('section', { className: 'askwrap' }, form, el('div', { className: 'starters' }, ...IDEAS.map(([name, text]) => el('button', { type: 'button', className: 'quiet', onclick: () => { t.value = text; t.oninput(); t.focus(); } }, name))));
+  return el('section', { className: 'askwrap' }, form, el('div', { className: 'starters' }, ...(p.fresh ? FIRST : IDEAS).map(([name, text]) => el('button', { type: 'button', className: 'quiet', onclick: () => { t.value = text; t.oninput(); t.focus(); } }, name))));
 }
 function job(t, every) {
   let j = jobs.get(t.id);
@@ -739,8 +741,11 @@ function dialog(title, intro, fields, action, submit, wide = false) {
 const field = (text, input) => el('label', {}, text, input);
 function addProject() {
   const input = el('input', { placeholder: '~/Projects/my-app', autocomplete: 'off', spellcheck: false }), title = el('input', { placeholder: 'Uses the folder name if left empty', autocomplete: 'off' }), found = el('div', { className: 'folders' }, el('p', {}, 'Looking for folders you used with Claude Code…'), bones(3));
-  dialog('Add project', 'Choose a folder you already used with Claude Code, or type its path.', [found, field('Folder', input), field('Name', title)], 'Add project', async () => { const p = await post('/api/projects', { path: input.value, name: title.value }); await refresh(); pickProject(p.id); });
-  api('GET', '/api/folders').then(fs => found.replaceChildren(...(fs.length ? fs.map(f => el('button', { type: 'button', onclick: () => { input.value = f.path; input.focus(); } }, f.path.split(/[\\/]/).pop(), el('small', {}, `${f.path} (${f.chats} ${f.chats === 1 ? 'chat' : 'chats'})`))).concat(el('button', { type: 'button', onclick: guard(async () => { const r = await post('/api/projects/import', {}); $('dlg').close(); await refresh(); toast(`Added ${r.added} projects.`); }) }, el('b', {}, `Add all ${fs.length}`))) : [el('p', {}, 'No other folders found.')]))).catch(e => found.replaceChildren(el('p', { className: 'err' }, e.message)));
+  let make = ''; const go = () => $('dlg').querySelector('.acts .main'); input.addEventListener('input', () => { make = ''; go().textContent = 'Add project'; });
+  dialog('Add project', 'Choose a folder you already used with Claude Code, or type its path. For something new, type where its folder should be.', [found, field('Folder', input), field('Name', title)], 'Add project', async () => {
+    let p; try { p = await post('/api/projects', { path: input.value, name: title.value, make: !!make && make === input.value }); } catch (e) { if (!e.missing) throw e; make = input.value; go().textContent = 'Make this folder'; throw new Error('There is no folder at that path yet. Check the path. If it is right, press "Make this folder".'); }
+    await refresh(); pickProject(p.id); });
+  api('GET', '/api/folders').then(fs => found.replaceChildren(...(fs.length ? fs.map(f => el('button', { type: 'button', onclick: () => { input.value = f.path; input.dispatchEvent(new Event('input')); input.focus(); } }, f.path.split(/[\\/]/).pop(), el('small', {}, `${f.path} (${f.chats} ${f.chats === 1 ? 'chat' : 'chats'})`))).concat(el('button', { type: 'button', onclick: guard(async () => { const r = await post('/api/projects/import', {}); $('dlg').close(); await refresh(); toast(`Added ${r.added} projects.`); }) }, el('b', {}, `Add all ${fs.length}`))) : [el('p', {}, 'No other folders found.')]))).catch(e => found.replaceChildren(el('p', { className: 'err' }, e.message)));
 }
 /* the folder was moved, or the project came from another computer */
 function moveProject(p) { const input = el('input', { placeholder: '~/Projects/my-app', autocomplete: 'off', spellcheck: false }); dialog(`Where is ${p.name} now?`, 'BotMates remembers the new place. Workflows and schedules of this project stay.', [field('Folder', input)], 'Use this folder', async () => { await post('/api/projects/move', { id: p.id, path: input.value }); await refresh(); showBoard(p.id); }); }
@@ -755,10 +760,10 @@ $('addagent').onclick = guard(async () => {
   const boxes = new Map(roles.map(r => [r.name, el('input', { type: 'checkbox', value: r.name, checked: have.has(r.name), disabled: have.has(r.name), onchange: count })])), why = new Map(roles.map(r => [r.name, el('small', { dir: 'auto' }, have.has(r.name) ? 'Already on the team' : r.title.split(': ')[1])])), focus = new Map();
   const groups = [...new Set(roles.map(r => r.group))].map(g => el('fieldset', { className: 'skills team' }, el('legend', {}, g), el('div', {}, ...roles.filter(r => r.group === g).map(r => el('label', {}, boxes.get(r.name), el('span', {}, label(r.name), why.get(r.name)))))));
   const said = el('p', { hidden: true, dir: 'auto' }), about = el('textarea', { rows: 5, oninput: () => { domain = about.value; } }), field2 = field('What everyone should know about this project\u2019s field', about); field2.hidden = true;
-  const go = el('button', { type: 'button', className: 'main', onclick: async () => {
-    go.disabled = true; go.textContent = 'Reading the project…'; said.hidden = true;
+  const fresh = project().fresh, wish = el('textarea', { rows: 2, dir: 'auto', placeholder: 'For example: an appointment book for a small clinic' }), go = el('button', { type: 'button', className: 'main', onclick: async () => {
+    go.disabled = true; go.textContent = fresh ? 'Choosing the experts…' : 'Reading the project…'; said.hidden = true;
     try {
-      const t = await post('/api/team/suggest', { projectId: id }); domain = about.value = t.domain; field2.hidden = false;
+      const t = await post('/api/team/suggest', { projectId: id, about: wish.value }); domain = about.value = t.domain; field2.hidden = false;
       for (const r of t.roles) { const b = boxes.get(r.name); if (!b || b.disabled) continue; b.checked = true; b.parentNode.classList.add('changed'); why.get(r.name).textContent = r.why; focus.set(r.name, r.focus); }
       said.textContent = t.summary;
     } catch (e) { said.textContent = e.message; }
@@ -766,7 +771,7 @@ $('addagent').onclick = guard(async () => {
   } }, 'Suggest a team');
   const chosen = () => [...boxes.values()].filter(b => b.checked && !b.disabled).map(b => ({ name: b.value, focus: focus.get(b.value) || '' }));
   dialog('Add agents', `They will work in ${project().name}. You can change each one later in its profile.`, [
-    el('div', { className: 'askbox' }, el('b', {}, 'Not sure who you need?'), el('p', {}, 'Claude reads the project and picks the experts, with knowledge of its field. Nothing is added until you press the button below.'), go, said), field2, ...groups], 'Add agents', async () => {
+    el('div', { className: 'askbox' }, el('b', {}, 'Not sure who you need?'), el('p', {}, `${fresh ? 'This project is still empty. Say what you want to build, and Claude picks the experts' : 'Claude reads the project and picks the experts'}, with knowledge of its field. Nothing is added until you press the button below.`), fresh && field('What do you want to build?', wish), go, said), field2, ...groups], 'Add agents', async () => {
     const list = chosen(); if (!list.length) throw new Error('Choose at least one expert.');
     await post('/api/team/add', { projectId: id, domain, roles: list });
     await refresh(); const n = list.length; if (n === 1) await openAgent(list[0].name); else toast(`${n} agents joined ${project().name}. Give the manager one request and it will use them.`);
