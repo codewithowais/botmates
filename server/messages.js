@@ -3,14 +3,19 @@
 const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 
-/* Agents often work with long commands and say nothing about them. The owner reads what one is for, not its first line; the whole command is one click away. */
+/* Agents often work with long commands and say nothing about them. The owner reads what one is for, not its first line.
+   Plain words are used only when every part of the command is known to do no more than they say. Anything else is shown as it is. */
 export function plainCommand(command) {
-  const c = String(command || '').trim().replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;|\n)\s*)+/, ''), files = list => { const n = [...new Set(list.map(base))]; return n.slice(0, 3).join(', ') + (n.length > 3 ? ` and ${n.length - 3} more` : ''); };
-  const wrote = [...c.matchAll(/(?:^|[\s;&])cat\s*>>?\s*["']?([^\s"'<;&|]+)["']?\s*<<|<<-?\s*["']?\w+["']?\s*>>?\s*["']?([^\s"'<;&|]+)/g)].map(m => m[1] || m[2]); if (wrote.length) return `Write ${files(wrote)}`;
-  const first = c.split(/&&|;|\||\n/)[0].trim();
-  if (/^(npm (run )?test|(pnpm|yarn|bun) (run )?test|node (\S+ )*--test|pytest|go test|cargo test)\b/.test(first)) return 'Run the tests';
-  if (/^(cat|head|tail|less|sed -n)\s/.test(first)) { const f = first.split(/\s+/).slice(1).map(x => x.replace(/^["']|["']$/g, '')).filter(x => /\.\w+$|\//.test(x) && !/^[-\d]/.test(x) && x !== '/dev/null'); if (f.length) return `Read ${files(f)}`; }
-  if (/^(ls|find|tree|pwd)\b/.test(first)) return 'Look at the files'; if (/^git (status|diff|log|show)\b/.test(first)) return 'Look at the changes';
+  const c = String(command || '').trim().replace(/^(?:cd\s+(?:"[^"$`]*"|'[^']*'|[^\s"'$`;&|<>()]+)\s*(?:&&|;|\n)\s*)+/, ''), files = list => { const n = [...new Set(list.map(base))]; return n.slice(0, 3).join(', ') + (n.length > 3 ? ` and ${n.length - 3} more` : ''); };
+  /* the text of a file that is written this way is no command */
+  const wrote = [], rest = c.replace(/(^|\n|&&\s*|;\s*)cat\s*>>?\s*([\w./-]+)\s*<<'(\w+)'\n[\s\S]*?\n\3(?=\n|$)/g, (_, before, f) => { wrote.push(f); return before; });
+  if (/[`$<(){}\\]/.test(rest)) return c;
+  const parts = rest.replace(/\s2>(&1|\s?\/dev\/null)(?=\s|;|$)/g, '').split(/&&|\|\||[;|\n]/).map(x => x.trim()).filter(Boolean); if (parts.some(x => /[>&]/.test(x))) return c;
+  const is = r => parts.length > 0 && parts.every(x => r.test(x) || /^(head|tail|wc|echo|pwd)\b/.test(x));
+  if (wrote.length) return parts.every(x => /^mkdir\s/.test(x)) ? `Write ${files(wrote)}` : c;
+  if (/^(npm (run )?test|(pnpm|yarn|bun) (run )?test|node (--\S+ )*--test)\b/.test(parts[0] || '') && is(/^(npm|pnpm|yarn|bun|node)\b/) && parts.filter(x => /^(npm|pnpm|yarn|bun|node)\b/.test(x)).length === 1) return `Run the tests: ${parts[0]}`;
+  if (is(/^(cat|sed -n ['"]?[\d,$]+p['"]?)\s/)) { const f = parts.flatMap(x => /^(cat|head|tail|sed)\b/.test(x) ? x.split(/\s+/).slice(1) : []).filter(x => /^[\w./-]*[./][\w./-]*$/.test(x) && !/^[-\d]/.test(x)); if (f.length) return `Read ${files(f)}`; }
+  if (is(/^(ls|tree|git status)\b/)) return 'Look at the files'; if (is(/^(ls|git (status|diff|log|show))\b(?!.*--(output|ext-diff))/)) return 'Look at the changes';
   return c;
 }
 export function describeTool(name, input = {}) {
@@ -30,7 +35,9 @@ export function describeTool(name, input = {}) {
     case 'mcp__computer__look': return 'Look at the screen';
     case 'mcp__computer__act': return cut({ click: 'Click', double_click: 'Double-click', right_click: 'Right-click', move: 'Move the mouse', drag: 'Drag', scroll: 'Scroll', type: 'Type text', key: `Press ${input.key}`, open: `Open ${input.app}` }[input.action] || 'Use the Mac', 80);
     case 'AskUserQuestion': return 'Question for you';
-    case 'ToolSearch': return 'Look for the right tool'; case 'TaskStop': case 'KillShell': return 'End something it started'; case 'TaskOutput': case 'BashOutput': case 'Monitor': return 'Wait for something it started'; case 'TaskList': case 'TaskGet': return 'Look at its task list'; case 'SubagentHandback': return 'Hand in its report';
+    case 'ToolSearch': return 'Look for the right tool'; case 'TaskStop': case 'KillShell': return 'End something it started'; case 'TaskOutput': case 'BashOutput': return 'Wait for something it started';
+    /* it runs a command of its own, or listens to an address: always say which */
+    case 'Monitor': return cut(input.command ? `Run and watch: ${input.command}` : `Listen to ${input.ws?.url || 'an address'}`, 140); case 'TaskList': case 'TaskGet': return 'Look at its task list'; case 'SubagentHandback': return 'Hand in its report';
     default: return name.replace(/^mcp__(.+?)__/, '$1: ').replace(/_/g, ' ');
   }
 }
@@ -38,6 +45,7 @@ export function describeTool(name, input = {}) {
 /* A permission slip passes a high max: nobody should allow something they cannot see in full. */
 export function toolDetail(name, input = {}, max = 6000) {
   if (name === 'Bash') return cut(input.command, max);
+  if (name === 'Monitor' && input.command) return cut(input.ws ? `${input.command}\n\n${JSON.stringify(input.ws, null, 2)}` : input.command, max);
   if (name === 'Edit') return cut(`${input.file_path}\n\n- ${String(input.old_string ?? '').split('\n').join('\n- ')}\n+ ${String(input.new_string ?? '').split('\n').join('\n+ ')}`, max);
   if (name === 'Write') return cut(`${input.file_path}\n\n${input.content ?? ''}`, max);
   return cut(JSON.stringify(input, null, 2), max);

@@ -30,6 +30,8 @@ export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, 
 const LIMITS = { agents: 25, same: 8, repeat: 25, quiet: 15, pause: 1500 };
 const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', isEdit = n => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n);
 
+/* A yes to something that runs a command never stands behind other words. The command itself is below it. */
+const askTitle = (name, input) => name === 'Monitor' ? input.command ? 'Run and watch this command?' : 'Listen to this address?' : name === 'Bash' && !input.description ? 'Run this command?' : '';
 export function childEnv(env = process.env) {
   const out = { ...env };
   /* Settings of a Claude session that may have started this server must not leak into the agents. */
@@ -411,7 +413,7 @@ export class Runner {
       const report = at >= 0 && !l.items.slice(at + 1).some(i => i.kind === 'text' && i.text.length > 250) ? { who: l.items[at].who, text: l.items[at].result } : null;
       /* "the plan above" is in the chat; the board shows only the question, so the text comes with it */
       const from = l.items.findLastIndex(i => i.kind === 'user'), said = question && !agentID ? l.items.slice(from + 1).findLast(i => i.kind === 'text')?.text || '' : '';
-      const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: title || (name === 'Bash' && !input.description ? 'Run this command?' : describeTool(name, input)), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null,
+      const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: askTitle(name, input) || title || describeTool(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null,
         detail: question ? '' : toolDetail(name, input, 400000), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0 };
       const finish = r => { if (!l.pending.delete(id)) return; l.seen = Date.now(); signal?.removeEventListener('abort', onAbort); resolve(r); this.emit({ type: 'requests', chatId: l.chat.id, requests: this.requests(l.chat.id) }); this.changed(l); };
       const onAbort = () => finish({ behavior: 'deny', message: 'Cancelled.' });
