@@ -15,6 +15,7 @@ import { marketPage } from '/market.js';
 import { homePages } from '/home.js';
 import { CMD, onMac, inApp, canDock, tell as tellMac } from '/shell.js';
 import { pulls } from '/pull.js';
+import { diffView } from '/diff.js';
 import { mic, read, stopListening, wasSpoken } from '/voice.js';
 
 const $ = id => document.getElementById(id);
@@ -338,7 +339,7 @@ async function peek(j) {
 }
 setInterval(() => { if (board && !document.hidden) drawBoard(); }, 30000);
 /* pull requests: web/pull.js */
-const hub = pulls({ el, api, post, guard, toast, live, dialog: (...a) => dialog(...a), field: (...a) => field(...a), close: () => $('dlg').close(), text: (...a) => say(...a), refresh: () => refresh(), openIn: t => openIn(t) });
+const hub = pulls({ el, api, post, guard, toast, live, dialog: (...a) => dialog(...a), field: (...a) => field(...a), close: () => $('dlg').close(), refresh: () => refresh(), openIn: t => openIn(t) });
 
 /* ---------- tasks ---------- */
 async function startTask(text, mode, model) { await post('/api/task', { projectId, text, model, mode: mode || saved.get('mode') || 'default' }); if (board !== projectId) showBoard(projectId); await refresh(); }
@@ -379,7 +380,7 @@ function lineNotes(t, onChange) {
 async function addWork(t) {
   const d = await api('GET', `/api/task?id=${t.id}`); if (!d.files.length) throw new Error('This task changed no files.');
   const tell = el('button', { type: 'button', className: 'main', onclick: guard(async () => { const r = await notes.send(); $('dlg').close(); if (r.elsewhere) return openIn(t); toast('Your notes are with the team.'); await refresh(); }) }), hint = el('p', { className: 'fine' }, 'Press a line to write a note on it.'), notes = lineNotes(t, n => { tell.hidden = !n; hint.hidden = !!n; tell.textContent = `Send ${n} ${n === 1 ? 'note' : 'notes'} to the team instead`; }); tell.hidden = true;
-  const show = el('div', { className: 'changes' }, ...d.files.map(f => { const n = el('details', {}, el('summary', {}, el('code', {}, f.file), el('small', {}, el('ins', {}, `+${f.add}`), ' ', el('del', {}, `−${f.del}`)))); n.addEventListener('toggle', guard(async () => { if (!n.open || n.children.length > 1 || n.busy) return; n.busy = true; const r = await api('GET', `/api/task/diff?id=${t.id}&file=${encodeURIComponent(f.file)}`); if (r.cut) r.notes.push('This change is too long to show in full. Open the file to see the rest before you add it.'); n.append(...r.notes.map(t => el('p', { className: 'warn' }, t)), say(el('div', { className: 'reply' }), '````diff\n' + (r.diff.replace(/^[\s\S]*?(?=^@@)/m, '').trimEnd() || 'No text to show.') + '\n````')); notes.wire(n, f.file); })); return n; }));
+  const show = el('div', { className: 'changes' }, ...d.files.map(f => { const n = el('details', {}, el('summary', {}, el('code', {}, f.file), el('small', {}, el('ins', {}, `+${f.add}`), ' ', el('del', {}, `−${f.del}`)))); n.addEventListener('toggle', guard(async () => { if (!n.open || n.children.length > 1 || n.busy) return; n.busy = true; const r = await api('GET', `/api/task/diff?id=${t.id}&file=${encodeURIComponent(f.file)}`); if (r.cut) r.notes.push('This change is too long to show in full. Open the file to see the rest before you add it.'); n.append(...r.notes.map(t => el('p', { className: 'warn' }, t)), diffView(el, r.diff)); notes.wire(n, f.file); })); return n; }));
   const fresh = el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { $('dlg').close(); await post('/api/task/refresh', { id: t.id }); toast('The task now has the newest project. The team is checking it again.'); }) }, 'Update and test again first');
   dialog('Add to project', `${d.files.length} ${d.files.length === 1 ? 'file changes' : 'files change'} in ${project2(t.projectId)}. Nothing is committed, and you can undo it.`, [show, hint, tell, ...(d.moved.length ? [el('div', { className: 'askbox' }, el('b', {}, 'The project has changed since this task started'), el('p', {}, `${d.moved.slice(0, 4).join(', ')}${d.moved.length > 4 ? ` and ${d.moved.length - 4} more` : ''}. The team has not tested its work together with that.`), fresh)] : [])], d.moved.length ? 'Add anyway' : 'Add to project', async () => {
     const r = await post('/api/task/add', { id: t.id });

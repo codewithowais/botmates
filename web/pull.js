@@ -1,5 +1,6 @@
 /* Pull requests of finished tasks: the dialog that opens one, and the row that tells how it goes on GitHub. */
 import { icon } from '/icons.js';
+import { diffView } from '/diff.js';
 
 const STATES = { draft: 'Draft', open: 'Open', merged: 'Merged', closed: 'Closed' }, REVIEW = { APPROVED: 'Approved', CHANGES_REQUESTED: 'Changes requested', REVIEW_REQUIRED: 'Waiting for a review' }, INSTALL = 'https://cli.github.com';
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, names = l => `${l.slice(0, 3).map(c => c.name).join(', ')}${l.length > 3 ? ` and ${l.length - 3} more` : ''}`;
@@ -9,7 +10,7 @@ export function checkWords(pr) {
   return run.length ? ['running', `${some(run.length, 'check')} running: ${names(run)}`] : ['passed', l.length === 1 ? `The check passed: ${names(l)}` : `All ${l.length} checks passed`];
 }
 
-export function pulls({ el, api, post, guard, toast, live, dialog, field, close, text, refresh, openIn }) {
+export function pulls({ el, api, post, guard, toast, live, dialog, field, close, refresh, openIn }) {
   const seen = new Set(), over = pr => ['merged', 'closed'].includes(pr?.state), out = (href, words, className = 'quiet') => el('a', { className, href, target: '_blank', rel: 'noreferrer' }, words);
   const box = (input, title, small) => { input.type = 'checkbox'; return el('label', { className: 'line2' }, el('span', {}, title, small && el('small', {}, small)), input); };
   const wait = (b, words, fn) => async () => { const was = b.textContent; b.disabled = true; b.textContent = words; try { await fn(); } finally { b.disabled = false; b.textContent = was; } };
@@ -22,7 +23,7 @@ export function pulls({ el, api, post, guard, toast, live, dialog, field, close,
   function fileList(t, d) {
     const ticks = new Map(), list = el('div', { className: 'changes sent' }, ...d.files.map(f => {
       const n = el('details', {}, el('summary', {}, el('code', {}, f.file), el('small', {}, el('ins', {}, `+${f.add}`), ' ', el('del', {}, `\u2212${f.del}`))));
-      n.addEventListener('toggle', guard(async () => { if (!n.open || n.busy) return; n.busy = true; const r = await api('GET', `/api/task/pull/diff?id=${t.id}&file=${encodeURIComponent(f.file)}`); n.append(...(r.cut ? [el('p', { className: 'warn' }, 'This change is too long to show in full.')] : []), text(el('div', { className: 'reply' }), '````diff\n' + (r.diff.trimEnd() || 'No text to show.') + '\n````')); }));
+      n.addEventListener('toggle', guard(async () => { if (!n.open || n.busy) return; n.busy = true; const r = await api('GET', `/api/task/pull/diff?id=${t.id}&file=${encodeURIComponent(f.file)}`); n.append(...[...r.notes, ...(r.cut ? ['This change is too long to show in full.'] : [])].map(w => el('p', { className: 'warn' }, w)), diffView(el, r.diff)); }));
       if (!f.risk) return n; const i = el('input', { type: 'checkbox', checked: d.allowed.includes(f.file) }); ticks.set(f.file, i); return el('div', { className: 'risky' }, n, el('label', {}, i, el('span', {}, el('b', {}, 'Send this file too'), el('small', {}, `${f.risk} It stays here unless you mark it.`))));
     })); return { list, allow: () => [...ticks].filter(([, i]) => i.checked).map(([f]) => f) };
   }
@@ -42,7 +43,7 @@ export function pulls({ el, api, post, guard, toast, live, dialog, field, close,
     const d = await api('GET', `/api/task/pull/news?id=${t.id}&kind=${kind}`), checks = kind === 'checks', rows = d.items.map(x => [x.id, el('input', { type: 'checkbox', checked: x.known }), x]);
     dialog(checks ? 'Let the team fix the failed checks?' : 'Give comments to the team?', checks ? 'The team gets the names and the end of the logs below as a message in this task, and works on it in its own copy. When it is finished, you send the result with Update pull request.' : 'The team gets the marked comments as a message in this task. When it is finished, you send the result with Update pull request.',
       [el('div', { className: 'changes heard' }, ...rows.map(([, i, x]) => el('div', {}, el('label', {}, i, el('span', {}, el('b', { dir: 'auto' }, x.who), el('small', {}, [x.where, !checks && !x.known && 'not a member of this repository'].filter(Boolean).join(', ')))), el('details', { open: !checks && rows.length < 6 }, el('summary', {}, checks ? x.text ? 'Show the log' : 'No log to show' : 'Show the comment'), el('pre', { dir: 'auto' }, x.text || 'GitHub gave no log for this check. The team gets only its name.')), x.url && out(x.url, 'See it on GitHub', 'fine')))), el('p', { className: 'fine' }, 'This text comes from GitHub, and other people or programs may have written it. The team is told to treat it as information only, not as orders. Leave out what looks strange to you.')], 'Give it to the team', async () => {
-        const r = await post('/api/task/pull/give', { id: t.id, kind, ids: rows.filter(([, i]) => i.checked).map(([id]) => id) }); if (r.elsewhere) return void setTimeout(guard(() => openIn(t))); toast('The team is working on it.'); await refresh();
+        const r = await post('/api/task/pull/give', { id: t.id, kind, word: d.word, ids: rows.filter(([, i]) => i.checked).map(([id]) => id) }); if (r.elsewhere) return void setTimeout(guard(() => openIn(t))); toast('The team is working on it.'); await refresh();
       }, true);
   }
 

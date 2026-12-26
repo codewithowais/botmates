@@ -15,33 +15,46 @@ const SKIP = ['node_modules/', '.env', '.env.*', '!.env.example', 'dist/', 'buil
 
 /* A project's own Git settings can name programs that Git then runs. Only the owner's settings (global, system) may do that here. */
 const PROGRAM = /^(filter\..+\.(clean|smudge|process|required)|merge\..+\.driver|diff\.(external|.+\.(command|textconv))|core\.(sshcommand|gitproxy|askpass|editor|pager|alternaterefscommand)|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|credential\.(.+\.)?helper|sequence\.editor|interactive\.difffilter|uploadpack\.packobjectshook)$/i;
-async function calm(copy, env) {
+async function rules(copy, env) {
   const { out } = await run(program(), ['config', '--list', '--show-scope', '-z'], { cwd: copy, env }), parts = out.split('\0'), mine = new Map(), theirs = new Set();
   for (let i = 0; i + 1 < parts.length; i += 2) { const n = parts[i + 1].indexOf('\n'), k = n < 0 ? parts[i + 1] : parts[i + 1].slice(0, n); if (!PROGRAM.test(k)) continue; if (parts[i] === 'local' || parts[i] === 'worktree') theirs.add(k); else mine.set(k, n < 0 ? 'true' : parts[i + 1].slice(n + 1)); }
-  const set = [...theirs].map(k => [k, mine.get(k) ?? (k.endsWith('.required') ? 'false' : k.startsWith('merge.') ? 'git merge-file %A %O %B' : '')]), n = Number(env.GIT_CONFIG_COUNT) || 0;
-  if (set.length) env.GIT_CONFIG_COUNT = String(n + set.length); set.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${n + i}`] = k; env[`GIT_CONFIG_VALUE_${n + i}`] = v; });
+  return [...theirs].map(k => [k, mine.get(k) ?? (k.endsWith('.required') ? 'false' : k.startsWith('merge.') ? 'git merge-file %A %O %B' : '')]);
+}
+function calm(env, set) {
+  const n = Number(env.GIT_CONFIG_COUNT) || 0; if (set.length) env.GIT_CONFIG_COUNT = String(n + set.length); set.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${n + i}`] = k; env[`GIT_CONFIG_VALUE_${n + i}`] = v; });
 }
 /* git with a private index, so neither the project's nor the copy's own staging area is touched */
-async function git(copy, tree, args, { index, ok } = {}) {
-  const env = { ...process.env, GIT_DIR: path.join(copy, '.git'), GIT_WORK_TREE: tree, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', GIT_AUTHOR_NAME: 'BotMates', GIT_AUTHOR_EMAIL: 'botmates@localhost', GIT_COMMITTER_NAME: 'BotMates', GIT_COMMITTER_EMAIL: 'botmates@localhost' };
-  if (index) env.GIT_INDEX_FILE = index;
-  await calm(copy, env); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', ...args.slice(1)];
+const around = (copy, tree) => ({ ...process.env, GIT_DIR: path.join(copy, '.git'), GIT_WORK_TREE: tree, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', GIT_AUTHOR_NAME: 'BotMates', GIT_AUTHOR_EMAIL: 'botmates@localhost', GIT_COMMITTER_NAME: 'BotMates', GIT_COMMITTER_EMAIL: 'botmates@localhost' });
+/* quiet: the rules, when they were read a moment ago for the same step */
+async function git(copy, tree, args, { index, ok, quiet } = {}) {
+  const env = around(copy, tree); if (index) env.GIT_INDEX_FILE = index;
+  calm(env, quiet || await rules(copy, env)); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', ...args.slice(1)];
   return run(program(), ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', '-c', 'advice.addEmbeddedRepo=false', ...args], { cwd: tree, env, ok });
 }
 /* The files in a folder as they are now, as a commit that no branch knows. The index stays, for a safe update of the same folder. */
 async function snapshot(copy, folder) {
   const index = path.join(copy, '.git', `botmates-${randomUUID()}`), own = path.join(copy, '.git', 'index');
   if (fs.existsSync(own)) fs.copyFileSync(own, index);
-  await git(copy, folder, ['add', '-A'], { index });
-  const tree = (await git(copy, folder, ['write-tree'], { index })).out.trim();
-  return { index, tree, commit: await commit(copy, tree), done: () => fs.rmSync(index, { force: true }) };
+  const quiet = await rules(copy, around(copy, folder)); await git(copy, folder, ['add', '-A'], { index, quiet });
+  const tree = (await git(copy, folder, ['write-tree'], { index, quiet })).out.trim();
+  return { index, tree, quiet, commit: await commit(copy, tree, quiet), done: () => fs.rmSync(index, { force: true }) };
 }
-const commit = async (copy, tree) => (await git(copy, copy, ['commit-tree', tree, '-m', 'BotMates'])).out.trim();
+const commit = async (copy, tree, quiet) => (await git(copy, copy, ['commit-tree', tree, '-m', 'BotMates'], { quiet })).out.trim();
 async function merge(copy, base, ours, theirs) {
   const { out, code } = await git(copy, copy, ['merge-tree', '--write-tree', '--name-only', '-z', '--no-messages', `--merge-base=${base}`, ours, theirs], { ok: [1] });
   const [tree, ...files] = out.split('\0').filter(Boolean); return { tree, conflicts: code === 1 ? [...new Set(files)] : [] };
 }
 const show = (copy, folder, from, to, index) => git(copy, folder, ['read-tree', '-m', '-u', from, to], { index });
+
+/* What Git says about one file: the lines without the technical head, and in words what the lines alone do not show. A file that becomes another kind has two parts. */
+export function explain(out, max = 200000) {
+  const notes = [], add = n => { if (!notes.includes(n)) notes.push(n); }, lines = out.split(/^(?=diff --git )/m).map(part => {
+    const at = part.search(/^@@/m), head = at < 0 ? part : part.slice(0, at), body = at < 0 ? '' : part.slice(at), was = head.match(/^(?:old|deleted file) mode (\d+)$/m)?.[1], is = head.match(/^new(?: file)? mode (\d+)$/m)?.[1], same = head.match(/^index \S+ (\d+)$/m)?.[1];
+    if ([is, same].includes('120000')) add(`This is a link to another place: ${body.match(/^\+(.*)$/m)?.[1].slice(0, 300) || 'it points nowhere'}`); else if (was === '120000') add('This was a link to another place.');
+    if (is === '100755') add('This file can be run as a program.'); if (was === '100755' && is === '100644') add('This file can no longer be run as a program.'); if ([was, is].includes('160000')) add('This is another repository inside the project.');
+    if (/^(Binary files|GIT binary patch)/m.test(head)) add('This is not a text file, so its content cannot be shown here.'); return body;
+  }).join(''); return { diff: lines.slice(0, max), cut: lines.length > max, notes };
+}
 
 export class Copies {
   constructor(root) { this.root = root; this.locks = new Map(); }
@@ -83,16 +96,10 @@ export class Copies {
   }
   async diff(dir, file) {
     const now = await snapshot(dir, dir); now.done();
-    const { out } = await git(dir, dir, ['diff', '--no-renames', BASE, now.commit, '--', `:(top,literal)${file}`]), at = out.search(/^@@/m), head = at < 0 ? out : out.slice(0, at), max = 200000, notes = [];
-    /* what the lines alone do not show */
-    const was = head.match(/^(?:old|deleted file) mode (\d+)$/m)?.[1], is = head.match(/^new(?: file)? mode (\d+)$/m)?.[1], same = head.match(/^index \S+ (\d+)$/m)?.[1];
-    if ([is, same].includes('120000')) notes.push('This is a link to another place. The line below is where it points.'); else if (was === '120000') notes.push('This was a link to another place.');
-    if (is === '100755') notes.push('This file can be run as a program.'); if (was === '100755' && is === '100644') notes.push('This file can no longer be run as a program.');
-    if (/^(Binary files|GIT binary patch)/m.test(head)) notes.push('This is not a text file, so its content cannot be shown here.');
-    return { diff: out.slice(0, max), cut: out.length > max, notes };
+    return explain((await git(dir, dir, ['diff', '--no-renames', BASE, now.commit, '--', `:(top,literal)${file}`])).out);
   }
   /* What the task changed, as two states: before and now */
-  span(project, dir) { return this.lock(project.id, async () => { const now = await snapshot(dir, dir); now.done(); return { from: (await git(dir, dir, ['rev-parse', `${BASE}^{commit}`])).out.trim(), to: now.commit, tree: now.tree }; }); }
+  span(project, dir) { return this.lock(project.id, async () => { const now = await snapshot(dir, dir); now.done(); return { from: (await git(dir, dir, ['rev-parse', `${BASE}^{commit}`], { quiet: now.quiet })).out.trim(), to: now.commit, tree: now.tree }; }); }
   /* Has the project moved on since this task last matched it? */
   async moved(project, dir) {
     const p = await snapshot(dir, project.path); p.done();
