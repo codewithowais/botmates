@@ -5,6 +5,8 @@ import Carbon.HIToolbox
 func say(_ d: [String: Any]) -> Never { print(String(data: try! JSONSerialization.data(withJSONObject: d), encoding: .utf8)!); exit(0) }
 func fail(_ s: String) -> Never { say(["error": s]) }
 let a = Array(CommandLine.arguments.dropFirst()), src = CGEventSource(stateID: .hidSystemState)
+/* for updates: two folders change places in one step, so BotMates is never missing */
+if a.count == 3, a[0] == "swap" { exit(renamex_np(a[1], a[2], UInt32(RENAME_SWAP)) == 0 ? 0 : 1) }
 func num(_ i: Int) -> Double { guard a.count > i, let n = Double(a[i]), n.isFinite else { fail("A number is missing.") }; return n }
 func pause(_ ms: UInt32) { usleep(ms * 1000) }
 func mouse(_ t: CGEventType, _ p: CGPoint, _ b: CGMouseButton = .left, _ n: Int64 = 1) { let e = CGEvent(mouseEventSource: src, mouseType: t, mouseCursorPosition: p, mouseButton: b); e?.setIntegerValueField(.mouseEventClickState, value: n); e?.post(tap: .cghidEventTap) }

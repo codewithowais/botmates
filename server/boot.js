@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CLAUDE, WIN, findProgram } from './platform.js';
+import { mark } from './swap.js';
 
 const KIT = '@anthropic-ai/claude-agent-sdk', root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const say = t => console.log(`botmates-step: ${t}`), stop = t => { console.log(`botmates-problem: ${t}`); process.exit(1); };
@@ -31,6 +32,7 @@ export async function fetchPart(p, dir, { get = fetch, tell = () => {} } = {}) {
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  mark('begun'); process.on('exit', code => { if (code && !mark.open) mark('failed'); });
   /* the shell around this server says when to end; if it is gone, this server ends too */
   if (process.channel) { process.on('message', m => { if (m === 'quit') process.emit('SIGTERM'); }); process.on('disconnect', () => process.emit('SIGTERM')); }
   const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')), home = process.env.BOTMATES_KIT || path.join(os.homedir(), '.botmates', 'kit'); let dir;

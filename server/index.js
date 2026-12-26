@@ -23,7 +23,9 @@ import { Market } from './market.js';
 import { Dashboard, Shelf, Studio, templates } from './home.js';
 import { Limits } from './limits.js';
 import { CheckIn } from './checkin.js';
-import { versionNow, newer, updateCommand } from './update.js';
+import { versionNow, updateCommand } from './update.js';
+import { Updates } from './updater.js';
+import { LEAVE, mark } from './swap.js';
 import { accessKey, sameKey, hasKey, maySee, proves, Tickets, cookieName, mustTrust, ownCommands, versionOf } from './access.js';
 import { execFile } from 'node:child_process';
 import { Previews } from './preview.js';
@@ -36,7 +38,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const web = f => path.join(root, 'web', f);
 const FILES = {
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'updates'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -66,7 +68,7 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
 
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal } = {}) {
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, updateOptions = {} } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
@@ -93,6 +95,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       for (const c of store.data.chats) { if (!by.has(c.projectId)) continue; const s = runner.status(c.id), x = { id: c.id, projectId: c.projectId, project: by.get(c.projectId), title: c.title || 'Untitled', since: c.updatedAt }; if (s === 'waiting') out.waiting.push(x); else if (s === 'idle' && c.work && !['removed', 'added', 'queued', 'copying', 'cloud'].includes(c.work.state)) { if (c.work.state === 'failed' || c.interrupted) out.stuck.push({ ...x, note: c.work.error || '' }); else if (c.work.files) out.ready.push({ ...x, note: `${c.work.files} changed files` }); } }
       return out;
     } });
+  const updates = new Updates({ root, dataDir, send: v => send({ type: 'update', ...v }), busy: () => store.data.chats.filter(c => runner.status(c.id) !== 'idle').length + desk.jobs.size, leave: () => { desk.closing = true; }, ...updateOptions });
   /* A page made by an agent is opened with a word that is only good for that one file, because the page can read its own address. */
   const papers = new Map(), paper = f => { for (const [id, p] of papers) if (p === f) return `/api/paper?id=${id}`; if (papers.size > 3000) papers.delete(papers.keys().next().value); const id = randomBytes(24).toString('hex'); papers.set(id, f); return `/api/paper?id=${id}`; };
   const mac = c => ({ ...c, ...(c.file && PAPERS[path.extname(c.file).toLowerCase()] ? { url: paper(c.file) } : {}) });
@@ -274,7 +277,14 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/checkin': b => checkin.save(b),
     'POST /api/checkin/now': async () => { const c = assistant(); await checkin.send(checkin.text()); return chatView(c); },
     'GET /api/version': async () => ({ ...await versionNow(root), page: version }),
-    'POST /api/version/check': () => newer(root),
+    'GET /api/update': () => updates.view(),
+    'POST /api/update/on': b => updates.turn(!!b.on),
+    'POST /api/update/check': () => updates.check(),
+    'POST /api/update/get': () => updates.start(),
+    'POST /api/update/cancel': () => updates.cancel(),
+    'POST /api/update/restart': b => updates.restart(!!b.wait),
+    'POST /api/update/seen': () => updates.seen(),
+    'POST /api/update/file': b => { if (!updates.command) throw new UserError('The download is not ready.'); if (b.show) reveal(updates.got.file); else terminal('update', updates.command); return {}; },
     'POST /api/version/update': () => { const command = updateCommand(root); terminal('update', command); return { command }; },
     'POST /api/signout': () => { tickets.clear(); papers.clear(); for (const c of clients) c.end(); clients.clear(); return {}; },
     'POST /api/backdrop': b => { const m = String(b.data || '').match(/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/); if (!m) throw new UserError('Choose a PNG, JPEG, WebP or GIF picture.'); const d = Buffer.from(m[2], 'base64'); if (d.length > 12e6) throw new UserError('That picture is larger than 12 MB.'); fs.writeFileSync(backdrop + '.new', JSON.stringify({ type: `image/${m[1]}`, data: m[2] }), { mode: 0o600 }); fs.renameSync(backdrop + '.new', backdrop); return { at: Date.now() }; },
@@ -373,7 +383,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
         res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
         res.write(`retry: 1500\ndata: ${JSON.stringify({ type: 'hello', version })}\n\n`); clients.add(res); req.on('close', () => clients.delete(res)); return;
       }
-      const run = api[`${req.method} ${url.pathname}`];
+      const run = api[`${req.method} ${url.pathname}`]; if (updates.leaving && req.method === 'POST') throw new UserError('BotMates is restarting with its new version. Try again in a moment.');
       if (!run) return send(404, { error: 'Not found.' });
       send(200, await run(req.method === 'GET' ? url.searchParams : await body(req, url.pathname === '/api/upload' ? 21e6 : undefined)) ?? {});
     } catch (e) {
@@ -381,15 +391,15 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, updates };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
   process.env.PATH = await terminalPath();
-  const { server, store, runner, desk, schedules, checkin, key, resume, previews } = createApp({ dataDir });
+  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
-  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); const tick = () => { schedules.tick(); checkin.tick(); resume.tick(); }; tick(); setInterval(tick, 20000).unref(); });
-  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); previews.closeAll(); setTimeout(() => process.exit(0), 300); });
+  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); const tick = () => { updates.tick(); if (updates.leaving) return; schedules.tick(); checkin.tick(); resume.tick(); }; tick(); setInterval(tick, 20000).unref(); });
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); previews.closeAll(); setTimeout(() => process.exit(updates.leaving ? LEAVE : 0), 300); });
 }

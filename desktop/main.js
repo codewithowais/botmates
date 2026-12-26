@@ -31,10 +31,10 @@ async function running() {
   try { return (await (await fetch(`${home}/api/hello?nonce=${nonce}`, { signal: AbortSignal.timeout(4000) })).json()).proof === createHmac('sha256', k).update(`botmates-hello:${port}:${nonce}`).digest('hex'); } catch { return false; }
 }
 function serve() {
-  last = ''; let log = ''; const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', BOTMATES_PACKED: '1', BOTMATES_DATA: data, PORT: port };
+  last = ''; let log = ''; const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', BOTMATES_PACKED: '1', BOTMATES_DATA: data, PORT: port, ...(app.commandLine.hasSwitch('no-sandbox') ? { BOTMATES_NO_SANDBOX: '1' } : {}) };
   const p = server = fork(path.join(folder, 'server', 'boot.js'), [], { cwd: folder, env, execPath: process.execPath, silent: true, windowsHide: true });
   const hear = d => { log = (log + d).slice(-20000); for (const l of String(d).split('\n')) { const m = /^botmates-(step|problem): (.*)/.exec(l); if (!m) continue; if (m[1] === 'problem') last = m[2]; else if (!ready) run(win, 'step', m[2]); } if (SMOKE) process.stdout.write(d); };
-  p.stdout.on('data', hear); p.stderr.on('data', hear); p.on('error', e => { last = e.message; }); p.on('exit', code => { if (server === p) server = null; if (code && !last) last = log.replace(/\?key=\w+/g, '').trim().split('\n').slice(-4).join('\n'); });
+  p.stdout.on('data', hear); p.stderr.on('data', hear); p.on('error', e => { last = e.message; }); p.on('exit', code => { if (server === p) server = null; if (code === 75 && !leaving) { leaving = true; return void leave(true); } if (code && !last) last = log.replace(/\?key=\w+/g, '').trim().split('\n').slice(-4).join('\n'); });
 }
 async function open() {
   if (!await running()) { serve(); while (server && !await running()) await pause(300); }
@@ -66,8 +66,8 @@ function menu() {
     { label: 'File', submenu: [{ label: 'Settings', click: () => { show(); go({ page: 'settings' }); } }, { type: 'separator' }, { label: 'Quit BotMates', accelerator: 'CmdOrCtrl+Q', click: () => leave() }] }, { role: 'editMenu' },
     { label: 'View', submenu: [{ role: 'reload' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] }]));
 }
-async function leave() {
-  const s = server && await ask(), busy = s?.projects?.some(p => p.tasks?.some(t => ['working', 'waiting', 'copying'].includes(t.state)) || p.agents?.some(a => (a.chat?.status || 'idle') !== 'idle'));
+async function leave(update) {
+  const s = !update && server && await ask(), busy = s?.projects?.some(p => p.tasks?.some(t => ['working', 'waiting', 'copying'].includes(t.state)) || p.agents?.some(a => (a.chat?.status || 'idle') !== 'idle'));
   if (busy) { const { response } = await dialog.showMessageBox({ type: 'question', message: 'Agents are still working', detail: 'Keep working lets them finish without the window. If you stop them, you can continue each task later.', buttons: ['Keep working', 'Stop and quit', 'Cancel'], cancelId: 2, noLink: true }); if (response === 0) return win.hide(); if (response === 2) return; }
   leaving = true; const p = server; if (p?.connected) { p.send('quit'); await Promise.race([new Promise(r => p.once('exit', r)), pause(3000)]); } p?.kill(); app.exit(0);
 }
@@ -80,6 +80,8 @@ ipcMain.on('botmates', (e, m) => {
   const side = [...sides].find(([, s]) => s.win.webContents === e.sender);
   if (side) { const [kind, s] = side, n = (v, a, b) => Math.round(Math.min(Math.max(Number(v) || 60, a), b)); if (m.show) { show(); go(m.show); } if (m.panel) { s.size = [n(m.panel.width, 20, 460), n(m.panel.height, 20, 700)]; s.empty = !!m.panel.empty; place(kind); } return; }
   if (e.sender !== win.webContents) return;
+  /* an update: the server has checked that nobody works. It ends with 75 as well, because this page may sleep while the window is closed. */
+  if (m.leave && !leaving) { leaving = true; return void leave(true); }
   if (m.dock) return dock(m.dock);
   if (typeof m.waiting === 'number') { app.setBadgeCount(m.waiting); tray?.setToolTip(m.waiting ? `BotMates: ${m.waiting} waiting for you` : 'BotMates'); }
   /* the server went away */

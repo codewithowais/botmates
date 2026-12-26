@@ -549,3 +549,98 @@ test('a schedule can run every hour or only by hand, and keeps its history', asy
   const hand = s.save({ projectId: project.id, text: 'a', every: 'never', at: '09:00' }), h = s.save({ projectId: project.id, text: 'b', every: 'hour', at: '09:00' }); assert.equal(hand.next, null); s.tick(Date.now() + 9e9); assert.equal(hand.runs, undefined); assert.equal(h.runs.length, 1); assert.ok(h.runs[0].late); assert.equal(h.runs[0].by, 'time');
   ok = false; s.run(hand); assert.deepEqual([hand.runs[0].by, hand.runs[0].error], ['owner', 'folder is gone']); for (let i = 0; i < 30; i++) s.run(hand); assert.equal(hand.runs.length, 20);
 });
+
+/* ---------- updates inside the app ---------- */
+import { createHash } from 'node:crypto';
+import { Updates, get as getFrom, hindrance, placeOf, signatureOk, sumOf } from '../server/updater.js';
+import { cleanEnv, startSwap, swapPlan } from '../server/swap.js';
+import { later } from '../server/update.js';
+import { makeKey, signRelease } from '../desktop/release-key.mjs';
+const REL = 'https://github.com/codewithowais/botmates/releases/download/', sha = d => createHash('sha256').update(d).digest('hex');
+/* a stand-in for GitHub: a real server on this computer, reached through the injected look; the addresses are checked before it is asked */
+async function fakeRelease(t, o = {}) {
+  const f = { tag: 'v99.0.0', name: 'BotMates-linux-x86_64.AppImage', data: Buffer.alloc(300000, 5), asked: [], ...o };
+  const server = (await import('node:http')).createServer((q, r) => {
+    const u = new URL(decodeURIComponent(q.url.slice(1))), end = (code, body, h = {}) => { r.writeHead(code, h); r.end(body); }; f.asked.push(u.href);
+    if (u.hostname === 'api.github.com') return end(200, JSON.stringify({ tag_name: f.tag, body: 'Better\n\n**Choose your file**\n| x |', assets: [{ name: f.name, size: f.size ?? f.data.length }] }));
+    if (u.hostname === 'github.com') return end(302, '', { location: f.to || `https://release-assets.githubusercontent.com/${u.pathname.split('/').pop()}?u=1` });
+    if (u.pathname.endsWith('.sig')) return f.sig ? end(200, f.sig) : end(404, ''); if (u.pathname.endsWith('SUMS.txt')) return end(200, f.sums ?? `${sha(f.data)}  ${f.name}\n`);
+    if (f.cut) { r.writeHead(200); r.write(f.data.subarray(0, 100000)); return setTimeout(() => r.destroy(), 30); } end(200, f.sent || f.data);
+  }); await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
+  const dir = temp(), app = path.join(dir, 'apps', 'BotMates.AppImage'); fs.mkdirSync(path.dirname(app)); fs.writeFileSync(app, 'old', { mode: 0o755 }); f.dir = dir; f.app = app; f.swaps = []; f.busy = 0;
+  f.make = more => f.u = new Updates({ root: path.join(import.meta.dirname, '..'), dataDir: path.join(dir, 'data'), look: (u, x) => globalThis.fetch(`http://127.0.0.1:${server.address().port}/${encodeURIComponent(u)}`, x), place: { kind: 'appimage', app, file: f.name }, busy: () => f.busy, swap: j => { f.swaps.push(j); return true; }, end() {}, ...more }); f.make(o.more);
+  f.go = async () => { await f.u.check(); f.u.start(); await f.u.job; return f.u.view(); }; f.clean = () => assert.deepEqual([fs.readdirSync(path.dirname(app)), fs.readdirSync(path.join(dir, 'data/updates')).filter(x => x.startsWith('get-')), fs.readFileSync(app, 'utf8'), f.swaps], [['BotMates.AppImage'], [], 'old', []]); return f;
+}
+test('updates come only from GitHub over https, also after a redirect', async () => {
+  const to = (location, status = 302) => new Response(null, { status, headers: location ? { location } : {} }), hosts = ['github.com', 'release-assets.githubusercontent.com'], asked = [];
+  for (const bad of ['http://github.com/codewithowais/botmates/x', 'https://github.com.evil.test/codewithowais/botmates/x', 'https://evil.test/x', 'https://user@github.com/codewithowais/botmates/x', 'https://github.com:444/codewithowais/botmates/x', 'https://github.com/somebody/botmates/x', 'https://github.com/codewithowais/botmates/../../evil/x', 'file:///etc/passwd']) {
+    await assert.rejects(getFrom(bad, hosts, { look: async u => { asked.push(u); return new Response('x'); } }), /not where BotMates is published/);
+    let n = 0; await assert.rejects(getFrom(REL + 'v1.0.0/a', hosts, { look: async () => { n++; return to(bad); } }), /not where BotMates is published/); assert.equal(n, 1);
+  }
+  assert.deepEqual(asked, []); await assert.rejects(getFrom(REL + 'a', hosts, { look: async () => to(REL + 'a') }), /circle/);
+  let how; assert.equal(await (await getFrom(REL + 'a', hosts, { look: async (u, o) => { how = o; return u.includes('assets') ? new Response('yes') : to('https://release-assets.githubusercontent.com/a'); } })).text(), 'yes'); assert.equal(how.redirect, 'manual'); assert.equal(how.headers['User-Agent'], 'BotMates');
+});
+test('only a higher plain version counts, and only one clear checksum', () => {
+  for (const [a, b, r] of [['0.6.0', '0.5.9', true], ['0.10.0', '0.9.0', true], ['0.5.0', '0.5.0', false], ['0.4.9', '0.5.0', false], ['1.0.0-beta', '0.5.0', false], ['01.0.0', '0.5.0', false], ['../9.0.0', '0.5.0', false]]) assert.equal(later(a, b), r, a);
+  const h = 'a'.repeat(64); assert.equal(sumOf(`${h}  x.dmg\n${'b'.repeat(64)}  y.dmg\n`, 'x.dmg'), h); assert.equal(sumOf(`${h}  x.dmg\n${'b'.repeat(64)}  x.dmg`, 'x.dmg'), null); assert.equal(sumOf(`${h}  ../x.dmg`, 'x.dmg'), null); assert.equal(sumOf('abc  x.dmg', 'x.dmg'), null);
+});
+test('an update is found, downloaded, checked and laid beside the app; it restarts only when nobody works', async t => {
+  const f = await fakeRelease(t), v = await f.go(); assert.equal(v.problem, ''); assert.equal(v.state, 'ready'); assert.equal(v.newest.notes, 'Better');
+  assert.ok(f.asked.includes(REL + `v99.0.0/${f.name}`)); const got = f.u.got; assert.equal(path.dirname(got.fresh), path.dirname(f.app)); assert.deepEqual(fs.readFileSync(got.fresh), f.data); if (!WIN) assert.ok(fs.statSync(got.fresh).mode & 0o100);
+  f.busy = 1; assert.throws(() => f.u.restart(false), /still working/); assert.equal(f.u.restart(true).state, 'waiting'); f.u.tick(); assert.equal(f.swaps.length, 0);
+  f.busy = 0; f.u.tick(); assert.equal(f.u.state, 'leaving'); assert.equal(f.swaps.length, 1); assert.equal(f.swaps[0].proof, sha(f.data)); f.u.tick(); assert.equal(f.swaps.length, 1);
+  /* started again, but still the old version */
+  const back = f.make(); assert.equal(back.view().failed.version, '99.0.0'); assert.equal(back.view().news, null); back.seen(); assert.ok(f.make().view().failed.told);
+  const s = path.join(f.dir, 'data/updates/state.json'), now = f.u.version; fs.writeFileSync(s, JSON.stringify({ going: { version: now, from: '0.0.1', notes: 'Better' } })); assert.deepEqual(f.make().view().news, { version: now, notes: 'Better' }); f.u.seen(); assert.equal(f.make().view().news, null);
+});
+test('a damaged, cut, too large, older or misplaced download changes nothing', async t => {
+  for (const [o, say] of [[{ sent: Buffer.alloc(300000, 6) }, /damaged/], [{ sent: Buffer.alloc(300001, 5) }, /damaged/], [{ sent: Buffer.alloc(299999, 5) }, /damaged/], [{ cut: true }, /stopped before/], [{ to: 'https://evil.test/a' }, /evil\.test/], [{ to: 'http://release-assets.githubusercontent.com/a' }, /not where/], [{ sums: 'nothing here' }, /no checksum/], [{ sums: 'x'.repeat(70000) }, /larger than/], [{ size: 700e6 }, /no file|space/]]) {
+    const f = await fakeRelease(t, o), v = await f.go(); assert.equal(v.state, 'idle'); assert.match(v.problem, say); f.clean();
+  }
+  const f = await fakeRelease(t); await f.u.check(); f.tag = 'v0.0.1'; f.u.start(); await f.u.job; assert.match(f.u.problem, /newest version/); f.clean(); assert.equal(f.u.view().newest, null); assert.throws(() => f.u.start(), /newest version/);
+  f.tag = 'v99.0.0/../../evil'; await assert.rejects(f.u.check(), /did not name/); assert.throws(() => f.u.restart(true), /not ready/);
+  /* an older answer kept on the disk cannot lead back either */
+  fs.writeFileSync(path.join(f.dir, 'data/updates/state.json'), JSON.stringify({ newest: { version: '0.0.1', notes: '', size: 5 } })); assert.throws(() => f.make().start(), /newest version/);
+});
+test('with a public key every release needs its own signature', async t => {
+  const dir = temp(), { file, publicKey } = makeKey(path.join(dir, 'k.pem')), other = makeKey(path.join(dir, 'other.pem')); if (!WIN) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.throws(() => makeKey(file), /EEXIST/); assert.throws(() => makeKey(path.join(import.meta.dirname, '../desktop/k.pem')), /outside/);
+  const data = Buffer.alloc(300000, 5), sums = `${sha(data)}  BotMates-linux-x86_64.AppImage\n`, signed = (v, k = file) => { fs.writeFileSync(path.join(dir, 'SHA256SUMS.txt'), sums); assert.equal(signRelease(dir, v, { secret: fs.readFileSync(k, 'utf8'), known: '' }), 'signed'); return fs.readFileSync(path.join(dir, 'SHA256SUMS.txt.sig'), 'utf8'); }, more = { key: publicKey };
+  assert.ok(signatureOk(publicKey, '99.0.0', sums, signed('99.0.0'))); assert.ok(!signatureOk(publicKey, '99.0.0', sums + ' ', signed('99.0.0'))); assert.ok(!signatureOk('nonsense', '99.0.0', sums, signed('99.0.0')));
+  const good = await fakeRelease(t, { data, sums, sig: signed('99.0.0'), more }); assert.equal((await good.go()).state, 'ready');
+  for (const sig of [null, 'AAAA', signed('98.0.0'), signed('99.0.0', other.file)]) { const f = await fakeRelease(t, { data, sums, sig, more }), v = await f.go(); assert.match(v.problem, /own signature/); f.clean(); }
+  assert.throws(() => signRelease(dir, '99.0.0', { secret: '', known: publicKey }), /secret/); assert.throws(() => signRelease(dir, '99.0.0', { secret: fs.readFileSync(other.file, 'utf8'), known: publicKey }), /does not belong/); assert.match(signRelease(dir, '99.0.0', { secret: '', known: '' }), /not signed/);
+});
+test('every system gets its own file, and BotMates says when it cannot replace itself', () => {
+  const env = { BOTMATES_PACKED: '1' }, p = (platform, arch, root, more = {}, exec = '') => placeOf({ platform, arch, root, env: { ...env, ...more }, exec });
+  assert.equal(placeOf({ root: '/x', env: {} }).kind, 'code'); assert.deepEqual(p('darwin', 'arm64', '/Applications/BotMates.app/Contents/Resources/app'), { kind: 'mac', app: '/Applications/BotMates.app', file: 'BotMates-mac-apple-silicon.dmg' }); assert.equal(p('darwin', 'x64', '/A/B.app/Contents/Resources/app').file, 'BotMates-mac-intel.dmg');
+  assert.deepEqual(p('win32', 'x64', 'C:\\x', {}, 'C:\\b\\BotMates.exe'), { kind: 'windows', app: 'C:\\b\\BotMates.exe', file: 'BotMates-windows-x64.exe' }); assert.equal(p('win32', 'arm64', 'C:\\x').kind, 'other');
+  const img = { APPIMAGE: '/home/a/no-such/B.AppImage', APPDIR: '/tmp/.mount_B1' }; assert.deepEqual(p('linux', 'x64', '/tmp/.mount_B1/resources/app', img), { kind: 'appimage', app: img.APPIMAGE, file: 'BotMates-linux-x86_64.AppImage' }); assert.equal(p('linux', 'arm64', '/tmp/.mount_B1/resources/app', img).file, 'BotMates-linux-arm64.AppImage');
+  assert.deepEqual(p('linux', 'x64', '/opt/BotMates/resources/app', img), { kind: 'deb', file: 'BotMates-linux-amd64.deb' }); assert.equal(p('linux', 'x64', '/home/a/unpacked/resources/app').kind, 'other');
+  const all = { writable: () => true, free: () => 1e12, there: () => true }, mac = app => ({ kind: 'mac', app });
+  assert.equal(hindrance(mac('/Applications/BotMates.app'), 1e8, all), ''); assert.match(hindrance(mac('/private/var/folders/x/AppTranslocation/1/d/BotMates.app'), 1, all), /temporary place/); assert.match(hindrance(mac('/Volumes/BotMates/BotMates.app'), 1, { ...all, writable: () => false }), /disk image/);
+  assert.match(hindrance(mac('/Applications/BotMates.app'), 1, { ...all, writable: () => false }), /may not change the folder/); assert.match(hindrance(mac('/Applications/BotMates.app'), 3e8, { ...all, free: () => 2e8 }), /space.*300 MB/); assert.match(hindrance({ kind: 'windows', app: 'C:\\b\\BotMates.exe' }, 1, { ...all, there: () => false }), /not installed/); assert.match(hindrance({ kind: 'other' }), /download page/);
+});
+test('the helper gets every path as a value, never as part of a command, and nothing of this process', () => {
+  const evil = `/a b/$(touch x)'";/BotMates.AppImage`, j = { kind: 'appimage', app: evil, fresh: evil + '1', old: evil + '2', proof: 'p', mark: 'm', version: '9.0.0', file: evil, log: 'l' };
+  const sh = swapPlan(j, { APPDIR: '/tmp/.mount_1', PATH: '/tmp/.mount_1/usr/bin:/usr/bin', LD_LIBRARY_PATH: '/tmp/.mount_1/lib', APPIMAGE: 'x', ELECTRON_RUN_AS_NODE: '1', BOTMATES_CLAUDE: '/kit/claude', HOME: '/h' });
+  assert.equal(sh.program, '/bin/sh'); assert.ok(!sh.args[1].includes('touch x')); assert.deepEqual(sh.args.slice(3), ['appimage', evil, evil + '1', 'p', evil + '2', 'm', '9.0.0', '/tmp/.mount_1', '']); assert.deepEqual(sh.env, { PATH: '/usr/bin', HOME: '/h' });
+  const w = swapPlan({ ...j, kind: 'windows' }, { SystemRoot: 'D:\\Win' }); assert.equal(w.program, 'D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'); assert.ok(!w.args.join().includes('touch x')); assert.equal(w.env.BOTMATES_NEW_FILE, evil); assert.match(w.args.at(-1), /'\/S --updated'/); assert.equal(cleanEnv({ A: '1' }).A, '1');
+});
+const summing = !WIN && ['/usr/bin', '/bin', '/sbin', '/usr/sbin'].some(d => fs.existsSync(path.join(d, 'sha256sum')));
+test('the helper swaps an AppImage, and brings the old one back when the new one fails or was changed', !summing && { skip: 'needs sha256sum' } || {}, async () => {
+  for (const [word, changed] of [['open'], ['failed'], ['open', true]]) {
+    const dir = temp(), app = path.join(dir, 'my "apps"', 'Bot.AppImage'), at = n => path.join(path.dirname(app), n), out = path.join(dir, 'ran'), m = path.join(dir, 'mark'); fs.mkdirSync(path.dirname(app)); const prog = (n, w) => `#!/bin/sh\necho ${n} >> '${out}'\necho '9.0.0 ${w}' > '${m}'\nsleep 1\n`;
+    fs.writeFileSync(app, prog('old', 'x'), { mode: 0o755 }); fs.writeFileSync(at('.new'), prog('new', word), { mode: 0o755 }); const proof = sha(fs.readFileSync(at('.new'))); if (changed) fs.appendFileSync(at('.new'), '#');
+    assert.ok(startSwap({ kind: 'appimage', app, fresh: at('.new'), old: at('.old'), proof, version: '9.0.0', mark: m, log: path.join(dir, 'log') }));
+    const want = changed ? 'old\n' : word === 'open' ? 'new\n' : 'new\nold\n'; for (let i = 0; i < 160 && !(fs.existsSync(out) && fs.readFileSync(out, 'utf8') === want && fs.readdirSync(path.dirname(app)).length === 1); i++) await new Promise(r => setTimeout(r, 50));
+    assert.equal(fs.readFileSync(out, 'utf8'), want, fs.readFileSync(path.join(dir, 'log'), 'utf8')); assert.deepEqual(fs.readdirSync(path.dirname(app)), ['Bot.AppImage']); assert.equal(fs.readFileSync(app, 'utf8').includes('echo new'), want === 'new\n');
+  }
+});
+test('it looks at most once a day, not when switched off, and only the page with its key may start an update', async t => {
+  const f = await fakeRelease(t); await f.u.check(); const n = f.asked.length, day = 86400000, now = Date.now(); f.u.tick(now + 3600000); assert.equal(f.u.next < now + 3600000, true); await new Promise(r => setTimeout(r, 30)); assert.equal(f.asked.length, n);
+  f.u.turn(false); f.u.tick(now + 2 * day); f.u.turn(true); f.u.tick(now + 2 * day); f.u.tick(now + 2 * day); for (let i = 0; i < 100 && f.asked.length < n + 1; i++) await new Promise(r => setTimeout(r, 10)); assert.equal(f.asked.length, n + 1);
+  const { server, updates } = createApp({ dataDir: path.join(temp(), 'd'), sessions: async () => [], updateOptions: { place: { kind: 'appimage', app: f.app, file: f.name }, end() {} } }); await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => server.close()); const at = `http://127.0.0.1:${server.address().port}`, own = { origin: at, 'x-botmates': '1' };
+  for (const p of ['get', 'restart', 'check', 'on', 'cancel', 'file']) { assert.equal((await globalThis.fetch(`${at}/api/update/${p}`, { method: 'POST', headers: own, body: '{}' })).status, 401); assert.equal((await fetch(`${at}/api/update/${p}`, { method: 'POST', headers: { origin: 'https://evil.test', 'x-botmates': '1' }, body: '{}' })).status, 403); }
+  assert.equal((await (await fetch(`${at}/api/update`)).json()).on, true); updates.state = 'leaving'; const r = await fetch(`${at}/api/send`, { method: 'POST', headers: own, body: '{}' }); assert.equal(r.status, 400); assert.match((await r.json()).error, /restarting/);
+});
