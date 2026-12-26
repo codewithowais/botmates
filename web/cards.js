@@ -5,14 +5,15 @@ const list = (v, max = 40) => Array.isArray(v) ? v.slice(0, max) : [], str = v =
 const head = (el, d) => d.title && el('h4', { dir: 'auto' }, str(d.title));
 const num = n => Number(n).toLocaleString('en', { maximumFractionDigits: 2 });
 
-function chart(el, d) {
+function chart(el, d, c) {
   const series = list(d.series, 3).map(s => ({ name: str(s.name), values: list(s.values).map(Number) })), labels = list(d.labels).map(str), all = series.flatMap(s => s.values);
   if (!all.length || all.some(v => !Number.isFinite(v))) throw new Error('no numbers');
-  const W = 560, H = 210, L = 46, B = 26, T = 12, unit = str(d.unit), lo = Math.min(0, ...all), raw = Math.max(0, ...all) - lo || 1;
+  /* in a small place the drawing itself is smaller, so its words stay as large as the others */
+  const slim = c?.slim || innerWidth < 700, W = slim ? 340 : 560, H = slim ? 180 : 210, L = 46, B = 26, T = 12, unit = str(d.unit), lo = Math.min(0, ...all), raw = Math.max(0, ...all) - lo || 1;
   const pow = 10 ** Math.floor(Math.log10(raw / 4)), step = [1, 2, 2.5, 5, 10].map(k => k * pow).find(k => raw / k <= 4.5), bottom = Math.floor(lo / step) * step, top = Math.ceil((lo + raw) / step) * step;
   const y = v => T + (H - T - B) * (1 - (v - bottom) / (top - bottom)), n = Math.max(labels.length, ...series.map(s => s.values.length)), slot = (W - L - 8) / n, g = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${str(d.title)}. ${series.map(s => `${s.name}: ${s.values.map((v, i) => `${labels[i] || i + 1} ${v}`).join(', ')}`).join('. ')}` });
   for (let v = bottom; v <= top + step / 9; v += step) g.append(svg('line', { x1: L, x2: W - 8, y1: y(v), y2: y(v), class: Math.abs(v) < step / 9 ? 'axis' : 'grid' }), svg('text', { x: L - 7, y: y(v) + 4, 'text-anchor': 'end' }, num(v)));
-  const every = Math.ceil(n / 12); labels.forEach((t, i) => { if (i % every === 0) g.append(svg('text', { x: L + slot * (i + .5), y: H - 7, 'text-anchor': 'middle' }, t.length > 11 ? t.slice(0, 10) + '…' : t)); });
+  const every = Math.ceil(n / (slim ? 6 : 12)); labels.forEach((t, i) => { if (i % every === 0) g.append(svg('text', { x: L + slot * (i + .5), y: H - 7, 'text-anchor': 'middle' }, t.length > 11 ? t.slice(0, 10) + '…' : t)); });
   const tip = (s, v, i) => svg('title', {}, `${labels[i] || i + 1}, ${s.name}: ${num(v)} ${unit}`);
   if (d.type === 'line') for (const [k, s] of series.entries()) {
     g.append(svg('polyline', { points: s.values.map((v, i) => `${L + slot * (i + .5)},${y(v)}`).join(' '), class: `line s${k}`, pathLength: 1 }));
