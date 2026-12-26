@@ -34,27 +34,17 @@ kbd{font:500 12.5px Familjen,system-ui;color:var(--soft);border:1px solid var(--
 .seal.you{border-radius:50%;background:#6b7480;color:#fff}.seal.you .ico{width:58%;height:58%}
 .bot :is(.eyes,.joy,.mouth){transform-box:fill-box;transform-origin:center}.bot .arm{transform-box:fill-box;transform-origin:50% 0;transition:transform .25s cubic-bezier(.2,1.5,.4,1)}.eyes{transition:transform .09s ease-out}.joy{opacity:0}.look{translate:var(--ex,0) var(--ey,0);transition:translate .12s ease-out}
 .bot.blink .eyes{transform:scaleY(.08)}
-/* at work: it bobs and reads */
-:is(.mate.working>.seal,#cseal.working .seal,.lane li.running .seal,#process li.running .seal,.mini.working>.seal,.given.running>summary>.seal,#now .seal,.peek .working .seal) .bot{animation:bob 1.2s ease-in-out infinite;animation-delay:var(--at)}
-:is(.mate.working>.seal,#cseal.working .seal,.lane li.running .seal,#process li.running .seal,.mini.working>.seal,.given.running>summary>.seal,#now .seal,.peek .working .seal) .look{animation:read 2.4s ease-in-out infinite;animation-delay:var(--at)}
+/* what they do while they work stands in life.css */
 .peek .bot .arm{opacity:0}
-:is(.mate.working>.seal,#cseal.working .seal,.lane li.running .seal,#process li.running .seal,.mini.working>.seal,.given.running>summary>.seal,#now .seal,.peek .working .seal) .arm.left{animation:type 0.4s ease-in-out infinite alternate}:is(.mate.working>.seal,#cseal.working .seal,.lane li.running .seal,#process li.running .seal,.mini.working>.seal,.given.running>summary>.seal,#now .seal,.peek .working .seal) .arm.right{animation:type 0.4s -.4s ease-in-out infinite alternate}
-@keyframes type{from{transform:rotate(-10deg)}to{transform:rotate(22deg)}}@keyframes hello{0%,100%{transform:rotate(-120deg)}50%{transform:rotate(-160deg)}}
-:is(.mate.waiting>.seal,#cseal.waiting .seal,.lane li.waiting .seal,#process li.waiting .seal,.mini.waiting>.seal,.peek .waiting .seal) .arm.right{animation:hello .5s ease-in-out infinite}.mate:hover .arm.right,.results button:hover .arm.right{animation:hello .5s ease-in-out infinite}
-/* a question for you: it looks up and waves */
-:is(.mate.waiting>.seal,#cseal.waiting .seal,.lane li.waiting .seal,#process li.waiting .seal,.mini.waiting>.seal,.peek .waiting .seal) .bot{animation:wave 2s ease-in-out infinite;animation-delay:var(--at);transform-origin:50% 90%}:is(.mate.waiting>.seal,#cseal.waiting .seal,.lane li.waiting .seal,#process li.waiting .seal,.mini.waiting>.seal,.peek .waiting .seal) .look{translate:0 -2.200px}
-/* finished: happy eyes */
-:is(.mate.finished>.seal,.lane li.done .seal,#process li.done .seal,.given.done>summary>.seal) :is(.eyes,.mouth){opacity:0}:is(.mate.finished>.seal,.lane li.done .seal,#process li.done .seal,.given.done>summary>.seal) .arm.left{transform:rotate(105deg)}:is(.mate.finished>.seal,.lane li.done .seal,#process li.done .seal,.given.done>summary>.seal) .arm.right{transform:rotate(-105deg)}:is(.mate.finished>.seal,.lane li.done .seal,#process li.done .seal,.given.done>summary>.seal) .joy{opacity:1}
+@keyframes hello{0%,100%{transform:rotate(-120deg)}50%{transform:rotate(-160deg)}}
+.mate:hover .seal:not([data-does]) .arm.right,.results button:hover .arm.right{animation:hello .5s ease-in-out 3}
 .mate.finished>.seal .bot{animation:hop .7s cubic-bezier(.3,.7,.3,1) 2}
 /* nothing to do yet: asleep */
 #process li.todo .bot .eyes{transform:scaleY(.12)}#process li.todo .mouth{opacity:0}
-:is(.lane,#process) li.failed .eyes{transform:scaleY(.35)}
 .seal::after{content:"";position:absolute;right:0;bottom:0;width:25%;height:25%;min-width:8px;min-height:8px;border-radius:50%;background:var(--busy);box-shadow:0 0 0 2px var(--desk);transform:scale(0);transition:transform .25s cubic-bezier(.2,1.6,.4,1)}
-:is(.mate.working>.seal,#cseal.working .seal,.lane li.running .seal,#process li.running .seal,.mini.working>.seal,.given.running>summary>.seal,#now .seal,.peek .working .seal)::after{transform:none;animation:breathe 1.2s ease-in-out infinite;animation-delay:var(--at)}:is(.mate.waiting>.seal,#cseal.waiting .seal,.lane li.waiting .seal,#process li.waiting .seal,.mini.waiting>.seal,.peek .waiting .seal)::after{transform:none;background:var(--late)}
+:is(.mate.working>.seal,#cseal.working .seal,.lane li.running .seal,#process li.running .seal,.mini.working>.seal,.given.running>summary>.seal,#now .seal,.peek .working .seal)::after{transform:none;animation:breathe 1.2s var(--soft15,ease-in-out) infinite;animation-delay:var(--at)}:is(.mate.waiting>.seal,#cseal.waiting .seal,.lane li.waiting .seal,#process li.waiting .seal,.mini.waiting>.seal,.peek .waiting .seal)::after{transform:none;background:var(--late)}
 #now .seal::after{display:none}
 @keyframes bob{0%,100%{transform:translateY(3%) scale(1.03,.97)}50%{transform:translateY(-6%) scale(.98,1.03)}}
-@keyframes read{0%,100%{transform:translateX(-2.600px)}45%,55%{transform:translateX(2.600px)}}
-@keyframes wave{0%,40%,100%{transform:none}10%,30%{transform:rotate(-9deg)}20%{transform:rotate(9deg)}}
 @keyframes hop{0%,100%{transform:none}20%{transform:scale(1.1,.86)}50%{transform:translateY(-34%) scale(.94,1.08)}80%{transform:scale(1.06,.93)}}
 .burst{position:fixed;z-index:20;pointer-events:none}.burst i{position:absolute;width:9px;height:9px;margin:-4px;border-radius:3px;will-change:transform}
 
@@ -73,7 +63,7 @@ kbd{font:500 12.5px Familjen,system-ui;color:var(--soft);border:1px solid var(--
 #rail .seal{width:26px;height:26px;margin:0 -3px}#rail .seal::after{box-shadow:0 0 0 2px var(--rail)}
 #rail .mini{padding-left:22px!important;min-height:38px!important}
 #railend{padding-top:6px}
-.busy{flex:none;width:8px;height:8px;margin-right:5px;border-radius:50%;background:var(--busy);animation:breathe 1.6s ease-in-out infinite}
+.busy{flex:none;width:8px;height:8px;margin-right:5px;border-radius:50%;background:var(--busy);animation:breathe 1.2s var(--soft15,ease-in-out) infinite}
 .mark{flex:none;min-width:22px;height:22px;border-radius:11px;background:var(--late);color:var(--late-text);font-size:13.5px;font-weight:700;line-height:22px;text-align:center;padding:0 6px}
 
 /* small menus */
@@ -128,15 +118,15 @@ kbd{font:500 12.5px Familjen,system-ui;color:var(--soft);border:1px solid var(--
 .lane{list-style:none;margin:0;padding:6px 0 14px;display:grid;grid-template-columns:repeat(6,1fr)}
 .lane li{position:relative;text-align:center;font-size:14px;line-height:1.25;color:var(--soft)}
 .lane li+li::before,.lane li+li.past::after{content:"";position:absolute;top:15px;right:calc(50% + 22px);left:calc(-50% + 22px);height:2px;border-radius:1px;background:var(--line)}
-.lane li+li.past::after{background:var(--good)}.lane.moved li.here::after{animation:fill .5s cubic-bezier(.4,0,.2,1);transform-origin:left}
+.lane li+li.past::after{background:var(--good)}.lane li.came::after{animation:fill .45s cubic-bezier(.4,0,.2,1);transform-origin:left}
 .lane button{border:0;background:none;padding:0;color:inherit;display:block;width:100%;border-radius:8px}.lane button:disabled{cursor:default}
 .lane .seal,.lane .empty{width:36px;height:36px;margin:-2px auto 5px}.lane .empty{display:block;padding:0;border:1.5px dashed var(--line);border-radius:28%}
 .lane .name{display:block;color:var(--ink);font-weight:600}.lane li.todo .name{color:var(--soft);font-weight:500}.lane small{display:block;font-size:13px;min-height:1.25em}
 .lane li.running small{color:var(--busy)}.lane li.waiting small{color:var(--stamp);font-weight:650}.lane li.failed small{color:var(--bad)}
-.dots{display:flex;gap:3px}.dots i{height:4px;flex:1;border-radius:2px;background:var(--raise)}.dots .done{background:var(--good)}.dots .failed{background:var(--bad)}.dots .now{background:var(--busy);animation:breathe 1.6s ease-in-out infinite}.dots .waiting{background:var(--late)}
+.dots{display:flex;gap:3px}.dots i{transform-origin:0 50%;height:4px;flex:1;border-radius:2px;background:var(--raise)}.dots .done{background:var(--good)}.dots .failed{background:var(--bad)}.dots .now{background:var(--busy);animation:breathe 1.2s var(--soft15,ease-in-out) infinite}.dots .waiting{background:var(--late)}
 .feed{display:grid;gap:4px;max-height:300px;overflow-y:auto}.feed .step{font-size:14.5px;color:var(--soft);display:flex;gap:9px;align-items:baseline;overflow-wrap:anywhere}.feed .step.running{color:var(--ink)}
 .feed .reply{font-size:15px;max-width:none}.inslips .slip{margin-bottom:12px}.inslips .more{font-size:14px;color:var(--soft);margin-bottom:8px}
-.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--line)}:is(.done)>.dot,.done>summary>.dot{background:var(--good)}.running>.dot,.running>summary>.dot{background:var(--busy);animation:breathe 1.2s ease-in-out infinite}.failed>.dot,:is(.failed,.stopped)>summary>.dot{background:var(--bad)}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--line)}:is(.done)>.dot,.done>summary>.dot{background:var(--good)}.running>.dot,.running>summary>.dot{background:var(--busy);animation:breathe 1.2s var(--soft15,ease-in-out) infinite}.failed>.dot,:is(.failed,.stopped)>summary>.dot{background:var(--bad)}
 .write{display:flex;gap:8px;margin-top:12px;align-items:stretch}.write textarea{flex:1;min-width:0;resize:none;border:1px solid var(--line);border-radius:10px;background:var(--desk);padding:7px 11px;field-sizing:content;max-height:120px}
 .empty{color:var(--soft)}#list .empty{padding:14px 10px}
 
@@ -268,15 +258,15 @@ ins,del{text-decoration:none;font-weight:600}ins{color:var(--good)}del{color:var
 .writing>:last-child:not(.card,.code,table)::after{content:"";display:inline-block;width:8px;height:1.05em;margin-left:4px;border-radius:3px;background:var(--link);vertical-align:-.17em;animation:glow .9s ease-in-out infinite}
 #now{display:flex;align-items:center;gap:11px;max-width:800px;margin:0 auto;padding:2px 24px 20px;font-size:14.5px;color:var(--soft);animation:arrive .3s cubic-bezier(.2,.8,.2,1)}#now .seal{width:34px;height:34px}#now .what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#now time{font-variant-numeric:tabular-nums}
 /* light passes over what is happening now */
-#now .what,.mate.working .does,.job .sub.working>:first-child,.given.running .state{background:linear-gradient(100deg,var(--busy) 40%,color-mix(in srgb,var(--busy) 35%,var(--desk)) 50%,var(--busy) 60%) 0 0/250% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:pass 2.6s linear infinite}@keyframes pass{from{background-position:100% 0}to{background-position:-60% 0}}
-.given.running .state .quiet{-webkit-text-fill-color:var(--ink)}
-.typing{display:flex;gap:4px;padding:9px 11px;border-radius:14px;background:var(--raise)}.typing i{width:6px;height:6px;border-radius:50%;background:var(--soft);animation:typing 1.2s ease-in-out infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}@keyframes typing{0%,60%,100%{transform:none;opacity:.5}30%{transform:translateY(-4px);opacity:1}}
+:is(#now .what,.mate.working .does,.job .sub.working>:first-child,.given.running .state>:first-child,.dots .now,.bones i){position:relative;overflow:hidden}#now .what,.given.running .state>:first-child{color:var(--busy)}.job .sub.working>:first-child{display:inline-block;vertical-align:bottom;max-width:100%}
+:is(#now .what,.mate.working .does,.job .sub.working>:first-child,.given.running .state>:first-child,.dots .now,.bones i)::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 38%,color-mix(in srgb,var(--desk) 68%,transparent) 50%,transparent 62%);transform:translateX(-70%);animation:pass 2.4s steps(60) infinite}@keyframes pass{to{transform:translateX(75%)}}
+.typing{display:flex;gap:4px;padding:9px 11px;border-radius:14px;background:var(--raise)}.typing i{width:6px;height:6px;border-radius:50%;background:var(--soft);animation:typing 1.2s steps(9) infinite}.typing i:nth-child(2){animation-delay:.16s}.typing i:nth-child(3){animation-delay:.32s}@keyframes typing{0%,60%,100%{transform:none;opacity:.5}30%{transform:translateY(-4px);opacity:1}}
 /* while something loads: its outline */
-.bones{display:grid;gap:12px;width:100%}.bones i{height:62px;border-radius:14px;background:linear-gradient(100deg,var(--column) 35%,var(--raise) 50%,var(--column) 65%) 0 0/300% 100%;animation:pass 1.5s linear infinite}
+.bones{display:grid;gap:12px;width:100%}.bones i{height:62px;border-radius:14px;background:var(--column)}
 #boot{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;gap:9px;background:var(--desk);transition:opacity .35s}#boot.gone{opacity:0;pointer-events:none}#boot i{width:22px;height:22px;border-radius:8px;background:#6f80ff;animation:start .95s cubic-bezier(.4,0,.3,1) infinite}#boot i:nth-child(2){background:#ff8a4c;animation-delay:.12s}#boot i:nth-child(3){background:#2cc98a;animation-delay:.24s}@keyframes start{0%,55%,100%{transform:none}10%{transform:scale(1.15,.8)}30%{transform:translateY(-24px) scale(.95,1.08)}48%{transform:scale(1.12,.85)}}
 :is(.main,.quiet,.icon,.round,.starters button):active:not(:disabled){transform:scale(.95)}.main,.quiet,.icon{transition:background-color .15s,border-color .15s,opacity .15s,transform .16s cubic-bezier(.2,1.5,.4,1)}#send:not(:disabled):hover .ico{transform:translateY(-2px)}#send .ico{transition:transform .2s cubic-bezier(.2,1.5,.4,1)}
 .job{transition:border-color .2s,box-shadow .2s}.job:hover{box-shadow:0 4px 16px color-mix(in srgb,var(--shade) 45%,transparent)}.mate:hover .bot,.results button:hover .bot,.given summary:hover .bot{transform:translateY(-6%) rotate(-4deg)}.bot{transition:transform .22s cubic-bezier(.2,1.5,.4,1)}
-.dots .now{animation:none;background:linear-gradient(90deg,var(--busy) 30%,color-mix(in srgb,var(--busy) 30%,var(--raise)) 50%,var(--busy) 70%) 0 0/250% 100%;animation:pass 1.4s linear infinite}
+.dots .now{animation:none}
 .usage.usage .bars i{transform-origin:bottom;animation:grow .6s cubic-bezier(.2,.8,.2,1) backwards}
 
 #boot.locked{flex-direction:column;text-align:center;padding:24px}#boot.locked b{font-size:22px}#boot.locked p{margin:0;color:var(--soft)}
@@ -299,7 +289,7 @@ dialog details pre{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-
 .pickmodels{display:grid;gap:2px;max-height:210px;overflow-y:auto;margin:10px 0}.pickmodels label{display:flex;gap:9px;align-items:center;margin:0;padding:6px 8px;border-radius:8px;font-weight:400;overflow-wrap:anywhere}.pickmodels label:hover{background:var(--column)}.pickmodels .quiet{justify-self:start;white-space:normal}.modelhead{display:flex;justify-content:space-between;align-items:center;margin-top:8px}dialog p.fine{font-size:14.5px;line-height:1.4}
 .swatches{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}.swatches button{border:2px solid transparent;background:none;border-radius:14px;padding:4px;min-width:44px;min-height:44px;display:grid;place-items:center;transition:transform .16s cubic-bezier(.2,1.5,.4,1)}.swatches button:hover{transform:scale(1.1)}.swatches [aria-pressed=true]{border-color:var(--ink)}.swatches i{width:28px;height:28px;border-radius:50%}
 dialog label.line2{display:flex;align-items:center;gap:12px;font-weight:600}.line2 span{flex:1}.line2 small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
-dialog{opacity:0;transform:translateY(10px) scale(.97);transition:opacity .18s,transform .22s cubic-bezier(.2,.9,.3,1),overlay .22s allow-discrete,display .22s allow-discrete}dialog[open]{opacity:1;transform:none}@starting-style{dialog[open]{opacity:0;transform:translateY(14px) scale(.97)}}dialog::backdrop{opacity:0;transition:opacity .2s,overlay .2s allow-discrete,display .2s allow-discrete}dialog[open]::backdrop{opacity:1}@starting-style{dialog[open]::backdrop{opacity:0}}
+dialog{opacity:0;transform:var(--away,translateY(12px) scale(.97));transition:opacity .16s,transform .28s cubic-bezier(.2,1.1,.32,1),overlay .22s allow-discrete,display .22s allow-discrete}dialog[open]{opacity:1;transform:none}@starting-style{dialog[open]{opacity:0;transform:var(--away,translateY(14px) scale(.97))}}dialog::backdrop{opacity:0;transition:opacity .2s,overlay .2s allow-discrete,display .2s allow-discrete}dialog[open]::backdrop{opacity:1}@starting-style{dialog[open]::backdrop{opacity:0}}
 @keyframes breathe{50%{opacity:.35}}
 @keyframes glow{50%{opacity:.45}}
 @keyframes fill{from{transform:scaleX(0)}}

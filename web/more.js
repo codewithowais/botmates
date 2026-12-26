@@ -2,7 +2,7 @@
 import { icon } from '/icons.js';
 import { canPick } from '/shell.js';
 import { pictureOf } from '/net.js';
-import { count } from '/motion.js';
+import { count, origin } from '/motion.js';
 
 export const ATTACHED = '\n\nAttached files:\n';
 /* a sent message: its words, and the files that went with it */
@@ -54,10 +54,10 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
     const draw = () => {
       const words = input.value.toLowerCase().split(/\s+/).filter(Boolean), all = things().map(r => { const n = r.name.toLowerCase(), t = `${n} ${r.about.toLowerCase()}`; return [r, words.every(w => t.includes(w)) ? words.filter(w => n.startsWith(w)).length * 2 + words.filter(w => n.includes(w)).length : -1]; }).filter(x => x[1] >= 0);
       rows = []; const out = []; for (const kind of ['Go to', 'Projects', 'Agents', 'Tasks', 'Past chats']) { const some = all.filter(([r]) => r.kind === kind).sort((a, b) => b[1] - a[1]).slice(0, words.length ? 6 : kind === 'Projects' ? 5 : kind === 'Go to' ? 12 : 0).map(x => x[0]); if (!some.length) continue; out.push(el('h3', {}, kind), ...some.map(r => el('button', { type: 'button', onclick: () => pick(r) }, r.face, el('span', { className: 'grow', dir: 'auto' }, r.name), el('small', {}, r.about)))); rows.push(...some); }
-      at = 0; list.replaceChildren(...(out.length ? out : [el('p', { className: 'empty' }, 'Nothing found.')])); mark();
+      at = 0; list.replaceChildren(...(out.length ? out : [el('p', { className: 'empty with' }, seal('product'), 'Nothing found.')])); mark();
     };
     input.oninput = draw; input.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) at = (at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; mark(); } else if (e.key === 'Enter' && rows[at]) { e.preventDefault(); pick(rows[at]); } };
-    box.onclick = e => { if (e.target === box) box.close(); }; box.replaceChildren(el('div', { className: 'find' }, icon('search'), input), list); draw(); box.showModal(); input.focus(); api('GET', '/api/chats').then(c => { chats = c; if (box.open && input.value) { const was = at; draw(); at = Math.min(was, rows.length - 1); mark(); } }).catch(() => {});
+    box.onclick = e => { if (e.target === box) box.close(); }; box.replaceChildren(el('div', { className: 'find' }, icon('search'), input), list); draw(); origin(box); box.showModal(); input.focus(); api('GET', '/api/chats').then(c => { chats = c; if (box.open && input.value) { const was = at; draw(); at = Math.min(was, rows.length - 1); mark(); } }).catch(() => {});
   }
 
   /* ---- schedules ---- */
@@ -76,7 +76,7 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
     const list = await api('GET', '/api/schedules'), act = (words, fn) => el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { await fn(); }) }, words), nameP = id => { const p = state().projects.find(p => p.id === id); return p ? seat(p) : 'Removed project'; };
     box.replaceChildren(el('div', { className: 'tools' }, el('button', { type: 'button', className: 'main', onclick: () => edit() }, 'New schedule'), ...(list.length ? [el('div', { className: 'starters' }, ...IDEAS2.filter(i => !list.some(s => s.text === i[1])).slice(0, 4).map(([name, text, every, at, day]) => el('button', { type: 'button', className: 'quiet', onclick: () => edit({ text, every, at, day }) }, name)))] : [])), list.length ? el('div', { className: 'plans' }, ...list.map(s => { const on = el('input', { type: 'checkbox', className: 'switch', checked: s.on, onchange: guard(() => post('/api/schedules/turn', { id: s.id, on: on.checked })) }); on.setAttribute('aria-label', `${s.text.slice(0, 60)}: on`);
       return el('article', { className: s.on ? '' : 'off' }, on, el('div', { className: 'grow' }, el('b', { dir: 'auto' }, s.text), el('p', {}, `${nameP(s.projectId)}, ${often(s).replace(/^./, c => c.toLowerCase())}`), el('small', {}, s.last?.error ? `Could not start: ${s.last.error}` : `${!s.on ? 'Off' : s.next ? `Next: ${soon(s.next)}` : 'Waits for you'}${s.last ? `. Last: ${soon(s.last.at)}` : ''}`), past(s)), el('div', { className: 'acts' }, act('Run now', async () => { await post('/api/schedules/run', { id: s.id }); toast('Started. It is under All work.'); }), act('Edit', () => edit(s)), act('Remove', () => dialog('Remove this schedule?', 'Tasks it already started stay.', [], 'Remove schedule', async () => { await post('/api/schedules/remove', { id: s.id }); await go.page('schedules'); })))); }))
-      : el('div', { className: 'hello' }, el('h3', {}, 'No schedules yet'), el('p', {}, 'Let the team do something regularly.'), el('div', { className: 'starters' }, ...IDEAS2.map(([name, text, every, at, day]) => el('button', { type: 'button', className: 'quiet', onclick: () => edit({ text, every, at, day }) }, name)))));
+      : el('div', { className: 'hello' }, seal('assistant'), el('h3', {}, 'No schedules yet'), el('p', {}, 'Let the team do something regularly.'), el('div', { className: 'starters' }, ...IDEAS2.map(([name, text, every, at, day]) => el('button', { type: 'button', className: 'quiet', onclick: () => edit({ text, every, at, day }) }, name)))));
   }
 
   /* ---- workflows ---- */
@@ -95,7 +95,7 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
     const list = await api('GET', '/api/workflows'), nameP = id => { const p = state().projects.find(p => p.id === id); return p ? seat(p) : ''; }, act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: fn }, words);
     box.replaceChildren(el('div', { className: 'tools' }, act('New workflow', () => editFlow(), true)), list.length ? el('div', { className: 'flows' }, ...list.map(w => el('article', {}, el('header', {}, el('div', { className: 'grow' }, el('b', { dir: 'auto' }, w.name), el('small', {}, `${nameP(w.projectId)}${w.last ? `. Last run: ${soon(w.last.at)}` : ''}`)), act('Edit', () => editFlow(w)), act('Remove', () => dialog(`Remove ${w.name}?`, 'Tasks it already started stay.', [], 'Remove workflow', async () => { await post('/api/workflows/remove', { id: w.id }); await go.page('workflows'); })), act('Run', () => runFlow(w), true)),
       el('ol', {}, ...w.steps.map(s => el('li', { className: s.ask ? 'ask' : '', title: s.text }, seal(s.who), el('b', {}, label(s.who)), el('small', { dir: 'auto' }, s.text), s.ask && el('em', {}, 'Asks you first')))))))
-      : el('div', { className: 'hello' }, el('h3', {}, 'No workflows yet'), el('p', {}, 'Save the steps you repeat, choose who does each one, and where the team must ask you.'), el('div', { className: 'starters' }, ...STARTS.map(s => el('button', { type: 'button', className: 'quiet', onclick: () => editFlow({}, s) }, s[0])))));
+      : el('div', { className: 'hello' }, seal('architect'), el('h3', {}, 'No workflows yet'), el('p', {}, 'Save the steps you repeat, choose who does each one, and where the team must ask you.'), el('div', { className: 'starters' }, ...STARTS.map(s => el('button', { type: 'button', className: 'quiet', onclick: () => editFlow({}, s) }, s[0])))));
   }
 
   /* ---- usage ---- */
@@ -104,7 +104,7 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
     const u = await api('GET', '/api/usage'), top = Math.max(1, ...u.days.map(d => d.output)), num = (v, show, w) => el('div', {}, count(el('b'), v, show), el('span', {}, w));
     box.replaceChildren(...(u.total.turns ? [el('div', { className: 'c-stats' }, num(u.total.turns, n => String(Math.round(n)), 'answers'), num(u.total.output, short, 'tokens written'), num(u.total.input, short, 'tokens read'), num(u.total.cost, money, 'at API prices')),
       el('section', {}, el('h2', {}, 'Tokens written each day'), el('div', { className: 'bars' }, ...u.days.map(d => { const b = el('div', { title: `${d.day}: ${short(d.output)} tokens, ${d.turns} answers` }, el('small', {}, d.output ? short(d.output) : ''), el('i'), el('span', {}, new Date(d.day + 'T12:00').toLocaleDateString([], { day: 'numeric', month: 'short' }))); b.children[1].style.height = `${d.output / top * 130}px`; return b; }))),
-      el('section', {}, el('h2', {}, 'By project'), el('table', {}, el('thead', {}, el('tr', {}, ...['Project', 'Answers', 'Written', 'Read', 'At API prices'].map(t => el('th', { scope: 'col' }, t)))), el('tbody', {}, ...u.projects.map(p => el('tr', {}, el('td', {}, p.name), el('td', {}, String(p.turns)), el('td', {}, short(p.output)), el('td', {}, short(p.input)), el('td', {}, money(p.cost))))))), el('p', { className: 'fine' }, 'The price is Claude Code\u2019s own estimate. With a Claude plan you are not billed for each answer.')] : [el('div', { className: 'hello' }, el('h3', {}, 'Nothing to count yet'), el('p', {}, 'Numbers appear after the first answer.'))]));
+      el('section', {}, el('h2', {}, 'By project'), el('table', {}, el('thead', {}, el('tr', {}, ...['Project', 'Answers', 'Written', 'Read', 'At API prices'].map(t => el('th', { scope: 'col' }, t)))), el('tbody', {}, ...u.projects.map(p => el('tr', {}, el('td', {}, p.name), el('td', {}, String(p.turns)), el('td', {}, short(p.output)), el('td', {}, short(p.input)), el('td', {}, money(p.cost))))))), el('p', { className: 'fine' }, 'The price is Claude Code\u2019s own estimate. With a Claude plan you are not billed for each answer.')] : [el('div', { className: 'hello' }, seal('data-engineer'), el('h3', {}, 'Nothing to count yet'), el('p', {}, 'Numbers appear after the first answer.'))]));
   }
   return { attach, sentFiles, hints, palette, schedules, workflows, usage };
 }

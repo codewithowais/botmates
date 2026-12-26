@@ -644,3 +644,14 @@ test('it looks at most once a day, not when switched off, and only the page with
   for (const p of ['get', 'restart', 'check', 'on', 'cancel', 'file']) { assert.equal((await globalThis.fetch(`${at}/api/update/${p}`, { method: 'POST', headers: own, body: '{}' })).status, 401); assert.equal((await fetch(`${at}/api/update/${p}`, { method: 'POST', headers: { origin: 'https://evil.test', 'x-botmates': '1' }, body: '{}' })).status, 403); }
   assert.equal((await (await fetch(`${at}/api/update`)).json()).on, true); updates.state = 'leaving'; const r = await fetch(`${at}/api/send`, { method: 'POST', headers: own, body: '{}' }); assert.equal(r.status, 400); assert.match((await r.json()).error, /restarting/);
 });
+test('a streamed answer is drawn part by part and ends up whole', async () => {
+  const { writer } = await import('../web/stream.js'), { marked } = await import('marked'), frames = []; let drawn = 0, clock = 0;
+  globalThis.requestAnimationFrame = f => frames.push(f); globalThis.cancelAnimationFrame = () => {};
+  try {
+    const parts = [], node = { isConnected: true, replaceChildren: () => { parts.length = 0; }, append: (...n) => parts.push(...n) }, draw = raw => { drawn += raw.length; const n = { raw, remove: () => parts.splice(parts.indexOf(n), 1) }; return [n]; }, text = Array.from({ length: 40 }, (_, i) => `## Part ${i}\r\n\r\nSome **words** \u{1F600} here.\n\n- one\n\n- two\n\n\`\`\`js\nlet a = ${i};\n\nlet b;\n\`\`\`\n\n`).join('');
+    const w = writer(node, { lex: t => marked.lexer(t, { gfm: true, breaks: true }), draw }), run = n => { while (n-- && frames.length) frames.shift()(clock += 40); };
+    for (let i = 40; i < text.length + 40; i += 40) { w.write(text.slice(0, i)); run(1); } run(500);
+    const same = s => s.replace(/\s+/g, ''), whole = text.replace(/\r\n/g, '\n'); assert.equal(same(parts.map(p => p.raw).join('')), same(whole)); assert.equal(parts.filter(p => p.raw.startsWith('```')).length, 40); assert.ok(drawn < whole.length * 8, `${drawn} letters drawn for ${whole.length}`);
+    w.write('Something else'); run(50); assert.equal(parts.map(p => p.raw).join(''), 'Something else');
+  } finally { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; }
+});
