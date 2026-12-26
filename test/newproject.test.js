@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store, isFresh } from '../server/store.js';
 import { describeTool } from '../server/messages.js';
+import { Desk } from '../server/desk.js';
+import { Budget } from '../server/budget.js';
 import { Runner } from '../server/runner.js';
 import { createApp } from '../server/index.js';
 
@@ -45,4 +47,9 @@ test('a command without a description is told in plain words', () => {
   for (const [command, words] of [["cd /a/b/copies/1/clinic && cat docs/design.md", 'Read design.md'], ["cd '/a b/c'; git status --short; ls", 'Look at the changes'], ["mkdir -p docs && cat > docs/design.md <<'EOF'\n# x > y\nEOF", 'Write design.md'], ["cat > a.js <<'E'\n1\nE\ncat > b.js <<'E'\n2\nE", 'Write a.js, b.js'], ["python3 - <<'E'\nprint(1)\nE", "python3 - <<'E' print(1) E"], ['npm test 2>&1 | tail -5', 'Run the tests'], ['node --no-warnings --test test/', 'Run the tests'], ["sed -n '1,20p' src/x.js", 'Read x.js'], ['ls -la', 'Look at the files'], ['node server.js', 'node server.js']])
     assert.equal(describeTool('Bash', { command }).replace(/\s+/g, ' '), words);
   assert.equal(describeTool('Bash', { command: 'ls', description: 'See what is there' }), 'See what is there');
+});
+test('while a long turn goes on, the task shows the estimate and not the price of the last turn', () => {
+  const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true), c = store.newChat(p.id, null, { used: { cost: 1, input: 5, output: 7 }, spent: 1, work: { state: 'ready' } }); let state = 'working';
+  const runner = { live: new Map(), status: () => state, requests: () => [] }, desk = new Desk({ store, runner, dataDir: dir, changed: () => {}, awake: false }); runner.live.set(c.id, { items: [], bill: { sum: .5049 } }); desk.budget = new Budget({ store, runner });
+  assert.deepEqual(desk.view(c).used, { cost: 1.5, input: 5, output: 7 }); state = 'idle'; assert.equal(desk.view(c).used.cost, 1);
 });

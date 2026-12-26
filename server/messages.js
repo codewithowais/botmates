@@ -30,6 +30,7 @@ export function describeTool(name, input = {}) {
     case 'mcp__computer__look': return 'Look at the screen';
     case 'mcp__computer__act': return cut({ click: 'Click', double_click: 'Double-click', right_click: 'Right-click', move: 'Move the mouse', drag: 'Drag', scroll: 'Scroll', type: 'Type text', key: `Press ${input.key}`, open: `Open ${input.app}` }[input.action] || 'Use the Mac', 80);
     case 'AskUserQuestion': return 'Question for you';
+    case 'ToolSearch': return 'Look for the right tool'; case 'TaskStop': case 'KillShell': return 'End something it started'; case 'TaskOutput': case 'BashOutput': case 'Monitor': return 'Wait for something it started'; case 'TaskList': case 'TaskGet': return 'Look at its task list'; case 'SubagentHandback': return 'Hand in its report';
     default: return name.replace(/^mcp__(.+?)__/, '$1: ').replace(/_/g, ' ');
   }
 }
