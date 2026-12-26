@@ -35,9 +35,18 @@ const WORDS = [[/-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?:-----(?:\\[rn]|\s)*[A-Za-z
 /* Every kind of file is looked at, byte by byte; without its zero bytes, text in UTF-16 reads like any other. A picture is only named when a real token is in it. */
 export const LARGE = 20e6;
 const looks = d => { const t = Buffer.isBuffer(d) ? d.toString('latin1') : String(d ?? ''); return t.includes('\0') ? [t, t.replaceAll('\0', '')] : [t]; };
-/* now: the content, or null when it is too large to look at */
+/* Everything in a text that looks like a key, with the reason */
+const keysIn = d => new Map(looks(d).flatMap(t => WORDS.flatMap(([w, why]) => (t.match(w) || []).map(m => [m, why]))));
+const count = t => { const m = new Map(); for (const l of t.split('\n')) m.set(l, (m.get(l) || 0) + 1); return m; };
+/* now: the content, or null when it is too large to look at. Every added line with a key counts, also when the same key was here before: GitHub may not know it. */
 export function riskIn(file, now = '', was = '') {
-  if (NAMES.test(file)) return 'This kind of file often holds keys or passwords.'; if (now === null) return 'It is too large to be checked for keys and passwords.'; const old = looks(was), fresh = looks(now), hit = WORDS.find(([w]) => { const known = new Set(old.flatMap(o => o.match(w) || [])); return fresh.some(t => (t.match(w) || []).some(m => !known.has(m) && !old.some(o => o.includes(m)))); }); return hit ? `It seems to contain ${hit[1]}.` : '';
+  if (NAMES.test(file)) return 'This kind of file often holds keys or passwords.'; if (now === null) return 'It is too large to be checked for keys and passwords.'; const old = looks(was);
+  for (const [n, t] of looks(now).entries()) {
+    let mine, before, last = -1, end = -1; for (const [w, why] of WORDS) for (const m of t.matchAll(w)) {
+      const from = t.lastIndexOf('\n', m.index) + 1, to = (x => x < 0 ? t.length : x)(t.indexOf('\n', m.index + m[0].length)); if (from === last && to === end) continue; last = from; end = to;
+      mine ||= count(t); before ||= count(old[n] ?? old[0]); if (t.slice(from, to).split('\n').some(l => mine.get(l) > (before.get(l) || 0))) return `It seems to contain ${why}.`;
+    }
+  } return '';
 }
 
 /* ---- what GitHub says ---- */
@@ -109,7 +118,7 @@ export class Pulls {
 
   /* ---- the task's own change ---- */
   /* What was already added to the project has left the copy's list of changes, so the desk remembers those parts. */
-  parts(c) { return c.work.parts ?? (c.work.undo ? [c.work.undo] : []); }
+  parts(c) { return this.desk.parts(c); }
   async spans(c) { const s = await this.desk.copies.span(this.store.project(c.projectId), c.work.dir); return { all: [...this.parts(c).map(p => ({ from: p.before, to: p.after })), s], seen: createHash('sha256').update(JSON.stringify([this.parts(c), s.from, s.tree])).digest('hex') }; }
   /* The small repository beside the copy. It borrows the objects of the copy and knows no settings but its own and the owner's. */
   async room(c) {
@@ -138,10 +147,15 @@ export class Pulls {
     if (!files.length) return tree; const env = { GIT_INDEX_FILE: path.join(room.dir, `botmates-index-${randomBytes(8).toString('hex')}`) }, row = (f, x) => `${NONE.test(x.id) ? '0' : x.mode} ${x.id}\t${f}\0`, gone = files.filter(([, x]) => NONE.test(x.id)), rest = files.filter(f => !gone.includes(f));
     try { await room.must(['read-tree', tree], { env }); await room.must(['update-index', '-z', '--index-info'], { env, input: [...gone, ...rest].map(f => row(...f)).join('') }); return await this.wrap(room, await room.must(['write-tree', '--missing-ok'], { env })); } finally { for (const x of ['', '.lock']) fs.rmSync(env.GIT_INDEX_FILE + x, { force: true }); }
   }
-  /* The last look before a push: what the owner left out is not in the result, neither under its name nor under another one. What GitHub already had may stay. */
+  /* The last look before a push, compared with what GitHub has and not with this computer: what the owner left out is not in the result, neither under its name nor under another one, and no file holds a new key the owner was not asked about. */
   async verify(room, tree, had, files, without) {
-    if (!without.size) return; const now = await this.holds(room, tree), before = await Promise.all(had.map(t => this.holds(room, t))), known = new Set(before.flatMap(m => [...m.values()].map(x => x.id))), sent = new Set(files.filter(f => !without.has(f.file)).flatMap(f => f.ids)), kept = new Set(files.filter(f => without.has(f.file)).flatMap(f => f.ids).filter(i => i !== EMPTY && !known.has(i) && !sent.has(i)));
-    for (const [name, x] of now) if (kept.has(x.id) || without.has(Buffer.from(name, 'latin1').toString()) && !before.some(m => m.get(name)?.id === x.id)) throw new UserError('Nothing was sent: a file you left out was still part of the result. Please report this problem.');
+    const now = await this.holds(room, tree), before = await Promise.all(had.map(t => this.holds(room, t))), known = new Set(before.flatMap(m => [...m.values()].map(x => x.id))), name = r => Buffer.from(r, 'latin1').toString(), sent = new Set(files.filter(f => !without.has(f.file)).flatMap(f => f.ids)), kept = new Set(files.filter(f => without.has(f.file)).flatMap(f => f.ids).filter(i => i !== EMPTY && !known.has(i) && !sent.has(i)));
+    for (const [r, x] of now) if (kept.has(x.id) || without.has(name(r)) && !before.some(m => m.get(r)?.id === x.id)) throw new UserError('Nothing was sent: a file you left out was still part of the result. Please report this problem.');
+    const asked = new Set(files.filter(f => f.risk && !without.has(f.file)).map(f => f.file)), fresh = [...now].filter(([r, x]) => !known.has(x.id) && !asked.has(name(r))), there = r => before.map(m => m.get(r)?.id).filter(Boolean), t = await this.texts(room, fresh.flatMap(([r, x]) => [x.id, ...there(r)]));
+    for (const [r, x] of fresh) {
+      const d = t.get(x.id); if (d === null) throw new UserError(`Nothing was sent: ${line(name(r), 200)} is too large to be checked for keys and passwords.`); const old = there(r).map(i => t.get(i) || ''), was = new Set(old.flatMap(o => [...keysIn(o).keys()])), hit = [...keysIn(d)].find(([k]) => !was.has(k));
+      if (hit) throw new UserError(`Nothing was sent: with this, ${hit[1]} that GitHub does not have yet would come to ${line(name(r), 200)}. It was in your project before this task, but it was never pushed. Take it out of the file first.`);
+    }
   }
   wrap(room, tree) { return room.must(['commit-tree', `${tree}^{tree}`, '-m', 'BotMates']); }
   async merge(room, base, ours, theirs) { const r = await room.must(['merge-tree', '--write-tree', '--name-only', '-z', '--no-messages', `--merge-base=${base}`, ours, theirs], { ok: [1], raw: true }), [tree, ...f] = r.out.split('\0').filter(Boolean); return { tree, conflicts: r.code === 1 ? [...new Set(f)] : [] }; }
@@ -152,10 +166,12 @@ export class Pulls {
       const o = by.get(x.file) || { file: x.file, add: 0, del: 0, ids: [] }; by.set(x.file, o); o.add += x.add; o.del += x.del; if (NONE.test(x.is.id)) continue; o.ids.push(x.is.id);
       if (x.is.mode === '160000') { o.never = 'other repositories'; continue; } const risk = riskIn(x.file, get(x.is), get(x.was) ?? ''); if (risk) o.risk = risk; if (get(x.is)?.toString('latin1', 0, 30).startsWith('version https://git-lfs')) o.never = 'Git LFS files';
     }
-    /* a copy of such a file under a harmless name */
-    const list = [...by.values()].sort((a, b) => a.file < b.file ? -1 : 1), from = new Map(list.filter(f => f.risk).flatMap(f => f.ids.filter(i => i !== EMPTY).map(i => [i, f.file]))); for (const f of list) { const i = !f.risk && f.ids.find(i => from.has(i)); if (i) f.risk = `It has the same content as ${from.get(i)}.`; }
+    /* the same content under a harmless name: copied or renamed from any such file of the project, also one that is gone now */
+    const list = [...by.values()].sort((a, b) => a.file < b.file ? -1 : 1), trees = await Promise.all([...new Set(spans.flatMap(s => [s.from, s.to]))].map(t => this.holds(room, t))), from = new Map([...list.filter(f => f.risk).flatMap(f => f.ids.map(i => [i, f.file])), ...trees.flatMap(m => [...m].map(([r, x]) => [x.id, Buffer.from(r, 'latin1').toString()]).filter(([, n]) => NAMES.test(n)))].filter(([i]) => i !== EMPTY)); for (const f of list) { const i = !f.risk && f.ids.find(i => from.has(i)); if (i) f.risk = `It has the same content as ${line(from.get(i), 200)}, a file that often holds keys or passwords.`; }
     for (const f of list) if (f.risk) f.key = createHash('sha256').update(JSON.stringify([f.file, f.ids, f.risk])).digest('hex'); return list;
   }
+  /* names of such files that were sent at any time: they stay in the history of the branch */
+  ever(pr, allowed) { return [...new Set([...(pr?.sent || []), ...allowed.map(a => a.file)])]; }
   yes(pr, f) { return !!pr?.allowed?.some(a => a?.key === f.key); }
   /* The task's change on top of a commit from GitHub. Files in "without" stay as GitHub has them. */
   async build(c, room, spans, on, without) {
@@ -210,12 +226,12 @@ export class Pulls {
     const there = await known(base), commits = there ? Number(await this.own(project, 'rev-list', '--count', `${there}..HEAD`)) || 0 : 0, head = await this.own(project, 'rev-parse', 'HEAD^{tree}'), loose = head ? (await start(gitProgram(), ['-C', c.work.dir, '-c', 'core.fsmonitor=false', 'diff-tree', '-r', '--name-only', '--no-renames', '-z', head, all[0].from], { env: alone() })).out.split('\0').filter(Boolean).length : 0;
     const items = await this.desk.runner.items(c).catch(() => []), tidy = t => String(t || '').replaceAll(c.work.dir, '.').replaceAll(project.path, '.').replaceAll(os.homedir(), '~'), asked = tidy(wordsOf(items.find(i => i.kind === 'user')?.text || c.title)).trim(), qa = items.findLast(i => i.who && stageOf(i.who) === 4 && i.status === 'done')?.result, first = line(asked.split('\n')[0], 300);
     const title = first.length <= 72 ? first : first.slice(0, 72).replace(/\s+\S*$/, ''), said = tidy(qa).replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\n{2,}/g, '\n').trim().slice(0, 700), shown = files.filter(f => !f.risk);
-    return { gh: 'ready', update: more, repo, public: info.visibility === 'PUBLIC', parent: info.isFork && info.parent ? line(`${info.parent.owner?.login || ''}/${info.parent.name || ''}`, 200) : '', seen, who, files: files.map(({ file, add, del, risk }) => ({ file, add, del, risk })), stays: { commits, files: loose }, base, bases: [...new Set([base, usual])], number: more ? pr.number : 0, branch: more ? pr.branch : pr?.branch && !pr.number ? pr.branch : `botmates/${slug(title) || `task-${id.slice(0, 8)}`}`, title: title || 'Changes from a task', allowed: files.filter(f => f.risk && this.yes(pr, f)).map(f => f.file),
+    return { gh: 'ready', update: more, repo, public: info.visibility === 'PUBLIC', parent: info.isFork && info.parent ? line(`${info.parent.owner?.login || ''}/${info.parent.name || ''}`, 200) : '', seen, who, files: files.map(({ file, add, del, risk }) => ({ file, add, del, risk })), stays: { commits, files: loose }, base, bases: [...new Set([base, usual])], number: more ? pr.number : 0, branch: more ? pr.branch : pr?.branch && !pr.number ? pr.branch : `botmates/${slug(title) || `task-${id.slice(0, 8)}`}`, title: title || 'Changes from a task', allowed: files.filter(f => f.risk && this.yes(pr, f)).map(f => f.file), history: more || !pr?.number ? pr?.sent || [] : [],
       body: `## What was asked\n\n${asked.slice(0, 1500)}\n\n## What changed\n\n${shown.slice(0, 40).map(f => `- \`${f.file.replace(/[`\r\n]/g, "'")}\` (+${f.add} -${f.del})`).join('\n')}${shown.length > 40 ? `\n- and ${shown.length - 40} more` : ''}\n${said ? `\n## Checked by QA\n\n${said}\n` : ''}` };
   }
   diff(id, file) {
     const c = this.desk.settled(id); file = String(file || '');
-    return this.line(id, async () => { const room = await this.room(c), { all } = await this.spans(c), got = []; for (const s of all) got.push(await room.must(['diff', '--no-renames', '--no-ext-diff', '--no-textconv', s.from, s.to, '--', `:(top,literal)${file}`])); return explain(got.filter(Boolean).join('\n')); });
+    return this.line(id, async () => { const room = await this.room(c), { all } = await this.spans(c), got = []; for (const s of all) got.push(await room.must(['diff', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv', s.from, s.to, '--', `:(top,literal)${file}`])); return explain(got.filter(Boolean).join('\n')); });
   }
 
   /* ---- the owner pressed the button ---- */
@@ -237,7 +253,7 @@ export class Pulls {
     const on = await this.fetch(room, repo, base), t = await this.build(c, room, all, on, without); if (t.conflicts.length) throw this.clash(t.conflicts, base, repo); if (t.tree === await room.must(['rev-parse', `${on}^{tree}`])) throw new UserError(`${base} on GitHub already has these changes, so there is nothing to send.`);
     /* a branch of an earlier try that got no pull request may be used again; any other branch is left alone */
     const there = (await this.wire(room, repo, ['ls-remote', 'URL', `refs/heads/${branch}`])).split(/\s/)[0], again = !!there && !c.work.pr?.number && c.work.pr?.repo === repo && c.work.pr?.branch === branch && c.work.pr.tip === there; if (there && !again) throw new UserError(`There is already a branch ${branch} on GitHub. Choose another name.`);
-    if (!again || c.work.pr.tree !== t.tree) { await this.verify(room, t.tree, [on], files, without); const tip = await this.commit(room, who, t.tree, [again ? there : on], title); await this.push(room, repo, tip, branch); c.work.pr = { repo, base, branch, on, mine: t.commit, tree: t.tree, tip, allowed, pushedAt: Date.now() }; this.store.save(); }
+    if (!again || c.work.pr.tree !== t.tree) { await this.verify(room, t.tree, [on], files, without); const tip = await this.commit(room, who, t.tree, [again ? there : on], title); await this.push(room, repo, tip, branch); c.work.pr = { repo, base, branch, on, mine: t.commit, tree: t.tree, tip, allowed, sent: this.ever(again && c.work.pr, allowed), pushedAt: Date.now() }; this.store.save(); }
     const pr = c.work.pr; let said; try { said = await this.gh(['pr', 'create', `--repo=github.com/${repo}`, `--head=${branch}`, `--base=${base}`, `--title=${title}`, '--body-file=-', ...(b.draft ? ['--draft'] : [])], body); } catch (e) { said = /already exists/i.test(e.said || '') ? e.said : ''; if (!said) throw new UserError(`The branch ${branch} is on GitHub now, but the pull request was not opened. ${e.message} Press the button again to go on.`); }
     const number = Number(said.match(/\/pull\/(\d+)/)?.[1]); if (!number) throw new UserError('GitHub did not say which number the pull request has. Press the button again.');
     Object.assign(pr, { number, url: `https://github.com/${repo}/pull/${number}`, title, state: b.draft ? 'draft' : 'open', changed: false }); this.save(c); await this.look(c.id).catch(() => {}); this.watch(c, true); return { number, url: pr.url, left: [...without] };
@@ -249,7 +265,7 @@ export class Pulls {
     const head = await this.fetch(room, repo, pr.branch), on = pr.clash ? await this.fetch(room, repo, pr.base) : pr.on, t = await this.build(c, room, all, on, without); if (t.conflicts.length) throw this.clash(t.conflicts, pr.base, repo); if (t.tree === pr.tree && on === pr.on) { pr.changed = false; this.save(c); throw new UserError('GitHub already has all changes of this task.'); }
     /* others may have added commits to the branch; they stay */
     const m = await this.merge(room, pr.mine, head, t.commit); if (m.conflicts.length) throw new UserError(`Nothing was sent. Somebody changed the same lines in this pull request on GitHub: ${few(m.conflicts)}.`);
-    await this.verify(room, m.tree, [head, on], files, without); const tip = await this.commit(room, who, m.tree, [head, ...(on !== pr.on ? [on] : [])], message); await this.push(room, repo, tip, pr.branch); Object.assign(pr, { on, mine: t.commit, tree: t.tree, tip, allowed, pushedAt: Date.now(), changed: false, clash: false, checks: { state: 'none', list: [] } }); this.save(c); await this.look(c.id).catch(() => {}); this.watch(c, true); return { number: pr.number, url: pr.url, left: [...without] };
+    await this.verify(room, m.tree, [head, on], files, without); const tip = await this.commit(room, who, m.tree, [head, ...(on !== pr.on ? [on] : [])], message); await this.push(room, repo, tip, pr.branch); Object.assign(pr, { on, mine: t.commit, tree: t.tree, tip, allowed, sent: this.ever(pr, allowed), pushedAt: Date.now(), changed: false, clash: false, checks: { state: 'none', list: [] } }); this.save(c); await this.look(c.id).catch(() => {}); this.watch(c, true); return { number: pr.number, url: pr.url, left: [...without] };
   }
   /* The team has finished something: is there more to send now? Worked out here, without GitHub. */
   stale(c) {

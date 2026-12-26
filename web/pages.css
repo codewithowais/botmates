@@ -106,3 +106,4 @@ pre .line{cursor:pointer}pre .line:hover,pre .line:focus-visible{outline:none;bo
 @media (max-width:860px){#taskbar:has(button:nth-of-type(3)){flex-wrap:wrap}#taskbar:has(button:nth-of-type(3))>.grow{flex:1 0 100%}}
 #trouble{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:14px;width:max-content;max-width:min(720px,calc(100vw - 28px));padding:12px 16px;border-radius:14px;background:var(--slip);border:1px solid var(--slip-line);box-shadow:0 12px 32px var(--shade);font-size:15px}
 .later:not(:has(>.bones)){min-height:0}
+dialog .past{padding:9px 13px;border-radius:12px;background:var(--slip);color:var(--ink);overflow-wrap:anywhere}dialog .past[hidden]{display:none}

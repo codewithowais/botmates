@@ -28,7 +28,7 @@ const around = (copy, tree) => ({ ...process.env, GIT_DIR: path.join(copy, '.git
 /* quiet: the rules, when they were read a moment ago for the same step */
 async function git(copy, tree, args, { index, ok, quiet, input } = {}) {
   const env = around(copy, tree); if (index) env.GIT_INDEX_FILE = index;
-  calm(env, quiet || await rules(copy, env)); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', ...args.slice(1)];
+  calm(env, quiet || await rules(copy, env)); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...args.slice(1)];
   return run(program(), ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'core.autocrlf=false', ...(WIN ? ['-c', 'core.longpaths=true'] : []), '-c', 'commit.gpgsign=false', '-c', 'advice.addEmbeddedRepo=false', ...args], { cwd: tree, env, ok, input });
 }
 /* The files in a folder as they are now, as a commit that no branch knows. The index stays, for a safe update of the same folder. */
@@ -52,14 +52,28 @@ async function merge(copy, base, ours, theirs) {
 }
 const show = (copy, folder, from, to, index) => git(copy, folder, ['read-tree', '-m', '-u', from, to], { index });
 
-/* What Git says about one file: the lines without the technical head, and in words what the lines alone do not show. A file that becomes another kind has two parts. */
+/* What Git says about one file: the lines without the technical head, and in words what the lines alone do not show. A file that becomes another kind has two parts.
+   Only \n ends a line, and each block has as many lines as its head says. So nothing written in a file can pass for a head and make lines disappear. */
+const HEAD = /^(index |(old|new) mode |(new|deleted) file mode |--- |\+\+\+ |Binary files )/, BLOCK = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
 export function explain(out, max = 200000) {
-  const notes = [], add = n => { if (!notes.includes(n)) notes.push(n); }, lines = out.split(/^(?=diff --git )/m).map(part => {
-    const at = part.search(/^@@/m), head = at < 0 ? part : part.slice(0, at), body = at < 0 ? '' : part.slice(at), was = head.match(/^(?:old|deleted file) mode (\d+)$/m)?.[1], is = head.match(/^new(?: file)? mode (\d+)$/m)?.[1], same = head.match(/^index \S+ (\d+)$/m)?.[1];
-    if ([is, same].includes('120000')) add(`This is a link to another place: ${body.match(/^\+(.*)$/m)?.[1].slice(0, 300) || 'it points nowhere'}`); else if (was === '120000') add('This was a link to another place.');
+  const all = out.split('\n'), shown = [], notes = [], add = n => { if (!notes.includes(n)) notes.push(n); }; if (all.at(-1) === '') all.pop(); let head = null, target = '', i = 0;
+  const strange = () => { add('A part of this change could not be read as usual. It is shown as Git gave it. Open the file itself to be sure.'); shown.push(all[i++]); };
+  const over = () => {
+    if (!head) return; const mode = w => head.find(l => l.startsWith(w))?.slice(w.length), was = mode('old mode ') ?? mode('deleted file mode '), is = mode('new mode ') ?? mode('new file mode '), same = mode('index ')?.split(' ')[1];
+    if ([is, same].includes('120000')) add(`This is a link to another place: ${target.slice(0, 300) || 'it points nowhere'}`); else if (was === '120000') add('This was a link to another place.');
     if (is === '100755') add('This file can be run as a program.'); if (was === '100755' && is === '100644') add('This file can no longer be run as a program.'); if ([was, is].includes('160000')) add('This is another repository inside the project.');
-    if (/^(Binary files|GIT binary patch)/m.test(head)) add('This is not a text file, so its content cannot be shown here.'); return body;
-  }).join(''); return { diff: lines.slice(0, max), cut: lines.length > max, notes };
+    if (mode('Binary files ') !== undefined) add('This is not a text file, so its content cannot be shown here.');
+  };
+  while (i < all.length) {
+    const l = all[i], block = head && BLOCK.exec(l); if (l.startsWith('diff --git ')) { over(); head = []; target = ''; i++; continue; }
+    if (!block) { if (head && !head.done && HEAD.test(l)) { head.push(l); i++; } else strange(); continue; }
+    head.done = true; shown.push(l); i++; let old = Number(block[1] ?? 1), now = Number(block[2] ?? 1);
+    for (; i < all.length && (old > 0 || now > 0 || all[i][0] === '\\'); i++) {
+      const s = all[i][0]; if (s === '-' && old > 0) old--; else if (s === '+' && now > 0) { now--; target ||= all[i].slice(1); } else if ((s === ' ' || s === undefined) && old > 0 && now > 0) { old--; now--; } else if (s !== '\\') break; shown.push(all[i]);
+    }
+    if (old || now) add('A part of this change could not be read as usual. It is shown as Git gave it. Open the file itself to be sure.');
+  }
+  over(); const text = shown.length ? shown.join('\n') + '\n' : ''; return { diff: text.slice(0, max), cut: text.length > max, notes };
 }
 
 export class Copies {
