@@ -34,7 +34,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const web = f => path.join(root, 'web', f);
 const FILES = {
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -279,6 +279,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/schedules/run': b => { const r = schedules.run(schedules.one(b.id)); if (r.error) throw new UserError(r.error); return r; },
     'POST /api/schedules/remove': b => { schedules.remove(b.id); return {}; },
     'GET /api/usage': () => usage(store),
+    /* only whether somebody is signed in, never who */
+    'GET /api/claude': () => { const f = findClaude(); return f ? new Promise(r => execFile(f, ['auth', 'status', '--json'], { timeout: 15000, env: childEnv() }, (e, out) => { let signed = null; try { signed = !!JSON.parse(out).loggedIn; } catch {} r({ there: true, signed }); }).stdin.end()) : { there: false, signed: false }; },
+    'POST /api/claude/login': () => { if (!findClaude()) throw new UserError('Claude Code was not found on this computer. Install it first.'); terminal('sign-in', 'claude auth login'); return {}; },
     'POST /api/select': b => { const p = store.project(b.projectId); let c = b.chatId ? store.chat(b.chatId) : store.data.chats.findLast(c => c.projectId === p.id && !c.agent && !c.work); if (c) store.makeCurrent(c); else c = store.newChat(p.id, null); return chatView(c); },
     'GET /api/peek': q => desk.peek(q.get('id')),
     /* Only shows where a file is. It is never opened or run. */

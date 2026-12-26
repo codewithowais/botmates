@@ -504,3 +504,19 @@ test('a token is stored without ever being part of a command', notHere, async ()
   const go = input => spawnSync('/bin/bash', ['-c', p.steps(connectSteps(a, { quote: p.quote, win: false }), false)], { input, encoding: 'utf8', env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir } });
   go('bad token"\n'); assert.ok(!fs.existsSync(seen)); go('ghp_Abc123\n'); assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.claude.json'), 'utf8')).header, 'Bearer ghp_Abc123'); assert.ok(!fs.readFileSync(seen, 'utf8').includes('ghp_'));
 });
+test('every script a page asks for is served', async () => {
+  const { dir } = setup(), { server } = createApp({ dataDir: path.join(dir, 'd'), sessions: async () => [] }); await new Promise(r => server.listen(0, '127.0.0.1', r)); const at = `http://127.0.0.1:${server.address().port}`, web = path.join(import.meta.dirname, '../web');
+  const asked = new Set(fs.readdirSync(web).filter(f => /\.(js|html)$/.test(f)).flatMap(f => [...fs.readFileSync(path.join(web, f), 'utf8').matchAll(/(?:from|src=|href=|import\()\s*['"](\/[\w./-]+\.(?:js|css|svg|woff2))['"]/g)].map(m => m[1])));
+  assert.ok(asked.size > 15); for (const u of asked) { const r = await fetch(at + u); assert.equal(r.status, 200, u); await r.arrayBuffer(); } server.close(); server.closeAllConnections();
+});
+test('Claude\u2019s agent kit comes from npm only, and only undamaged', notHere, async () => {
+  const { parts, fetchPart } = await import('../server/boot.js'), { execFileSync } = await import('node:child_process'), { createHash } = await import('node:crypto'), dir = temp(), lock = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../package-lock.json'), 'utf8'));
+  for (const [platform, arch] of [['darwin', 'arm64'], ['darwin', 'x64'], ['win32', 'x64'], ['linux', 'x64'], ['linux', 'arm64']]) assert.equal(parts(lock, { platform, arch }).length, 2); assert.equal(parts(lock, { claude: '/x', platform: 'sunos', arch: 'x64' }).length, 1); assert.throws(() => parts(lock, { platform: 'sunos', arch: 'x64' }), /does not exist/);
+  fs.mkdirSync(path.join(dir, 'package')); fs.writeFileSync(path.join(dir, 'package/package.json'), '{}'); execFileSync('tar', ['-czf', 'k.tgz', 'package'], { cwd: dir }); const data = fs.readFileSync(path.join(dir, 'k.tgz')), good = `sha512-${createHash('sha512').update(data).digest('base64')}`, get = async () => new Response(data), p = { name: '@a/kit', url: 'https://registry.npmjs.org/k.tgz', integrity: good }, home = path.join(dir, 'home');
+  await assert.rejects(fetchPart({ ...p, url: 'https://example.com/k.tgz' }, home, { get }), /address/); await assert.rejects(fetchPart({ ...p, integrity: 'sha512-AAAA' }, home, { get }), /damaged/); assert.deepEqual(fs.readdirSync(path.join(home, 'node_modules/@a')), []);
+  assert.ok(fs.existsSync(path.join(await fetchPart(p, home, { get }), 'package.json'))); await fetchPart(p, home, { get: () => assert.fail('it is there already') });
+});
+
+test('the downloads carry the same version as BotMates', () => {
+  const v = f => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', f), 'utf8')).version; assert.equal(v('desktop/package.json'), v('package.json')); assert.equal(v('package-lock.json'), v('package.json'));
+});

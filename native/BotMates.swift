@@ -7,10 +7,13 @@ import UserNotifications
 import WebKit
 
 let info = Bundle.main.infoDictionary ?? [:], env = ProcessInfo.processInfo.environment
-let folder = env["BOTMATES_FOLDER"] ?? info["BotMatesFolder"] as? String ?? "", node = info["BotMatesNode"] as? String ?? "/usr/local/bin/node"
-let port = env["PORT"] ?? "4747", home = URL(string: "http://127.0.0.1:\(port)")!
+/* the downloaded app has everything inside; the one from npm run app uses the folder it was built in */
+let packed = info["BotMatesPacked"] != nil, inside = Bundle.main.resourcePath ?? ""
+let folder = env["BOTMATES_FOLDER"] ?? (packed ? inside + "/app" : info["BotMatesFolder"] as? String ?? ""), node = packed ? inside + "/node" : info["BotMatesNode"] as? String ?? "/usr/local/bin/node"
+let dataFolder = env["BOTMATES_DATA"] ?? (packed ? NSHomeDirectory() + "/.botmates/data" : folder + "/data"), logFile = NSTemporaryDirectory() + (packed ? "botmates-app.log" : "botmates.log")
+let port = env["PORT"] ?? (packed ? "4757" : "4747"), home = URL(string: "http://127.0.0.1:\(port)")!
 /* the server lets in only who knows the key it keeps in its data folder */
-var key: String { ((try? String(contentsOfFile: (env["BOTMATES_DATA"] ?? folder + "/data") + "/key", encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+var key: String { ((try? String(contentsOfFile: dataFolder + "/key", encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
 let quiet = env["BOTMATES_TEST"] != nil   /* for tests: works without a window on the screen, SIGUSR1 quits */
 /* what the page may read back: a value as JSON, never as code */
@@ -82,6 +85,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 880), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     window.title = "BotMates"; window.minSize = NSSize(width: 420, height: 520); window.isReleasedWhenClosed = false; window.delegate = self; window.contentView = web; window.center(); if !quiet { window.setFrameAutosaveName("BotMates"); window.makeKeyAndOrderFront(nil) }
     menu(); NotificationCenter.default.addObserver(self, selector: #selector(screens(_:)), name: NSApplication.didChangeScreenParametersNotification, object: nil); if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
+    web.loadFileURL(URL(fileURLWithPath: folder + "/native/loading.html"), allowingReadAccessTo: URL(fileURLWithPath: folder + "/native"))
     running { ok in if !ok { self.start() }; self.open() }
     if quiet { signal(SIGUSR1, SIG_IGN); quitSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main); quitSignal?.setEventHandler { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }; quitSignal?.resume() } else { NSApp.activate(ignoringOtherApps: true) }
   }
@@ -99,15 +103,20 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     URLSession.shared.dataTask(with: r) { d, a, _ in let j = (a as? HTTPURLResponse)?.statusCode != 200 ? nil : d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }; DispatchQueue.main.async { done(j) } }.resume()
   }
   func start() {
-    let p = Process(), log = NSTemporaryDirectory() + "botmates.log"; FileManager.default.createFile(atPath: log, contents: nil)
+    let p = Process(), log = logFile; FileManager.default.createFile(atPath: log, contents: nil)
     /* a login shell, so agents find the same tools as in Terminal */
-    p.executableURL = URL(fileURLWithPath: "/bin/zsh"); p.arguments = ["-lc", "cd \"$1\" && { [ -x \"$2\" ] || set -- \"$1\" node; } && exec \"$2\" server/index.js", "botmates", folder, node]
+    p.executableURL = URL(fileURLWithPath: "/bin/zsh"); p.arguments = ["-lc", "cd \"$1\" && { [ -x \"$2\" ] || set -- \"$1\" node; } && exec \"$2\" \"$3\"", "botmates", folder, node, packed ? "server/boot.js" : "server/index.js"]
+    if packed { p.environment = env.merging(["BOTMATES_PACKED": "1", "BOTMATES_DATA": dataFolder, "PORT": port]) { _, n in n } }
     let h = FileHandle(forWritingAtPath: log); p.standardOutput = h; p.standardError = h; p.standardInput = FileHandle.nullDevice
     do { try p.run(); server = p } catch { problem("BotMates could not start: \(error.localizedDescription)") }
   }
   func open() { running { ok in
     if ok { self.web.load(URLRequest(url: URL(string: "/?key=\(key)", relativeTo: home)!)); return }
-    if quiet { print("waiting for the server") }; self.tries += 1; if self.tries > 40 { return self.problem("BotMates did not start. Its folder should be at \(folder), and Node 22 or newer must be installed. Another program may also be using port \(port).") }
+    if quiet { print("waiting for the server") }; self.tries += 1
+    /* at its first start the downloaded app gets one part from npm and says how far it is */
+    let said = packed ? (try? String(contentsOfFile: logFile, encoding: .utf8)) ?? "" : "", last = { (k: String) in said.components(separatedBy: "\n").last { $0.hasPrefix("botmates-\(k): ") }.map { String($0.dropFirst(k.count + 11)) } }
+    if let s = last("step") { self.web.evaluateJavaScript("window.step&&window.step(\(json([s])) [0])", completionHandler: nil) }
+    if self.tries > (packed && self.server?.isRunning == true ? 2400 : 40) { if let s = last("problem") { return self.problem(s) }; return self.problem("BotMates did not start. Its folder should be at \(folder), and Node 22 or newer must be installed. Another program may also be using port \(port).") }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.open() }
   } }
   func problem(_ s: String) { let a = NSAlert(); a.messageText = "BotMates cannot open"; a.informativeText = s; a.runModal(); NSApp.terminate(nil) }
@@ -115,12 +124,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   // Links open in the normal browser. The window only ever shows BotMates.
   func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler d: @escaping (WKNavigationActionPolicy) -> Void) {
     guard let u = a.request.url else { return d(.cancel) }
-    if u.host == home.host && u.port == home.port || a.targetFrame?.isMainFrame == false { return d(.allow) }
+    if u.isFileURL && u.path == folder + "/native/loading.html" || u.host == home.host && u.port == home.port || a.targetFrame?.isMainFrame == false { return d(.allow) }
     if a.navigationType == .linkActivated, ["https", "http", "mailto"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) }
     d(.cancel)
   }
   func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { if let u = a.request.url, ["https", "http"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) }; return nil }
-  func webView(_ w: WKWebView, didFinish n: WKNavigation!) { let part = env["BOTMATES_PART"]; if let s = sides.values.first(where: { $0.web === w }) { place(s) }; if let part = part, w === web { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.setDock(["on": part == "edge", "island": part == "island"]) }; return }; if part == nil && w !== web { return }; if part != nil, env["BOTMATES_OVER"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { (w as? DockView)?.run("botmatesPoint(\(part == "edge" ? "\(Int(w.frame.width) - 30),60" : "60,16"))") } }; if quiet, let k = env["BOTMATES_NOTE"] { web.evaluateJavaScript("webkit.messageHandlers.botmates.postMessage({ notify: '\(k)' })", completionHandler: nil) }
+  func webView(_ w: WKWebView, didFinish n: WKNavigation!) { if w.url?.isFileURL == true { return }; let part = env["BOTMATES_PART"]; if let s = sides.values.first(where: { $0.web === w }) { place(s) }; if let part = part, w === web { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.setDock(["on": part == "edge", "island": part == "island"]) }; return }; if part == nil && w !== web { return }; if part != nil, env["BOTMATES_OVER"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { (w as? DockView)?.run("botmatesPoint(\(part == "edge" ? "\(Int(w.frame.width) - 30),60" : "60,16"))") } }; if quiet, let k = env["BOTMATES_NOTE"] { web.evaluateJavaScript("webkit.messageHandlers.botmates.postMessage({ notify: '\(k)' })", completionHandler: nil) }
     if let out = env["BOTMATES_SHOT"] { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { w.takeSnapshot(with: nil) { i, _ in if let t = i?.tiffRepresentation, let p = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { try? p.write(to: URL(fileURLWithPath: out)) }; self.server?.terminate(); exit(0) } } } }
   func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler d: @escaping ([URL]?) -> Void) {
     guard f.isMainFrame else { return d(nil) }
@@ -141,7 +150,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     if let n = b["waiting"] as? Int { NSApp.dockTile.badgeLabel = n > 0 ? String(n) : nil }
     /* the server went away, for example because it was started from a Terminal that was closed */
     if b["lost"] != nil { running { ok in if !ok && self.server?.isRunning != true { self.start() } }; return }
-    if b["notify"] as? String == "settings" { if let u = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=local.botmates.app") { NSWorkspace.shared.open(u) }; return }
+    if b["notify"] as? String == "settings" { if let u = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "local.botmates.app")") { NSWorkspace.shared.open(u) }; return }
     if let k = b["notify"] as? String { return k == "test" ? note("BotMates", "Notifications work.") { self.tell($0, sent: $0 == "allowed") } : notes { self.tell($0) } }
     guard let title = b["title"] as? String, !NSApp.isActive else { return }
     NSApp.requestUserAttention(.informationalRequest)

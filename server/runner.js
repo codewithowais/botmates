@@ -36,7 +36,8 @@ export function childEnv(env = process.env) {
   return out;
 }
 /* The Claude Code of this computer, also when an app started from the Dock knows nothing of the Terminal's settings. */
-export const findClaude = (PATH, home) => findProgram('claude', CLAUDE, PATH, home);
+/* the owner's own Claude Code, else the one that came with the agent kit (server/boot.js) */
+export const findClaude = (PATH, home) => findProgram('claude', CLAUDE, PATH, home) || process.env.BOTMATES_CLAUDE;
 /* Agents need the same tools as in Terminal, and those are often set up only for interactive shells. Windows has one PATH for everything. */
 export function terminalPath(now = process.env.PATH || '', shell = process.env.SHELL || (MAC ? '/bin/zsh' : '/bin/bash')) {
   if (WIN) return Promise.resolve(now);

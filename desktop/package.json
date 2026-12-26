@@ -1,0 +1,29 @@
+{
+  "name": "botmates-desktop",
+  "productName": "BotMates",
+  "version": "0.4.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Your own team of AI coding agents on your computer",
+  "homepage": "https://codewithowais.github.io/botmates/",
+  "author": "codewithowais <62741318+codewithowais@users.noreply.github.com>",
+  "main": "main.js",
+  "scripts": {
+    "start": "node pack.mjs && electron .",
+    "dist": "node pack.mjs && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.github.codewithowais.botmates",
+    "productName": "BotMates",
+    "files": ["main.js", "preload.js", "icon.png"],
+    "extraResources": [{ "from": "app", "to": "app", "filter": ["**/*"] }],
+    "npmRebuild": false,
+    "win": { "target": ["nsis"], "icon": "icon.png", "artifactName": "BotMates-windows-${arch}.${ext}" },
+    "nsis": { "oneClick": true, "perMachine": false, "deleteAppDataOnUninstall": false },
+    "linux": { "target": ["AppImage", "deb"], "icon": "icon.png", "category": "Development", "synopsis": "Your own team of AI coding agents", "maintainer": "codewithowais <62741318+codewithowais@users.noreply.github.com>", "artifactName": "BotMates-linux-${arch}.${ext}" }
+  }
+}

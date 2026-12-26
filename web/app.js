@@ -1,3 +1,4 @@
+import { welcome } from '/welcome.js';
 import { marked } from '/lib/marked.js';
 import DOMPurify from '/lib/purify.js';
 import { isCard, drawCard } from '/cards.js';
@@ -234,7 +235,8 @@ const leavePast = () => { past = false; $('past').hidden = true; };
 async function loadHistory() { const id = projectId; history = null; all = false; pastPage(true); $('find').value = ''; drawRail(); drawStaff(); const h = await api('GET', '/api/history?project=' + id); if (id === projectId && past && !all) { history = h; drawStaff(); } }
 function pickProject(id) { saved.set('used-' + id, Date.now()); if (id !== projectId) history = null; const p = state.projects.find(p => p.id === id); if (p?.personal && !p.missing && p.agents.length === 1) { projectId = id; saved.set('project', id); return guard(openAgent)(p.agents[0].name); } showBoard(id); }
 /* the first page: the project you used last */
-const firstPage = () => { if (PAGES.has(pref('start'))) return showBoard(pref('start')); const own = saved.get('project'), work = state.projects.filter(p => !p.personal); if (own && state.projects.some(p => p.id === own)) return pickProject(own); const p = work.sort((a, b) => lastUsed(b) - lastUsed(a))[0]; showBoard(p?.id || projectId); };
+const newHere = () => !state.projects.some(p => !p.personal || p.tasks.length);
+const firstPage = () => { if (newHere() && !saved.get('project')) return showBoard('all'); if (PAGES.has(pref('start'))) return showBoard(pref('start')); const own = saved.get('project'), work = state.projects.filter(p => !p.personal); if (own && state.projects.some(p => p.id === own)) return pickProject(own); const p = work.sort((a, b) => lastUsed(b) - lastUsed(a))[0]; showBoard(p?.id || projectId); };
 async function refresh() { const old = new Map(state.projects.flatMap(p => p.tasks).map(t => [t.id, t])); state = await api('GET', '/api/state'); if (setLooks(state.looks)) { seats.clear(); jobs.clear(); $('page').querySelector('.crew')?.replaceChildren(); $('page').querySelector('.jobs')?.replaceChildren(); delete $('page').querySelector('.peek')?.dataset.of; delete $('cseal').dataset.who; $('steps').dataset.is = ''; $('now').dataset.who = ''; } for (const t of state.projects.flatMap(p => p.tasks)) news(old.get(t.id), t); if (!project()) projectId = state.projects[0]?.id; drawRail(); drawStaff(); if (chat?.id) { chat.task = taskOf(chat.id) || chat.task; drawHead(); } if (board) drawBoard(); }
 
 /* ---------- chat ---------- */
@@ -266,6 +268,8 @@ function drawBoard() {
   $('psub').textContent = parts.join(', ');
   if (!every && !p) return box.replaceChildren(el('div', { className: 'hello' }, el('h3', {}, 'Add your first project'), el('p', {}, 'A project is a folder on this computer.'), el('button', { className: 'main', onclick: addProject }, 'Add project'), el('ul', { className: 'why' }, ...[['reviewer', 'The same process every time', 'Plan, design, build, review, test and a final check, whoever does the work.'], ['qa', 'Tests with proof', 'QA uses the app itself and shows you the screenshots.'], ['architect', 'No wasted work', 'Only the experts and tests a change needs. Work that goes in circles is stopped.'], ['assistant', 'It stays yours', 'Runs on this computer. You see every change before it reaches your project.']].map(([who, t, x]) => el('li', {}, seal(who), el('span', {}, el('b', {}, t), el('small', {}, x)))))));
   if (!every && p.missing) return box.replaceChildren(el('div', { className: 'hello' }, el('h3', {}, 'This folder is gone'), el('p', {}, `Move ${p.path} back, or take the project off the list under Project options.`)));
+  if (every && newHere()) { if (!box.querySelector('.welcome')) box.replaceChildren(welcome({ el, api, post, guard, seal, icon, addProject, page: showBoard, assistant: () => { const p = state.projects.find(p => p.personal); if (p) pickProject(p.id); else showBoard('studio'); } })); return; }
+  if (every && box.querySelector('.welcome')) box.replaceChildren();
   if (!box.firstChild) box.append(...(!every && !p.personal ? [ask(p)] : []), ...(every ? [] : [el('section', { className: 'team2' }, el('div', { className: 'teamhead' }, el('h2', {}, 'Team'), !p.personal && el('button', { type: 'button', className: 'quiet', onclick: () => $('newagent').click() }, 'New agent'), !p.personal && el('button', { type: 'button', className: 'quiet', onclick: () => $('addagent').click() }, 'Add experts')), el('div', { className: 'crew' }))]), el('section', { className: 'work2' }, every ? '' : el('h2', {}, 'Work'), el('div', { className: 'jobs' }), el('div', { className: 'none' })));
   if (!every) drawTeam();
   const older = list.filter(t => rank(t) === 5), hide = box.dataset.older === board ? [] : older.slice(every ? 5 : 3), rows = list.filter(t => !hide.includes(t));

@@ -1,7 +1,8 @@
 /* Speaking instead of typing, and answers read aloud. In the Mac app the Mac itself listens; in a browser the browser does. */
 import { icon } from '/icons.js';
 import { pref } from '/prefs.js';
-const app = /BotMatesVoice/.test(navigator.userAgent), Web = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+const app = /BotMatesVoice/.test(navigator.userAgent), /* the app for Windows and Linux has no speech service of its own */
+  Web = !window.botmatesShell && (globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition);
 export const LANGS = [['', 'Like this computer'], ['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['ur-PK', 'Urdu'], ['hi-IN', 'Hindi'], ['ar-SA', 'Arabic'], ['de-DE', 'German'], ['es-ES', 'Spanish'], ['fr-FR', 'French'], ['tr-TR', 'Turkish'], ['zh-CN', 'Chinese'], ['ja-JP', 'Japanese']];
 export const canListen = app || !!Web, where = app ? 'The Mac listens. If it has no model for a language on this computer, macOS sends the sound to Apple.' : 'Your browser listens. Some browsers, such as Chrome, send the sound to their maker.';
 let now = null, spoken = false;

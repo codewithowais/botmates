@@ -1,10 +1,10 @@
 {
   "name": "botmates",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Your own team of AI coding agents on your Mac. Works with Claude Code, Codex, API keys and open models",
+  "description": "Your own team of AI coding agents on your computer. Works with Claude Code, Codex, API keys and open models",
   "homepage": "https://codewithowais.github.io/botmates/",
   "repository": {
     "type": "git",
@@ -22,6 +22,8 @@
     "deepseek",
     "coding-agent",
     "macos",
+    "windows",
+    "linux",
     "developer-tools"
   ],
   "scripts": {
