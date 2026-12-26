@@ -65,7 +65,7 @@ export class Market {
     const got = await Promise.all(files.map(async t => [t.name, await this.get(`https://raw.githubusercontent.com/${l.owner}/${l.repo}/${commit}/${t.path.split('/').map(encodeURIComponent).join('/')}`)]));
     const main = got.find(f => f[0] === 'SKILL.md')[1].toString('utf8'), h = parseHead(main), name = slug(at.split('/').pop() || l.repo) || 'skill', id = randomUUID(), wants = rights(main), programs = got.map(f => f[0]).filter((f, i) => /\.(sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|php|command|exe|bat|ps1|swift|go|lua)$/i.test(f) || got[i][1].subarray(0, 2).toString() === '#!');
     this.seen.set(id, { name, files: got, wants }); if (this.seen.size > 20) this.seen.delete(this.seen.keys().next().value);
-    return { from: `${l.owner}/${l.repo}`, one: { id, name, about: value(h, 'description').slice(0, 400), text: main.slice(0, 60000), files: got.map(([f, d]) => ({ file: f, size: d.length })), wants, programs } };
+    return { from: `${l.owner}/${l.repo}`, one: { id, name, about: value(h, 'description').slice(0, 400), files: got.map(([f, d]) => { const text = d.toString('utf8'), binary = text.includes('\0') || !Buffer.from(text).equals(d); return { file: f, size: d.length, binary, text: binary ? '' : text }; }).sort((a, b) => (b.file === 'SKILL.md') - (a.file === 'SKILL.md')), wants, programs } };
   }
   /* saves exactly what the owner has seen */
   addSeen(project, id) {

@@ -61,10 +61,28 @@ export function rights(text) {
 }
 /* Codex reads .codex folders from the project up to the top of its Git repository. They can start programs, so every file in them is shown. */
 function codexFiles(dir) {
-  /* long files are cut on the screen, but a change anywhere in them asks again */
-  const all = t => t.length > 20000 ? `${t.slice(0, 20000)}\n… ${t.length} characters in all. Fingerprint: ${hex(t)}` : t, out = [], home = os.homedir(), walk = (d, name, deep) => { let l; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) { if (out.length >= 60) { if (out.length === 60) out.push([`${name}/`, 'There are more files here than can be shown.']); return; } const f = path.join(d, e.name), n = `${name}/${e.name}`; if (e.isDirectory() && deep < 4) walk(f, n, deep + 1); else if (e.isSymbolicLink()) { let to = 'Nowhere right now'; try { to = fs.realpathSync.native(f); } catch { /* leads nowhere */ } out.push([n, `A link to ${to}\n${all(read(f))}`]); } else out.push([n, all(read(f)) || '(empty)']); } };
+  const files = [], seen = new Set(), home = os.homedir(); let bytes = 0;
+  const large = () => { throw new UserError('The .codex folder of this project is too large to check, so nothing was started. Make it smaller first.'); };
+  const walk = (d, name) => {
+    let real, l; try { real = fs.realpathSync.native(d); if (seen.has(real)) return; seen.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch (e) { if (e.code !== 'ENOENT') files.push({ n: `${name}/`, data: Buffer.from('This folder cannot be read') }); return; }
+    for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) {
+      const f = path.join(real, e.name), n = `${name}/${e.name}`, link = e.isSymbolicLink(); let to = f, s;
+      if (files.length + seen.size > 2000) large();
+      try { if (link) to = fs.realpathSync.native(f); s = fs.statSync(to); } catch { files.push({ n, data: Buffer.from(link ? 'A link to nowhere right now' : 'This file cannot be read') }); continue; }
+      const from = link ? `A link to ${to}\n` : '';
+      if (s.isDirectory()) { if (link) files.push({ n, data: Buffer.from(from) }); walk(to, n); continue; }
+      if (!s.isFile()) { files.push({ n, data: Buffer.from(`${from}Not a normal file`) }); continue; }
+      if ((bytes += s.size) > 20e6) large();
+      let data; try { data = fs.readFileSync(to); } catch { data = Buffer.from('This file cannot be read'); }
+      files.push({ n, data: Buffer.concat([Buffer.from(from), data]) });
+    }
+  };
   const above = []; let top = false; for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) { above.push(d); if (fs.existsSync(path.join(d, '.git'))) { top = true; break; } }
-  (top ? above : [dir]).forEach((d, i) => walk(path.join(d, '.codex'), `${'../'.repeat(i)}.codex`, 0));
+  (top ? above : [dir]).forEach((d, i) => walk(path.join(d, '.codex'), `${'../'.repeat(i)}.codex`));
+  /* What starts programs comes first and whole. Of the rest much is cut on the screen, but a change anywhere asks again. */
+  const print = d => createHash('sha256').update(d).digest('hex'), first = f => /(^|\/)(config\.toml|hooks[^/]*)$|\/hooks\//.test(f.n), sorted = [...files.filter(first), ...files.filter(f => !first(f))], out = [];
+  for (const f of sorted.slice(0, 60)) { const t = f.data.toString('utf8'), cut = !first(f) && t.length > 20000; out.push([f.n, cut ? `Only the start of ${t.length} characters is shown. Fingerprint: ${print(f.data)}\n\n${t.slice(0, 20000)}` : t.includes('\ufffd') ? `Not all of this is text. Fingerprint: ${print(f.data)}\n\n${t}` : t || '(empty)']); }
+  const rest = sorted.slice(60); if (rest.length) out.push(['.codex', `${rest.length} more files that are not shown here. Fingerprint: ${print(JSON.stringify(rest.map(f => [f.n, print(f.data)])))}\n${rest.map(f => f.n).join('\n')}`]);
   return out;
 }
 export function ownCommands(dir) {

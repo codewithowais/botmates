@@ -261,7 +261,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/version': async () => ({ ...await versionNow(root), page: version }),
     'POST /api/version/check': () => newer(root),
     'POST /api/version/update': () => { const command = updateCommand(root); terminal('update', command); return { command }; },
-    'POST /api/signout': () => { tickets.clear(); return {}; },
+    'POST /api/signout': () => { tickets.clear(); papers.clear(); for (const c of clients) c.end(); clients.clear(); return {}; },
     'POST /api/backdrop': b => { const m = String(b.data || '').match(/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/); if (!m) throw new UserError('Choose a PNG, JPEG, WebP or GIF picture.'); const d = Buffer.from(m[2], 'base64'); if (d.length > 12e6) throw new UserError('That picture is larger than 12 MB.'); fs.writeFileSync(backdrop + '.new', JSON.stringify({ type: `image/${m[1]}`, data: m[2] }), { mode: 0o600 }); fs.renameSync(backdrop + '.new', backdrop); return { at: Date.now() }; },
     'GET /api/schedules': () => schedules.list(),
     'POST /api/schedules': b => schedules.save(b),
