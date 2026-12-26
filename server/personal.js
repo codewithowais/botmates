@@ -8,7 +8,7 @@ const FILES = {
 This folder is the owner's private space: plans, notes, writing, learning and errands. It is not a software project.
 
 - \`memory.md\` holds lasting facts and preferences. Read it before answering.
-- Reply in the language the owner uses. They often write in Roman Urdu.
+- Reply in the language the owner uses.
 `,
   'memory.md': `# Memory
 
