@@ -5,3 +5,4 @@ export const tell = m => { if (mac) mac.postMessage(m); else other?.send(m); };
 /* the names people know on their own computer */
 export const SHOW = onMac ? 'Show in Finder' : /Win/.test(navigator.platform) ? 'Show in Explorer' : 'Open its folder';
 export const CMD = onMac ? '⌘' : 'Ctrl+';
+if (!onMac) document.documentElement.classList.add('slim');

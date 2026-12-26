@@ -68,6 +68,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { path: files, merge-multiple: true }
       - run: |
-          cd files; rm -f *.blockmap; ls -la; sha256sum * > SHA256SUMS.txt
+          cd files; rm -f *.blockmap; ls -la
+          # every file the website and the README point to must be here
+          for f in $(grep -oh 'releases/latest/download/[A-Za-z0-9_.-]*' ../README.md ../site/index.html | sed 's|.*/||' | sort -u); do [ -s "$f" ] || { echo "::error::missing $f, there is: $(ls | tr '\n' ' ')"; exit 1; }; done
+          sha256sum * > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" * --title "BotMates ${GITHUB_REF_NAME#v}" --notes-file ../.github/release.md
         env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }

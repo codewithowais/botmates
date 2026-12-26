@@ -1,9 +1,30 @@
 <p align="center"><img src="docs/bots.png" alt="Eight small, colourful BotMates characters" width="720"></p>
 <h1 align="center">BotMates</h1>
-<p align="center"><b>Your own team of AI agents, right on your Mac.</b><br>Open source. Works with Claude Code, Codex, API keys and open models.</p>
-<p align="center"><a href="https://github.com/codewithowais/botmates/actions/workflows/test.yml"><img src="https://github.com/codewithowais/botmates/actions/workflows/test.yml/badge.svg" alt="Tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a> <img src="https://img.shields.io/badge/node-22%2B-2cc98a" alt="Node 22 or newer"> <img src="https://img.shields.io/badge/macOS-tested-6f80ff" alt="Tested on macOS"></p>
+<p align="center"><b>Your own team of AI agents, right on your computer.</b><br>Open source. Works with Claude Code, Codex, API keys and open models.</p>
+<p align="center"><a href="https://github.com/codewithowais/botmates/actions/workflows/test.yml"><img src="https://github.com/codewithowais/botmates/actions/workflows/test.yml/badge.svg" alt="Tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a> <img src="https://img.shields.io/badge/Mac%20%C2%B7%20Windows%20%C2%B7%20Linux-6f80ff" alt="Mac, Windows and Linux"></p>
+<p align="center"><a href="https://codewithowais.github.io/botmates/"><b>Website</b></a> &nbsp; <a href="https://codewithowais.github.io/botmates/#download"><b>Download</b></a> &nbsp; <a href="https://codewithowais.github.io/botmates/#studio"><b>Play with the apps</b></a></p>
 
 Give one request. A product owner, an architect, engineers, a reviewer and a tester plan it, build it, check it and hand it to you with screenshots. The work runs in the background with the AI you already have.
+
+![A desktop with BotMates, the island at the top and the dock at the side](docs/desktop.webp)
+
+## Download
+
+| Your computer | File |
+| --- | --- |
+| Mac with Apple silicon (M1 and newer) | [BotMates-mac-apple-silicon.dmg](https://github.com/codewithowais/botmates/releases/latest/download/BotMates-mac-apple-silicon.dmg) |
+| Mac with Intel | [BotMates-mac-intel.dmg](https://github.com/codewithowais/botmates/releases/latest/download/BotMates-mac-intel.dmg) |
+| Windows 10 and 11 | [BotMates-windows-x64.exe](https://github.com/codewithowais/botmates/releases/latest/download/BotMates-windows-x64.exe) |
+| Ubuntu, Debian, Mint | [.deb](https://github.com/codewithowais/botmates/releases/latest/download/BotMates-linux-amd64.deb), [.deb for ARM](https://github.com/codewithowais/botmates/releases/latest/download/BotMates-linux-arm64.deb) |
+| Other Linux | [AppImage](https://github.com/codewithowais/botmates/releases/latest/download/BotMates-linux-x86_64.AppImage), [AppImage for ARM](https://github.com/codewithowais/botmates/releases/latest/download/BotMates-linux-arm64.AppImage) |
+
+The first start needs the internet once: Claude's agent kit belongs to Anthropic, so BotMates gets it from npm instead of carrying it inside. If Claude Code is not on your computer, that comes along too, and the first page helps you to sign in.
+
+**Your system will warn you**, because the files are not signed with a paid certificate yet. Mac: open BotMates once, then System Settings, Privacy & Security, "Open Anyway". Windows: "More info", then "Run anyway". Every file is built [in public on GitHub](.github/workflows/release.yml), and `SHA256SUMS.txt` on the release page lets you check it.
+
+## See it work
+
+A request goes through the team, and QA shows its screenshots:
 
 ![A request goes through the team, and QA shows its screenshots](docs/demo.gif)
 
@@ -15,7 +36,13 @@ Give one request. A product owner, an architect, engineers, a reviewer and a tes
 - **Nobody approves their own work.** One agent writes the code, another reads each changed line.
 - **Nothing gets mixed up.** Each task works in its own copy of the project. Your files change only when you press "Add to project", and you can undo it.
 
-![The project page: a task that asks something, its steps, and the team](docs/board.png)
+QA's proof lies on the finished task, before you add anything to your project:
+
+![A finished task with two screenshots from QA and its six steps](docs/proof.webp)
+
+One page for each project, with the work and the team:
+
+![The project page: a task that asks something, its steps, and the team](docs/board.webp)
 
 ## Use the AI you already have
 
@@ -23,7 +50,7 @@ Give one request. A product owner, an architect, engineers, a reviewer and a tes
 | --- | --- | --- |
 | Claude plan | [Claude Code](https://claude.com/claude-code), signed in | The whole team. Tested the most. |
 | ChatGPT plan | [Codex](https://github.com/openai/codex), signed in | Codex works alone on a chat or task, in its own sandbox. New. |
-| Models on your Mac | Ollama or LM Studio | The whole team, free, and the code stays on the Mac. Experimental. |
+| Models on your computer | Ollama or LM Studio | The whole team, free, and the code stays on the computer. Experimental. |
 | API key | Anthropic, OpenRouter, DeepSeek, Z.ai, Kimi, or any service that speaks the Anthropic API | The whole team, paid by use. Models other than Claude are experimental. |
 
 Open **Models** on the left to connect one, then choose it for a chat, a task or a single agent. *Experimental* means that Claude Code runs the team while another model does the thinking. Anthropic does not support that, and small models can fail at long tasks. Keys stay in a private file on your computer.
@@ -32,36 +59,40 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 
 - **Make your own agents.** Choose a body, one of 18 colours or your own, something to wear, a job and a model. Or add some of the 17 ready experts, or let the app read the project and suggest a team that knows its field.
 
-  ![Making a new agent](docs/new-agent.png)
+  ![Making a new agent](docs/new-agent.webp)
 - **Bots that show the state.** They type while they work, wave when they need you, and are happy when they are done.
-- **App Studio.** One sentence becomes a small app, game or tool that opens beside the chat. Each has its own folder, and you change it by asking.
+- **App Studio.** One sentence becomes a small app, game or tool that opens beside the chat. Or begin with one of eight finished apps: a budget, an invoice maker, a habit tracker, a focus garden, a colour lab, a bill splitter and two games. They work at once, remember your data, and change when you ask. Earlier versions are kept.
 
-  ![An app made in the App Studio](docs/studio.png)
+  ![The App Studio with finished apps](docs/studio.webp)
+  ![A budget app beside its chat](docs/studio-app.webp)
 - **Dashboard.** Ask for a number, a chart or a list. An agent looks it up in the project and keeps the card there. Pin cards from any chat, add notes, and drag them into order.
 
-  ![The dashboard with charts, numbers and a note](docs/dashboard.png)
-- **Marketplace.** Add ready skills, agents and apps with one press, or paste a link to a skill on GitHub. You read it before it is added.
+  ![The dashboard with charts, numbers and a note](docs/dashboard.webp)
+- **63 apps to connect.** Slack, GitHub, Notion, Linear, Jira, Figma, Canva, Stripe, Supabase, Vercel, Sentry and more. You sign in on the service's own page; BotMates never sees the password.
 
-  ![Skills in the marketplace](docs/market.png)
+  ![Apps in the marketplace](docs/apps.webp)
+- **Skills and agents** from the marketplace, with one press, or paste a link to a skill on GitHub. You read it before it is added.
 - **Library.** Every page, picture and document your agents made, in one place.
 - **Your plan at a glance.** A ring shows how much of your Claude plan is left, and when it is full again.
 - **Speak instead of typing**, also in Urdu, and have answers read aloud.
-- **Agent dock.** Whoever works now sits at the edge of your screen, above other apps. Press one to open its chat. (Mac app)
+- **Island and dock.** An island at the top of the screen, around the notch on a Mac, shows who works and who needs an answer. A small dock at the side opens any chat. Put the dock on either side, or switch each off, under Settings.
+
+  ![The island opens when the pointer comes near](docs/island.gif)
 - **Check-ins.** BotMates reminds you of questions and finished work that wait. If you like, your assistant writes first each day.
 - **Your look.** Light or dark, eight colours, text size, font, backgrounds or your own picture, and lively or calm movement.
 - **Workflows.** Save the steps you repeat, who does each one, and where the team must ask you first.
 - **Schedules.** Work that starts by itself: every day, on weekdays or once a week.
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
 - **Rich answers.** Check lists, charts, before and after pictures, coloured changes and small working pages.
-- **Search with ⌘K** across projects, agents, tasks and past Claude Code chats.
+- **Search with ⌘K** (Ctrl+K) across projects, agents, tasks and past Claude Code chats.
 - **Same chats as Claude Code.** Continue here what you began in Terminal, and the other way round.
 - **Yours.** The server listens only on your computer. Your chats and project list stay in the `data/` folder; what agents work on goes only to the AI service you choose.
 
-![A saved workflow with five steps](docs/workflows.png)
+![A saved workflow with five steps](docs/workflows.webp)
 
-## Start
+## Run it from the code
 
-You need macOS, Node 22 or newer, and [Claude Code](https://claude.com/claude-code), signed in.
+You need Node 22 or newer, and [Claude Code](https://claude.com/claude-code), signed in.
 
 ```bash
 git clone https://github.com/codewithowais/botmates.git
@@ -74,7 +105,7 @@ Then open the link it shows. The link holds a private key, so nobody else on the
 
 For a Mac app, run `npm run app` (needs Apple's command line tools). It builds **BotMates.app** and puts it in the Applications folder of your home folder. Closing its window keeps the work going; quitting asks first when agents are working.
 
-The server also starts on other systems with Node 22, but only macOS is tested.
+The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `npm start`.
 
 ## How it works
 
@@ -116,7 +147,7 @@ The server also starts on other systems with Node 22, but only macOS is tested.
 - **Codex** runs with `codex exec`. It changes files only when the chat may accept edits, and it does not use the agents of the team.
 
 - **Pages on the left**: "More" shows all of them, and the pin keeps one on the left side.
-- **App Studio** apps are single files without internet, in `data/studio/`. Taking one off the list keeps its folder.
+- **App Studio** apps are single files without internet, in `data/studio/`. What an app remembers lies beside it in `saved.json`, and the last 30 versions in `versions/`. Taking one off the list keeps its folder.
 - **Skills** go into `.claude/skills/` of a project, or of your home folder for all projects, so Claude Code uses them too. **Apps** are added to Claude Code in Terminal, where you also sign in to them.
 - **Speaking**: in the Mac app macOS turns speech into text, on this computer when it has the language there, otherwise at Apple. In a browser, the browser does it.
 - **Plan ring**: Claude Code reports the numbers. Asking for them uses nothing of the plan. It is hidden when you use an API key.
@@ -124,9 +155,17 @@ The server also starts on other systems with Node 22, but only macOS is tested.
 
 ## Questions
 
-**Can I use BotMates without a Claude subscription?** Yes, with an API key or a model on your Mac. Claude Code must still be installed, because it runs the team.
+**Can I use BotMates without a Claude subscription?** Yes, with an API key or a model on your computer. Claude Code still runs the team; the download brings it when it is missing.
 
-**Does it run on Windows or Linux?** The server starts there with Node 22, but only macOS is tested, and the desktop app is for the Mac.
+**Does it run on Windows or Linux?** Yes. The tests run on Mac, Windows and Linux for every change, and each download is opened once on its own system before it is published. BotMates is used most on the Mac, so tell us what feels wrong elsewhere. These parts differ:
+
+| | Mac | Windows | Linux |
+| --- | --- | --- | --- |
+| Team, studio, marketplace, schedules | yes | yes | yes |
+| Island and dock | yes | yes | yes, needs X11 or XWayland |
+| Agents use mouse and keyboard | yes | not yet | not yet |
+| Speaking to the app | yes | with Windows + H | not yet |
+| Tasks in Claude's cloud | yes | not yet | yes |
 
 **Is it a graphical interface for Claude Code?** Yes, and more: the same chats and agent files, plus the team process, separate copies for parallel tasks, QA screenshots, workflows and schedules.
 
@@ -137,7 +176,7 @@ The server also starts on other systems with Node 22, but only macOS is tested.
 - A project can bring its own hooks, permissions and tool servers. BotMates shows them and asks before it uses them, unless you already trusted the folder in Claude Code.
 - "Ask me first" follows Claude Code's own rules: commands already allowed in your Claude settings run without asking.
 - Keys for other services are in `data/connections.json`, which only your user can read. A key is sent only to the address you connected it to.
-- `data/` is not saved in Git. The copies for tasks are in `~/.botmates/copies/` and go away with "Remove task".
+- `data/` is not saved in Git. The downloaded app keeps the same things in `~/.botmates/data/`. The copies for tasks are in `~/.botmates/copies/` and go away with "Remove task".
 
 ## Login
 
@@ -145,7 +184,7 @@ BotMates uses the Claude Code sign-in on this computer and is meant for your own
 
 ## Code
 
-`server/` is the web server, chat runner and storage. `web/` is the screen, with no build step. `native/` is the Mac app and the computer helper. `site/` is the website; `npm run site` writes it to `docs/`. Run `npm test` for the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+`server/` is the web server, chat runner and storage. `web/` is the screen, with no build step. `native/` is the Mac app and the computer helper. `desktop/` is the app for Windows and Linux. `site/` is the website; `npm run site` writes it to `docs/`. Run `npm test` for the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
 
