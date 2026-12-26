@@ -236,7 +236,7 @@ export class Pulls {
 
   /* ---- the owner pressed the button ---- */
   one(id, words, job) { if (this.busy.has(id)) throw new UserError('This is being done right now. Wait a moment.'); const c = this.desk.settled(id); this.busy.set(id, words); this.desk.changed(c.projectId); return (async () => { try { return await this.line(id, () => job(this.desk.settled(id))); } finally { this.busy.delete(id); this.desk.changed(c.projectId); } })(); }
-  save(c) { this.store.save(); this.desk.changed(c.projectId); }
+  save(c, now) { this.store.save(now); this.desk.changed(c.projectId); }
   send(id, b) { return this.one(id, 'Sending to GitHub', c => { const p = c.work.pr; return p?.number && !['merged', 'closed'].includes(p.state) ? this.update(c, b) : this.open(c, b); }); }
   async ready(c, b) {
     const project = this.store.project(c.projectId), { repo } = await this.sure(project); if (repo !== b.repo) throw new UserError(`This project now belongs to ${repo} on GitHub. Open this again to see the new state.`);
@@ -256,7 +256,7 @@ export class Pulls {
     if (!again || c.work.pr.tree !== t.tree) { await this.verify(room, t.tree, [on], files, without); const tip = await this.commit(room, who, t.tree, [again ? there : on], title); await this.push(room, repo, tip, branch); c.work.pr = { repo, base, branch, on, mine: t.commit, tree: t.tree, tip, allowed, sent: this.ever(again && c.work.pr, allowed), pushedAt: Date.now() }; this.store.save(); }
     const pr = c.work.pr; let said; try { said = await this.gh(['pr', 'create', `--repo=github.com/${repo}`, `--head=${branch}`, `--base=${base}`, `--title=${title}`, '--body-file=-', ...(b.draft ? ['--draft'] : [])], body); } catch (e) { said = /already exists/i.test(e.said || '') ? e.said : ''; if (!said) throw new UserError(`The branch ${branch} is on GitHub now, but the pull request was not opened. ${e.message} Press the button again to go on.`); }
     const number = Number(said.match(/\/pull\/(\d+)/)?.[1]); if (!number) throw new UserError('GitHub did not say which number the pull request has. Press the button again.');
-    Object.assign(pr, { number, url: `https://github.com/${repo}/pull/${number}`, title, state: b.draft ? 'draft' : 'open', changed: false }); this.save(c); await this.look(c.id).catch(() => {}); this.watch(c, true); return { number, url: pr.url, left: [...without] };
+    Object.assign(pr, { number, url: `https://github.com/${repo}/pull/${number}`, title, state: b.draft ? 'draft' : 'open', changed: false }); this.save(c, true); await this.look(c.id).catch(() => {}); this.watch(c, true); return { number, url: pr.url, left: [...without] };
   }
   async update(c, b) {
     const pr = c.work.pr, message = line(b.title, 250) || 'More changes'; await this.look(c.id); if (['merged', 'closed'].includes(pr.state)) throw new UserError(`This pull request is ${pr.state} on GitHub, so nothing was sent.`);
@@ -265,7 +265,7 @@ export class Pulls {
     const head = await this.fetch(room, repo, pr.branch), on = pr.clash ? await this.fetch(room, repo, pr.base) : pr.on, t = await this.build(c, room, all, on, without); if (t.conflicts.length) throw this.clash(t.conflicts, pr.base, repo); if (t.tree === pr.tree && on === pr.on) { pr.changed = false; this.save(c); throw new UserError('GitHub already has all changes of this task.'); }
     /* others may have added commits to the branch; they stay */
     const m = await this.merge(room, pr.mine, head, t.commit); if (m.conflicts.length) throw new UserError(`Nothing was sent. Somebody changed the same lines in this pull request on GitHub: ${few(m.conflicts)}.`);
-    await this.verify(room, m.tree, [head, on], files, without); const tip = await this.commit(room, who, m.tree, [head, ...(on !== pr.on ? [on] : [])], message); await this.push(room, repo, tip, pr.branch); Object.assign(pr, { on, mine: t.commit, tree: t.tree, tip, allowed, sent: this.ever(pr, allowed), pushedAt: Date.now(), changed: false, clash: false, checks: { state: 'none', list: [] } }); this.save(c); await this.look(c.id).catch(() => {}); this.watch(c, true); return { number: pr.number, url: pr.url, left: [...without] };
+    await this.verify(room, m.tree, [head, on], files, without); const tip = await this.commit(room, who, m.tree, [head, ...(on !== pr.on ? [on] : [])], message); await this.push(room, repo, tip, pr.branch); Object.assign(pr, { on, mine: t.commit, tree: t.tree, tip, allowed, sent: this.ever(pr, allowed), pushedAt: Date.now(), changed: false, clash: false, checks: { state: 'none', list: [] } }); this.save(c, true); await this.look(c.id).catch(() => {}); this.watch(c, true); return { number: pr.number, url: pr.url, left: [...without] };
   }
   /* The team has finished something: is there more to send now? Worked out here, without GitHub. */
   stale(c) {

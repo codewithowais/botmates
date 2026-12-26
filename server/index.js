@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { listSessions, getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
+import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { Store, UserError } from './store.js';
 import { cloudNote } from './cloud.js';
 import { pastWork } from './pastwork.js';
+import { pastChats } from './pastchats.js';
 import { Runner, childEnv, findClaude, terminalPath } from './runner.js';
 import { cleanUserText, toItems } from './messages.js';
 import { readProfile, saveProfile, skillsFor } from './profile.js';
@@ -72,15 +73,16 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
 
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {} } = {}) {
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {} } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
     fs.writeFileSync(f, script(command, [...new Set(dirs)]), { mode: 0o700 }); if (open(f) === false) throw new UserError(`No terminal was found. Run this yourself: ${command}`);
   };
   const previews = new Previews({ env: childEnv, changed: id => { const c = store.data.chats.find(c => c.id === id); if (c) send({ type: 'tasks', projectId: c.projectId }); } });
-  const store = new Store(dataDir), clients = new Set(), key = accessKey(dataDir), tickets = new Tickets(dataDir);
-  const send = e => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) c.write(line); };
+  const store = new Store(dataDir, { later: 400 }), clients = new Set(), key = accessKey(dataDir), tickets = new Tickets(dataDir);
+  /* A page that sleeps stops reading. What waits for it must not fill the memory: it is cut off, and gets everything fresh when it asks again. */
+  const send = e => { if (!clients.size) return; const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (c.writableLength > 16e6) { clients.delete(c); c.destroy(); } else c.write(line); };
   let desk, checkin; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
   desk = new Desk({ store, runner, dataDir, changed: projectId => send({ type: 'tasks', projectId }), news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
@@ -112,13 +114,14 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const version = hash.digest('hex').slice(0, 16);
 
   const chatView = c => c && { id: c.id, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
-  const state = () => ({
+  /* only: the projects that changed. The page asks for them alone, so one small step does not send everything again. */
+  const state = only => ({
     trouble: store.trouble || '', repaired: store.repaired || null, looks: store.data.looks || {}, connections: runner.connections.list(), usual: runner.usual(),
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
-    projects: store.data.projects.filter(p => !p.studio).map(p => {
+    projects: store.data.projects.filter(p => !p.studio && (!only || only.has(p.id))).map(p => {
       const missing = !fs.existsSync(p.path);
       return { ...p, missing, tasks: desk.list(p.id), feedback: !missing && store.hasSkill(p, 'team-feedback'),
-        agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(a => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
+        agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(({ instructions, ...a }) => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
     }),
   });
   /* The same folder can be written in different ways, for example ~/projects and ~/Projects. */
@@ -141,7 +144,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const target = async c => { const m = managerOf(c), run = await runner.runFor(m, c.agent, c.since); return run ? { chat: m, run } : { chat: c }; };
 
   const api = {
-    'GET /api/state': () => state(),
+    'GET /api/state': q => state(q.get('projects') && new Set(q.get('projects').split(','))),
     'GET /api/folders': newFolders,
     'POST /api/projects/import': async () => { const f = await newFolders(); for (const x of f) store.addProject(x.path); return { added: f.length }; },
     'GET /api/history': async q => { const p = store.project(q.get('project')), own = mine(); return (await everySession()).filter(s => s.folder === p.path || own.get(s.sessionId)?.projectId === p.id).map(s => row(s, own.get(s.sessionId))).concat(store.data.chats.filter(c => c.projectId === p.id && runner.codexChats.has(c.sessionId)).map(c => row({ sessionId: c.sessionId, lastModified: c.updatedAt }, c))).sort(newest); },

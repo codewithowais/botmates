@@ -22,7 +22,7 @@ import { readProfile } from './profile.js';
 import { UserError } from './store.js';
 
 const MODES = new Set(['default', 'acceptEdits', 'auto', 'plan']);
-const IDLE_CLOSE_MS = 30 * 60 * 1000;
+const IDLE_CLOSE_MS = 30 * 60 * 1000, FLOW = 40;
 /* Hard stops, so that work can never go round for ever. All of them count from the owner's last message.
    agents: how often agents may be started or sent back. same: how often one agent may repeat the very same step without changing a file.
    repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. */
@@ -318,7 +318,7 @@ export class Runner {
   end(l) {
     clearTimeout(l.idle); clearInterval(l.watch);
     for (const p of l.pending.values()) p.finish({ behavior: 'deny', message: 'The chat was closed.' });
-    l.working = false; l.streaming = null;
+    this.pour(l); clearTimeout(l.flow); l.working = false; l.streaming = null;
     this.budget?.closed(l);
     if (this.live.get(l.chat.id) === l) this.live.delete(l.chat.id);
     /* nobody listens any more, so the program may not go on alone */
@@ -343,8 +343,7 @@ export class Runner {
       const e = m.event;
       if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
         if (!l.streaming) { l.streaming = { kind: 'text', id: randomUUID(), text: '', at: Date.now() }; l.items.push(l.streaming); }
-        l.streaming.text += e.delta.text;
-        this.emit({ type: 'item', chatId: chat.id, item: l.streaming });
+        l.streaming.text += e.delta.text; l.unsent = true; if (!l.flow) this.pour(l);
       }
       this.busy(l);
     } else if (m.type === 'assistant') {
@@ -353,7 +352,7 @@ export class Runner {
           if (signedOut(b.text)) continue;   /* the message below says it in better words */
           const item = l.streaming || { kind: 'text', id: randomUUID(), text: '' };
           item.text = b.text;
-          if (l.streaming) { l.streaming = null; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
+          if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
         } else if (b.type === 'tool_use') { const t = toolItem(b); l.tools.set(b.id, t); this.add(l, t);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
@@ -365,7 +364,7 @@ export class Runner {
       for (const b of m.message.content) if (b.type === 'tool_result') { const t = finishTool(l.tools.get(b.tool_use_id), b); if (t) { if (t.status !== 'running') delete t.now; this.emit({ type: 'item', chatId: chat.id, item: t }); if (t.who) this.changed(l); } }
     } else if (m.type === 'result') {
       countUse(this.store, chat, { ...m, guess: l.bill?.sum || 0, resumed: l.resumed, ...(l.priced ? {} : { total_cost_usd: 0 }) });
-      l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
+      this.pour(l); l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
       for (const t of l.tools.values()) if (t.status === 'running' && l.stopping) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
       if (l.stopping) this.add(l, { kind: 'notice', id: randomUUID(), text: l.why || 'You stopped this.' });
       else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? m.result || (m.errors || []).join('\n') || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
@@ -375,6 +374,11 @@ export class Runner {
       clearTimeout(l.idle);
       if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); }
     }
+  }
+  /* Words come one by one, up to hundreds in a second, and each piece of news holds the whole answer so far. The first one is shown at once, the rest a few at a time. */
+  pour(l) {
+    clearTimeout(l.flow); l.flow = null; if (!l.unsent || !l.streaming) return; l.unsent = false; this.emit({ type: 'item', chatId: l.chat.id, item: l.streaming });
+    l.flow = setTimeout(() => this.pour(l), FLOW); l.flow.unref?.();
   }
   nameOf(l, to) { return l.items.findLast(i => i.who && (i.agentId === to || i.who === to))?.who; }
   /* A message from inside an agent's own work */
