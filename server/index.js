@@ -27,6 +27,7 @@ import { versionNow, newer, updateCommand } from './update.js';
 import { accessKey, sameKey, hasKey, maySee, proves, Tickets, cookieName, mustTrust, ownCommands, versionOf } from './access.js';
 import { execFile } from 'node:child_process';
 import { Previews } from './preview.js';
+import { Pulls } from './pulls.js';
 import { Resume } from './resume.js';
 import { ROLES, instructionsFor } from './library.js';
 
@@ -36,7 +37,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const web = f => path.join(root, 'web', f);
 const FILES = {
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -66,7 +67,7 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
 
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal } = {}) {
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {} } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
@@ -78,7 +79,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   let desk, checkin; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
   desk = new Desk({ store, runner, dataDir, changed: projectId => send({ type: 'tasks', projectId }), news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
-  desk.previews = previews;
+  desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions });
   const schedules = new Schedules(store, s => desk.create(s.projectId, s.text, s.mode), () => send({ type: 'schedules' }));
   const workflows = new Workflows(store, (w, text) => desk.create(w.projectId, text, w.mode), () => send({ type: 'workflows' }));
   const market = new Market(marketOptions), board = new Dashboard(store, () => send({ type: 'pins' })), shelf = new Shelf(store, runner), studio = new Studio(store, dataDir);
@@ -294,6 +295,14 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/task': q => desk.look(q.get('id')),
     'GET /api/task/try': q => desk.trying(q.get('id')),
     'POST /api/task/try': async b => { await desk.try(b.id, b.command); return {}; },
+    /* Pull requests on GitHub: looking never sends anything, only the button in the dialog does. */
+    'GET /api/task/pull': q => pulls.prepare(q.get('id')),
+    'GET /api/task/pull/diff': q => pulls.diff(q.get('id'), q.get('file')),
+    'POST /api/task/pull': b => pulls.send(b.id, b),
+    'POST /api/task/pull/look': async b => { await pulls.look(b.id, { soft: !!b.soft }); if (!b.soft) pulls.watch(desk.task(b.id), true); return {}; },
+    'GET /api/task/pull/news': q => pulls.news(q.get('id'), q.get('kind') === 'comments' ? 'comments' : 'checks'),
+    'POST /api/task/pull/give': b => pulls.give(b.id, b.kind === 'comments' ? 'comments' : 'checks', b.ids),
+    'POST /api/github/login': () => { terminal('github', 'gh auth login'); return {}; },
     'POST /api/task/try/stop': async b => { await previews.stop(b.id); return {}; },
     'GET /api/goon': () => ({ on: resume.on }),
     'POST /api/goon': b => { if (b.chatId) resume.clear(store.chat(b.chatId)); else resume.turn(b.on); return {}; },
@@ -371,7 +380,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       }
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
-        res.write(`retry: 1500\ndata: ${JSON.stringify({ type: 'hello', version })}\n\n`); clients.add(res); req.on('close', () => clients.delete(res)); return;
+        res.write(`retry: 1500\ndata: ${JSON.stringify({ type: 'hello', version })}\n\n`); clients.add(res); pulls.back(); req.on('close', () => clients.delete(res)); return;
       }
       const run = api[`${req.method} ${url.pathname}`];
       if (!run) return send(404, { error: 'Not found.' });
@@ -381,7 +390,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
