@@ -32,6 +32,8 @@ import { Previews } from './preview.js';
 import { Pulls } from './pulls.js';
 import { Resume } from './resume.js';
 import { ROLES, instructionsFor } from './library.js';
+import { Budget } from './budget.js';
+import { Backup } from './backup.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const nm = p => path.join(root, 'node_modules', p);
@@ -39,7 +41,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const web = f => path.join(root, 'web', f);
 const FILES = {
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -62,14 +64,15 @@ export function allowed(req, port) {
 
 const body = (req, max = 2e6) => new Promise((resolve, reject) => {
   let s = ''; req.setEncoding('utf8');
-  req.on('data', d => { s += d; if (s.length > max) { reject(new UserError('That message is too long.')); req.destroy(); } });
+  /* the rest is read and dropped, so the page still gets the answer */
+  let over = false; req.on('data', d => { if (over) return; s += d; if (s.length > max) { over = true; s = ''; reject(new UserError('That message is too long.')); } });
   req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch { reject(new UserError('The request could not be read.')); } });
   req.on('error', reject);
 });
 
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {} } = {}) {
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {} } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
@@ -81,13 +84,16 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   let desk, checkin; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
   desk = new Desk({ store, runner, dataDir, changed: projectId => send({ type: 'tasks', projectId }), news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
-  desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions });
+  desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
+  const budget = runner.budget = desk.budget = new Budget({ store, runner, changed: c => { if (c) return send({ type: 'tasks', projectId: c.projectId }); send({ type: 'budget' }); desk.next(); }, tell: (c, title) => send({ type: 'nudge', title, text: c.title || '', chatId: c.id, projectId: c.projectId }) });
+  store.onTrouble = why => send({ type: 'trouble', why });
   const schedules = new Schedules(store, s => desk.create(s.projectId, s.text, s.mode), () => send({ type: 'schedules' }));
   const workflows = new Workflows(store, (w, text) => desk.create(w.projectId, text, w.mode), () => send({ type: 'workflows' }));
   const market = new Market(marketOptions), board = new Dashboard(store, () => send({ type: 'pins' })), shelf = new Shelf(store, runner), studio = new Studio(store, dataDir);
   const limits = askLimits || new Limits({ query: runner.query, options: () => ({ env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }) });
   runner.heard = (chat, text) => { if (chat.agent) return; board.heard(chat, text); shelf.heard(chat, text); }; runner.limited = () => { limits.stale(); send({ type: 'limits' }); };
   const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => send({ type: 'tasks', projectId: c.projectId }), go: c => api['POST /api/continue']({ chatId: c.id }) }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true);
+  const backup = new Backup({ store, studio, connections: runner.connections, dataDir, version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, busy: c => runner.status(c.id) !== 'idle', changed: () => { for (const type of ['schedules', 'workflows', 'pins', 'connections', 'budget']) send({ type }); } });
   const assistant = () => { const p = store.data.projects.find(p => p.personal && !p.studio), a = p && fs.existsSync(p.path) && store.agents(p)[0]; if (!a) throw new UserError('Your assistant is not there any more.'); return store.chatFor(p.id, a.name) || store.newChat(p.id, a.name); };
   checkin = new CheckIn({ store, say: n => send({ type: 'nudge', ...n }),
     send: async text => { const c = assistant(); if (runner.status(c.id) !== 'idle') throw new UserError('Your assistant was busy at that time.'); checkin.wait = c.id; const r = await runner.send(c, text, 'default'); if (r?.elsewhere) { checkin.wait = null; throw new UserError(`The assistant\u2019s chat is open in ${r.elsewhere.app}.`); } },
@@ -105,9 +111,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const hash = createHash('sha256'); for (const b of files.values()) hash.update(b);
   const version = hash.digest('hex').slice(0, 16);
 
-  const chatView = c => c && { id: c.id, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), status: runner.status(c.id), team: runner.team(c.id) };
+  const chatView = c => c && { id: c.id, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
   const state = () => ({
-    looks: store.data.looks || {}, connections: runner.connections.list(), usual: runner.usual(),
+    trouble: store.trouble || '', repaired: store.repaired || null, looks: store.data.looks || {}, connections: runner.connections.list(), usual: runner.usual(),
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
     projects: store.data.projects.filter(p => !p.studio).map(p => {
       const missing = !fs.existsSync(p.path);
@@ -117,7 +123,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   });
   /* The same folder can be written in different ways, for example ~/projects and ~/Projects. */
   const real = new Map(), realPath = p => { if (!p) return ''; if (!real.has(p)) { try { real.set(p, fs.realpathSync.native(p)); } catch { return p; } } return real.get(p); };
-  const own = realPath(path.resolve(dataDir)) + path.sep, temporary = p => desk.copies.inside(p) || p.startsWith(own) || /scratch-workspaces|\/\.claude\/|worktrees|^\/(private\/)?(tmp|var)\//.test(p);
+  const own = realPath(path.resolve(dataDir)) + path.sep, temporary = p => desk.copies.inside(p) || p.startsWith(own) || /scratch-workspaces|\/\.claude\/|worktrees|^\/(private\/)?(tmp|var)\//.test(p.replaceAll('\\', '/'));
   const everySession = async () => (await sessions({ limit: 5000 })).map(s => ({ ...s, folder: realPath(s.cwd) }));
   const newFolders = async () => {
     const seen = new Map(), have = new Set(store.data.projects.map(p => p.path));
@@ -168,7 +174,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
         requests = [...requests, ...runner.requests(m.id).filter(r => r.helper === c.agent)];
         via = !!await runner.runFor(m, c.agent, c.since); if (via) { mode = m.mode; model = m.model; }
       }
-      const n = q.get('all') ? all.length : 120;
+      all = desk.marked(c, all); const n = q.get('all') ? all.length : 120;
       return { ...chatView(c), mode: mode || null, model: model || '', via, copyOf: !!c.copyOf, items: all.slice(-n), hidden: Math.max(0, all.length - n), requests };
     },
     'POST /api/projects': b => store.addProject(b.path, b.name),
@@ -180,9 +186,11 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     },
     'POST /api/projects/remove': b => {
       for (const c of store.data.chats) if (c.projectId === b.id && runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.');
+      store.project(b.id); for (const c of store.data.chats) if (c.projectId === b.id) { desk.cancel(c.id); runner.close(c.id); }   /* what waits must not begin for a project that is gone */
       store.removeProject(b.id); return {};
     },
     'POST /api/projects/edit': b => { store.editProject(b.id, b); return {}; },
+    'POST /api/projects/move': b => { for (const c of store.data.chats) if (c.projectId === b.id) { if (runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.'); runner.close(c.id); } return store.moveProject(b.id, b.path); },
     'POST /api/projects/groups': b => { for (const [id, group] of Object.entries(b.groups || {})) store.editProject(id, { group: String(group || '') }); return {}; },
     'POST /api/agents': b => { const name = store.createAgent(b.projectId, { name: b.name, title: b.title, instructions: b.instructions, model: b.model }); runner.reload(b.projectId); return { name }; },
     'GET /api/library': () => ROLES.map(({ group, name, title }) => ({ group, name, title })),
@@ -314,6 +322,18 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/task/pull/give': b => pulls.give(b.id, b.kind === 'comments' ? 'comments' : 'checks', b.ids),
     'POST /api/github/login': () => { terminal('github', 'gh auth login'); return {}; },
     'POST /api/task/try/stop': async b => { await previews.stop(b.id); return {}; },
+    'POST /api/task/retry': b => { desk.retry(b.id); return {}; },
+    'GET /api/task/point': q => desk.behind(q.get('id'), q.get('n')),
+    'POST /api/task/back': b => b.undo ? desk.ahead(b.id) : desk.back(b.id, b.n, b.tree),
+    'GET /api/budget': () => budget.read(),
+    'POST /api/budget': b => { budget.save(b); return budget.read(); },
+    'POST /api/budget/more': async b => { const c = store.chat(b.chatId), on = c.interrupted === 'budget'; budget.allow(c); return b.go && on ? await api['POST /api/continue']({ chatId: c.id }) : {}; },
+    'POST /api/budget/leave': b => { budget.leave(store.chat(b.chatId)); return {}; },
+    'POST /api/backup': b => { const r = backup.make(b.page); return b.keep ? { path: backup.keep(r.file, downloads), left: r.left } : r; },
+    'GET /api/backup/last': () => backup.last() || {},
+    'POST /api/backup/look': b => backup.look(b.text),
+    'POST /api/backup/restore': b => backup.restore(b.text, b.parts),
+    'POST /api/backup/undo': () => backup.undo(),
     'GET /api/goon': () => ({ on: resume.on }),
     'POST /api/goon': b => { if (b.chatId) resume.clear(store.chat(b.chatId)); else resume.turn(b.on); return {}; },
     'GET /api/task/diff': q => desk.diff(q.get('id'), q.get('file')),
@@ -321,7 +341,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/task/undo': b => desk.undo(b.id),
     'POST /api/task/refresh': b => desk.refresh(b.id),
     'POST /api/task/remove': async b => { await desk.remove(b.id); return {}; },
-    'POST /api/continue': async b => { const c = store.chat(b.chatId), r = await runner.send(c, `${c.interrupted === 'stopped' ? 'The owner stopped this work and now wants it to go on.' : c.interrupted === 'crashed' ? 'Claude Code stopped in the middle of this.' : c.interrupted === 'limit' ? 'The usage limit of the plan was reached in the middle of this. It is free again now.' : 'BotMates was closed while you were working on this.'} First check what is already done, then go on from there.`, c.mode || 'default') || {};
+    'POST /api/continue': async b => { const c = store.chat(b.chatId), r = await runner.send(c, `${c.interrupted === 'stopped' ? 'The owner stopped this work and now wants it to go on.' : c.interrupted === 'crashed' ? 'Claude Code stopped in the middle of this.' : c.interrupted === 'budget' ? 'The limit in dollars was reached in the middle of this. The owner has now allowed more.' : c.interrupted === 'limit' ? 'The usage limit of the plan was reached in the middle of this. It is free again now.' : 'BotMates was closed while you were working on this.'} First check what is already done, then go on from there.`, c.mode || 'default') || {};
       if (r.elsewhere) throw new UserError(r.elsewhere.app === 'another BotMates' ? 'The earlier run of this chat is still closing. Press Continue again in about 20 seconds.' : `This chat is open in ${r.elsewhere.app}. Close it there, then press Continue.`); return r; },
     /* Claude Code itself starts the cloud session in Terminal, so its own login, checks and questions apply. What it prints is kept, because the link to the session is in it. */
     'POST /api/cloud': async b => {
@@ -354,6 +374,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     return [p.path, runner.proofDir(p), ...desk.dirs(p.id)].some(d => { try { return f.startsWith(fs.realpathSync.native(d) + path.sep); } catch { return false; } }) && fs.statSync(f).isFile() ? f : null;
   };
   const backdrop = path.join(dataDir, 'backdrop.json'), PICTURES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+  const deliver = (f, res) => fs.createReadStream(f).on('error', e => { console.error('A file could not be shown:', e.message); res.destroy(); }).pipe(res);   /* a file nobody may read must not end the server */
   const PAPERS = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.md': 'text/plain; charset=utf-8' };
   const shownFile = (q, types) => { const f = within(store.project(q.get('project')), q.get('path')), type = f && types[path.extname(f).toLowerCase()]; return type ? { f, type } : null; };
 
@@ -380,13 +401,13 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (shows && url.pathname === '/api/backdrop') { let p; try { p = JSON.parse(fs.readFileSync(backdrop, 'utf8')); } catch { return send(404, { error: 'No picture was chosen.' }); } res.writeHead(200, { ...HEADERS, 'Content-Type': p.type }); return res.end(Buffer.from(p.data, 'base64')); }
       if (req.method === 'GET' && url.pathname === '/api/image') {
         const i = shownFile(url.searchParams, PICTURES); if (!i) return send(404, { error: 'That picture was not found.' });
-        res.writeHead(200, { ...HEADERS, 'Content-Type': i.type }); return fs.createReadStream(i.f).pipe(res);
+        res.writeHead(200, { ...HEADERS, 'Content-Type': i.type }); return deliver(i.f, res);
       }
       /* Pages made by agents run shut in: no internet, no saved data, no way to reach BotMates itself. */
       if (req.method === 'GET' && url.pathname === '/api/paper') {
         const own = papers.get(url.searchParams.get('id')), i = own ? fs.existsSync(own) && { f: own, type: PAPERS[path.extname(own).toLowerCase()] } : shownFile(url.searchParams, PAPERS); if (!i) return send(404, { error: 'That file was not found, or it cannot be shown here.' });
         res.writeHead(200, { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'Content-Type': i.type, 'Content-Security-Policy': "sandbox allow-scripts allow-modals allow-forms; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" });
-        return fs.createReadStream(i.f).pipe(res);
+        return deliver(i.f, res);
       }
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { ...HEADERS, 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
@@ -394,13 +415,13 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       }
       const run = api[`${req.method} ${url.pathname}`]; if (updates.leaving && req.method === 'POST') throw new UserError('BotMates is restarting with its new version. Try again in a moment.');
       if (!run) return send(404, { error: 'Not found.' });
-      send(200, await run(req.method === 'GET' ? url.searchParams : await body(req, url.pathname === '/api/upload' ? 21e6 : undefined)) ?? {});
+      send(200, await run(req.method === 'GET' ? url.searchParams : await body(req, url.pathname === '/api/upload' ? 21e6 : url.pathname === '/api/backdrop' ? 17e6 : /^\/api\/backup\/(look|restore)$/.test(url.pathname) ? 130e6 : undefined)) ?? {});
     } catch (e) {
       if (!(e instanceof UserError)) console.error(e);
-      if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}) });
+      if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -409,6 +430,6 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
-  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); const tick = () => { updates.tick(); if (updates.leaving) return; schedules.tick(); checkin.tick(); resume.tick(); }; tick(); setInterval(tick, 20000).unref(); });
+  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); previews.closeAll(); setTimeout(() => process.exit(updates.leaving ? LEAVE : 0), 300); });
 }

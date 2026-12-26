@@ -1,4 +1,4 @@
-/* What differs between macOS, Windows and Linux: finding programs, opening a terminal, showing a file, staying awake. */
+/* What differs between macOS, Windows and Linux: finding programs, opening a terminal, showing a file, staying awake, comparing paths. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -46,6 +46,14 @@ export function openTerminal(file) {
 /* The file, chosen in its folder. Linux has no common way to choose it, so the folder opens. */
 export function reveal(file) {
   if (MAC) execFile('/usr/bin/open', ['-R', file], () => {}); else if (WIN) quiet('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true }); else quiet('xdg-open', [path.dirname(file)]);
+}
+/* The one real place a path means, also for a file that is not there yet: links are followed, and big and small letters do not matter where the disk does not care. */
+export function placeOf(file, fold = WIN || MAC) {
+  let at = path.resolve(file), hops = 0; const rest = []; for (;;) { try { at = fs.realpathSync.native(at); break; } catch {
+    /* a link to something that is not there yet still says where a new file would land */
+    let to; try { if (hops++ < 40) to = fs.readlinkSync(at); } catch { /* no link */ } if (to !== undefined) { at = path.resolve(path.dirname(at), to); continue; }
+    const up = path.dirname(at); if (up === at) break; rest.unshift(path.basename(at)); at = up; } }
+  const f = path.join(at, ...rest); return fold ? f.normalize('NFC').toLowerCase() : f;
 }
 /* A small helper that keeps the computer awake until it is stopped, or until this server is gone. */
 export function keepAwake(pid = process.pid) {

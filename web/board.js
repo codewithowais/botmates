@@ -7,13 +7,13 @@ const at2 = ms => { const d = new Date(ms), time = d.toLocaleTimeString([], { ho
 export function says(t, label) {
   const at = deskOf(t), files = `${t.files} ${t.files === 1 ? 'file' : 'files'}`;
   switch (t.state) {
-    case 'queued': return 'Waiting for a free place';
+    case 'queued': return t.budget ? 'Waiting, the limit for today is reached' : 'Waiting for a free place';
     case 'copying': return 'Making its own copy of the project…';
     case 'waiting': return 'Needs your answer';
     case 'working': return t.now?.who ? `${STAGES[at]}: ${label(t.now.who)}` : 'Manager is working';
     case 'cloud': return t.fetching ? 'Coming back to this computer. This takes about a minute' : t.link ? 'In Claude\u2019s cloud' : 'Answer Claude Code in Terminal to start it';
     case 'failed': return 'Could not start';
-    case 'interrupted': return t.limit ? t.goOnAt ? `Plan used up, goes on ${at2(t.goOnAt)}` : 'Plan used up' : `Stopped${at >= 0 ? ` at ${STAGES[at]}` : ''}${t.stopped ? '' : ' when BotMates closed'}`;
+    case 'interrupted': return t.budget ? 'Stopped at its limit' : t.limit ? t.goOnAt ? `Plan used up, goes on ${at2(t.goOnAt)}` : 'Plan used up' : `Stopped${at >= 0 ? ` at ${STAGES[at]}` : ''}${t.stopped ? '' : ' when BotMates closed'}`;
     case 'added': return t.files ? `${files} changed again` : 'Added to the project';
     case 'ready': return t.files ? `Finished, ${files} to add` : 'Finished, no files changed';
     default: return 'Finished';

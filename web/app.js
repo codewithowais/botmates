@@ -18,6 +18,8 @@ import { marketPage } from '/market.js';
 import { homePages } from '/home.js';
 import { CMD, onMac, inApp, canDock, tell as tellMac } from '/shell.js';
 import { pulls } from '/pull.js';
+import { points } from '/points.js';
+import { budgetActions, askBudget } from '/budget.js';
 import { mic, read, stopListening, wasSpoken } from '/voice.js';
 
 const $ = id => document.getElementById(id);
@@ -29,7 +31,7 @@ const seal = (name, state, text) => act(face(name), state, text);
 
 /* This browser has no key yet. */
 function locked(text) { const b = $('boot') || document.body.appendChild(el('div', { id: 'boot' })); b.classList.remove('gone'); b.classList.add('locked'); b.replaceChildren(el('b', {}, 'BotMates is locked here'), el('p', {}, text)); }
-hooks.locked = locked; hooks.trust = t => askTrust(t);
+hooks.locked = locked; hooks.trust = t => askTrust(t); hooks.budget = b => askBudget({ dialog, post, toast, refresh }, b);
 /* What a project would run by itself, before it may */
 function askTrust(t) {
   dialog(`Allow what ${t.name} brings along?`, 'These come from the project\u2019s own files. Claude Code would use them without asking you. Allow them only if you know where this project is from.', t.items.map(i => el('details', { open: t.items.length < 4 }, el('summary', {}, i.what, ' ', el('code', {}, i.file)), el('pre', {}, i.text))), 'Allow', async () => { await post('/api/projects/trust', { projectId: t.projectId, chatId: t.chatId, version: t.version }); toast('Allowed. Now start it again.'); }, true);
@@ -51,7 +53,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 let shown = new Set();
 const shot = (path, alt) => { if (shown.has(path)) return ''; shown.add(path); return `<img src="${esc(pictureOf(chat?.projectId, path))}" alt="${esc(alt)}">`; };
 marked.use({ renderer: {
-  image({ href, text }) { let p = href; try { p = decodeURIComponent(href.replace(/^file:\/\//, '')); } catch { /* keep it as written */ } return /^[a-z]+:/i.test(p) ? esc(text || href) : shot(p, text || p.split('/').pop()); },
+  image({ href, text }) { let p = href; try { p = decodeURIComponent(href.replace(/^file:\/\//, '')); } catch { /* keep it as written */ } return /^[a-z]{2,}:/i.test(p) ? esc(text || href) : shot(p, text || p.split(/[\\/]/).pop()); },
   code({ text, lang, raw }) {
     const name = String(lang || '').trim().split(/\s+/)[0].toLowerCase(), whole = /\n?\s*(```+|~~~+)\s*$/.test(raw);
     if (name.startsWith('ui-') && isCard(name.slice(3))) { if (!whole) return '<p data-card="wait"></p>'; blocks.push({ name: name.slice(3), text }); return `<p data-card="${blocks.length - 1}"></p>`; }
@@ -81,9 +83,10 @@ function say(node, text, item) {
 const picture = f => pictureOf(chat?.projectId || projectId, f);
 /* ---------- artifacts, beside the chat ---------- */
 let paper = null;
+const goBack = points({ el, api, post, guard, toast, dialog: (...a) => dialog(...a), chat: () => chat, again: async id => { await refresh(); if (chat?.id === id) await showChat(chat); } });
 const openPaper = guard(async (file, name, from) => {
   const want = { file, name, projectId: from || chat?.projectId || projectId }, { url } = await post('/api/paper', { projectId: want.projectId, path: file }), r = await fetch(url); if (!r.ok) throw new Error((await r.json()).error); paper = want;
-  $('papername').textContent = name || file.split('/').pop(); $('paper').hidden = false; document.body.classList.add('withpaper');
+  $('papername').textContent = name || file.split(/[\\/]/).pop(); $('paper').hidden = false; document.body.classList.add('withpaper');
   if (/\.md$/i.test(file)) $('paperbody').replaceChildren(say(el('div', { className: 'reply doc', dir: 'auto' }), await r.text()));
   else { r.body?.cancel(); const f = el('iframe', { src: url, title: name || 'Artifact' }); f.setAttribute('sandbox', 'allow-scripts allow-modals allow-forms'); $('paperbody').replaceChildren(f); }
 });
@@ -127,7 +130,7 @@ const lastUsed = p => Math.max(0, ...p.agents.map(a => a.chat?.updatedAt || 0), 
 function drawRail() {
   const total = state.projects.reduce((n, p) => n + waits(p), 0), here = id => !all && !PAGES.has(board) && id === projectId;
   const item = (words, fn, on, extra, sign, about) => { const b = el('button', { onclick: fn }, sign, el('span', { className: 'name' }, words, about && el('small', { dir: 'auto' }, about)), extra); if (on) b.setAttribute('aria-current', 'true'); return b; }, count = (n, where) => n > 0 && el('span', { className: 'mark', title: `${n} waiting for you${where}` }, String(n));
-  const tab = p => { const busy = p.tasks.some(t => t.state === 'working') || p.agents.some(a => a.chat?.status === 'working'); const b = item(seat(p), () => pickProject(p.id), here(p.id) && !(chat?.id && !p.personal), count(waits(p), '') || (busy ? el('span', { className: 'busy', title: 'Working now' }) : null), p.personal ? seal(p.agents[0]?.name || 'assistant') : icon('folder')); b.title = p.path; b.dataset.k = 'p:' + p.id; return b; };
+  const tab = p => { const busy = p.tasks.some(t => t.state === 'working') || p.agents.some(a => a.chat?.status === 'working'); const b = item(seat(p), () => pickProject(p.id), here(p.id) && !(chat?.id && !p.personal), count(waits(p), '') || (busy ? el('span', { className: 'busy', title: 'Working now' }) : null), p.personal ? seal(p.agents[0]?.name || 'assistant') : icon('folder'), p.missing && 'Folder not found'); b.title = p.path; b.dataset.k = 'p:' + p.id; return b; };
   /* beside an open chat: everyone else on the team, one press away */
   const mates = p => !chat?.id || p.personal || !here(p.id) ? [] : p.agents.map(a => { const d = doing(p, a), b = item(label(a.name), guard(() => d.open ? d.open() : openAgent(a.name)), (chat.agent || null) === (a.name || null), null, seal(a.name, d.state, d.text), ['working', 'waiting'].includes(d.state) ? d.text : ''); b.classList.add('mini', d.state); b.dataset.k = `a:${p.id}:${a.name}`; return b; });
   const head = words => { const h = el('h3', {}, words); h.dataset.k = 'h:' + words; return h; }, projects = state.projects.filter(p => !p.personal), names = groupNames(), block = p => [tab(p), ...mates(p)];
@@ -245,7 +248,7 @@ function pickProject(id) { saved.set('used-' + id, Date.now()); if (id !== proje
 /* the first page: the project you used last */
 const newHere = () => !state.projects.some(p => !p.personal || p.tasks.length);
 const firstPage = () => { if (newHere() && !saved.get('project')) return showBoard('all'); if (PAGES.has(pref('start'))) return showBoard(pref('start')); const own = saved.get('project'), work = state.projects.filter(p => !p.personal); if (own && state.projects.some(p => p.id === own)) return pickProject(own); const p = work.sort((a, b) => lastUsed(b) - lastUsed(a))[0]; showBoard(p?.id || projectId); };
-async function refresh() { const old = new Map(state.projects.flatMap(p => p.tasks).map(t => [t.id, t])); state = await api('GET', '/api/state'); if (setLooks(state.looks)) { $('railbody').replaceChildren(); seats.clear(); jobs.clear(); $('page').querySelector('.crew')?.replaceChildren(); $('page').querySelector('.jobs')?.replaceChildren(); delete $('page').querySelector('.peek')?.dataset.of; delete $('cseal').dataset.who; $('steps').dataset.is = ''; $('now').dataset.who = ''; } for (const t of state.projects.flatMap(p => p.tasks)) news(old.get(t.id), t); if (!project()) projectId = state.projects[0]?.id; drawRail(); drawStaff(); if (chat?.id) { chat.task = taskOf(chat.id) || chat.task; drawHead(); } if (board) drawBoard(); }
+async function refresh() { const old = new Map(state.projects.flatMap(p => p.tasks).map(t => [t.id, t])); state = await api('GET', '/api/state'); if (setLooks(state.looks)) { $('railbody').replaceChildren(); seats.clear(); jobs.clear(); $('page').querySelector('.crew')?.replaceChildren(); $('page').querySelector('.jobs')?.replaceChildren(); delete $('page').querySelector('.peek')?.dataset.of; delete $('cseal').dataset.who; $('steps').dataset.is = ''; $('now').dataset.who = ''; } for (const t of state.projects.flatMap(p => p.tasks)) news(old.get(t.id), t); if (!project()) projectId = state.projects[0]?.id; drawRail(); drawStaff(); if (chat?.id) { chat.task = taskOf(chat.id) || chat.task; const own = state.projects.flatMap(p => p.agents).find(a => a.chat?.id === chat.id)?.chat; if (own) { chat.interrupted = own.interrupted; chat.budget = own.budget; } drawHead(); } tellTrouble(); if (board) drawBoard(); }
 
 /* ---------- chat ---------- */
 const openAgent = async name => showChat(await post('/api/open', { projectId, agent: name }));
@@ -277,9 +280,9 @@ function drawBoard() {
   const n = s => list.filter(t => s.includes(t.state)).length, add = list.filter(t => t.files && !live(t)).length, parts = [n(['waiting']) && `${n(['waiting'])} waiting for you`, n(['working']) && `${n(['working'])} in progress`, n(['queued', 'copying']) && `${n(['queued', 'copying'])} waiting to start`, add && `${add} ready to add`].filter(Boolean);
   $('psub').textContent = parts.join(', ');
   if (!every && !p) return box.replaceChildren(el('div', { className: 'hello' }, seal(null), el('h3', {}, 'Add your first project'), el('p', {}, 'A project is a folder on this computer.'), el('button', { className: 'main', onclick: addProject }, 'Add project'), el('ul', { className: 'why' }, ...[['reviewer', 'The same process every time', 'Plan, design, build, review, test and a final check, whoever does the work.'], ['qa', 'Tests with proof', 'QA uses the app itself and shows you the screenshots.'], ['architect', 'No wasted work', 'Only the experts and tests a change needs. Work that goes in circles is stopped.'], ['assistant', 'It stays yours', 'Runs on this computer. You see every change before it reaches your project.']].map(([who, t, x]) => el('li', {}, seal(who), el('span', {}, el('b', {}, t), el('small', {}, x)))))));
-  if (!every && p.missing) return box.querySelector('.lost') || box.replaceChildren(el('div', { className: 'hello lost' }, seal(null, 'failed'), el('h3', {}, 'This folder is gone'), el('p', {}, `Move ${p.path} back, or take the project off the list under Project options.`)));
+  if (!every && p.missing) return box.querySelector('.lost') || box.replaceChildren(el('div', { className: 'hello lost' }, seal(null, 'failed'), el('h3', {}, 'This folder is gone'), el('p', {}, `Move ${p.path} back, or choose where it is now. You can also take the project off the list under Project options.`), el('button', { type: 'button', className: 'main', onclick: () => moveProject(p) }, 'Choose its folder')));
   if (every && newHere()) { if (!box.querySelector('.welcome')) box.replaceChildren(welcome({ el, api, post, guard, seal, icon, addProject, page: showBoard, assistant: () => { const p = state.projects.find(p => p.personal); if (p) pickProject(p.id); else showBoard('studio'); } })); return; }
-  if (every && box.querySelector('.welcome')) box.replaceChildren();
+  if (box.firstChild && !box.querySelector('.jobs')) box.replaceChildren();   /* a welcome, or a folder that is back */
   if (!box.firstChild) box.append(...(!every && !p.personal ? [ask(p)] : []), ...(every ? [] : [el('section', { className: 'team2' }, el('div', { className: 'teamhead' }, el('h2', {}, 'Team'), !p.personal && el('button', { type: 'button', className: 'quiet', onclick: () => $('newagent').click() }, 'New agent'), !p.personal && el('button', { type: 'button', className: 'quiet', onclick: () => $('addagent').click() }, 'Add experts')), el('div', { className: 'crew' }))]), el('section', { className: 'work2' }, every ? '' : el('h2', {}, 'Work'), el('div', { className: 'jobs' }), el('div', { className: 'none' })));
   if (!every) drawTeam();
   const older = list.filter(t => rank(t) === 5), hide = box.dataset.older === board ? [] : older.slice(every ? 5 : 3), rows = list.filter(t => !hide.includes(t));
@@ -317,15 +320,15 @@ function job(t, every) {
     text.onkeydown = e => { if (sends(e)) { e.preventDefault(); form.requestSubmit(); } };
     j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), shots = el('div', { className: 'proof', hidden: true }), el('div', { className: 'body', hidden: true }, slips, line, pull, trial, feed, form, more)), title, sub, when2, top, acts, more, line, way, shots, trial, pull, feed, slips, text, who, form, key: '' }; j.body = j.node.lastChild; jobs.set(t.id, j);
   }
-  j.t = t; const key = JSON.stringify([t.fetching, t.title, t.state, t.link, t.files, t.undo, t.steps, t.now?.who, t.error, t.asks, t.goOnAt, t.app, t.pull, t.used, t.canTry]);
+  j.t = t; const key = JSON.stringify([t.fetching, t.title, t.state, t.link, t.files, t.undo, t.steps, t.now?.who, t.error, t.asks, t.goOnAt, t.budget, t.retry, t.back, t.app, t.pull, t.used, t.canTry]);
   const open = !closedJobs.has(t.id) && (openJobs.has(t.id) || t.state === 'waiting'), stop = $('page').querySelector('.work2');
   if (j.key !== key) {
     j.key = key; j.node.className = 'job ' + t.state;
     j.title.textContent = t.title || 'Untitled'; drawLane(j, t);
     const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words), later = !live(t);
-    const cloud = t.state === 'cloud', main = [t.state === 'interrupted' && act('Continue', () => post('/api/continue', { chatId: t.id }), true), t.files > 0 && later && act('Add to project', () => addWork(t), t.state !== 'interrupted'), cloud && t.link && !t.fetching && act('Bring it back', () => bringBack(t), true)].filter(Boolean);
+    const cloud = t.state === 'cloud', main = [...(t.budget && t.state === 'interrupted' ? budgetActions({ act, post, info: t.budget, id: t.id, refresh }) : t.budget && t.state === 'queued' ? [act(`Allow ${t.budget.more}`, () => post('/api/budget/more', { chatId: t.id }), true)] : []), t.retry && act('Try again', () => post('/api/task/retry', { id: t.id }), true), t.state === 'interrupted' && !t.budget && act('Continue', () => post('/api/continue', { chatId: t.id }), true), t.files > 0 && later && act('Add to project', () => addWork(t), t.state !== 'interrupted'), cloud && t.link && !t.fetching && act('Bring it back', () => bringBack(t), true)].filter(Boolean);
     j.acts.replaceChildren(...main.slice(0, 1)); drawTrial(j, t, act); hub.draw(j, t, act);
-    j.more.replaceChildren(...[...main.slice(1), !cloud && act('Open chat', () => openIn(t)), t.canTry && later && !t.app && act('Try it', () => tryApp(t)), later && hub.button(t, act), t.goOnAt && act('Do not go on by itself', () => post('/api/goon', { chatId: t.id })), cloud && t.link && el('a', { className: 'quiet', href: t.link, target: '_blank', rel: 'noreferrer' }, 'Open on claude.ai'), !t.direct && later && t.undo && act('Undo', () => undoWork(t)), ['queued', 'copying'].includes(t.state) && act('Cancel', () => post('/api/stop', { chatId: t.id })), ['working', 'waiting'].includes(t.state) && act('Stop', () => post('/api/stop', { chatId: t.id })), cloud && !t.fetching ? act('Take off the list', () => post('/api/task/remove', { id: t.id })) : later && !cloud && !t.direct && act('Remove', () => removeTask(t)), t.used?.output > 0 && el('span', { className: 'cost', title: 'Claude Code\u2019s own estimate. With a Claude plan you are not billed for each answer.' }, `${short(t.used.output)} tokens written${t.used.cost ? `, about ${money(t.used.cost)} at API prices` : ''}`)].filter(Boolean));
+    j.more.replaceChildren(...[...main.slice(1), !cloud && act('Open chat', () => openIn(t)), t.canTry && later && !t.app && act('Try it', () => tryApp(t)), later && hub.button(t, act), t.goOnAt && act('Do not go on by itself', () => post('/api/goon', { chatId: t.id })), cloud && t.link && el('a', { className: 'quiet', href: t.link, target: '_blank', rel: 'noreferrer' }, 'Open on claude.ai'), !t.direct && later && t.undo && act('Undo', () => undoWork(t)), t.back && later && act('Undo going back', () => goBack.undo(t.id)), ['queued', 'copying'].includes(t.state) && act('Cancel', () => post('/api/stop', { chatId: t.id })), ['working', 'waiting'].includes(t.state) && act('Stop', () => post('/api/stop', { chatId: t.id })), cloud && !t.fetching ? act('Take off the list', () => post('/api/task/remove', { id: t.id })) : later && !cloud && !t.direct && act('Remove', () => removeTask(t)), t.used?.output > 0 && el('span', { className: 'cost', title: 'Claude Code\u2019s own estimate. With a Claude plan you are not billed for each answer.' }, `${short(t.used.output)} tokens written${t.used.cost ? `, about ${money(t.used.cost)} at API prices` : ''}`)].filter(Boolean));
     const names = [null, ...new Set((t.steps || []).filter(Boolean).map(s => s.who))], was = j.who.value; j.who.replaceChildren(...names.map(n => el('option', { value: n || '' }, label(n)))); j.who.value = j.touched ? was : t.now?.who || ''; j.who.onchange = () => { j.touched = true; };
     j.line.hidden = j.feed.hidden = t.state === 'cloud'; j.form.hidden = ['cloud', 'queued', 'copying', 'failed'].includes(t.state); j.text.placeholder = 'Write a message';
   }
@@ -406,9 +409,9 @@ async function addWork(t) {
 }
 async function undoWork(t) { dialog('Take this task out again?', 'Its changes leave the project. Everything changed since stays, and the task keeps its work.', [], 'Undo', async () => { const r = await post('/api/task/undo', { id: t.id }); if (r.conflicts.length) throw new Error(`It cannot be taken out automatically, because these files were changed again: ${r.conflicts.join(', ')}.`); toast('The changes were taken out.'); await refresh(); }); }
 function drawTask() {
-  const t = chat?.task, bar = $('taskbar'); if (!chat?.id || (!t && !chat.interrupted)) { bar.hidden = true; return; }
+  const t = chat?.task, bar = $('taskbar'), spent = t ? t.budget : chat?.interrupted === 'budget' ? chat.budget : null; if (!chat?.id || (!t && !chat.interrupted)) { bar.hidden = true; return; }
   const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words), row = t && { ...t, id: chat.id, projectId: chat.projectId }, later = t && !live(t);
-  bar.hidden = false; bar.className = t?.state || ''; bar.replaceChildren(el('span', { className: 'grow' }, t ? `${says(t, label)}${t.state === 'failed' ? `: ${t.error}` : ''}` : chat.interrupted === 'stopped' ? 'You stopped this' : chat.interrupted === 'crashed' ? 'Claude Code stopped in the middle' : 'BotMates was closed while this was going on'), ...[(t?.state === 'interrupted' || !t) && act('Continue', () => post('/api/continue', { chatId: chat.id }), true), later && t.files > 0 && act('Add to project', () => addWork(row), t.state !== 'interrupted'), later && t.undo && act('Undo', () => undoWork(row)), later && (hub.button(row, act) || hub.link(row)), later && !t.direct && act('Remove task', () => removeTask(row))].filter(Boolean));
+  bar.hidden = false; bar.className = t?.state || ''; bar.replaceChildren(el('span', { className: 'grow' }, t ? `${says(t, label)}${t.state === 'failed' ? `: ${t.error}` : ''}` : chat.interrupted === 'stopped' ? 'You stopped this' : chat.interrupted === 'budget' ? 'Stopped at the limit you set' : chat.interrupted === 'crashed' ? 'Claude Code stopped in the middle' : 'BotMates was closed while this was going on'), ...[...(spent && (!t || t.state === 'interrupted') ? budgetActions({ act, post, info: spent, id: chat.id, refresh }) : []), (t?.state === 'interrupted' || !t) && !spent && act('Continue', () => post('/api/continue', { chatId: chat.id }), true), later && t.back && act('Undo going back', () => goBack.undo(chat.id)), later && t.files > 0 && act('Add to project', () => addWork(row), t.state !== 'interrupted'), later && t.undo && act('Undo', () => undoWork(row)), later && (hub.button(row, act) || hub.link(row)), later && !t.direct && act('Remove task', () => removeTask(row))].filter(Boolean));
 }
 function removeTask(t) { dialog('Remove this task?', t.files ? `Its ${t.files} changed ${t.files === 1 ? 'file is' : 'files are'} not in the project and will be deleted with its copy.` : 'Its copy of the project is deleted. What was added to the project stays, and the chat stays under Past chats.', [], 'Remove task', async () => { await post('/api/task/remove', { id: t.id }); showBoard(t.projectId); await refresh(); }); }
 /* Tell the owner when a task needs them or is finished. */
@@ -525,7 +528,7 @@ function draw(item) {
     n.addEventListener('toggle', () => { if (n.open && n.children.length === 1) n.append(el('pre', { textContent: item.text })); });
     nodes.set(item.id, n); return n;
   }
-  if (item.kind === 'user') n = el('div', { className: 'mine', dir: 'auto' }, sent.text, sent.files.length > 0 && extra.sentFiles(sent.files, chat.projectId));
+  if (item.kind === 'user') n = goBack.mark(el('div', { className: 'mine', dir: 'auto' }, sent.text, sent.files.length > 0 && extra.sentFiles(sent.files, chat.projectId)), item);
   else if (item.kind === 'text') {
     n = say(el('div', { className: 'reply', dir: 'auto' }), item.text, item);
     if (chat?.id && item.text.length > 40) { const loud = el('button', { type: 'button', className: 'icon', title: 'Read aloud', ariaLabel: 'Read aloud', onclick: () => read(item.text, loud, toast) }, icon('sound')); n.append(el('div', { className: 'after' }, el('button', { type: 'button', className: 'icon', title: 'Copy this answer', ariaLabel: 'Copy this answer', onclick: guard(async () => { await navigator.clipboard.writeText(item.text); toast('Copied.'); }) }, icon('copy')), loud)); }
@@ -625,6 +628,7 @@ function onNews(e) {
   if (e.type === 'task') { const p = state.projects.find(p => p.id === e.projectId), i = p?.tasks.findIndex(t => t.id === e.task.id) ?? -1; if (i < 0) return soon(); const old = p.tasks[i]; p.tasks[i] = { ...old, ...e.task }; news(old, p.tasks[i]); if (chat?.id === e.task.id && chat.task) { chat.task = p.tasks[i]; drawTask(); } laterDraw(); return; }
   if (e.type === 'tasks') return soon(); if (e.type === 'update') return upd.on(e);
   if (e.type === 'connections') return refresh().then(() => { if (board === 'models') drawPage(); if (chat?.id) models.fill($('model'), chat.model || ''); });
+  if (e.type === 'trouble') { state.trouble = e.why; return tellTrouble(); } if (e.type === 'budget') return soon();
   if (e.type === 'pins') { if (board === 'dashboard') drawPage(); return; } if (e.type === 'limits') { setTimeout(() => loadPlan().catch(() => {}), 1500); return; }
   if (e.type === 'nudge') return notify('remind', e.title, e.text, e.chatId ? { open: { words: 'Open', to: { id: e.chatId, projectId: e.projectId || state.projects.find(p => p.personal)?.id }, go: async () => ways.open({ id: e.chatId, projectId: e.projectId || state.projects.find(p => p.personal)?.id }) } } : {});
   if (e.type === 'schedules' || e.type === 'workflows') { if (board === e.type) drawPage(); return; }
@@ -735,7 +739,15 @@ const field = (text, input) => el('label', {}, text, input);
 function addProject() {
   const input = el('input', { placeholder: '~/Projects/my-app', autocomplete: 'off', spellcheck: false }), title = el('input', { placeholder: 'Uses the folder name if left empty', autocomplete: 'off' }), found = el('div', { className: 'folders' }, el('p', {}, 'Looking for folders you used with Claude Code…'), bones(3));
   dialog('Add project', 'Choose a folder you already used with Claude Code, or type its path.', [found, field('Folder', input), field('Name', title)], 'Add project', async () => { const p = await post('/api/projects', { path: input.value, name: title.value }); await refresh(); pickProject(p.id); });
-  api('GET', '/api/folders').then(fs => found.replaceChildren(...(fs.length ? fs.map(f => el('button', { type: 'button', onclick: () => { input.value = f.path; input.focus(); } }, f.path.split('/').pop(), el('small', {}, `${f.path} (${f.chats} ${f.chats === 1 ? 'chat' : 'chats'})`))).concat(el('button', { type: 'button', onclick: guard(async () => { const r = await post('/api/projects/import', {}); $('dlg').close(); await refresh(); toast(`Added ${r.added} projects.`); }) }, el('b', {}, `Add all ${fs.length}`))) : [el('p', {}, 'No other folders found.')]))).catch(e => found.replaceChildren(el('p', { className: 'err' }, e.message)));
+  api('GET', '/api/folders').then(fs => found.replaceChildren(...(fs.length ? fs.map(f => el('button', { type: 'button', onclick: () => { input.value = f.path; input.focus(); } }, f.path.split(/[\\/]/).pop(), el('small', {}, `${f.path} (${f.chats} ${f.chats === 1 ? 'chat' : 'chats'})`))).concat(el('button', { type: 'button', onclick: guard(async () => { const r = await post('/api/projects/import', {}); $('dlg').close(); await refresh(); toast(`Added ${r.added} projects.`); }) }, el('b', {}, `Add all ${fs.length}`))) : [el('p', {}, 'No other folders found.')]))).catch(e => found.replaceChildren(el('p', { className: 'err' }, e.message)));
+}
+/* the folder was moved, or the project came from another computer */
+function moveProject(p) { const input = el('input', { placeholder: '~/Projects/my-app', autocomplete: 'off', spellcheck: false }); dialog(`Where is ${p.name} now?`, 'BotMates remembers the new place. Workflows and schedules of this project stay.', [field('Folder', input)], 'Use this folder', async () => { await post('/api/projects/move', { id: p.id, path: input.value }); await refresh(); showBoard(p.id); }); }
+/* The disk refuses, or the notes of BotMates were damaged: the owner has to know, and only once. */
+let troubled = null;
+function tellTrouble() {
+  let b = $('trouble'); const why = state.trouble ? `BotMates cannot save. ${state.trouble} What you do now is lost when BotMates closes. It tries again by itself.` : state.repaired && saved.get('repaired-seen') !== String(state.repaired.at) ? state.repaired.from === 'last' ? 'The notes of BotMates were damaged. The copy from its last good start is used, so newer changes may be missing. The damaged file is kept in the data folder.' : 'The notes of BotMates were damaged and no copy was found, so it starts empty. Your projects and files are untouched. The damaged file is kept in the data folder.' : ''; if (why === troubled) return; troubled = why;
+  if (!why) return b?.remove(); if (!b) document.body.append(b = el('div', { id: 'trouble' })); b.setAttribute('role', 'alert'); b.replaceChildren(el('span', {}, why), state.trouble ? '' : el('button', { type: 'button', className: 'quiet', onclick: () => { b.remove(); saved.set('repaired-seen', state.repaired.at); } }, 'OK'));
 }
 $('addagent').onclick = guard(async () => {
   const id = projectId, have = new Set(project().agents.map(a => a.name)), roles = await api('GET', '/api/library'); let domain = '';

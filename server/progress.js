@@ -14,7 +14,7 @@ export function progress(items) {
 }
 /* The pictures QA took in its last round: what is shown when the work is tested. Without a QA agent, the pictures in the last answer. */
 export function proofOf(items) {
-  const from = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), now = items.slice(Math.max(0, from)), find = t => [...String(t || '').matchAll(/!\[([^\]\n]*)\]\((\/[^)\n]+?\.(?:png|jpe?g|webp|gif))\)/gi)].map(m => ({ alt: m[1].slice(0, 120), path: m[2] }));
+  const from = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), now = items.slice(Math.max(0, from)), find = t => [...String(t || '').matchAll(/!\[([^\]\n]*)\]\(((?:\/|[A-Za-z]:[\\/])[^)\n]+?\.(?:png|jpe?g|webp|gif))\)/gi)].map(m => ({ alt: m[1].slice(0, 120), path: m[2] }));
   const qa = now.findLast(i => i.who && stageOf(i.who) === 4 && i.status === 'done' && find(i.result).length), all = qa ? find(qa.result) : find(now.findLast(i => i.kind === 'text' && find(i.text).length)?.text);
   return [...new Map(all.map(p => [p.path, p])).values()].slice(0, 8);
 }

@@ -10,10 +10,14 @@ export const MODELS = new Set(['opus', 'sonnet', 'haiku']);
 /* The next time a schedule is due, in the time zone of this computer. */
 export function nextTime({ every, day = 1, at }, from = Date.now()) {
   if (every === 'never') return null;   /* only when the owner presses Run now */
-  const [h, m] = at.split(':').map(Number), d = new Date(from); if (every === 'hour') { d.setMinutes(m, 0, 0); return d.getTime() > from ? d.getTime() : d.getTime() + 3600000; } d.setHours(h, m, 0, 0);
+  const [h, m] = at.split(':').map(Number), d = new Date(from); if (every === 'hour') { d.setMinutes(m, 0, 0); let t = d.getTime(); while (t <= from) t += 3600000; return t; }   /* when clocks go back, an hour comes twice */ d.setHours(h, m, 0, 0);
   for (let i = 0; i < 9; i++) { const w = d.getDay(); if (d.getTime() > from && (every === 'day' || (every === 'weekdays' ? w > 0 && w < 6 : w === day))) return d.getTime(); d.setDate(d.getDate() + 1); d.setHours(h, m, 0, 0); }
   throw new UserError('That time could not be used.');
 }
+
+/* The clock of this computer was ahead and has been put right: a time further away than the next one can be would leave the work out for days. */
+const LONGEST = { hour: 1, day: 25, weekdays: 73, week: 169 };
+export const tooFar = (s, now) => !!s.next && s.next - now > (LONGEST[s.every] + 1) * 3600000;
 
 export class Schedules {
   constructor(store, start, changed = () => {}) { Object.assign(this, { store, start, changed }); store.data.schedules ||= []; }
@@ -39,7 +43,7 @@ export class Schedules {
   /* A time that passed while BotMates was closed counts once. */
   tick(now = Date.now()) {
     const gone = this.list().filter(s => !this.store.data.projects.some(p => p.id === s.projectId)); if (gone.length) { this.store.data.schedules = this.list().filter(s => !gone.includes(s)); this.store.save(); }
-    for (const s of [...this.list()]) if (s.on && s.next && s.next <= now) this.run(s, now, 'time');
+    for (const s of [...this.list()]) { if (s.on && tooFar(s, now)) { s.next = nextTime(s, now); this.store.save(); } if (s.on && s.next && s.next <= now) this.run(s, now, 'time'); }
   }
 }
 
@@ -81,14 +85,17 @@ export function keepFile(dir, name, data, max = 15e6) {
 }
 
 /* Claude Code reports a running total for each chat; only what is new since the last report is counted. */
-const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export function countUse(store, chat, m, now = Date.now()) {
   const t = { cost: m.total_cost_usd || 0, input: 0, output: 0 }; for (const u of Object.values(m.modelUsage || {})) { t.input += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheCreationInputTokens || 0); t.output += u.outputTokens || 0; }
   if (!t.cost && !t.input && !t.output) return;
   const was = chat.used || { cost: 0, input: 0, output: 0 }, fresh = t.input < was.input || t.output < was.output;   /* a new count began */
   const day = ((store.data.usage ||= {})[dayOf(now)] ||= {}), p = day[chat.projectId] ||= { cost: 0, input: 0, output: 0, turns: 0 };
   /* a chat that began outside BotMates arrives with an earlier total: do not count that as today's work */
-  if (chat.used || !m.resumed) { for (const k of ['cost', 'input', 'output']) p[k] += Math.max(0, t[k] - (fresh ? 0 : was[k])); } p.turns++;
+  let cost = m.guess || 0; if (chat.used || !m.resumed) { cost = Math.max(0, t.cost - (fresh ? 0 : was.cost)); for (const k of ['cost', 'input', 'output']) p[k] += Math.max(0, t[k] - (fresh ? 0 : was[k])); } p.turns++;
+  /* Work that ended without a total was only estimated. This total holds it, or it never will. */
+  if (chat.loose) { if (cost < (m.guess || 0) + chat.loose.cost / 2) { cost += chat.loose.cost; p.cost += chat.loose.cost; } delete chat.loose; }
+  chat.spent = (chat.spent ?? was.cost) + cost;
   chat.used = t; store.save();
 }
 export function usage(store, days = 14, now = Date.now()) {

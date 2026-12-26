@@ -6,10 +6,10 @@ import { count, origin } from '/motion.js';
 
 export const ATTACHED = '\n\nAttached files:\n';
 /* a sent message: its words, and the files that went with it */
-export const splitFiles = text => { const i = text.lastIndexOf(ATTACHED); if (i < 0) return { text, files: [] }; const files = text.slice(i + ATTACHED.length).split('\n').map(l => l.replace(/^- /, '')); return files.every(f => f.startsWith('/')) ? { text: text.slice(0, i), files } : { text, files: [] }; };
+export const splitFiles = text => { const i = text.lastIndexOf(ATTACHED); if (i < 0) return { text, files: [] }; const files = text.slice(i + ATTACHED.length).split('\n').map(l => l.replace(/^- /, '')); return files.every(f => /^(\/|[A-Za-z]:[\\/])/.test(f)) ? { text: text.slice(0, i), files } : { text, files: [] }; };
 
 export function more({ el, api, post, guard, toast, label, seal, dialog, field, seat, when, state, project, go }) {
-  const pic = (f, id) => /\.(png|jpe?g|webp|gif)$/i.test(f) && pictureOf(id, f), nameOf = f => f.split('/').pop().replace(/^[0-9a-f]{8}-/, '');
+  const pic = (f, id) => /\.(png|jpe?g|webp|gif)$/i.test(f) && pictureOf(id, f), nameOf = f => f.split(/[\\/]/).pop().replace(/^[0-9a-f]{8}-/, '');
 
   /* ---- files: choose, paste or drop ---- */
   function attach(area, box, button, projectId) {

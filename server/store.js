@@ -21,25 +21,49 @@ export class Store {
     this.file = path.join(dataDir, 'state.json');
     fs.mkdirSync(dataDir, { recursive: true });
     this.data = { projects: [], chats: [], current: {} };
-    if (fs.existsSync(this.file)) this.data = { ...this.data, ...JSON.parse(fs.readFileSync(this.file, 'utf8')) };
+    if (fs.existsSync(this.file)) this.data = { ...this.data, ...this.load() };
   }
+  /* A file that cannot be read is put aside, never overwritten, and the copy from the last good start takes its place. */
+  load() {
+    const good = this.file + '.last', read = f => { const d = JSON.parse(fs.readFileSync(f, 'utf8')); if (!d || !Array.isArray(d.projects ?? []) || !Array.isArray(d.chats ?? [])) throw new Error('not a state file'); d.projects = (d.projects || []).filter(p => p?.id && typeof p.path === 'string'); d.chats = (d.chats || []).filter(c => c?.id); if (!d.current || typeof d.current !== 'object') d.current = {}; return d; };
+    try { const d = read(this.file); try { fs.copyFileSync(this.file, good + '.new'); fs.chmodSync(good + '.new', 0o600); fs.renameSync(good + '.new', good); } catch (e) { console.error('No copy of the state file could be made:', e.message); } return d; }
+    catch (e) {
+      if (['EACCES', 'EPERM', 'EIO', 'EMFILE'].includes(e.code)) throw e;   /* there, but not readable now: starting empty would hide everything */
+      const at = Date.now(), aside = `${this.file}.broken-${at}`; fs.renameSync(this.file, aside); console.error(`The state file could not be read (${e.message}). It is kept as ${aside}.`);
+      try { const d = read(good); this.repaired = { from: 'last', at }; return d; } catch { this.repaired = { from: 'empty', at }; return {}; }
+    }
+  }
+  /* Everything stays in memory when the disk refuses, and it tries again. A full disk must not stop work or lose the old file. */
   save() {
+    try { this.write(); if (this.trouble) { this.trouble = ''; this.onTrouble?.(''); } }
+    catch (e) {
+      const first = !this.trouble; this.trouble = e.code === 'ENOSPC' ? 'The disk is full.' : `The disk answered: ${e.message}`; if (first) { console.error('Could not save:', e.message); this.onTrouble?.(this.trouble); }
+      clearTimeout(this.again); this.again = setTimeout(() => this.save(), 5000); this.again.unref();
+    }
+  }
+  write() {
     const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, this.file);
+    try { fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 }); fs.renameSync(tmp, this.file); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch { /* the disk is gone */ } throw e; }
   }
 
   project(id) { const p = this.data.projects.find(p => p.id === id); if (!p) throw new UserError('That project is not in BotMates any more.'); return p; }
-  addProject(input, name) {
+  /* a folder that may be a project */
+  folder(input) {
     let dir = String(input || '').trim();
     if (dir === '~' || /^~[\\/]/.test(dir)) dir = os.homedir() + dir.slice(1);
     if (!path.isAbsolute(dir)) throw new UserError(`Enter the full folder path, for example ${process.platform === 'win32' ? 'C:\\Projects\\my-app' : '~/Projects/my-app'}.`);
     if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UserError('There is no folder at that path.');
     dir = fs.realpathSync.native(dir);
     if (dir === path.parse(dir).root || dir === fs.realpathSync.native(os.homedir())) throw new UserError('Choose a project folder, not your whole home folder. Agents can change files in it.');
+    return dir;
+  }
+  addProject(input, name) {
+    const dir = this.folder(input);
     const known = this.data.projects.find(p => p.path === dir);
     if (known) return known;
-    const p = { id: randomUUID(), name: String(name || '').trim().slice(0, 60) || path.basename(dir), path: dir };
+    /* a project that comes back gets its tasks and chats back */
+    const old = (this.data.gone || []).find(p => p.path === dir); if (old) this.data.gone = this.data.gone.filter(p => p !== old);
+    const p = { ...(old || {}), id: old?.id || randomUUID(), name: String(name || '').trim().slice(0, 60) || old?.name || path.basename(dir), path: dir };
     this.data.projects.push(p); this.save();
     return p;
   }
@@ -49,8 +73,14 @@ export class Store {
     if (group !== undefined) { if (clean(group, 30)) p.group = clean(group, 30); else delete p.group; }
     this.save();
   }
+  /* The folder was moved, or the project came from another computer. What it may run is asked again there. */
+  moveProject(id, input) {
+    const p = this.project(id), dir = this.folder(input); if (p.personal || p.studio) throw new UserError('This folder belongs to BotMates.');
+    if (this.data.projects.some(o => o !== p && o.path === dir)) throw new UserError('That folder is already another project here.');
+    p.path = dir; delete p.trust; delete p.tryWith; this.save(); return p;
+  }
   /* Only takes it off the list. The folder and its chats stay. */
-  removeProject(id) { this.project(id); this.data.projects = this.data.projects.filter(p => p.id !== id); this.save(); }
+  removeProject(id) { const { path, name, group } = this.project(id); this.data.gone = [...(this.data.gone || []).filter(p => p.path !== path), { id, path, name, ...(group ? { group } : {}) }].slice(-200); this.data.projects = this.data.projects.filter(p => p.id !== id); this.save(); }
 
   agents(project) {
     const dir = path.join(project.path, '.claude', 'agents');

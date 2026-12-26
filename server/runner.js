@@ -1,13 +1,13 @@
 /* Runs chats through the Claude Agent SDK, using the Claude Code already installed and signed in on this computer. */
 import { mustTrust } from './access.js';
 import { execFile } from 'node:child_process';
-import { CLAUDE, MAC, WIN, findProgram } from './platform.js';
+import { CLAUDE, MAC, WIN, findProgram, placeOf } from './platform.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { query as sdkQuery, getSessionMessages, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
-import { wordsOf, toItems, toolItem, finishTool, describeTool, toolDetail, handback, relayText, cleanUserText, signedOut } from './messages.js';
+import { wordsOf, toItems, toolItem, finishTool, describeTool, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
 import { usedUp } from './resume.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
@@ -175,19 +175,24 @@ export class Runner {
     text = String(text || '').trim();
     if (!text) throw new UserError('Write a message first.');
     if (!MODES.has(mode)) mode = 'default';
+    this.budget?.gate(chat);
     const other = chat.sessionId && this.elsewhere(chat.sessionId, this.live.has(chat.id));
     if (other && (other.busy || !anyway)) return { elsewhere: other };
-    await this.sync(chat);
-    let l = this.live.get(chat.id);
-    if (!l) l = await this.start(chat, mode);
-    await this.setMode(chat, mode);
-    const shown = cleanUserText(text) || text;
-    this.add(l, { kind: 'user', id: randomUUID(), text: shown });
-    chat.title ||= wordsOf(shown).slice(0, 80);
-    this.note(chat, 'You: ' + wordsOf(shown));
-    l.count = { agents: 0, over: 0, steps: new Map() };
-    this.busy(l);
-    l.inbox.push(text);
+    const shown = cleanUserText(text) || text, kept = await this.before?.(chat, shown);   /* a task's files, as they are before this message */
+    try {
+      await this.sync(chat);
+      if (!this.live.has(chat.id)) await this.start(chat, mode);
+      await this.setMode(chat, mode);
+      /* it may have ended while this was waiting; a message to a closed chat would be lost */
+      const l = this.live.get(chat.id) || await this.start(chat, mode);
+      if (kept && !kept.wanted()) { this.close(chat.id); throw new UserError('This task was taken back.'); }   /* while the team was called */
+      this.add(l, { kind: 'user', id: randomUUID(), text: shown, ...(kept?.point ? { point: kept.point } : {}) }); kept?.sent();
+      chat.title ||= wordsOf(shown).slice(0, 80);
+      this.note(chat, 'You: ' + wordsOf(shown));
+      l.count = { agents: 0, over: 0, steps: new Map() };
+      this.busy(l);
+      l.inbox.push(kept?.note ? withNote(text, kept.note) : text);
+    } finally { kept?.free(); }
   }
 
   async start(chat, mode) {
@@ -243,6 +248,7 @@ export class Runner {
   /* Stops work that goes round in circles. First the agent is told; if it carries on, the chat is stopped. */
   limit(l, { tool_name: name, tool_input: input, agent_id: who = '' }) {
     const c = l.count, max = this.limits; let why = '';
+    const broke = this.budget?.refuse(l); if (broke) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${broke}` } };
     if (isAgentCall(name) && !who) { if (c.agents >= max.agents) why = `Agents were already started ${c.agents} times for this request. Start no more.`; else c.agents++; }
     else if (name !== 'mcp__computer__look') {
       const key = `${who} ${name} ${JSON.stringify(input)}`, n = c.steps.get(key) || { same: 0, all: 0 }; n.same++; n.all++; c.steps.set(key, n);
@@ -268,7 +274,7 @@ export class Runner {
   /* A task may not change the project itself, or the copy of another task. */
   outside(l, i, project, dir) {
     if (!l.chat.work) return {};
-    const f = path.resolve(dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || '')), under = d => f === d || f.startsWith(d + path.sep);
+    const f = placeOf(path.resolve(dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || ''))), under = d => { const p = placeOf(d); return f === p || f.startsWith(p + path.sep); };
     if (under(dir) || !(under(project.path) || under(path.dirname(path.dirname(dir))))) return {};
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: this task works in its own copy. Use the same file inside ${dir} instead.` } };
   }
@@ -292,7 +298,7 @@ export class Runner {
 
   async read(l) {
     this.watch(l);
-    try { for await (const m of l.query) { l.seen = Date.now(); l.told = false; this.handle(l, m); } }
+    try { for await (const m of l.query) { if (l.closed) break; l.seen = Date.now(); l.told = false; try { this.handle(l, m); this.budget?.hear(l, m); } catch (e) { console.error('A message of an agent could not be handled:', e); } } }   /* one bad message must not cut the owner off from work that goes on */
     catch (e) { if (!l.stopping && !l.working) this.add(l, { kind: 'notice', id: randomUUID(), text: `Claude Code stopped: ${e.message}` }); }
     /* It ended in the middle of work: say so, never look finished */
     if (l.working && !l.stopping && !l.closed) {
@@ -313,7 +319,10 @@ export class Runner {
     clearTimeout(l.idle); clearInterval(l.watch);
     for (const p of l.pending.values()) p.finish({ behavior: 'deny', message: 'The chat was closed.' });
     l.working = false; l.streaming = null;
+    this.budget?.closed(l);
     if (this.live.get(l.chat.id) === l) this.live.delete(l.chat.id);
+    /* nobody listens any more, so the program may not go on alone */
+    l.closed = true; l.inbox.close(); try { l.query.close?.(); } catch { /* it has ended */ }
     this.changed(l);
   }
 
@@ -355,7 +364,7 @@ export class Runner {
     } else if (m.type === 'user' && Array.isArray(m.message.content)) {
       for (const b of m.message.content) if (b.type === 'tool_result') { const t = finishTool(l.tools.get(b.tool_use_id), b); if (t) { if (t.status !== 'running') delete t.now; this.emit({ type: 'item', chatId: chat.id, item: t }); if (t.who) this.changed(l); } }
     } else if (m.type === 'result') {
-      countUse(this.store, chat, { ...m, resumed: l.resumed, ...(l.priced ? {} : { total_cost_usd: 0 }) });
+      countUse(this.store, chat, { ...m, guess: l.bill?.sum || 0, resumed: l.resumed, ...(l.priced ? {} : { total_cost_usd: 0 }) });
       l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
       for (const t of l.tools.values()) if (t.status === 'running' && l.stopping) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
       if (l.stopping) this.add(l, { kind: 'notice', id: randomUUID(), text: l.why || 'You stopped this.' });
