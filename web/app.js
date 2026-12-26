@@ -20,10 +20,17 @@ async function api(method, url, data) {
   try { r = await fetch(url, method === 'GET' ? {} : { method, headers: { 'content-type': 'application/json', 'x-botmates': '1' }, body: JSON.stringify(data) }); }
   catch { throw new Error('BotMates is not running. Start it again with npm start.'); }
   const j = await r.json();
+  if (r.status === 401) locked(j.error); if (j.trust) setTimeout(() => askTrust(j.trust));
   if (!r.ok) throw new Error(j.error);
   return j;
 }
 const post = (url, data) => api('POST', url, data);
+/* This browser has no key yet. */
+function locked(text) { const b = $('boot') || document.body.appendChild(el('div', { id: 'boot' })); b.classList.remove('gone'); b.classList.add('locked'); b.replaceChildren(el('b', {}, 'BotMates is locked here'), el('p', {}, text)); }
+/* What a project would run by itself, before it may */
+function askTrust(t) {
+  dialog(`Allow what ${t.name} brings along?`, 'These come from the project\u2019s own files. Claude Code would use them without asking you. Allow them only if you know where this project is from.', t.items.map(i => el('details', { open: t.items.length < 4 }, el('summary', {}, i.what, ' ', el('code', {}, i.file)), el('pre', {}, i.text))), 'Allow', async () => { await post('/api/projects/trust', { projectId: t.projectId, chatId: t.chatId, version: t.version }); toast('Allowed. Now start it again.'); }, true);
+}
 function toast(text) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 6000); }
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 
@@ -305,7 +312,7 @@ function bringBack(t) {
 }
 async function addWork(t) {
   const d = await api('GET', `/api/task?id=${t.id}`); if (!d.files.length) throw new Error('This task changed no files.');
-  const show = el('div', { className: 'changes' }, ...d.files.map(f => { const n = el('details', {}, el('summary', {}, el('code', {}, f.file), el('small', {}, el('ins', {}, `+${f.add}`), ' ', el('del', {}, `−${f.del}`)))); n.addEventListener('toggle', guard(async () => { if (!n.open || n.children.length > 1) return; const r = await api('GET', `/api/task/diff?id=${t.id}&file=${encodeURIComponent(f.file)}`); n.append(say(el('div', { className: 'reply' }), '````diff\n' + (r.diff.replace(/^[\s\S]*?(?=^@@)/m, '').trimEnd() || 'No text to show.') + '\n````')); })); return n; }));
+  const show = el('div', { className: 'changes' }, ...d.files.map(f => { const n = el('details', {}, el('summary', {}, el('code', {}, f.file), el('small', {}, el('ins', {}, `+${f.add}`), ' ', el('del', {}, `−${f.del}`)))); n.addEventListener('toggle', guard(async () => { if (!n.open || n.children.length > 1) return; const r = await api('GET', `/api/task/diff?id=${t.id}&file=${encodeURIComponent(f.file)}`); if (r.cut) r.notes.push('This change is too long to show in full. Open the file to see the rest before you add it.'); n.append(...r.notes.map(t => el('p', { className: 'warn' }, t)), say(el('div', { className: 'reply' }), '````diff\n' + (r.diff.replace(/^[\s\S]*?(?=^@@)/m, '').trimEnd() || 'No text to show.') + '\n````')); })); return n; }));
   const fresh = el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { $('dlg').close(); await post('/api/task/refresh', { id: t.id }); toast('The task now has the newest project. The team is checking it again.'); }) }, 'Update and test again first');
   dialog('Add to project', `${d.files.length} ${d.files.length === 1 ? 'file changes' : 'files change'} in ${project2(t.projectId)}. Nothing is committed, and you can undo it.`, [show, ...(d.moved.length ? [el('div', { className: 'askbox' }, el('b', {}, 'The project has changed since this task started'), el('p', {}, `${d.moved.slice(0, 4).join(', ')}${d.moved.length > 4 ? ` and ${d.moved.length - 4} more` : ''}. The team has not tested its work together with that.`), fresh)] : [])], d.moved.length ? 'Add anyway' : 'Add to project', async () => {
     const r = await post('/api/task/add', { id: t.id });
@@ -678,5 +685,5 @@ $('feedback').onclick = () => {
 closeChat(); guard(async () => {
   let back = null; try { back = JSON.parse(sessionStorage.getItem('botmates-back')); sessionStorage.removeItem('botmates-back'); } catch { /* nothing saved */ }
   if (back) { projectId = back.projectId; for (const [k, v] of back.drafts) drafts.set(k, v); }
-  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else firstPage(); $('boot')?.classList.add('gone'); setTimeout(() => $('boot')?.remove(), 400);
+  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else firstPage(); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
 })();

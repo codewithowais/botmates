@@ -1,4 +1,5 @@
 /* Runs chats through the Claude Agent SDK, using the Claude Code already installed and signed in on this computer. */
+import { mustTrust } from './access.js';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -177,6 +178,7 @@ export class Runner {
     const job = (async () => {
       const project = this.store.project(chat.projectId), dir = this.dirOf(chat);
       if (chat.work && !(chat.work.dir && fs.existsSync(dir))) throw new UserError(chat.work.dir ? 'This task was removed. Its chat can still be read. Start a new task to go on.' : 'This task is still being prepared.');
+      mustTrust(project, dir, chat.id);
       const note = chat.work ? taskNote(project, dir) : '', computer = this.device.available();
       const l = { chat, mode, items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
       l.work = await this.savedWork(chat, l.items);

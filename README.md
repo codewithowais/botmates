@@ -35,7 +35,7 @@ npm install
 npm start
 ```
 
-Then open http://localhost:4747.
+Then open the link it shows. The link holds a private key, so nobody else on the computer can use your BotMates. Your browser remembers it.
 
 For a Mac app, run `npm run app` (needs Apple's command line tools). It builds **BotMates.app** and puts it in the Applications folder of your home folder. Closing its window keeps the work going; quitting asks first when agents are working.
 
@@ -80,6 +80,8 @@ The server also starts on other systems with Node 22, but only macOS is tested.
 ## Safety
 
 - The server listens on this computer only and refuses requests from other websites.
+- Every request needs the private key in `data/key`. Programs you run under your own user can read that file, as they can read all your files.
+- A project can bring its own hooks, permissions and tool servers. BotMates shows them and asks before it uses them, unless you already trusted the folder in Claude Code.
 - "Ask me first" follows Claude Code's own rules: commands already allowed in your Claude settings run without asking.
 - `data/` is not saved in Git. The copies for tasks are in `~/.botmates/copies/` and go away with "Remove task".
 

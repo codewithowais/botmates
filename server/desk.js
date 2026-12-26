@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Copies, copiesRoot } from './tasks.js';
+import { randomBytes } from 'node:crypto';
 import { findPatch, teleport } from './cloud.js';
+import { mustTrust } from './access.js';
 import { UserError } from './store.js';
 import { progress } from './progress.js';
 import { wordsOf } from './messages.js';
@@ -35,7 +37,7 @@ export class Desk {
   /* ---- tasks in Claude's cloud: BotMates only knows the link, the work is followed there ---- */
   cloudLog(id) { return path.join(this.dataDir, 'cloud', `${id}.log`); }
   cloud(projectId, text) {
-    const c = this.store.newChat(projectId, null, { title: text.replace(/\s+/g, ' ').slice(0, 80), work: { state: 'cloud' } }); fs.mkdirSync(path.dirname(this.cloudLog(c.id)), { recursive: true });
+    const c = this.store.newChat(projectId, null, { title: text.replace(/\s+/g, ' ').slice(0, 80), work: { state: 'cloud', nonce: randomBytes(16).toString('hex') } }); fs.mkdirSync(path.dirname(this.cloudLog(c.id)), { recursive: true });
     let n = 0; const look = setInterval(() => { if (++n > 200 || c.work.state !== 'cloud') return clearInterval(look); if (this.link(c)) { clearInterval(look); this.changed(projectId); } }, 3000); look.unref();
     /* the project as it is sent, so the cloud's change fits exactly when it comes back */
     this.sending.set(c.id, this.copies.make(this.store.project(projectId), c.id).then(({ dir }) => { if (c.work.state !== 'cloud') return this.copies.remove(c.id); c.work.dir = dir; this.store.save(); }).catch(() => {}).finally(() => this.sending.delete(c.id)));
@@ -49,7 +51,7 @@ export class Desk {
     try {
       await this.sending.get(id);
       if (!c.work.dir || !fs.existsSync(c.work.dir)) c.work.dir = (await this.copies.make(this.store.project(c.projectId), id)).dir;
-      const session = await this.load(link.split('/').pop(), c.work.dir), patch = findPatch(JSON.stringify(await this.runner.readSession(session)));
+      const session = await this.load(link.split('/').pop(), c.work.dir), patch = findPatch(JSON.stringify(await this.runner.readSession(session)), c.work.nonce);
       if (!patch) throw new UserError('The cloud has not finished, or it changed no files. Open it on claude.ai to see. When it is finished, press Bring it back again.');
       try { await this.copies.apply(c.work.dir, patch); } catch (e) { throw new UserError(`The cloud\u2019s change does not fit the project here: ${e.message}`); }
       if (c.work.state !== 'cloud') return { files: 0 };
@@ -65,7 +67,7 @@ export class Desk {
 
   create(projectId, text, mode, model = '') {
     const p = this.store.project(projectId); text = String(text || '').trim();
-    if (!text) throw new UserError('Write what should be done.'); if (p.personal) throw new UserError('Tasks are for projects.');
+    if (!text) throw new UserError('Write what should be done.'); if (p.personal) throw new UserError('Tasks are for projects.'); mustTrust(p);
     const c = this.store.newChat(projectId, null, { title: wordsOf(text).split('\n\nThis is a saved workflow.')[0].replace(/\s+/g, ' ').slice(0, 80), mode: mode || 'default', ...(model ? { model } : {}), work: { state: 'queued', text } });
     this.next(); return c;
   }

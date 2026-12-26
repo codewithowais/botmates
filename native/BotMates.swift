@@ -6,6 +6,8 @@ import WebKit
 let info = Bundle.main.infoDictionary ?? [:], env = ProcessInfo.processInfo.environment
 let folder = env["BOTMATES_FOLDER"] ?? info["BotMatesFolder"] as? String ?? "", node = info["BotMatesNode"] as? String ?? "/usr/local/bin/node"
 let port = env["PORT"] ?? "4747", home = URL(string: "http://localhost:\(port)")!
+/* the server lets in only who knows the key it keeps in its data folder */
+var key: String { ((try? String(contentsOfFile: (env["BOTMATES_DATA"] ?? folder + "/data") + "/key", encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
 let quiet = env["BOTMATES_TEST"] != nil   /* for tests: works without a window on the screen, SIGUSR1 quits */
 final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSWindowDelegate, UNUserNotificationCenterDelegate {
@@ -22,8 +24,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   }
   func running(_ done: @escaping (Bool) -> Void) { state { done($0 != nil) } }
   func state(_ done: @escaping ([String: Any]?) -> Void) {
-    var r = URLRequest(url: home.appendingPathComponent("api/state")); r.timeoutInterval = 4; r.cachePolicy = .reloadIgnoringLocalCacheData
-    URLSession.shared.dataTask(with: r) { d, _, _ in let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }; DispatchQueue.main.async { done(j) } }.resume()
+    var r = URLRequest(url: home.appendingPathComponent("api/state")); r.timeoutInterval = 4; r.cachePolicy = .reloadIgnoringLocalCacheData; r.setValue(key, forHTTPHeaderField: "x-botmates-key")
+    URLSession.shared.dataTask(with: r) { d, a, _ in let j = (a as? HTTPURLResponse)?.statusCode != 200 ? nil : d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }; DispatchQueue.main.async { done(j) } }.resume()
   }
   func start() {
     let p = Process(), log = NSTemporaryDirectory() + "botmates.log"; FileManager.default.createFile(atPath: log, contents: nil)
@@ -33,7 +35,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     do { try p.run(); server = p } catch { problem("BotMates could not start: \(error.localizedDescription)") }
   }
   func open() { running { ok in
-    if ok { self.web.load(URLRequest(url: home)); return }
+    if ok { self.web.load(URLRequest(url: URL(string: "/?key=\(key)", relativeTo: home)!)); return }
     if quiet { print("waiting for the server") }; self.tries += 1; if self.tries > 40 { return self.problem("BotMates did not start. Its folder should be at \(folder), and Node 22 or newer must be installed.") }
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.open() }
   } }

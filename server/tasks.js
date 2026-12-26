@@ -12,10 +12,19 @@ const run = (cmd, args, opt = {}) => new Promise((resolve, reject) => execFile(c
 const BASE = 'refs/botmates/base';
 const SKIP = ['node_modules/', '.env', '.env.*', '!.env.example', 'dist/', 'build/', '.next/', '.venv/', 'venv/', '__pycache__/', '.DS_Store'];
 
+/* A project's own Git settings can name programs that Git then runs. Only the owner's settings (global, system) may do that here. */
+const PROGRAM = /^(filter\..+\.(clean|smudge|process|required)|merge\..+\.driver|diff\.(external|.+\.(command|textconv)))$/;
+async function calm(copy, env) {
+  const { out } = await run('git', ['config', '--list', '--show-scope', '-z'], { cwd: copy, env }), parts = out.split('\0'), mine = new Map(), theirs = new Set();
+  for (let i = 0; i + 1 < parts.length; i += 2) { const n = parts[i + 1].indexOf('\n'), k = n < 0 ? parts[i + 1] : parts[i + 1].slice(0, n); if (!PROGRAM.test(k)) continue; if (parts[i] === 'local' || parts[i] === 'worktree') theirs.add(k); else mine.set(k, n < 0 ? 'true' : parts[i + 1].slice(n + 1)); }
+  const set = [...theirs].map(k => [k, mine.get(k) ?? (k.endsWith('.required') ? 'false' : k.startsWith('merge.') ? 'git merge-file %A %O %B' : '')]), n = Number(env.GIT_CONFIG_COUNT) || 0;
+  if (set.length) env.GIT_CONFIG_COUNT = String(n + set.length); set.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${n + i}`] = k; env[`GIT_CONFIG_VALUE_${n + i}`] = v; });
+}
 /* git with a private index, so neither the project's nor the copy's own staging area is touched */
 async function git(copy, tree, args, { index, ok } = {}) {
   const env = { ...process.env, GIT_DIR: path.join(copy, '.git'), GIT_WORK_TREE: tree, GIT_AUTHOR_NAME: 'BotMates', GIT_AUTHOR_EMAIL: 'botmates@localhost', GIT_COMMITTER_NAME: 'BotMates', GIT_COMMITTER_EMAIL: 'botmates@localhost' };
   if (index) env.GIT_INDEX_FILE = index;
+  await calm(copy, env); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', ...args.slice(1)];
   return run('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'commit.gpgsign=false', '-c', 'advice.addEmbeddedRepo=false', ...args], { cwd: tree, env, ok });
 }
 /* The files in a folder as they are now, as a commit that no branch knows. The index stays, for a safe update of the same folder. */
@@ -74,7 +83,13 @@ export class Copies {
   }
   async diff(dir, file) {
     const now = await snapshot(dir, dir); now.done();
-    return (await git(dir, dir, ['diff', '--no-renames', BASE, now.commit, '--', `:(top,literal)${file}`])).out.slice(0, 200000);
+    const { out } = await git(dir, dir, ['diff', '--no-renames', BASE, now.commit, '--', `:(top,literal)${file}`]), at = out.search(/^@@/m), head = at < 0 ? out : out.slice(0, at), max = 200000, notes = [];
+    /* what the lines alone do not show */
+    const was = head.match(/^(?:old|deleted file) mode (\d+)$/m)?.[1], is = head.match(/^new(?: file)? mode (\d+)$/m)?.[1], same = head.match(/^index \S+ (\d+)$/m)?.[1];
+    if ([is, same].includes('120000')) notes.push('This is a link to another place. The line below is where it points.'); else if (was === '120000') notes.push('This was a link to another place.');
+    if (is === '100755') notes.push('This file can be run as a program.'); if (was === '100755' && is === '100644') notes.push('This file can no longer be run as a program.');
+    if (/^(Binary files|GIT binary patch)/m.test(head)) notes.push('This is not a text file, so its content cannot be shown here.');
+    return { diff: out.slice(0, max), cut: out.length > max, notes };
   }
   /* Has the project moved on since this task last matched it? */
   async moved(project, dir) {

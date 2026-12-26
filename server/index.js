@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { listSessions, getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { Store, UserError } from './store.js';
-import { CLOUD } from './cloud.js';
+import { cloudNote } from './cloud.js';
 import { pastWork } from './pastwork.js';
 import { Runner, childEnv, findClaude, terminalPath } from './runner.js';
 import { cleanUserText, toItems } from './messages.js';
@@ -15,6 +15,7 @@ import { Schedules, Workflows, setLook, MODELS, keepFile, usage } from './extras
 import { ensurePersonal } from './personal.js';
 import { resumeCommand, quote } from './elsewhere.js';
 import { Desk } from './desk.js';
+import { accessKey, sameKey, hasKey, cookieName, mustTrust, ownCommands, versionOf } from './access.js';
 import { execFile } from 'node:child_process';
 import { ROLES, instructionsFor } from './library.js';
 
@@ -57,7 +58,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     const f = path.join(dataDir, `${name}.command`), dirs = [path.dirname(findClaude() || '/usr/bin/x'), ...(process.env.PATH || '').split(':')];
     fs.writeFileSync(f, `#!/bin/zsh -l\nexport PATH=${quote([...new Set(dirs)].join(':'))}\n${command}\n`, { mode: 0o700 }); open(f);
   };
-  const store = new Store(dataDir), clients = new Set();
+  const store = new Store(dataDir), clients = new Set(), key = accessKey(dataDir);
   const send = e => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) c.write(line); };
   let desk; const emit = e => { send(e); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
@@ -135,6 +136,12 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       return { ...chatView(c), mode: mode || null, model: model || '', via, copyOf: !!c.copyOf, items: all.slice(-n), hidden: Math.max(0, all.length - n), requests };
     },
     'POST /api/projects': b => store.addProject(b.path, b.name),
+    /* The owner has read what the project would run. The version makes sure it is still the same. */
+    'POST /api/projects/trust': b => {
+      const p = store.project(b.projectId), c = b.chatId && store.chat(b.chatId); if (c && c.projectId !== p.id) throw new UserError('That chat was not found.');
+      const v = versionOf(ownCommands(c ? runner.dirOf(c) : p.path)); if (v !== b.version) throw new UserError('This changed since you opened it. Try again to see the new state.');
+      p.trust = [...(p.trust || []).filter(x => x !== v), v].slice(-20); store.save(); return {};
+    },
     'POST /api/projects/remove': b => {
       for (const c of store.data.chats) if (c.projectId === b.id && runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.');
       store.removeProject(b.id); return {};
@@ -206,7 +213,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     /* Only shows where a file is. It is never opened or run. */
     'POST /api/reveal': b => { const f = within(store.project(b.projectId), b.path); if (!f) throw new UserError('That file was not found in this project.'); execFile('/usr/bin/open', ['-R', f], () => {}); return {}; },
     'GET /api/task': q => desk.look(q.get('id')),
-    'GET /api/task/diff': async q => ({ diff: await desk.diff(q.get('id'), q.get('file')) }),
+    'GET /api/task/diff': q => desk.diff(q.get('id'), q.get('file')),
     'POST /api/task/add': b => desk.add(b.id),
     'POST /api/task/undo': b => desk.undo(b.id),
     'POST /api/task/refresh': b => desk.refresh(b.id),
@@ -215,13 +222,13 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (r.elsewhere) throw new UserError(r.elsewhere.app === 'another BotMates' ? 'The earlier run of this chat is still closing. Press Continue again in about 20 seconds.' : `This chat is open in ${r.elsewhere.app}. Close it there, then press Continue.`); return r; },
     /* Claude Code itself starts the cloud session in Terminal, so its own login, checks and questions apply. What it prints is kept, because the link to the session is in it. */
     'POST /api/cloud': async b => {
-      const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.');
+      const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.'); mustTrust(p);
       if (text.length > 8000) throw new UserError('That is too long for the cloud. Shorten it to 8,000 characters.');
       const git = (...a) => new Promise(r => execFile('git', ['-C', p.path, ...a], (e, out) => r(e ? null : out)));
       if (await git('rev-parse', 'HEAD') === null) throw new UserError('The cloud needs a Git project with at least one commit. This folder has none yet.');
       const size = Number((await git('count-objects', '-v'))?.match(/size-pack: (\d+)/)?.[1] || 0) / 1024, c = desk.cloud(p.id, text);
       /* send the project as it is here, not the older state on GitHub; Claude Code allows up to 100 MB */
-      const command = `cd ${quote(p.path)} && ${size < 90 ? 'CCR_FORCE_BUNDLE=1 ' : ''}/usr/bin/script -q ${quote(desk.cloudLog(c.id))} claude --cloud ${quote(`${text}\n\n${CLOUD}`)}`; terminal('cloud', command);
+      const command = `cd ${quote(p.path)} && ${size < 90 ? 'CCR_FORCE_BUNDLE=1 ' : ''}/usr/bin/script -q ${quote(desk.cloudLog(c.id))} claude --cloud ${quote(`${text}\n\n${cloudNote(c.work.nonce)}`)}`; terminal('cloud', command);
       return { id: c.id, command, noTeam: store.agents(p).length > 0 && !(await git('ls-files', '.claude/agents'))?.trim() };
     },
     'POST /api/cloud/back': async b => {
@@ -250,12 +257,18 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     const send = (code, data) => { res.writeHead(code, { ...HEADERS, 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
     try {
       if (!allowed(req, server.address().port)) return send(403, { error: 'BotMates only answers its own page on this computer.' });
-      const url = new URL(req.url, 'http://localhost');
+      const url = new URL(req.url, 'http://localhost'), port = server.address().port;
+      /* The link with the key signs this browser in once; after that the page has a cookie no script can read. */
+      if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('key')) {
+        if (!sameKey(url.searchParams.get('key'), key)) return send(403, { error: 'This link is not valid any more.' });
+        res.writeHead(303, { ...HEADERS, Location: '/', 'Set-Cookie': `${cookieName(port)}=${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000` }); return res.end();
+      }
       if (req.method === 'GET' && Object.hasOwn(FILES, url.pathname)) {
         const f = FILES[url.pathname];
         res.writeHead(200, { ...HEADERS, 'Content-Type': TYPES[path.extname(f)] || TYPES['.js'] });
         return res.end(files.get(url.pathname));
       }
+      if (!hasKey(req, key, port)) return send(401, { error: 'Open BotMates from its app, or with the link that npm start shows.' });
       if (req.method === 'GET' && url.pathname === '/api/image') {
         const i = shownFile(url.searchParams, PICTURES); if (!i) return send(404, { error: 'That picture was not found.' });
         res.writeHead(200, { ...HEADERS, 'Content-Type': i.type }); return fs.createReadStream(i.f).pipe(res);
@@ -275,18 +288,18 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       send(200, await run(req.method === 'GET' ? url.searchParams : await body(req, url.pathname === '/api/upload' ? 21e6 : undefined)) ?? {});
     } catch (e) {
       if (!(e instanceof UserError)) console.error(e);
-      if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}` });
+      if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules };
+  return { server, store, runner, desk, schedules, key };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
   process.env.PATH = await terminalPath();
-  const { server, store, runner, desk, schedules } = createApp({ dataDir });
+  const { server, store, runner, desk, schedules, key } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
-  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}`); desk.next(); schedules.tick(); setInterval(() => schedules.tick(), 20000).unref(); });
+  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); schedules.tick(); setInterval(() => schedules.tick(), 20000).unref(); });
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); setTimeout(() => process.exit(0), 300); });
 }

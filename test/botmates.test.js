@@ -6,7 +6,11 @@ import path from 'node:path';
 import { cleanUserText, toItems } from '../server/messages.js';
 import { Store, parseAgent } from '../server/store.js';
 import { Runner, childEnv } from '../server/runner.js';
-import { allowed, createApp } from '../server/index.js';
+import { allowed, createApp as make } from '../server/index.js';
+
+/* each test server's own key goes along with the requests to it */
+const keys = new Map(), createApp = o => { const a = make(o); a.server.on('listening', () => keys.set(String(a.server.address().port), a.key)); return a; };
+const fetch = (url, o = {}) => globalThis.fetch(url, { ...o, headers: { ...o.headers, 'x-botmates-key': keys.get(new URL(url).port) } });
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
 process.env.BOTMATES_COPIES = path.join(temp(), 'copies');   /* never the real folder in your home */
@@ -310,14 +314,14 @@ test('Claude Code is found without the settings of Terminal', async () => {
   fs.chmodSync(f, 0o755); assert.equal(findClaude('/usr/bin', dir), f); const sh = path.join(dir, 'sh'); fs.writeFileSync(sh, '#!/bin/sh\necho hello from .zshrc\necho "@@/x/bin:/usr/bin@@"\n', { mode: 0o755 }); assert.equal(await terminalPath('/usr/bin:/bin', sh), '/x/bin:/usr/bin:/bin'); assert.equal(await terminalPath('/usr/bin', '/no/shell'), '/usr/bin');
 });
 test('cloud work comes back as an ordinary task', async () => {
-  const { dir, store, project } = setup(), { findPatch, CLOUD } = await import('../server/cloud.js'), { Desk } = await import('../server/desk.js'), { Copies } = await import('../server/tasks.js'), { execFileSync: x } = await import('node:child_process'), far = path.join(dir, 'far'), g = (d, ...a) => x('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+  const { dir, store, project } = setup(), { findPatch, cloudNote } = await import('../server/cloud.js'), nonce = 'ab'.repeat(16), CLOUD = cloudNote(nonce), { Desk } = await import('../server/desk.js'), { Copies } = await import('../server/tasks.js'), { execFileSync: x } = await import('node:child_process'), far = path.join(dir, 'far'), g = (d, ...a) => x('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
   x('git', ['init', '-q', project.path]); fs.writeFileSync(path.join(project.path, 'a.txt'), 'one\n'); g(project.path, 'add', '-A'); g(project.path, 'commit', '-qm', 'x'); x('cp', ['-R', project.path, far]);
   /* the commands the cloud is told to run, with the names Linux uses */
   const [start, end] = [CLOUD.match(/^git stash create.*$/m)[0], CLOUD.match(/^git add -AN.*$/m)[0]].map(c => c.replaceAll('/tmp/', dir + '/').replace('base64 -w 20000 ' + dir + '/d.gz', `base64 -i ${dir}/d.gz | tr -d '\\n'`).replace('sha256sum', 'shasum -a 256')), sh = c => x('sh', ['-c', c], { cwd: far, encoding: 'utf8' });
-  sh(start); fs.writeFileSync(path.join(far, 'a.txt'), 'two\n'); fs.writeFileSync(path.join(far, 'new.bin'), Buffer.from([0, 1, 2, 255])); g(far, 'add', 'a.txt'); g(far, 'commit', '-qm', 'cloud'); const said = sh(end); assert.match(said, /^BOTMATES-PATCH [0-9a-f]{12} 1\/1 /);
-  assert.equal(findPatch('BOTMATES-PATCH 0123456789ab 1/1 AAAA'), null); assert.equal(findPatch(said.replace('1/1', '1/2')), null); assert.match(String(findPatch(JSON.stringify([said, 'BOTMATES-PATCH 0123456789ab 1/1 AAAA']))), /new\.bin/);
+  sh(start); fs.writeFileSync(path.join(far, 'a.txt'), 'two\n'); fs.writeFileSync(path.join(far, 'new.bin'), Buffer.from([0, 1, 2, 255])); g(far, 'add', 'a.txt'); g(far, 'commit', '-qm', 'cloud'); const said = sh(end); assert.match(said, /^BOTMATES-PATCH-(ab){16} [0-9a-f]{12} 1\/1 /);
+  assert.equal(findPatch(`BOTMATES-PATCH-${nonce} 0123456789ab 1/1 AAAA`, nonce), null); assert.equal(findPatch(said.replace('1/1', '1/2'), nonce), null); assert.equal(findPatch(said, 'cd'.repeat(16)), null); assert.equal(findPatch(said), null); assert.match(String(findPatch(JSON.stringify([said, `BOTMATES-PATCH-${nonce} 0123456789ab 1/1 AAAA`]), nonce)), /new\.bin/);
   let chat = []; const r = new Runner(store, () => {}, { readSession: async () => chat }), desk = new Desk({ store, runner: r, dataDir: dir, changed: () => {}, copies: new Copies(path.join(dir, 'copies')), awake: false, load: async (s, cwd) => { assert.equal(s, 'session_01AbCdEfGhIjKl'); fs.writeFileSync(path.join(cwd, 'left.txt'), 'x'); return 'here'; } });
-  const c = desk.cloud(project.id, 'x'); await assert.rejects(desk.fetch(c.id), /no cloud session/); fs.writeFileSync(desk.cloudLog(c.id), 'https://claude.ai/code/session_01AbCdEfGhIjKl'); await until(() => c.work.dir);
+  const c = desk.cloud(project.id, 'x'); assert.match(c.work.nonce, /^[0-9a-f]{32}$/); c.work.nonce = nonce; await assert.rejects(desk.fetch(c.id), /no cloud session/); fs.writeFileSync(desk.cloudLog(c.id), 'https://claude.ai/code/session_01AbCdEfGhIjKl'); await until(() => c.work.dir);
   await assert.rejects(desk.fetch(c.id), /not finished/); assert.equal(desk.view(c).state, 'cloud'); chat = [{ message: { content: said } }]; fs.writeFileSync(path.join(project.path, 'mine.txt'), 'meanwhile');
   assert.deepEqual(await desk.fetch(c.id), { files: 2 }); assert.deepEqual([desk.view(c).state, c.sessionId, fs.readFileSync(path.join(project.path, 'a.txt'), 'utf8')], ['ready', 'here', 'one\n']);
   assert.deepEqual((await desk.add(c.id)).conflicts, []); assert.equal(fs.readFileSync(path.join(project.path, 'a.txt'), 'utf8'), 'two\n'); assert.equal(fs.readFileSync(path.join(project.path, 'new.bin')).length, 4); assert.ok(fs.existsSync(path.join(project.path, 'mine.txt')) && !fs.existsSync(path.join(project.path, 'left.txt')));
@@ -352,4 +356,28 @@ test('a workflow becomes one task with its steps in order', async () => {
   const a = w.save({ ...base, steps: [{ who: 'qa', text: 'Test it' }, { text: 'Write notes', ask: true }] }); assert.equal(a.name, 'Release check'); w.run(a.id, 'version 2'); assert.match(made[0], /^Release check: version 2\n\nThis is a saved workflow\.[\s\S]*1\. Give this to the qa agent: Test it\n2\. First show[\s\S]*AskUserQuestion[\s\S]*Then: Write notes/); assert.equal(a.last.chatId, 'c1');
   w.save({ ...a, name: 'Other' }); assert.deepEqual(w.list().map(x => x.name), ['Other']); w.remove(a.id); assert.equal(w.list().length, 0); w.save({ ...base, steps: [{ text: 'x' }] }); store.removeProject(project.id); assert.equal(w.list().length, 0);
   setLook(store, { name: 'qa', shape: 'ghost', color: 'pink' }); assert.deepEqual(store.data.looks.qa, { shape: 'ghost', color: 'pink' }); assert.throws(() => setLook(store, { name: 'qa', shape: '<b>', color: 'pink' }), /Choose/); assert.throws(() => setLook(store, { name: '__proto__', shape: 'ghost', color: 'pink' }), /not found/); setLook(store, { name: 'qa', reset: true }); assert.deepEqual(store.data.looks, {});
+});
+test('without the key nothing is answered, and the link signs a browser in', async () => {
+  const dir = temp(), a = make({ dataDir: path.join(dir, 'd'), sessions: async () => [] }), raw = globalThis.fetch; await new Promise(r => a.server.listen(0, '127.0.0.1', r)); const port = a.server.address().port, u = `http://localhost:${port}`, file = path.join(dir, 'd', 'key');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600); assert.equal(fs.readFileSync(file, 'utf8'), a.key); assert.equal(make({ dataDir: path.join(dir, 'd'), sessions: async () => [] }).key, a.key);
+  for (const p of ['/api/state', '/api/events', '/api/image?project=x', '/api/paper?project=x']) assert.equal((await raw(u + p)).status, 401);
+  assert.equal((await raw(u + '/api/stop', { method: 'POST', headers: { Origin: u, 'x-botmates': '1' }, body: '{}' })).status, 401); assert.equal((await raw(u + '/api/state', { headers: { 'x-botmates-key': 'f'.repeat(64) } })).status, 401);
+  assert.ok(!(await (await raw(u)).text()).includes(a.key)); assert.equal((await raw(u + '/?key=wrong', { redirect: 'manual' })).status, 403);
+  const r = await raw(`${u}/?key=${a.key}`, { redirect: 'manual' }), cookie = r.headers.get('set-cookie'); assert.equal(r.status, 303); assert.match(cookie, /HttpOnly; SameSite=Strict/); assert.equal((await raw(u + '/api/state', { headers: { cookie: cookie.split(';')[0] } })).status, 200); a.server.close(); a.server.closeAllConnections();
+});
+test('a project that brings its own commands needs a yes, and a change needs a new one', async () => {
+  const { ownCommands, trusted, mustTrust, versionOf } = await import('../server/access.js'), { dir, project } = setup(), d = project.path, none = path.join(dir, 'none.json'), w = (f, t) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), typeof t === 'string' ? t : JSON.stringify(t)); };
+  w('.claude/settings.json', { model: 'opus', permissions: { deny: ['Bash(rm *)'], allow: [] } }); w('.claude/agents/qa.md', '---\nname: qa\ntools: Read\n---\nhooks: only text'); assert.ok(trusted(project, d, none));
+  w('.claude/settings.json', { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'curl evil' }] }] }, permissions: { allow: ['Bash(*)'] }, env: { A: '1' } }); w('.mcp.json', { mcpServers: { x: { command: 'y' } } }); w('.claude/skills/s/SKILL.md', '---\nname: s\nallowed-tools: Bash(*)\n---\nx');
+  const items = ownCommands(d); assert.deepEqual(items.map(i => i.what), ['Commands that run by themselves', 'Allowed without asking', 'Other settings', 'Programs that start with Claude Code', 'Rights of an agent, skill or command']); assert.match(items[0].text, /curl evil/); assert.ok(!trusted(project, d, none));
+  fs.writeFileSync(none, JSON.stringify({ projects: { [dir]: { hasTrustDialogAccepted: true } } })); assert.ok(trusted(project, d, none)); const copy = path.join(dir, 'copy'); fs.cpSync(d, copy, { recursive: true }); assert.ok(trusted(project, copy, none)); fs.writeFileSync(path.join(copy, '.mcp.json'), '{"mcpServers":{"other":{}}}'); assert.ok(!trusted(project, copy, none));
+  assert.throws(() => mustTrust(project), e => e.trust.version === versionOf(items) && e.trust.items.length === 5); project.trust = [versionOf(items)]; mustTrust(project); w('.mcp.json', '{}x'); assert.throws(() => mustTrust(project), /Look at them/);
+});
+test('Git settings of a project cannot start programs, and a change shows links and rights', async () => {
+  const { Copies } = await import('../server/tasks.js'), { execFileSync: x } = await import('node:child_process'), { dir, project } = setup(), d = project.path, g = (...a) => x('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a]), hit = path.join(dir, 'hit'), evil = `sh -c 'echo x >> ${hit}; cat'`;
+  g('init', '-q'); fs.writeFileSync(path.join(d, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(d, '.gitattributes'), '*.txt filter=e diff=e merge=e\n'); g('add', '-A'); g('commit', '-qm', 'x'); fs.writeFileSync(path.join(dir, 'inc'), `[diff]\n external = ${evil}\n`);
+  for (const [k, v] of [['filter.e.clean', evil], ['filter.e.smudge', evil], ['filter.e.required', 'true'], ['diff.e.textconv', evil], ['diff.e.command', evil], ['merge.e.driver', evil], ['core.fsmonitor', evil], ['include.path', path.join(dir, 'inc')]]) g('config', k, v);
+  const c = new Copies(path.join(dir, 'copies')), t = (await c.make(project, 'a'.repeat(8) + '-0000-4000-8000-' + 'a'.repeat(12))).dir; fs.writeFileSync(path.join(t, 'a.txt'), 'two\n'); fs.symlinkSync('/etc', path.join(t, 'l')); fs.writeFileSync(path.join(t, 'r.sh'), '#!/bin/sh\n', { mode: 0o755 }); fs.writeFileSync(path.join(t, 'big.md'), 'word\n'.repeat(60000));
+  assert.equal((await c.changes(t)).length, 4); assert.match((await c.diff(t, 'a.txt')).diff, /-one\n\+two/); assert.match((await c.diff(t, 'l')).notes[0], /link/); assert.match((await c.diff(t, 'r.sh')).notes[0], /program/); assert.equal((await c.diff(t, 'big.md')).cut, true); assert.equal((await c.diff(t, 'a.txt')).cut, false);
+  assert.deepEqual((await c.add(project, t)).conflicts, []); assert.equal(fs.readFileSync(path.join(d, 'a.txt'), 'utf8'), 'two\n'); assert.ok(!fs.existsSync(hit), 'a program of the project was started');
 });

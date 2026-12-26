@@ -76,7 +76,7 @@ export function saveProfile(project, name, next) {
   if (!instructions) throw new UserError('Instructions cannot be empty.');
   const skills = [...new Set((next.skills || []).map(String))];
   if (skills.some(s => !/^[\w:.-]+$/.test(s))) throw new UserError('One of the skill names is not valid.');
-  const notes = knowledgeFiles(project, name).filter(k => next.knowledge?.[k.key]).map(k => ({ ...k, ...next.knowledge[k.key], old: fs.readFileSync(k.file, 'utf8') }));
+  const notes = knowledgeFiles(project, name).filter(k => next.knowledge?.[k.key]).map(k => ({ file: k.file, text: next.knowledge[k.key].text, version: next.knowledge[k.key].version, old: fs.readFileSync(k.file, 'utf8') }));
   if (notes.some(k => hash(k.old) !== k.version)) throw new UserError(changed);
 
   if (!value(head, 'name')) set(head, 'name', name);
