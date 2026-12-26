@@ -65,3 +65,8 @@ test('Monitor runs a command, and says so, also when it asks', async () => {
   r.ask(l, 'Monitor', input, { title: 'Wait for something' }); r.ask(l, 'Bash', { command: 'rm b' }); const [m, b] = r.requests(l.chat.id);
   assert.deepEqual([m.title, m.detail, b.title, b.detail], ['Run and watch this command?', 'rm -rf b', 'Run this command?', 'rm b']);
 });
+test('a task that stopped at its limit says so on the board', async () => {
+  const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true), c = store.newChat(p.id, null, { spent: 2.01, interrupted: 'budget', work: { state: 'ready', files: 3 } });
+  const desk = new Desk({ store, runner: { live: new Map(), status: () => 'idle', requests: () => [], items: async () => [{ id: 'a', kind: 'text', text: 'Testing follows.' }] }, dataDir: dir, changed: () => {}, awake: false }); c.interrupted = 'budget'; desk.budget = new Budget({ store, runner: desk.runner }); desk.budget.data.task = 2;
+  assert.match((await desk.peek(c.id)).lines.at(-1).text, /used about \$2\.01\. Its limit is \$2\.00/);
+});
