@@ -43,6 +43,6 @@ details[open]>:not(summary){animation-duration:.3s}
 .empty.with{display:flex;align-items:center;gap:12px}.empty.with .seal{width:44px;height:44px}.empty.with .seal::after{display:none}
 @media (max-width:860px){.bones :is(.tile,.tall,.card){grid-column:1/-1}.bones .tall{grid-column:span 3}}
 /* nobody can see it: it stands still */
-[data-hidden] *,[data-hidden] *::before,[data-hidden] *::after{animation-play-state:paused!important}
+[data-hidden] *,[data-hidden] *::before,[data-hidden] *::after{animation-iteration-count:1!important}   /* what goes round and round stops after this round; what brings things in still finishes, or they would stay unseen */
 :is([data-motion=calm],[data-still]) .docked *::before,:is([data-motion=calm],[data-still]) .docked *::after{animation:none!important;transition:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
