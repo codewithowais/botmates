@@ -33,3 +33,10 @@ test('the page can make the folder, and knows that a project is empty', async t 
   assert.equal((await call('/api/projects', { path: path.join(dir, 'x') })).missing, true); assert.ok((await call('/api/projects', { path: path.join(dir, 'x'), make: true })).id);
   assert.equal((await call('/api/state')).projects.find(p => p.name === 'x').fresh, true);
 });
+test('a question brings the text it speaks about, because the board does not show the chat', async () => {
+  const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true); let answer;
+  const r = new Runner(store, () => {}, { elsewhere: () => null, query: ({ prompt, options }) => Object.assign((async function* () { for await (const m of prompt) { yield { type: 'system', subtype: 'init', session_id: 'a' }; yield { type: 'assistant', message: { content: [{ type: 'text', text: 'Plan: a page and a database.' }] } }; answer = await options.canUseTool('AskUserQuestion', { questions: [{ question: 'Build the plan above?', options: [{ label: 'Yes' }] }] }, {}); await options.canUseTool('Bash', { command: 'ls' }, {}); yield { type: 'result', subtype: 'success', text: m }; } })(), { setPermissionMode: async () => {}, interrupt: async () => {}, close() {} }) });
+  const c = store.newChat(p.id, null), until = async f => { for (let i = 0; i < 200 && !f(); i++) await new Promise(r => setTimeout(r, 5)); assert.ok(f()); }; await r.send(c, 'build it');
+  await until(() => r.requests(c.id).length); const [q] = r.requests(c.id); assert.equal(q.said, 'Plan: a page and a database.'); r.answer(c.id, q.id, { decision: 'allow', answers: { 'Build the plan above?': 'Yes' } });
+  await until(() => answer && r.requests(c.id).length); assert.equal(r.requests(c.id)[0].said, ''); r.closeAll();
+});
