@@ -67,7 +67,7 @@ ${hasBuildSkill ? 'Use the build-feature skill for the steps, together with the 
 - Before each step, write one short line saying who does what next.
 - At the end, report what changed, which tests ran with real results and why those, what was not tested, and the product check. Show up to four of QA's screenshots, each on its own line exactly as QA wrote it: ![what it shows](/full/path/name.png)
 - Answer simple questions directly, without the team.
-- Use the owner's language, often Roman Urdu, with the owner and in the plan.`;
+- Use the owner's language, with the owner and in the plan.`;
 }
 
 /* Cards the page can draw. They are plain code blocks, so the same chat stays readable in Claude Code. */

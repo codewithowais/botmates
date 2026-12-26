@@ -829,3 +829,9 @@ test('a link to a file that is not there yet is followed to its real place', not
   const { placeOf } = await import('../server/platform.js'), d = temp(); fs.mkdirSync(path.join(d, 'real')); fs.symlinkSync(path.join(d, 'real', 'new.txt'), path.join(d, 'l')); fs.symlinkSync('l', path.join(d, 'l2')); fs.symlinkSync('round', path.join(d, 'round'));
   assert.equal(placeOf(path.join(d, 'l')), placeOf(path.join(d, 'real', 'new.txt'))); assert.equal(placeOf(path.join(d, 'l2')), placeOf(path.join(d, 'real', 'new.txt'))); assert.equal(typeof placeOf(path.join(d, 'round')), 'string');
 });
+
+test('a team is suggested and a profile is rewritten, and no class has two methods of one name', async () => {
+  const { store, project } = setup(), asked = []; const r = new Runner(store, () => {}, { query: o => { asked.push(o); return (async function* () { yield { type: 'result', structured_output: { summary: 'ok' } }; })(); } });
+  assert.deepEqual(await r.suggest(project), { summary: 'ok' }); assert.ok(asked[0].options.env); assert.deepEqual(await r.draft(project, { knowledge: [], available: [], version: 1 }, 'be kinder'), { summary: 'ok' });
+  for (const f of fs.readdirSync(path.join(import.meta.dirname, '../server')).filter(f => f.endsWith('.js'))) for (const m of fs.readFileSync(path.join(import.meta.dirname, '../server', f), 'utf8').matchAll(/^export class (\w+)[^\n]*\n(.*?)^}/gms)) { const names = [...m[2].matchAll(/^  (?:async )?(\w+)\(/gm)].map(x => x[1]).filter(n => !['if', 'for'].includes(n)); assert.equal(new Set(names).size, names.length, `${f} ${m[1]}: ${names.filter((n, i) => names.indexOf(n) !== i)}`); }
+});
