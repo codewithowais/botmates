@@ -1,12 +1,14 @@
 /* Search, schedules, usage, and what helps while writing: files, @agents and /skills. */
 import { icon } from '/icons.js';
+import { pictureOf } from '/net.js';
+import { count } from '/motion.js';
 
 export const ATTACHED = '\n\nAttached files:\n';
 /* a sent message: its words, and the files that went with it */
 export const splitFiles = text => { const i = text.lastIndexOf(ATTACHED); if (i < 0) return { text, files: [] }; const files = text.slice(i + ATTACHED.length).split('\n').map(l => l.replace(/^- /, '')); return files.every(f => f.startsWith('/')) ? { text: text.slice(0, i), files } : { text, files: [] }; };
 
 export function more({ el, api, post, guard, toast, label, seal, dialog, field, seat, when, state, project, go }) {
-  const pic = (f, id) => /\.(png|jpe?g|webp|gif)$/i.test(f) && `/api/image?project=${encodeURIComponent(id)}&path=${encodeURIComponent(f)}`, nameOf = f => f.split('/').pop().replace(/^[0-9a-f]{8}-/, '');
+  const pic = (f, id) => /\.(png|jpe?g|webp|gif)$/i.test(f) && pictureOf(id, f), nameOf = f => f.split('/').pop().replace(/^[0-9a-f]{8}-/, '');
 
   /* ---- files: choose, paste or drop ---- */
   function attach(area, box, button, projectId) {
@@ -50,7 +52,7 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
     const mark = () => list.querySelectorAll('button').forEach((n, i) => { n.setAttribute('aria-selected', i === at); if (i === at) n.scrollIntoView({ block: 'nearest' }); }), pick = r => { box.close(); guard(async () => r.fn())(); };
     const draw = () => {
       const words = input.value.toLowerCase().split(/\s+/).filter(Boolean), all = things().map(r => { const n = r.name.toLowerCase(), t = `${n} ${r.about.toLowerCase()}`; return [r, words.every(w => t.includes(w)) ? words.filter(w => n.startsWith(w)).length * 2 + words.filter(w => n.includes(w)).length : -1]; }).filter(x => x[1] >= 0);
-      rows = []; const out = []; for (const kind of ['Go to', 'Projects', 'Agents', 'Tasks', 'Past chats']) { const some = all.filter(([r]) => r.kind === kind).sort((a, b) => b[1] - a[1]).slice(0, words.length ? 6 : kind === 'Projects' ? 5 : kind === 'Go to' ? 9 : 0).map(x => x[0]); if (!some.length) continue; out.push(el('h3', {}, kind), ...some.map(r => el('button', { type: 'button', onclick: () => pick(r) }, r.face, el('span', { className: 'grow', dir: 'auto' }, r.name), el('small', {}, r.about)))); rows.push(...some); }
+      rows = []; const out = []; for (const kind of ['Go to', 'Projects', 'Agents', 'Tasks', 'Past chats']) { const some = all.filter(([r]) => r.kind === kind).sort((a, b) => b[1] - a[1]).slice(0, words.length ? 6 : kind === 'Projects' ? 5 : kind === 'Go to' ? 12 : 0).map(x => x[0]); if (!some.length) continue; out.push(el('h3', {}, kind), ...some.map(r => el('button', { type: 'button', onclick: () => pick(r) }, r.face, el('span', { className: 'grow', dir: 'auto' }, r.name), el('small', {}, r.about)))); rows.push(...some); }
       at = 0; list.replaceChildren(...(out.length ? out : [el('p', { className: 'empty' }, 'Nothing found.')])); mark();
     };
     input.oninput = draw; input.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) at = (at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; mark(); } else if (e.key === 'Enter' && rows[at]) { e.preventDefault(); pick(rows[at]); } };
@@ -93,7 +95,6 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
   }
 
   /* ---- usage ---- */
-  const count = (n, to, show) => { if (matchMedia('(prefers-reduced-motion:reduce)').matches) { n.textContent = show(to); return n; } const t0 = performance.now(), run = t => { const k = Math.min(1, (t - t0) / 700); n.textContent = show(to * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(run); }; n.textContent = show(0); requestAnimationFrame(run); return n; };
   const short = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0)}k` : String(Math.round(n)), money = n => `$${n.toFixed(2)}`;
   async function usage(box) {
     const u = await api('GET', '/api/usage'), top = Math.max(1, ...u.days.map(d => d.output)), num = (v, show, w) => el('div', {}, count(el('b'), v, show), el('span', {}, w));

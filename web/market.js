@@ -1,0 +1,44 @@
+/* The marketplace: skills, agents and apps, each added with one press to a project or to all of them. */
+import { icon } from '/icons.js';
+import { bot, lookOf, COLORS } from '/people.js';
+import { seg, deal } from '/motion.js';
+
+export function marketPage({ el, api, post, guard, toast, dialog, field, label, seat, state, project, go }) {
+  let tab = 'skills', group = ''; const real = () => state().projects.filter(p => !p.personal && !p.missing), nameOf = id => { const p = state().projects.find(p => p.id === id); return p ? seat(p) : ''; };
+  const where = (everywhere, taken = []) => { const ps = real(), s = el('select', {}, ...ps.map(p => el('option', { value: p.id, disabled: taken.includes(p.id) }, seat(p) + (taken.includes(p.id) ? ' (has it)' : ''))), ...(everywhere ? [el('option', { value: '' }, 'All my projects')] : [])), first = project()?.id; s.value = ps.some(p => p.id === first && !taken.includes(p.id)) ? first : ps.find(p => !taken.includes(p.id))?.id ?? ''; return s; };
+  const tile = (color, sign, name, about, tag, press) => { const t = el('button', { type: 'button', className: 'tile', onclick: guard(press) }, el('span', { className: 'art' }, sign), el('span', { className: 'grow' }, el('b', {}, name), el('small', {}, about)), tag); t.style.setProperty('--c', COLORS[color] || COLORS.violet); return t; };
+  const has = list => list.length ? el('em', { className: 'ok' }, list.length === 1 ? 'Added' : `In ${list.length}`) : el('em', { className: 'add' }, icon('plus'), 'Add');
+  const ORDER = ['Plan', 'Write', 'Design', 'Build', 'Check'], place = g => (ORDER.indexOf(g) + 9) % 9, kinds = items => [...new Set(items.map(i => i.group))].sort((a, b) => place(a) - place(b));
+  const groups = (items, draw) => { const names = kinds(items).filter(g => !group || g === group); return names.map(g => el('section', {}, el('h2', {}, g), el('div', { className: 'tiles' }, ...items.filter(i => i.group === g).map(draw)))); };
+
+  async function skill(s) {
+    const { text } = await api('GET', `/api/market/skill?name=${encodeURIComponent(s.name)}`), to = where(true, s.in), body = text.replace(/^---[\s\S]*?\n---\n/, '');
+    dialog(s.title, s.about, [el('div', { className: 'askbox' }, el('b', {}, 'Try it with'), el('p', { dir: 'auto' }, s.example)), field('Add it to', to), el('details', { className: 'own' }, el('summary', {}, 'Read the instructions'), el('pre', {}, body)), s.everywhere && el('p', { className: 'fine' }, 'All your projects already have it.')], 'Add skill', async () => {
+      const id = to.value; await post('/api/market/add', { name: s.name, projectId: id }); await go.page('market'); if (id) { toast(`${s.title} is in ${nameOf(id)}. Your agents use it when it fits.`); go.tryIt(id, s.example); } else toast(`${s.title} is ready in all your projects.`);
+    }, true);
+  }
+  function seen(from, s) {
+    const to = where(!s.wants); dialog(`Add ${s.name}?`, `From ${from} on GitHub. Not checked by BotMates. A skill tells your agents what to do, so read it before you add it.`, [s.about && el('p', { dir: 'auto' }, s.about),
+      s.wants && el('div', { className: 'askbox' }, el('b', {}, 'It asks for rights of its own'), el('p', {}, 'BotMates will ask you again before any agent uses it.'), el('pre', {}, s.wants)), s.programs.length > 0 && el('div', { className: 'askbox' }, el('b', {}, 'It brings programs along'), el('p', {}, `Agents can run them: ${s.programs.join(', ')}`)),
+      el('details', { className: 'own', open: true }, el('summary', {}, 'SKILL.md'), el('pre', {}, s.text)), s.files.length > 1 && el('details', { className: 'own' }, el('summary', {}, `${s.files.length} files`), el('pre', {}, s.files.map(f => f.file).join('\n'))), field('Add it to', to)], 'Add skill', async () => { await post('/api/market/add', { seen: s.id, projectId: to.value }); toast(`${s.name} was added.`); await go.page('market'); }, true);
+  }
+  const look = async (link, b) => { const was = b?.textContent; if (b) { b.disabled = true; b.textContent = 'Looking…'; } try { const r = await post('/api/market/look', { link }); if (r.one) return seen(r.from, r.one); dialog(`Skills from ${r.from}`, 'Choose one to read it first.', [el('div', { className: 'folders' }, ...r.many.map(m => el('button', { type: 'button', onclick: guard(async () => { document.getElementById('dlg').close(); await look(m.link); }) }, m.name, el('small', {}, m.path))))], 'Done', () => {}); } finally { if (b) { b.disabled = false; b.textContent = was; } } };
+
+  function skills(d, body) {
+    const q = el('input', { type: 'search', placeholder: 'Search, or paste a GitHub link', ariaLabel: 'Search skills, or paste a GitHub link', autocomplete: 'off', spellcheck: false }), go2 = el('button', { type: 'button', className: 'main', hidden: true, onclick: guard(e => look(q.value, e.currentTarget)) }, 'Look at it'), list = el('div'), names = kinds(d.skills), chips = el('div', { className: 'filters', role: 'group' });
+    const draw = moved => { const link = /github\.com\/|^[\w.-]+\/[\w.-]+$/i.test(q.value.trim()), words = link ? [] : q.value.toLowerCase().split(/\s+/).filter(Boolean), hits = d.skills.filter(s => words.every(w => `${s.title} ${s.about} ${s.group}`.toLowerCase().includes(w))); go2.hidden = !link; list.replaceChildren(...(hits.length ? groups(hits, s => tile(s.color, icon(s.icon), s.title, s.about, has(s.everywhere ? ['all'] : s.in), () => skill(s))) : [el('p', { className: 'empty' }, 'No skill has those words. You can also paste a link to a skill on GitHub.')])); if (moved) deal(list.querySelectorAll('.tile')); };
+    chips.append(...['', ...names].map(g => { const b = el('button', { type: 'button', onclick: () => { group = g; for (const x of chips.children) x.setAttribute('aria-pressed', x === b); draw(true); } }, g || 'All'); b.setAttribute('aria-pressed', group === g); return b; })); chips.setAttribute('aria-label', 'Kind');
+    q.oninput = () => { if (group) { group = ''; for (const x of chips.children) x.setAttribute('aria-pressed', x === chips.firstChild); } draw(); }; q.onkeydown = e => { if (e.key === 'Enter' && !go2.hidden) go2.click(); }; draw(); body.replaceChildren(el('div', { className: 'finder' }, icon('search'), q, go2), chips, list);
+  }
+  function agents(d, body) {
+    const face = name => bot(lookOf(name)), add = r => { const to = where(false, r.in); if (!real().length) return toast('Add a project first.'); dialog(label(r.name), r.title.split(': ').pop(), [el('div', { className: 'looks' }, face(r.name)), field('Join which project?', to), el('p', { className: 'fine' }, 'You can change what it knows later, in its profile.')], 'Add agent', async () => { await post('/api/team/add', { projectId: to.value, domain: '', roles: [{ name: r.name, focus: '' }] }); await go.refresh(); await go.agent(to.value, r.name); }); };
+    body.replaceChildren(el('div', { className: 'band' }, el('div', { className: 'grow' }, el('b', {}, 'Make your own'), el('p', {}, 'Choose its colour, body and hat, and tell it what it knows.')), el('button', { type: 'button', className: 'main', onclick: () => real().length ? go.hatch(project() && !project().personal ? project().id : real()[0].id) : toast('Add a project first.') }, 'New agent')), ...groups(d.roles, r => tile(lookOf(r.name).color, face(r.name), label(r.name), r.title.split(': ').pop(), has(r.in), () => add(r))));
+  }
+  function apps(d, body) {
+    body.replaceChildren(el('p', { className: 'fine' }, 'An app gives your agents live data, for example tickets or errors. You sign in at the app itself, in your browser. BotMates never sees the password.'), el('div', { className: 'tiles' }, ...d.apps.map((a, i) => tile(['blue', 'coral', 'mint', 'violet', 'orange', 'teal', 'yellow', 'pink', 'sky'][i % 9], a.name[0], a.name, a.about, a.added ? el('em', { className: 'ok' }, 'Connected in Claude Code') : has([]), () => a.added ? toast(`${a.name} is already in Claude Code. Type /mcp there to sign in or remove it.`) : dialog(`Connect ${a.name}?`, `Terminal adds ${a.url} to Claude Code for all your projects. Then you sign in there with /mcp. Your agents can use what your account may do.`, [], 'Open Terminal', async () => { await post('/api/market/app', { id: a.id }); toast('Follow the steps in Terminal.'); })))));
+  }
+  return async function market(page) {
+    const d = await api('GET', '/api/market'), body = el('div', { className: 'shelf' }), show = (t, first) => { tab = t; ({ skills, agents, apps })[t](d, body); if (!first) deal(body.querySelectorAll('.tile,.band')); };
+    page.append(seg(el, [['skills', 'Skills'], ['agents', 'Agents'], ['apps', 'Apps']], tab, show, 'Marketplace'), body); show(tab, true);
+  };
+}

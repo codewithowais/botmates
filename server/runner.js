@@ -12,6 +12,7 @@ import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
 import { taskNote } from './tasks.js';
 import { computerServer, mac } from './computer.js';
 import { ROLES } from './library.js';
+import { STUDIO } from './home.js';
 import { countUse } from './extras.js';
 import { Connections } from './connections.js';
 import { CodexChats, codexQuery } from './codex.js';
@@ -135,7 +136,7 @@ export class Runner {
   modeFor(chat, mode) { return mode === 'auto' && !this.connections.resolve(chat.model).claude ? 'acceptEdits' : mode; }
 
   /* A task works in its own copy of the project. */
-  dirOf(chat) { return chat.work?.dir || this.store.project(chat.projectId).path; }
+  dirOf(chat) { return chat.work?.dir || chat.dir || this.store.project(chat.projectId).path; }
   proofDir(project) { return path.join(this.proofRoot, project.id); }
 
   /* Reads the project and says which experts it needs, and what they must know about its field. It adds nothing. */
@@ -191,6 +192,7 @@ export class Runner {
     if (starting.has(chat.id)) return starting.get(chat.id);
     const job = (async () => {
       const project = this.store.project(chat.projectId), dir = this.dirOf(chat);
+      if (chat.dir && !fs.existsSync(dir)) throw new UserError('The folder of this app is gone.');
       if (chat.work && !(chat.work.dir && fs.existsSync(dir))) throw new UserError(chat.work.dir ? 'This task was removed. Its chat can still be read. Start a new task to go on.' : 'This task is still being prepared.');
       mustTrust(project, dir, chat.id);
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
@@ -210,7 +212,9 @@ export class Runner {
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
         allowedTools: [...(project.personal ? [`Edit(/${project.path}/memory.md)`] : []), ...(computer ? ['mcp__computer__look', 'mcp__computer__act'] : [])],
         ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}),
-        ...(chat.agent ? { agent: chat.agent } : { systemPrompt: { type: 'preset', preset: 'claude_code', append: [managerPrompt(this.store.agents(project), this.store.hasSkill(project, 'build-feature')), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, note].filter(Boolean).join('\n\n') } }),
+        /* a studio app is one file: no commands, so nothing waits for a yes */
+        ...(project.studio ? { disallowedTools: ['Bash', 'Agent', 'Task'] } : {}),
+        ...(chat.agent ? { agent: chat.agent } : { systemPrompt: { type: 'preset', preset: 'claude_code', append: [project.studio ? STUDIO : managerPrompt(this.store.agents(project), this.store.hasSkill(project, 'build-feature')), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, note].filter(Boolean).join('\n\n') } }),
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
       };
       l.priced = !!way.claude; l.resumed = !!options.resume; l.query = this.query({ prompt: l.inbox, options });
@@ -225,7 +229,7 @@ export class Runner {
   /* Codex does the work alone. It cannot ask in the middle, so without the right to change files it only reads. */
   startCodex(l, project, dir, way, note) {
     const { chat } = l; if (chat.copyOf) throw new UserError('Codex cannot go on with a chat from Claude Code. Start a new chat.');
-    const own = chat.agent ? readProfile(project, chat.agent).instructions : 'You do the whole request yourself: understand it, build it, review your own diff, and test it.';
+    const own = project.studio ? STUDIO : chat.agent ? readProfile(project, chat.agent).instructions : 'You do the whole request yourself: understand it, build it, review your own diff, and test it.';
     const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
     const may = () => ['acceptEdits', 'auto'].includes(l.mode) && !Object.keys(this.taken(l)).length;
     if (!may()) this.add(l, { kind: 'notice', id: randomUUID(), text: 'Codex cannot ask you in the middle of its work. With this permission it only reads. Choose "May change files" to let it change files in this folder.' });
@@ -314,6 +318,7 @@ export class Runner {
     const { chat } = l;
     if (m.session_id && m.type === 'system' && m.subtype === 'init' && chat.sessionId !== m.session_id) { chat.sessionId = m.session_id; delete chat.copyOf; this.store.save(); }
     if (m.type === 'system' && /^task_(started|progress|notification)$/.test(m.subtype)) return this.helper(l, m);
+    if (m.type === 'rate_limit_event') return void this.limited?.(m.rate_limit_info);
     if (m.type === 'system' && m.subtype === 'api_retry') return this.retry(l, m);
     if (m.type === 'stream_event' || (m.type === 'assistant' && !m.error)) this.back(l);
     if (m.parent_tool_use_id) {
@@ -336,7 +341,7 @@ export class Runner {
           const item = l.streaming || { kind: 'text', id: randomUUID(), text: '' };
           item.text = b.text;
           if (l.streaming) { l.streaming = null; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
-          this.note(chat, b.text);
+          this.note(chat, b.text); this.heard?.(chat, b.text);
         } else if (b.type === 'tool_use') { const t = toolItem(b); l.tools.set(b.id, t); this.add(l, t);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
           if (b.name === 'SendMessage') { const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }

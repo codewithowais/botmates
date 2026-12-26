@@ -1,0 +1,77 @@
+/* The dashboard, the library of everything that was made, and the App Studio. */
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID, randomBytes } from 'node:crypto';
+import { UserError, slug } from './store.js';
+
+const KINDS = new Set(['chart', 'stats', 'checks', 'steps', 'files', 'note']);
+export const BLOCK = /```ui-([a-z]+)\s*\n([\s\S]*?)\n\s*```/g;
+const ON_DASHBOARD = 'This is for the owner\u2019s dashboard. Only read; change no files, and do it yourself without the team. Answer with one ui-chart, ui-stats, ui-checks or ui-steps card that has a "dashboard" field with a short name for it, and at most one sentence of text. Use only real numbers you have checked. If something cannot be found out, say so plainly.';
+
+/* Cards the owner or an agent put on the dashboard. A card with the same short name from the same project takes the place of the old one. */
+export class Dashboard {
+  constructor(store, changed = () => {}) { Object.assign(this, { store, changed }); store.data.pins ||= []; }
+  list() { const ids = new Set(this.store.data.projects.map(p => p.id)); return this.store.data.pins.filter(p => !p.projectId || ids.has(p.projectId)); }
+  one(id) { const p = this.store.data.pins.find(p => p.id === id); if (!p) throw new UserError('That card is not on the dashboard any more.'); return p; }
+  put({ kind, text, projectId = '', chatId = '', ask = '', key = '' }) {
+    kind = String(kind || ''); text = String(text || ''); if (!KINDS.has(kind)) throw new UserError('This cannot go on the dashboard.'); if (!text.trim()) throw new UserError('Write something first.'); if (text.length > 20000) throw new UserError('That is too long for the dashboard.');
+    if (kind !== 'note') { let d; try { d = JSON.parse(text); } catch { throw new UserError('This card cannot be read.'); } if (!d || typeof d !== 'object') throw new UserError('This card cannot be read.'); key ||= typeof d.dashboard === 'string' ? d.dashboard : ''; }
+    key = slug(key).slice(0, 40); if (projectId) this.store.project(projectId);
+    const old = key && this.store.data.pins.find(p => p.key === key && p.projectId === projectId), pin = old || { id: randomUUID(), key, projectId };
+    Object.assign(pin, { kind, text, at: Date.now(), ...(chatId ? { chatId } : {}), ...(ask ? { ask } : {}) }); delete pin.busy;
+    if (!old) { if (this.store.data.pins.length >= 60) throw new UserError('The dashboard is full. Remove a card first.'); this.store.data.pins.push(pin); } this.store.save(); this.changed(); return pin;
+  }
+  edit(id, text) { const p = this.one(id); if (p.kind !== 'note') throw new UserError('Only notes can be changed.'); if (!String(text || '').trim()) throw new UserError('Write something first.'); p.text = String(text).slice(0, 20000); p.at = Date.now(); this.store.save(); this.changed(); }
+  remove(id) { this.one(id); this.store.data.pins = this.store.data.pins.filter(p => p.id !== id); this.store.save(); this.changed(); }
+  sort(ids) { const at = id => { const i = ids.indexOf(id); return i < 0 ? 1e9 : i; }; this.store.data.pins.sort((a, b) => at(a.id) - at(b.id)); this.store.save(); }
+  /* an answer of the manager: cards that name themselves for the dashboard go there */
+  heard(chat, text) { for (const [, kind, json] of text.matchAll(BLOCK)) { if (!KINDS.has(kind)) continue; try { const d = JSON.parse(json); if (typeof d.dashboard === 'string' && slug(d.dashboard)) this.put({ kind, text: json, projectId: chat.projectId, chatId: chat.id, ask: chat.forDashboard || '' }); } catch { /* shown in the chat as it is */ } } }
+  static request(text) { return `${text}\n\n${ON_DASHBOARD}`; }
+}
+
+/* Everything agents made to look at or keep: pages, pictures and documents. Files stay where they are; this is only a list. */
+const SORT = { html: 'page', htm: 'page', svg: 'picture', png: 'picture', jpg: 'picture', jpeg: 'picture', webp: 'picture', gif: 'picture', md: 'document', pdf: 'document', docx: 'document', txt: 'document', csv: 'document', xlsx: 'document', pptx: 'document' };
+const sortOf = f => SORT[path.extname(f).slice(1).toLowerCase()] || '';
+export class Shelf {
+  constructor(store, runner) { Object.assign(this, { store, runner }); store.data.made ||= []; }
+  heard(chat, text) {
+    for (const [, kind, json] of text.matchAll(BLOCK)) if (kind === 'artifact') try {
+      const d = JSON.parse(json), base = this.runner.dirOf(chat), file = path.resolve(base, String(d.file || '')); if (!d.file) continue;
+      this.store.data.made = [...this.store.data.made.filter(m => m.file !== file), { file, title: String(d.title || '').slice(0, 120), about: String(d.text || '').slice(0, 200), projectId: chat.projectId, chatId: chat.id, at: Date.now() }].slice(-400); this.store.save();
+    } catch { /* not a card */ }
+  }
+  list(real) {
+    const out = new Map(), add = (project, file, more = {}) => { const kind = sortOf(file); if (!kind) return; const f = real(project, file); if (!f || out.has(f)) return; let s; try { s = fs.statSync(f); } catch { return; } out.set(f, { file: f, name: path.basename(f).replace(/^[0-9a-f]{8}-/, ''), kind, at: s.mtimeMs, size: s.size, projectId: project.id, ...more }); };
+    const by = new Map(this.store.data.projects.map(p => [p.id, p]));
+    for (const m of [...this.store.data.made].reverse()) if (by.has(m.projectId)) add(by.get(m.projectId), m.file, { title: m.title, about: m.about, chatId: m.chatId });
+    for (const p of by.values()) { const walk = (d, deep) => { let l; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of l) { if (out.size > 1500) return; if (e.isDirectory() && deep < 3) walk(path.join(d, e.name), deep + 1); else if (e.isFile()) add(p, path.join(d, e.name)); } }; walk(this.runner.proofDir(p), 0); }
+    return [...out.values()].sort((a, b) => b.at - a.at).slice(0, 400);
+  }
+}
+
+/* Small apps made from one sentence. Each has a folder and a chat of its own, so several can be made side by side. */
+export const STUDIO = `The owner is in the App Studio of BotMates and wants a small app, game or tool. You make it yourself, from start to finish.
+- Write one complete file, app.html, in the folder you are in: all styles and scripts inside, nothing loaded from the internet. It runs shut in, without a server. Storage may be missing, so keep everything working without it.
+- Decide small things yourself. Ask only when two readings would give very different apps.
+- Make it feel like a finished product: a clear purpose at first sight, real example content, a layout that also works at 380 px width, keyboard use, visible focus, readable contrast in light and dark, and smooth movement that respects prefers-reduced-motion. Give it a look that fits its subject, not a generic template.
+- Give the page a short, good <title>. That is the app's name.
+- You have no shell here, and need none: work with the file tools.
+- Read the file through once more before you finish: no missing functions, no dead buttons, no empty states without words.
+- If a browser tool is there, try the app and fix what is wrong. Otherwise say that you have not tried it.
+- When it is ready, answer in one or two sentences in the owner's language and add a ui-artifact card for app.html.
+- For later messages change the same file, and only what was asked.`;
+export class Studio {
+  constructor(store, dataDir) { Object.assign(this, { store, root: path.join(dataDir, 'studio') }); }
+  get project() { return this.store.data.projects.find(p => p.studio); }
+  make(text) {
+    text = String(text || '').trim(); if (!text) throw new UserError('Say what the app should do.');
+    fs.mkdirSync(this.root, { recursive: true }); const p = this.project || Object.assign(this.store.addProject(this.root, 'App Studio'), { studio: true }), name = `${slug(text).split('-').slice(0, 5).join('-') || 'app'}-${randomBytes(3).toString('hex')}`, dir = path.join(p.path, name); fs.mkdirSync(dir);
+    return this.store.newChat(p.id, null, { title: text.replace(/\s+/g, ' ').slice(0, 80), mode: 'acceptEdits', dir });
+  }
+  chats() { const p = this.project; return p ? this.store.data.chats.filter(c => c.projectId === p.id && c.dir && !c.gone) : []; }
+  list(status) {
+    return this.chats().map(c => { const file = path.join(c.dir, 'app.html'); let at = 0, title = ''; try { at = fs.statSync(file).mtimeMs; title = fs.readFileSync(file, 'utf8').slice(0, 20000).match(/<title>([^<]{1,80})<\/title>/i)?.[1].trim() || ''; } catch { /* not written yet */ } return { id: c.id, projectId: c.projectId, title: title || c.title, ask: c.title, file: at ? file : '', at: at || c.updatedAt, status: status(c.id), preview: c.preview }; }).sort((a, b) => b.at - a.at);
+  }
+  /* only takes it off the list; the folder stays */
+  hide(id) { const c = this.chats().find(c => c.id === id); if (!c) throw new UserError('That app was not found.'); c.gone = true; this.store.save(); return { dir: c.dir }; }
+}

@@ -34,6 +34,21 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 
   ![Making a new agent](docs/new-agent.png)
 - **Bots that show the state.** They type while they work, wave when they need you, and are happy when they are done.
+- **App Studio.** One sentence becomes a small app, game or tool that opens beside the chat. Each has its own folder, and you change it by asking.
+
+  ![An app made in the App Studio](docs/studio.png)
+- **Dashboard.** Ask for a number, a chart or a list. An agent looks it up in the project and keeps the card there. Pin cards from any chat, add notes, and drag them into order.
+
+  ![The dashboard with charts, numbers and a note](docs/dashboard.png)
+- **Marketplace.** Add ready skills, agents and apps with one press, or paste a link to a skill on GitHub. You read it before it is added.
+
+  ![Skills in the marketplace](docs/market.png)
+- **Library.** Every page, picture and document your agents made, in one place.
+- **Your plan at a glance.** A ring shows how much of your Claude plan is left, and when it is full again.
+- **Speak instead of typing**, also in Urdu, and have answers read aloud.
+- **Agent dock.** Whoever works now sits at the edge of your screen, above other apps. Press one to open its chat. (Mac app)
+- **Check-ins.** BotMates reminds you of questions and finished work that wait. If you like, your assistant writes first each day.
+- **Your look.** Light or dark, eight colours, text size, font, backgrounds or your own picture, and lively or calm movement.
 - **Workflows.** Save the steps you repeat, who does each one, and where the team must ask you first.
 - **Schedules.** Work that starts by itself: every day, on weekdays or once a week.
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
@@ -73,12 +88,12 @@ The server also starts on other systems with Node 22, but only macOS is tested.
 - **After a stop or restart** a task shows where it stopped, and "Continue" goes on from there.
 - **Sleep**: the Mac stays awake while a team works, as long as the lid is open. For work that must go on with the lid closed, choose "In Claude's cloud" for a new task. Claude Code starts it in Terminal and may first ask if you trust the folder. It sends the project's code and Git history to Anthropic; files Git does not know yet stay here, so commit `.claude/agents` if the cloud should use your team. The board shows the link. "Bring it back" loads the finished chat and its changed files into the task's own copy, also when the project is not on GitHub; then look at the changes and press "Add to project".
 - **Connection**: BotMates runs the Claude Code installed on this Mac, with its login, and finds it again after an update. If the internet goes, the chat says so and tries again by itself. If Claude Code or BotMates stops in the middle, the chat is saved and shows Continue.
-- **Notifications**: "This Mac" under Settings shows whether macOS allows them and can send a test.
+- **Notifications** under Settings lets you choose what you hear about, shows whether macOS allows them, and can send a test.
 - **Updating the app**: `npm run app` replaces BotMates.app in one step, and leaves it alone when nothing in it changed, so macOS keeps its permissions.
 - **Phone**: "Continue on phone or in Terminal" in a chat's menu can share it with the Claude app through Claude Code's Remote Control. The Mac must stay awake. An organization can switch this off; BotMates then says so.
 - **Answers** can hold check lists, numbers, charts, steps, choices you can press, before and after pictures, drawings and coloured changes.
 - **Artifacts** are pages, tools and documents that agents make. They open beside the chat, without internet and without access to BotMates.
-- **This Mac**: an agent can see the screen and use the mouse and keyboard when a task needs a real app. It asks once in each chat, one chat at a time. Before every step BotMates checks that the same window is still in front and that you have not moved the mouse; otherwise it does nothing and looks again. "Test mouse and keyboard" tries it on a window of its own. macOS must allow BotMates under Screen Recording and Accessibility; after building the app again, macOS may ask once more.
+- **Computer use**: an agent can see the screen and use the mouse and keyboard when a task needs a real app. It asks once in each chat, one chat at a time. Before every step BotMates checks that the same window is still in front and that you have not moved the mouse; otherwise it does nothing and looks again. "Test mouse and keyboard" tries it on a window of its own. macOS must allow BotMates under Screen Recording and Accessibility; after building the app again, macOS may ask once more.
 - **Agents** are the files in each project's `.claude/agents/`. BotMates and Claude Code use the same ones.
 - **Manager** is the main Claude Code session of a project. It can give work to the other agents and run project skills.
 - **Team process**: give the manager one request. It passes the work through the team, asks you to approve the plan, and shows who is working at the top of the chat.
@@ -99,6 +114,13 @@ The server also starts on other systems with Node 22, but only macOS is tested.
 
 - **Models**: a chat stays with the service it began with, because its history belongs there. To change the service, BotMates offers a new chat.
 - **Codex** runs with `codex exec`. It changes files only when the chat may accept edits, and it does not use the agents of the team.
+
+- **Pages on the left**: "More" shows all of them, and the pin keeps one on the left side.
+- **App Studio** apps are single files without internet, in `data/studio/`. Taking one off the list keeps its folder.
+- **Skills** go into `.claude/skills/` of a project, or of your home folder for all projects, so Claude Code uses them too. **Apps** are added to Claude Code in Terminal, where you also sign in to them.
+- **Speaking**: in the Mac app macOS turns speech into text, on this computer when it has the language there, otherwise at Apple. In a browser, the browser does it.
+- **Plan ring**: Claude Code reports the numbers. Asking for them uses nothing of the plan. It is hidden when you use an API key.
+- **Check-ins** need BotMates to be open. Reminders are free; the daily message uses one short answer of your plan.
 
 ## Questions
 

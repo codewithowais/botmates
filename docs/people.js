@@ -28,7 +28,7 @@ export const WEAR = {
   phones: ['side', '<path d="M7.500 25C6.500 3 41.500 3 40.500 25" fill="none" stroke="#2b2f3a" stroke-width="2.600"/><rect x="3.500" y="21" width="6.500" height="10.500" rx="3.200" fill="#ff5c8a"/><rect x="38" y="21" width="6.500" height="10.500" rx="3.200" fill="#ff5c8a"/>'],
   tie: ['neck', '<path d="M24 38.500l-6-2.800q-1.300-.4-1.300 1v3.600q0 1.400 1.300 1zM24 38.500l6-2.800q1.300-.4 1.300 1v3.600q0 1.400-1.300 1z" fill="#ffcc33"/><circle cx="24" cy="38.500" r="1.700" fill="#ffe08a"/>'],
 };
-const JOBS = [[/^$/, 'block', 'blue', 'tie'], [/product|owner|analyst/, 'bunny', 'violet', 'none'], [/architect|cto|lead|devops|infra/, 'hex', 'sky', 'helmet'], [/security|privacy/, 'shield', 'slate', 'cap'], [/frontend|design|^ui|^ux|canvas|mobile/, 'flower', 'orange', 'beret'], [/review|audit|legal/, 'round', 'green', 'glasses'], [/(^|-)(qa|test|tests|testing|tester)(-|$)/, 'cat', 'yellow', 'none'], [/assistant/, 'bear', 'pink', 'bow'], [/backend|database|data|api|engineer|developer/, 'wide', 'teal', 'phones']];
+const JOBS = [[/^$/, 'block', 'blue', 'tie'], [/product|owner|analyst/, 'bunny', 'violet', 'none'], [/devops|infra|deploy/, 'round', 'navy', 'helmet'], [/architect|cto|lead/, 'hex', 'sky', 'helmet'], [/security|privacy/, 'shield', 'slate', 'cap'], [/mobile|ios|android/, 'cloud', 'pink', 'cap'], [/design|^ui|^ux/, 'cloud', 'coral', 'beret'], [/frontend|canvas/, 'flower', 'orange', 'beret'], [/review|audit|legal/, 'round', 'green', 'glasses'], [/(^|-)(qa|test|tests|testing|tester)(-|$)/, 'cat', 'yellow', 'none'], [/assistant/, 'bear', 'pink', 'bow'], [/(^|-)(ai|ml|model)(-|$)/, 'star', 'magenta', 'none'], [/database/, 'drop', 'mint', 'none'], [/(^|-)data(-|$)|report/, 'tall', 'lime', 'glasses'], [/queue|jobs/, 'ghost', 'violet', 'phones'], [/integration|payment/, 'bear', 'sand', 'tie'], [/performance|speed/, 'bunny', 'red', 'none'], [/docs|writer|content/, 'ghost', 'cream', 'glasses'], [/backend|database|data|api|engineer|developer/, 'wide', 'teal', 'phones']];
 export const isColor = c => Object.hasOwn(COLORS, c) || /^#[0-9a-f]{6}$/.test(c || '');
 let looks = {};
 export const setLooks = l => { const same = JSON.stringify(l || {}) === JSON.stringify(looks); looks = l || {}; return !same; };
@@ -58,7 +58,7 @@ export function face(name) {
 }
 
 /* ---- life: they blink, and the ones that greet you look at the pointer ---- */
-const calm = matchMedia('(prefers-reduced-motion:reduce)');
+const less = matchMedia('(prefers-reduced-motion:reduce)'), calm = { get matches() { return less.matches || document.documentElement.dataset.motion === 'calm'; } };
 setInterval(() => { if (document.hidden || calm.matches) return; const all = document.querySelectorAll('.bot'); for (let i = 0; i < Math.ceil(all.length / 9); i++) { const b = all[Math.floor(Math.random() * all.length)]; b.classList.add('blink'); setTimeout(() => b.classList.remove('blink'), 130); } }, 1100);
 let spot = null; addEventListener('pointermove', e => {
   if (calm.matches || e.pointerType === 'touch') return; if (spot) { spot = e; return; } spot = e;

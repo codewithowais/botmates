@@ -17,32 +17,40 @@ export function accessKey(dataDir) {
 }
 export const sameKey = (a, b) => timingSafeEqual(sum(a), sum(b));
 export const cookieName = port => `botmates-${port}`;   /* cookies do not know ports */
-/* Proof that this server knows the key, without telling it. The Mac app asks for it before it sends the key. */
-export const proves = (key, nonce) => createHmac('sha256', key).update(`botmates-hello:${nonce}`).digest('hex');
-/* A browser that was signed in gets a ticket of its own, never the key: browsers send cookies to every port of this computer. Only its hash is kept. */
-const DAYS = 90 * 86400000;
+/* Proof that this server knows the key, without telling it. The Mac app asks for it before it sends the key. The port is part of it, so another program cannot pass on the answer of a server on another port. */
+export const proves = (key, nonce, port) => createHmac('sha256', key).update(`botmates-hello:${port}:${nonce}`).digest('hex');
+/* A browser that was signed in gets a ticket of its own, never the key. Browsers send cookies to every port of this computer, so the ticket alone opens nothing:
+   the page also has to say its own word, which it got in the link and which stays in the storage of exactly this address. Pictures and pages cannot send a header; they get a second word that only shows files. Only hashes are kept. */
+const DAYS = 30 * 86400000, hex = t => sum(t).toString('hex'), word = t => /^[0-9a-f]{64}$/.test(t || '');
 export class Tickets {
   constructor(dataDir) { this.file = path.join(dataDir, 'tickets.json'); try { this.all = JSON.parse(read(this.file)); } catch { this.all = []; } if (!Array.isArray(this.all)) this.all = []; }
   make(now = Date.now()) {
-    const t = randomBytes(32).toString('hex'); this.all = [...this.all.filter(x => now - x.at < DAYS), { hash: sum(t).toString('hex'), at: now }].slice(-30);
-    fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file + '.new', JSON.stringify(this.all), { mode: 0o600 }); fs.renameSync(this.file + '.new', this.file); return t;
+    const [ticket, page, view] = [0, 0, 0].map(() => randomBytes(32).toString('hex')); this.all = [...this.all.filter(x => x.page && now - x.at < DAYS), { hash: hex(ticket), page: hex(page), view: hex(view), at: now }].slice(-30);
+    this.save(); return { ticket, page, view };
   }
-  has(t, now = Date.now()) { if (!/^[0-9a-f]{64}$/.test(t || '')) return false; const h = sum(t).toString('hex'); return this.all.some(x => now - x.at < DAYS && sameKey(x.hash, h)); }
+  save() { fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file + '.new', JSON.stringify(this.all), { mode: 0o600 }); fs.renameSync(this.file + '.new', this.file); }
+  one(t, now) { if (!word(t)) return null; const h = hex(t); return this.all.find(x => x.page && now - x.at < DAYS && sameKey(x.hash, h)); }
+  has(t, page, now = Date.now()) { const x = this.one(t, now); return !!x && word(page) && sameKey(x.page, hex(page)); }
+  sees(t, view, now = Date.now()) { const x = this.one(t, now); return !!x && word(view) && sameKey(x.view, hex(view)); }
+  clear() { this.all = []; this.save(); }
 }
+const ticketOf = (req, port) => (req.headers.cookie || '').split(';').map(c => c.trim().split('=')).find(c => c[0] === cookieName(port))?.[1];
 export function hasKey(req, key, port, tickets) {
   if (req.headers['x-botmates-key']) return sameKey(req.headers['x-botmates-key'], key);
-  return tickets.has((req.headers.cookie || '').split(';').map(c => c.trim().split('=')).find(c => c[0] === cookieName(port))?.[1]);
+  return tickets.has(ticketOf(req, port), req.headers['x-botmates-page']);
 }
+export const maySee = (req, view, key, port, tickets) => hasKey(req, key, port, tickets) || tickets.sees(ticketOf(req, port), view);
 
 /* ---- trust ----
    A project's own settings can start programs without a question. Claude Code asks about this only in Terminal, so BotMates asks here. */
 const HARMLESS = new Set(['$schema', 'model', 'outputStyle', 'language', 'permissions', 'hooks']);
 /* What the top part of an agent, skill or command may say without a question. Anything else, or anything that cannot be read with certainty, is shown. */
 const PLAIN = new Set(['name', 'title', 'description', 'model', 'color', 'tools', 'disallowedTools', 'disallowed-tools', 'skills', 'argument-hint', 'arguments', 'version', 'license', 'author', 'metadata', 'tags', 'category', 'homepage', 'compatibility', 'when_to_use', 'user-invocable', 'disable-model-invocation', 'effort', 'maxTurns', 'memory', 'background', 'paths']);
-function rights(text) {
+/* Programs disagree about where that part ends. Only a line of exactly three dashes counts here; anything that looks like an end but is not exactly that is shown to the owner. */
+export function rights(text) {
   if (!/^\uFEFF?\s*---/.test(text)) return '';
-  const lines = text.replace(/^\uFEFF?\s*/, '').split(/\r\n|[\n\r\u0085\u2028\u2029]/), end = lines.findIndex((l, i) => i && /^\s*(---|\.\.\.)/.test(l)), head = lines.slice(0, end < 0 ? 40 : end).join('\n');
-  if (end < 0 || lines[0].trim() !== '---') return head;
+  const lines = text.replace(/^\uFEFF?\s*/, '').split(/\r?\n/), end = lines.findIndex((l, i) => i && l === '---'), head = lines.slice(0, end < 0 ? 400 : end).join('\n');
+  if (end < 0 || lines[0] !== '---' || /[\r\u0085\u2028\u2029]/.test(head) || lines.slice(1, end).some(l => /^\s*(---|\.\.\.)/.test(l))) return head;
   let begun = false;
   for (const l of lines.slice(1, end)) {
     if (!l.trim() || /^#/.test(l)) continue;
@@ -50,6 +58,14 @@ function rights(text) {
     const key = l.match(/^([A-Za-z][\w-]*):(\s|$)/)?.[1]; if (!key || !PLAIN.has(key)) return head; begun = true;
   }
   return '';
+}
+/* Codex reads .codex folders from the project up to the top of its Git repository. They can start programs, so every file in them is shown. */
+function codexFiles(dir) {
+  /* long files are cut on the screen, but a change anywhere in them asks again */
+  const all = t => t.length > 20000 ? `${t.slice(0, 20000)}\n… ${t.length} characters in all. Fingerprint: ${hex(t)}` : t, out = [], home = os.homedir(), walk = (d, name, deep) => { let l; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) { if (out.length >= 60) { if (out.length === 60) out.push([`${name}/`, 'There are more files here than can be shown.']); return; } const f = path.join(d, e.name), n = `${name}/${e.name}`; if (e.isDirectory() && deep < 4) walk(f, n, deep + 1); else if (e.isSymbolicLink()) { let to = 'Nowhere right now'; try { to = fs.realpathSync.native(f); } catch { /* leads nowhere */ } out.push([n, `A link to ${to}\n${all(read(f))}`]); } else out.push([n, all(read(f)) || '(empty)']); } };
+  const above = []; let top = false; for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) { above.push(d); if (fs.existsSync(path.join(d, '.git'))) { top = true; break; } }
+  (top ? above : [dir]).forEach((d, i) => walk(path.join(d, '.codex'), `${'../'.repeat(i)}.codex`, 0));
+  return out;
 }
 export function ownCommands(dir) {
   const out = [], add = (file, what, text) => out.push({ file, what, text: typeof text === 'string' ? text : JSON.stringify(text, null, 1) });
@@ -77,6 +93,7 @@ export function ownCommands(dir) {
     }
   };
   for (const d of ['.claude/agents', '.claude/skills', '.claude/commands']) walk(d);
+  for (const [file, text] of codexFiles(dir)) add(file, 'Settings and programs for Codex', text);
   return out;
 }
 export const versionOf = items => sum(JSON.stringify(items)).toString('hex');

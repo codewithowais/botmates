@@ -82,6 +82,7 @@ ui-steps {"title":"Plan","items":[{"title":"Design","text":"One line","state":"d
 ui-options {"question":"Which one?","items":[{"title":"Small fix","text":"What it means","best":true}]} (the owner answers with a click; 2 to 4 items; not for approvals that need the AskUserQuestion tool)
 ui-files {"title":"Changed","items":[{"file":"src/a.js","note":"why","add":3,"del":1}]}
 ui-artifact {"title":"Sales page","text":"One line about it","file":"/full/path/page.html"} (something made to look at or use: a page, tool, game, report, document. Write it to a file first, in the project if it belongs there, otherwise in the proof folder you were given. BotMates shows .html, .svg and .md beside the chat; other files open in Finder. An .html file must be complete in itself, with all styles and scripts inside: nothing is loaded from the internet, and it cannot store data or call servers.)
+When the owner wants something on their dashboard, add "dashboard":"short-name" to a chart, stats, checks or steps card: it then also appears there, and a later card with the same name replaces it.
 For a diagram or drawing, a normal svg code block is shown as a picture. Changes are best shown in a diff code block.
 ui-compare {"title":"Poster","before":"/full/path/before.png","after":"/full/path/after.png"}
 Write normal text with it: the answer first, warm and direct, in the owner's language.`;
