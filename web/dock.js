@@ -3,6 +3,7 @@ import { api, news } from '/net.js';
 import { pref } from '/prefs.js';
 import { face, setLooks } from '/people.js';
 import { calm, slide } from '/motion.js';
+import { act, wake } from '/life.js';
 import { icon } from '/icons.js';
 import { tell } from '/shell.js';
 const top = location.search === '?island', el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null && k !== false)); return n; };
@@ -12,7 +13,7 @@ const open = r => () => { point(null); tell({ show: r?.home ? (r.projectId ? { p
 
 function rows(s) {
   const out = [], all = [...s.projects, ...(s.studio ? [s.studio] : [])]; for (const p of all) {
-    for (const t of p.tasks) if (['working', 'waiting'].includes(t.state)) out.push({ id: t.id, who: t.now?.who || null, state: t.state, title: t.title, place: p.name, projectId: p.id });
+    for (const t of p.tasks) if (['working', 'waiting'].includes(t.state)) out.push({ id: t.id, who: t.now?.who || null, state: t.state, title: t.title, doing: t.now?.text, place: p.name, projectId: p.id });
     for (const a of p.agents) if (a.chat && a.chat.status !== 'idle' && !out.some(o => o.id === a.chat.id)) out.push({ id: a.chat.id, who: a.name, state: a.chat.status, title: a.chat.title, place: p.name, projectId: p.id });
   } out.sort((a, b) => (b.state === 'waiting') - (a.state === 'waiting'));
   /* nobody works: the friends you talked to last keep you company */
@@ -36,7 +37,7 @@ function side() {
   edge = el('div', { id: 'edge', role: 'toolbar', ariaLabel: 'Your agents' }); tag = el('div', { className: 'tag' }); plus = el('button', { type: 'button', className: 'plus', ariaLabel: 'New task', onclick: task }, icon('plus')); plus.say = ['New task', 'Tell your team what to do']; edge.append(plus); document.body.append(edge, tag);
 }
 function drawSide() {
-  const nodes = list.map(r => { const key = `${r.who}|${r.state}`; let h = have.get(r.id); if (h?.key !== key) { h = { key, node: el('button', { type: 'button' }, face(r.who)) }; have.set(r.id, h); } const n = h.node; n.onclick = open(r); n.className = `mate ${r.state}`; n.say = [`${label(r.who)}, ${r.place}`, says(r), r.state]; n.setAttribute('aria-label', `${n.say[0]}: ${n.say[1]}`); return n; });
+  const nodes = list.map(r => { const key = `${r.who}|${r.state}`; let h = have.get(r.id); if (h?.key !== key) { h = { key, node: el('button', { type: 'button' }, face(r.who)) }; have.set(r.id, h); } const n = h.node; act(n.firstChild, r.state, r.doing); n.onclick = open(r); n.className = `mate ${r.state}`; n.say = [`${label(r.who)}, ${r.place}`, says(r), r.state]; n.setAttribute('aria-label', `${n.say[0]}: ${n.say[1]}`); return n; });
   for (const id of have.keys()) if (!list.some(r => r.id === id)) have.delete(id);
   const now = [...nodes, plus]; if (now.length !== edge.children.length || now.some((n, i) => edge.children[i] !== n)) slide(() => edge.children, () => edge.replaceChildren(...now)); sideState();
 }
@@ -49,11 +50,12 @@ function sideState() {
 /* ---------- at the top ---------- */
 let isle, view, a, b;
 function crown() { a = el('span', { className: 'ear a' }); b = el('span', { className: 'ear b' }); view = el('div', { className: 'view' }); isle = el('div', { id: 'island', role: 'region', ariaLabel: 'Your agents' }, a, b, view); document.body.append(el('i', { className: 'cap' }), el('i', { className: 'cap r' }), isle); }
-const line = (r, small, tail) => el('button', { type: 'button', className: `row mate ${r.state}`, onclick: open(r) }, face(r.who), el('span', {}, el('b', {}, `${label(r.who)}, ${r.place}`), el('small', {}, small)), tail);
+const line = (r, small, tail) => el('button', { type: 'button', className: `row mate ${r.state}`, onclick: open(r) }, act(face(r.who), r.state, r.doing), el('span', {}, el('b', {}, `${label(r.who)}, ${r.place}`), el('small', {}, small)), tail);
 let earKey = '';
 function drawTop() {
   const work = busy(), need = work.filter(r => r.state === 'waiting').length, lead = note || work[0] || list[0], key = `${lead?.who}|${note ? 'done' : lead?.state}|${need}|${work.length > 0}`;
-  if (key !== earKey) { earKey = key; a.replaceChildren(el('span', { className: `mate ${note ? 'done' : lead?.state || 'idle'}` }, face(lead ? lead.who : null))); b.replaceChildren(need ? el('span', { className: 'need' }, String(need)) : work.length ? el('span', { className: 'load' }, el('i'), el('i'), el('i')) : el('span', { className: 'calmly' })); }
+  if (key !== earKey) { earKey = key; a.replaceChildren(el('span', { className: `mate ${note ? 'done' : lead?.state || 'idle'}` }, act(face(lead ? lead.who : null), note ? 'done' : lead?.state || 'idle', lead?.doing))); b.replaceChildren(need ? el('span', { className: 'need' }, String(need)) : work.length ? el('span', { className: 'load' }, el('i'), el('i'), el('i')) : el('span', { className: 'calmly' })); }
+  if (!note && lead) act(a.querySelector('.seal'), lead.state, lead.doing);
   if (over) view.replaceChildren(...(work.length ? work.slice(0, 5).map(r => line(r, says(r), r.state === 'waiting' && el('em', {}, 'Answer'))) : [el('p', { className: 'rest1' }, 'Nobody is working right now.'), ...list.slice(0, 3).map(r => line(r, says(r)))]), el('div', { className: 'feet' }, el('button', { type: 'button', onclick: task }, 'New task'), el('button', { type: 'button', onclick: open(null) }, 'Open BotMates')));
   else if (note) view.replaceChildren(line(note, note.text));
   topState();
@@ -66,6 +68,7 @@ function topState() {
 /* ---------- the pointer: the app reports it, because a window in the background hears nothing of it ---------- */
 let wait = 0;
 function point(at) {
+  if (at) wake();
   clearTimeout(wait); const root = top ? isle : edge, on = at && document.elementFromPoint(at.x, at.y), hit = root.contains(on) && on.closest('button'); for (const n of root.querySelectorAll('.at')) if (n !== hit) n.classList.remove('at'); if (hit) hit.classList.add('at');
   const next = !!on && root.contains(on), act = () => { if (over !== next) { over = next; if (top) drawTop(); else sideState(); } else if (!top) sideState(); }; if (over === next) act(); else wait = setTimeout(act, next ? top ? 140 : 30 : 260);
 }
@@ -74,7 +77,7 @@ window.botmatesPoint = (x, y) => point(x == null ? null : { x, y });
 window.botmatesPlace = p => { Object.assign(place, p); document.documentElement.dataset.edge = place.edge; if (!first) (top ? topState : sideState)(); };
 
 async function draw() {
-  const s = await api('GET', '/api/state'); if (setLooks(s.looks)) { have.clear(); earKey = ''; } list = rows(s);
+  const s = await api('GET', '/api/state'); if (rows(s).some(r => r.state !== 'idle')) wake(); if (setLooks(s.looks)) { have.clear(); earKey = ''; } list = rows(s);
   /* finished work says so once */
   const now = new Map(s.projects.flatMap(p => p.tasks.map(t => [t.id, { state: t.state, title: t.title, files: t.files, projectId: p.id, place: p.name }])));
   if (!first && top) for (const [id, t] of now) if (['ready', 'done'].includes(t.state) && ['working', 'waiting'].includes(was.get(id)?.state)) { note = { id, who: null, state: 'done', title: t.title, place: t.place, projectId: t.projectId, text: `Finished: ${t.title}` }; setTimeout(() => { note = null; drawTop(); }, 6000); }

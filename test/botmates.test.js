@@ -549,3 +549,15 @@ test('a schedule can run every hour or only by hand, and keeps its history', asy
   const hand = s.save({ projectId: project.id, text: 'a', every: 'never', at: '09:00' }), h = s.save({ projectId: project.id, text: 'b', every: 'hour', at: '09:00' }); assert.equal(hand.next, null); s.tick(Date.now() + 9e9); assert.equal(hand.runs, undefined); assert.equal(h.runs.length, 1); assert.ok(h.runs[0].late); assert.equal(h.runs[0].by, 'time');
   ok = false; s.run(hand); assert.deepEqual([hand.runs[0].by, hand.runs[0].error], ['owner', 'folder is gone']); for (let i = 0; i < 30; i++) s.run(hand); assert.equal(hand.runs.length, 20);
 });
+
+test('a streamed answer is drawn part by part and ends up whole', async () => {
+  const { writer } = await import('../web/stream.js'), { marked } = await import('marked'), frames = []; let drawn = 0, clock = 0;
+  globalThis.requestAnimationFrame = f => frames.push(f); globalThis.cancelAnimationFrame = () => {};
+  try {
+    const parts = [], node = { isConnected: true, replaceChildren: () => { parts.length = 0; }, append: (...n) => parts.push(...n) }, draw = raw => { drawn += raw.length; const n = { raw, remove: () => parts.splice(parts.indexOf(n), 1) }; return [n]; }, text = Array.from({ length: 40 }, (_, i) => `## Part ${i}\r\n\r\nSome **words** \u{1F600} here.\n\n- one\n\n- two\n\n\`\`\`js\nlet a = ${i};\n\nlet b;\n\`\`\`\n\n`).join('');
+    const w = writer(node, { lex: t => marked.lexer(t, { gfm: true, breaks: true }), draw }), run = n => { while (n-- && frames.length) frames.shift()(clock += 40); };
+    for (let i = 40; i < text.length + 40; i += 40) { w.write(text.slice(0, i)); run(1); } run(500);
+    const same = s => s.replace(/\s+/g, ''), whole = text.replace(/\r\n/g, '\n'); assert.equal(same(parts.map(p => p.raw).join('')), same(whole)); assert.equal(parts.filter(p => p.raw.startsWith('```')).length, 40); assert.ok(drawn < whole.length * 8, `${drawn} letters drawn for ${whole.length}`);
+    w.write('Something else'); run(50); assert.equal(parts.map(p => p.raw).join(''), 'Something else');
+  } finally { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; }
+});

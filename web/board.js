@@ -26,7 +26,7 @@ export function lane({ el, seal, label }, t, open) {
   const at = deskOf(t), going = live(t);
   const ol = el('ol', { className: 'lane' + (going ? ' going' : '') }, ...STAGES.map((name, i) => {
     const s = t.steps?.[i], here = i === at && going, state = !s ? 'todo' : here && t.state === 'waiting' ? 'waiting' : s.state === 'running' && !going ? 'failed' : s.state;
-    const b = el('button', { type: 'button', disabled: !s, title: s ? `${label(s.who)}: open this chat` : `${name}: nobody yet`, onclick: e => { e.stopPropagation(); open(s.who); } }, s ? seal(s.who) : el('span', { className: 'empty' }), el('span', { className: 'name' }, name), el('small', {}, !s ? '' : state === 'waiting' ? 'Asks you' : state === 'running' ? 'Working' : state === 'failed' ? t.state === 'interrupted' && i === at ? 'Stopped' : 'Did not finish' : s.n > 1 ? `Done, round ${s.n}` : 'Done'));
+    const b = el('button', { type: 'button', disabled: !s, title: s ? `${label(s.who)}: open this chat` : `${name}: nobody yet`, onclick: e => { e.stopPropagation(); open(s.who); } }, s ? seal(s.who, state, i === at ? t.now?.text : '') : el('span', { className: 'empty' }), el('span', { className: 'name' }, name), el('small', {}, !s ? '' : state === 'waiting' ? 'Asks you' : state === 'running' ? 'Working' : state === 'failed' ? t.state === 'interrupted' && i === at ? 'Stopped' : 'Did not finish' : s.n > 1 ? `Done, round ${s.n}` : 'Done'));
     return el('li', { className: state + (at >= 0 && i <= at ? ' past' : '') + (i === at ? ' here' : '') }, b);
   }));
   return ol;
