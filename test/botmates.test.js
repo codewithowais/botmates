@@ -622,9 +622,9 @@ test('every system gets its own file, and BotMates says when it cannot replace i
   assert.match(hindrance(mac('/Applications/BotMates.app'), 1, { ...all, writable: () => false }), /may not change the folder/); assert.match(hindrance(mac('/Applications/BotMates.app'), 3e8, { ...all, free: () => 2e8 }), /space.*300 MB/); assert.match(hindrance({ kind: 'windows', app: 'C:\\b\\BotMates.exe' }, 1, { ...all, there: () => false }), /not installed/); assert.match(hindrance({ kind: 'other' }), /download page/);
 });
 test('the helper gets every path as a value, never as part of a command, and nothing of this process', () => {
-  const evil = `/a b/$(touch x)'";/BotMates.AppImage`, j = { kind: 'appimage', app: evil, fresh: evil + '1', old: evil + '2', proof: 'p', mark: 'm', version: '9.0.0', file: evil, log: 'l' };
+  const evil = `/a b/$(touch x)'";/BotMates.AppImage`, j = { kind: 'appimage', app: evil, fresh: evil + '1', old: evil + '2', proof: 'p', mark: 'm', version: '9.0.0', file: evil, log: 'l', go: evil + '3' };
   const sh = swapPlan(j, { APPDIR: '/tmp/.mount_1', PATH: '/tmp/.mount_1/usr/bin:/usr/bin', LD_LIBRARY_PATH: '/tmp/.mount_1/lib', APPIMAGE: 'x', ELECTRON_RUN_AS_NODE: '1', BOTMATES_CLAUDE: '/kit/claude', HOME: '/h' });
-  assert.equal(sh.program, '/bin/sh'); assert.ok(!sh.args[1].includes('touch x')); assert.deepEqual(sh.args.slice(3), ['appimage', evil, evil + '1', 'p', evil + '2', 'm', '9.0.0', '/tmp/.mount_1', '']); assert.deepEqual(sh.env, { PATH: '/usr/bin', HOME: '/h' });
+  assert.equal(sh.program, '/bin/sh'); assert.ok(!sh.args[1].includes('touch x')); assert.deepEqual(sh.args.slice(3), ['appimage', evil, evil + '1', 'p', evil + '2', 'm', '9.0.0', '/tmp/.mount_1', '', evil + '3']); assert.deepEqual(sh.env, { PATH: '/usr/bin', HOME: '/h' });
   const w = swapPlan({ ...j, kind: 'windows' }, { SystemRoot: 'D:\\Win' }); assert.equal(w.program, 'D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'); assert.ok(!w.args.join().includes('touch x')); assert.equal(w.env.BOTMATES_NEW_FILE, evil); assert.match(w.env.BOTMATES_NEW_RUN, /'\/S --updated'/); assert.equal(w.detached, false); assert.ok(sh.detached); assert.equal(cleanEnv({ A: '1' }).A, '1');
 });
 const summing = !WIN && ['/usr/bin', '/bin', '/sbin', '/usr/sbin'].some(d => fs.existsSync(path.join(d, 'sha256sum')));
@@ -850,4 +850,10 @@ test('what still hangs of an ended AppImage is ended before the swap', process.p
   fs.writeFileSync(app, 'old'); const fresh = path.join(dir, 'apps', '.new'); fs.writeFileSync(fresh, `#!/bin/sh\necho '9.0.0 open' > '${m}'\nsleep 1\n`, { mode: 0o755 }); const was = process.env.APPDIR; process.env.APPDIR = mount;
   try { assert.ok(await startSwap({ kind: 'appimage', app, fresh, old: path.join(dir, 'apps', '.old'), proof: sha(fs.readFileSync(fresh)), version: '9.0.0', mark: m, log })); } finally { if (was === undefined) delete process.env.APPDIR; else process.env.APPDIR = was; }
   assert.equal(await over, 'SIGKILL'); for (let i = 0; i < 200 && !fs.existsSync(m); i++) await new Promise(r => setTimeout(r, 50)); assert.ok(fs.existsSync(m), fs.readFileSync(log, 'utf8'));
+});
+test('a helper that is answered too late changes nothing', notHere, async () => {
+  const { spawn } = await import('node:child_process'), dir = temp(), app = path.join(dir, 'app'), fresh = path.join(dir, 'new'), log = path.join(dir, 'log'); fs.writeFileSync(app, 'old'); fs.writeFileSync(fresh, 'new'); const { swapPlan, startSwap, HELPER } = await import('../server/swap.js'), j = { kind: 'appimage', app, fresh, old: path.join(dir, 'old'), proof: 'x', version: '9.0.0', mark: path.join(dir, 'm'), log };
+  assert.equal(await startSwap(j, 0), false); assert.equal(fs.readdirSync(dir).filter(f => f.includes('.go-')).length, 0);
+  const { program, args, env } = swapPlan({ ...j, go: path.join(dir, 'never') }); assert.ok(args.includes(HELPER)); const quick = args.map(a => a === HELPER ? a.replace('-gt 240', '-gt 2') : a), out = await new Promise(r => { let t = ''; const p = spawn(program, quick, { env }); p.stdout.on('data', d => { t += d; }); p.on('close', c => r([c, t])); });
+  assert.equal(out[0], 1); assert.match(out[1], /did not answer/); assert.deepEqual([fs.readFileSync(app, 'utf8'), fs.readFileSync(fresh, 'utf8')], ['old', 'new']);
 });
