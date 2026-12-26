@@ -51,18 +51,37 @@ final class Ear {
 }
 
 /* a press on the dock works at once, also when another app is in front */
-final class DockView: WKWebView { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
+final class DockView: WKWebView {
+  override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
+  /* the pointer is reported to the page also while another app is in front */
+  private var over: NSTrackingArea?, last = 0.0
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas(); if let o = over { removeTrackingArea(o) }
+    let t = NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseEnteredAndExited, .mouseMoved, .inVisibleRect], owner: self, userInfo: nil); addTrackingArea(t); over = t
+  }
+  private func point(_ e: NSEvent) { let p = convert(e.locationInWindow, from: nil), y = isFlipped ? p.y : bounds.height - p.y; run("window.botmatesPoint&&window.botmatesPoint(\(Int(p.x)),\(Int(y)))") }
+  func run(_ s: String) { evaluateJavaScript(s, completionHandler: nil) }
+  override func mouseEntered(with e: NSEvent) { super.mouseEntered(with: e); point(e) }
+  override func mouseMoved(with e: NSEvent) { super.mouseMoved(with: e); if e.timestamp - last > 0.03 { last = e.timestamp; point(e) } }
+  /* when the window itself changes its size, macOS may also report an exit */
+  override func mouseExited(with e: NSEvent) { super.mouseExited(with: e); if let w = window, w.frame.contains(NSEvent.mouseLocation) { return }; run("window.botmatesPoint&&window.botmatesPoint(null)") }
+}
+/* one of the two small windows: "edge" at the side, "island" at the top */
+final class Side {
+  let kind: String, panel: NSPanel, web: DockView; var size = NSSize(width: 60, height: 60), empty = true
+  init(_ k: String, _ p: NSPanel, _ w: DockView) { kind = k; panel = p; web = w }
+}
 
 final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSWindowDelegate, UNUserNotificationCenterDelegate {
   var window: NSWindow!, web: WKWebView!, server: Process?, tries = 0, quitSignal: DispatchSourceSignal?
-  let ear = Ear(); var dock: NSPanel?, dockWeb: DockView?, dockWant: [String: Any] = [:], dockRows = 0, dockHeight: CGFloat = 60
+  let ear = Ear(); var sides: [String: Side] = [:], want: [String: Any] = [:]
 
   func applicationDidFinishLaunching(_ n: Notification) {
     let c = WKWebViewConfiguration(); c.userContentController.add(self, name: "botmates"); c.applicationNameForUserAgent = "BotMatesFiles BotMatesVoice BotMatesDock"
     web = WKWebView(frame: .zero, configuration: c); web.navigationDelegate = self; web.uiDelegate = self; web.setValue(false, forKey: "drawsBackground")
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 880), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     window.title = "BotMates"; window.minSize = NSSize(width: 420, height: 520); window.isReleasedWhenClosed = false; window.delegate = self; window.contentView = web; window.center(); if !quiet { window.setFrameAutosaveName("BotMates"); window.makeKeyAndOrderFront(nil) }
-    menu(); if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
+    menu(); NotificationCenter.default.addObserver(self, selector: #selector(screens(_:)), name: NSApplication.didChangeScreenParametersNotification, object: nil); if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
     running { ok in if !ok { self.start() }; self.open() }
     if quiet { signal(SIGUSR1, SIG_IGN); quitSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main); quitSignal?.setEventHandler { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }; quitSignal?.resume() } else { NSApp.activate(ignoringOtherApps: true) }
   }
@@ -101,7 +120,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     d(.cancel)
   }
   func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { if let u = a.request.url, ["https", "http"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) }; return nil }
-  func webView(_ w: WKWebView, didFinish n: WKNavigation!) { let part = env["BOTMATES_PART"] == "dock"; if part && w === web { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.setDock(["on": true]) }; return }; if !part && w !== web { return }; if quiet, let k = env["BOTMATES_NOTE"] { web.evaluateJavaScript("webkit.messageHandlers.botmates.postMessage({ notify: '\(k)' })", completionHandler: nil) }
+  func webView(_ w: WKWebView, didFinish n: WKNavigation!) { let part = env["BOTMATES_PART"]; if let s = sides.values.first(where: { $0.web === w }) { place(s) }; if let part = part, w === web { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.setDock(["on": part == "edge", "island": part == "island"]) }; return }; if part == nil && w !== web { return }; if part != nil, env["BOTMATES_OVER"] != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { (w as? DockView)?.run("botmatesPoint(\(part == "edge" ? "\(Int(w.frame.width) - 30),60" : "60,16"))") } }; if quiet, let k = env["BOTMATES_NOTE"] { web.evaluateJavaScript("webkit.messageHandlers.botmates.postMessage({ notify: '\(k)' })", completionHandler: nil) }
     if let out = env["BOTMATES_SHOT"] { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { w.takeSnapshot(with: nil) { i, _ in if let t = i?.tiffRepresentation, let p = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { try? p.write(to: URL(fileURLWithPath: out)) }; self.server?.terminate(); exit(0) } } } }
   func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler d: @escaping ([URL]?) -> Void) {
     guard f.isMainFrame else { return d(nil) }
@@ -112,12 +131,12 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   // The page says when a task needs the owner or is finished.
   func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
     guard m.frameInfo.isMainFrame, let b = m.body as? [String: Any] else { return }
-    if m.webView === dockWeb {
+    if let side = sides.values.first(where: { $0.web === m.webView }) {
       if let s = b["show"] as? [String: Any] { show(nil); go(s) }
-      if let s = b["dockSize"] as? [String: Any] { dockRows = s["rows"] as? Int ?? 0; dockHeight = CGFloat(s["height"] as? Double ?? 60); place() }
+      if let s = b["panel"] as? [String: Any] { side.size = NSSize(width: min(max(s["width"] as? Double ?? 60, 20), 460), height: min(max(s["height"] as? Double ?? 60, 20), 700)); side.empty = s["empty"] as? Bool ?? false; place(side) }
       return
     }
-    if let d = b["dock"] as? [String: Any] { return setDock(d) }
+    if let d = b["dock"] as? [String: Any] { if env["BOTMATES_PART"] == nil { setDock(d) }; return }
     if let l = b["listen"] as? String { if l.isEmpty { ear.stop() } else { ear.start(l) { r in self.web.evaluateJavaScript("window.botmatesHeard && window.botmatesHeard(\(json(r)))", completionHandler: nil) } }; return }
     if let n = b["waiting"] as? Int { NSApp.dockTile.badgeLabel = n > 0 ? String(n) : nil }
     /* the server went away, for example because it was started from a Terminal that was closed */
@@ -148,22 +167,37 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   func go(_ to: [String: Any]) { if !to.isEmpty { web.evaluateJavaScript("window.botmatesOpen && window.botmatesOpen(\(json(to)))", completionHandler: nil) } }
   @objc func settings(_ s: Any?) { show(nil); go(["page": "settings"]) }
 
-  // The dock: a small window at the edge of the screen with everybody who works now.
+  // The dock at the edge of the screen and the island at its top: everybody who works now, beside every other app.
   func setDock(_ d: [String: Any]) {
-    dockWant = d; guard d["on"] as? Bool == true else { dock?.orderOut(nil); dock = nil; dockWeb = nil; return }
-    if dock == nil {
+    want = d
+    for (kind, on) in [("edge", d["on"] as? Bool == true), ("island", d["island"] as? Bool == true)] {
+      if !on { sides.removeValue(forKey: kind)?.panel.orderOut(nil); continue }
+      if let s = sides[kind] { place(s); continue }
       let c = WKWebViewConfiguration(); c.userContentController.add(self, name: "botmates"); c.applicationNameForUserAgent = "BotMatesDock"
-      let v = DockView(frame: NSRect(x: 0, y: 0, width: 84, height: 420), configuration: c); v.setValue(false, forKey: "drawsBackground"); v.navigationDelegate = self; v.uiDelegate = self
-      let p = NSPanel(contentRect: v.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false); p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false; p.hidesOnDeactivate = false; p.isReleasedWhenClosed = false; p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]; p.contentView = v
-      dock = p; dockWeb = v; v.load(URLRequest(url: home.appendingPathComponent("dock")))
+      let v = DockView(frame: NSRect(x: 0, y: 0, width: 300, height: 420), configuration: c); v.setValue(false, forKey: "drawsBackground"); v.navigationDelegate = self; v.uiDelegate = self
+      let p = NSPanel(contentRect: v.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false); p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false; p.hidesOnDeactivate = false; p.isReleasedWhenClosed = false; p.contentView = v
+      /* the island stays out of films and presentations in full screen */
+      p.collectionBehavior = kind == "island" ? [.canJoinAllSpaces, .stationary, .ignoresCycle] : [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+      sides[kind] = Side(kind, p, v); v.load(URLRequest(url: URL(string: kind == "island" ? "/dock?island" : "/dock", relativeTo: home)!))
     }
-    place()
   }
-  func place() {
-    guard let p = dock, let s = (window.screen ?? NSScreen.main)?.visibleFrame else { return }; let h = min(dockHeight + 16, s.height), top = dockWant["top"] as? Bool ?? true
-    p.level = top ? .floating : .normal; p.setFrame(NSRect(x: dockWant["edge"] as? String == "left" ? s.minX : s.maxX - 84, y: s.midY - h / 2, width: 84, height: h), display: true)
-    if quiet || (dockRows == 0 && dockWant["idle"] as? Bool ?? true) { p.orderOut(nil) } else { p.orderFrontRegardless() }
+  /* the screen with the camera notch, else the one with the menu bar */
+  func crown() -> (NSScreen, CGFloat, CGFloat)? {
+    if #available(macOS 12, *), let s = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }), let l = s.auxiliaryTopLeftArea, let r = s.auxiliaryTopRightArea { return (s, s.frame.width - l.width - r.width, s.safeAreaInsets.top) }
+    guard let s = NSScreen.screens.first else { return nil }; return (s, 0, max(26, min(38, s.frame.maxY - s.visibleFrame.maxY)))
   }
+  func place(_ s: Side) {
+    let p = s.panel, top = want["top"] as? Bool ?? true
+    if s.kind == "island" {
+      guard let (screen, notch, bar) = crown() else { return }; s.web.run("window.botmatesPlace&&window.botmatesPlace(\(json(["notch": notch, "bar": bar, "idle": want["idle"] as? Bool ?? false])))")
+      p.level = top ? .statusBar : .floating; p.setFrame(NSRect(x: (screen.frame.midX - s.size.width / 2).rounded(), y: screen.frame.maxY - s.size.height, width: s.size.width, height: s.size.height), display: true)
+    } else {
+      guard let f = (window.screen ?? NSScreen.main)?.visibleFrame else { return }; let left = want["edge"] as? String == "left", h = min(s.size.height, f.height); s.web.run("window.botmatesPlace&&window.botmatesPlace(\(json(["edge": left ? "left" : "right", "idle": want["idle"] as? Bool ?? false])))")
+      p.level = top ? .floating : .normal; p.setFrame(NSRect(x: left ? f.minX : f.maxX - s.size.width, y: (f.midY - h / 2).rounded(), width: s.size.width, height: h), display: true)
+    }
+    if quiet || s.empty { p.orderOut(nil) } else { p.orderFrontRegardless() }
+  }
+  @objc func screens(_ n: Notification) { for s in sides.values { place(s) } }
 
   // Closing the window keeps everything going. Quitting asks when somebody is working.
   func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }

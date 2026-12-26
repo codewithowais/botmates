@@ -32,11 +32,11 @@ export class Store {
   project(id) { const p = this.data.projects.find(p => p.id === id); if (!p) throw new UserError('That project is not in BotMates any more.'); return p; }
   addProject(input, name) {
     let dir = String(input || '').trim();
-    if (dir === '~' || dir.startsWith('~/')) dir = os.homedir() + dir.slice(1);
-    if (!path.isAbsolute(dir)) throw new UserError('Enter the full folder path, for example ~/Projects/my-app.');
+    if (dir === '~' || /^~[\\/]/.test(dir)) dir = os.homedir() + dir.slice(1);
+    if (!path.isAbsolute(dir)) throw new UserError(`Enter the full folder path, for example ${process.platform === 'win32' ? 'C:\\Projects\\my-app' : '~/Projects/my-app'}.`);
     if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UserError('There is no folder at that path.');
     dir = fs.realpathSync.native(dir);
-    if (dir === '/' || dir === fs.realpathSync.native(os.homedir())) throw new UserError('Choose a project folder, not your whole home folder. Agents can change files in it.');
+    if (dir === path.parse(dir).root || dir === fs.realpathSync.native(os.homedir())) throw new UserError('Choose a project folder, not your whole home folder. Agents can change files in it.');
     const known = this.data.projects.find(p => p.path === dir);
     if (known) return known;
     const p = { id: randomUUID(), name: String(name || '').trim().slice(0, 60) || path.basename(dir), path: dir };

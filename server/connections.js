@@ -8,8 +8,8 @@ import { UserError } from './store.js';
 import { MODELS } from './extras.js';
 
 export const KINDS = {
-  ollama: { name: 'Ollama', about: 'Open models on this Mac. Free, and nothing leaves it.', base: 'http://localhost:11434', local: true, token: 'ollama', list: b => `${b}/api/tags`, models: [], hint: 'Start Ollama and load a model first. Coding needs a model that can use tools and a long context.' },
-  lmstudio: { name: 'LM Studio', about: 'Open models on this Mac, from the LM Studio app.', base: 'http://localhost:1234', local: true, token: 'lmstudio', list: b => `${b}/v1/models`, models: [], hint: 'Switch on the local server in LM Studio.' },
+  ollama: { name: 'Ollama', about: 'Open models on this computer. Free, and nothing leaves it.', base: 'http://localhost:11434', local: true, token: 'ollama', list: b => `${b}/api/tags`, models: [], hint: 'Start Ollama and load a model first. Coding needs a model that can use tools and a long context.' },
+  lmstudio: { name: 'LM Studio', about: 'Open models on this computer, from the LM Studio app.', base: 'http://localhost:1234', local: true, token: 'lmstudio', list: b => `${b}/v1/models`, models: [], hint: 'Switch on the local server in LM Studio.' },
   openrouter: { name: 'OpenRouter', about: 'Hundreds of models with one API key.', base: 'https://openrouter.ai/api', list: b => `${b}/v1/models`, models: [], site: 'https://openrouter.ai/keys' },
   deepseek: { name: 'DeepSeek', about: 'DeepSeek\u2019s own service, with an API key.', base: 'https://api.deepseek.com/anthropic', list: () => 'https://api.deepseek.com/models', models: ['deepseek-v4-pro', 'deepseek-flash'], site: 'https://platform.deepseek.com/api_keys' },
   zai: { name: 'Z.ai GLM', about: 'GLM models, with an API key or coding plan.', base: 'https://api.z.ai/api/anthropic', models: ['glm-5.4', 'glm-5.3-flash'], site: 'https://z.ai' },

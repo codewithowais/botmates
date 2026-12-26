@@ -15,10 +15,12 @@ import { Schedules, Workflows, setLook, keepFile, usage } from './extras.js';
 import { KINDS } from './connections.js';
 import { codexState } from './codex.js';
 import { ensurePersonal } from './personal.js';
-import { resumeCommand, quote } from './elsewhere.js';
+import { resumeCommand } from './elsewhere.js';
+import { connectSteps } from './apps.js';
+import { WIN, MAC, goTo, openTerminal, quote, reveal, script, scriptName, steps } from './platform.js';
 import { Desk } from './desk.js';
 import { Market } from './market.js';
-import { Dashboard, Shelf, Studio } from './home.js';
+import { Dashboard, Shelf, Studio, templates } from './home.js';
 import { Limits } from './limits.js';
 import { CheckIn } from './checkin.js';
 import { versionNow, newer, updateCommand } from './update.js';
@@ -28,11 +30,12 @@ import { ROLES, instructionsFor } from './library.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const nm = p => path.join(root, 'node_modules', p);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.jpg': 'image/jpeg' };
 const web = f => path.join(root, 'web', f);
 const FILES = {
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
 };
@@ -61,11 +64,11 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
 
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, deskOptions = {}, marketOptions = {}, limits: askLimits, open = f => execFile('open', [f]) } = {}) {
-  /* Opens a Terminal window with one command. It gets the full PATH, because such a window does not read the settings of interactive shells. */
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal } = {}) {
+  /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
-    const f = path.join(dataDir, `${name}.command`), dirs = [path.dirname(findClaude() || '/usr/bin/x'), ...(process.env.PATH || '').split(':')];
-    fs.writeFileSync(f, `#!/bin/zsh -l\nexport PATH=${quote([...new Set(dirs)].join(':'))}\n${command}\n`, { mode: 0o700 }); open(f);
+    const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
+    fs.writeFileSync(f, script(command, [...new Set(dirs)]), { mode: 0o700 }); if (open(f) === false) throw new UserError(`No terminal was found. Run this yourself: ${command}`);
   };
   const store = new Store(dataDir), clients = new Set(), key = accessKey(dataDir), tickets = new Tickets(dataDir);
   const send = e => { const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) c.write(line); };
@@ -199,6 +202,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     },
     'POST /api/send': async b => {
       const c = store.chat(b.chatId), { chat, run } = b.agent && !c.agent ? { chat: c, run: await runner.runFor(c, b.agent) } : await target(c);
+      if (c.dir && store.project(c.projectId).studio && runner.status(c.id) === 'idle') studio.version(c);
       return (run ? await runner.relay(chat, run, b.text, b.mode, !!b.anyway) : await runner.send(chat, b.text, b.mode, !!b.anyway)) || {};
     },
     'POST /api/mode': async b => { await runner.setMode((await target(store.chat(b.chatId))).chat, b.mode); return {}; },
@@ -210,7 +214,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       const who = runner.connections.who(c.model); if (who === 'codex' ? b.phone || !c.thread : who !== 'claude') throw new UserError(`This chat runs on ${runner.serviceName(c.model)}. It can only go on here.`);
       /* Claude Code opens an ordinary chat without a word when an organization has switched Remote Control off, so ask first. "--continue" starts nothing new. */
       if (b.phone) { const said = await remoteSays(runner.dirOf(c)); if (/disabled by your organization/i.test(said)) throw new UserError('Your organization has switched Remote Control off for this Claude account. Its admin can allow it. For work you can follow on your phone now, start a new task in Claude\u2019s cloud.'); }
-      runner.close(c.id); const command = who === 'codex' ? `cd ${quote(runner.dirOf(c))} && codex resume ${quote(c.thread)}` : resumeCommand(runner.dirOf(c), c, !!b.phone);
+      runner.close(c.id); const command = who === 'codex' ? steps([goTo(runner.dirOf(c)), `codex resume ${quote(c.thread)}`]) : resumeCommand(runner.dirOf(c), c, !!b.phone);
       if (b.open) { terminal('continue', command); }
       return { command };
     },
@@ -247,13 +251,19 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/shelf': () => shelf.list(within).map(mac),
     'GET /api/studio': () => studio.list(id => runner.status(id)).map(mac),
     'POST /api/studio': async b => { runner.connections.resolve(b.model); const c = studio.make(b.text); if (b.model) { c.model = b.model; store.save(); } await runner.send(c, String(b.text), 'acceptEdits'); return chatView(c); },
+    'GET /api/studio/ready': () => templates().map(mac),
+    'POST /api/studio/use': b => chatView(studio.use(b.name)),
+    'GET /api/studio/versions': q => studio.versions(studio.one(q.get('id'))).map(mac),
+    'POST /api/studio/back': b => { if (runner.status(b.id) !== 'idle') throw new UserError('Wait until the agent has finished, or stop it first.'); return studio.back(b.id, b.at); },
+    'POST /api/studio/kept': b => studio.kept(String(b.file)),
+    'POST /api/studio/keep': b => { studio.keep(String(b.file), b.data); return {}; },
     'POST /api/studio/remove': async b => { if (runner.status(b.id) !== 'idle') await runner.stop(b.id); return studio.hide(b.id); },
     'POST /api/paper': b => { const f = within(store.project(b.projectId), b.path); if (!f || !PAPERS[path.extname(f).toLowerCase()]) throw new UserError('That file was not found, or it cannot be shown here.'); return { url: paper(f) }; },
     'GET /api/market': () => { const ps = store.data.projects.filter(p => !p.studio && fs.existsSync(p.path)); return { skills: market.list(ps), apps: market.apps(), roles: ROLES.map(({ group, name, title }) => ({ group, name, title, in: ps.filter(p => store.agents(p).some(a => a.name === name)).map(p => p.id) })) }; },
     'GET /api/market/skill': q => ({ text: market.text(q.get('name')) }),
     'POST /api/market/add': b => { const p = b.projectId ? store.project(b.projectId) : null, r = b.seen ? market.addSeen(p, b.seen) : market.add(p, String(b.name || '')); for (const x of store.data.projects) if (!p || x.id === p.id) runner.reload(x.id); return r; },
     'POST /api/market/look': b => market.look(b.link),
-    'POST /api/market/app': b => { const a = market.app(b.id), command = `claude mcp add --transport http --scope user ${a.id} ${quote(a.url)} && echo && echo "Now type /mcp in Claude Code, choose ${a.id} and sign in." && claude`; terminal('app', command); return { command }; },
+    'POST /api/market/app': b => { const a = market.app(b.id), command = steps(connectSteps(a, { quote, win: WIN })); terminal('app', command); return { command }; },
     'GET /api/limits': q => limits.get(q.get('now') === '1'),
     'GET /api/checkin': () => checkin.view(),
     'POST /api/checkin': b => checkin.save(b),
@@ -272,7 +282,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/select': b => { const p = store.project(b.projectId); let c = b.chatId ? store.chat(b.chatId) : store.data.chats.findLast(c => c.projectId === p.id && !c.agent && !c.work); if (c) store.makeCurrent(c); else c = store.newChat(p.id, null); return chatView(c); },
     'GET /api/peek': q => desk.peek(q.get('id')),
     /* Only shows where a file is. It is never opened or run. */
-    'POST /api/reveal': b => { const f = within(store.project(b.projectId), b.path); if (!f) throw new UserError('That file was not found in this project.'); execFile('/usr/bin/open', ['-R', f], () => {}); return {}; },
+    'POST /api/reveal': b => { const f = within(store.project(b.projectId), b.path); if (!f) throw new UserError('That file was not found in this project.'); reveal(f); return {}; },
     'GET /api/task': q => desk.look(q.get('id')),
     'GET /api/task/diff': q => desk.diff(q.get('id'), q.get('file')),
     'POST /api/task/add': b => desk.add(b.id),
@@ -289,13 +299,13 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (await git('rev-parse', 'HEAD') === null) throw new UserError('The cloud needs a Git project with at least one commit. This folder has none yet.');
       const size = Number((await git('count-objects', '-v'))?.match(/size-pack: (\d+)/)?.[1] || 0) / 1024, c = desk.cloud(p.id, text);
       /* send the project as it is here, not the older state on GitHub; Claude Code allows up to 100 MB */
-      const command = `cd ${quote(p.path)} && ${size < 90 ? 'CCR_FORCE_BUNDLE=1 ' : ''}/usr/bin/script -q ${quote(desk.cloudLog(c.id))} claude --cloud ${quote(`${text}\n\n${cloudNote(c.work.nonce)}`)}`; terminal('cloud', command);
+      const command = (claude => `${goTo(p.path)} && ${size < 90 ? 'CCR_FORCE_BUNDLE=1 ' : ''}script -q ${MAC ? `${quote(desk.cloudLog(c.id))} ${claude}` : `-c ${quote(claude)} ${quote(desk.cloudLog(c.id))}`}`)(`claude --cloud ${quote(`${text}\n\n${cloudNote(c.work.nonce)}`)}`); terminal('cloud', command);
       return { id: c.id, command, noTeam: store.agents(p).length > 0 && !(await git('ls-files', '.claude/agents'))?.trim() };
     },
     'POST /api/cloud/back': async b => {
       if (!b.terminal) return desk.fetch(b.id);
       const c = desk.task(b.id), link = desk.view(c).link; if (!link) throw new UserError('This task has no cloud session yet.');
-      const command = `cd ${quote(store.project(c.projectId).path)} && claude --teleport ${quote(link.split('/').pop())}`; terminal('cloud', command); return { command };
+      const command = steps([goTo(store.project(c.projectId).path), `claude --teleport ${quote(link.split('/').pop())}`]); terminal('cloud', command); return { command };
     },
     'GET /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access(false) } : { available: false },
     'POST /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access(true) } : { available: false },
@@ -342,7 +352,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       /* Pages made by agents run shut in: no internet, no saved data, no way to reach BotMates itself. */
       if (req.method === 'GET' && url.pathname === '/api/paper') {
         const own = papers.get(url.searchParams.get('id')), i = own ? fs.existsSync(own) && { f: own, type: PAPERS[path.extname(own).toLowerCase()] } : shownFile(url.searchParams, PAPERS); if (!i) return send(404, { error: 'That file was not found, or it cannot be shown here.' });
-        res.writeHead(200, { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'Content-Type': i.type, 'Content-Security-Policy': "sandbox allow-scripts allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" });
+        res.writeHead(200, { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'Content-Type': i.type, 'Content-Security-Policy': "sandbox allow-scripts allow-modals allow-forms; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" });
         return fs.createReadStream(i.f).pipe(res);
       }
       if (req.method === 'GET' && url.pathname === '/api/events') {

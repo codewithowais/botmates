@@ -10,7 +10,7 @@ export function says(t, label) {
     case 'copying': return 'Making its own copy of the project…';
     case 'waiting': return 'Needs your answer';
     case 'working': return t.now?.who ? `${STAGES[at]}: ${label(t.now.who)}` : 'Manager is working';
-    case 'cloud': return t.fetching ? 'Coming back to this Mac. This takes about a minute' : t.link ? 'In Claude\u2019s cloud' : 'Answer Claude Code in Terminal to start it';
+    case 'cloud': return t.fetching ? 'Coming back to this computer. This takes about a minute' : t.link ? 'In Claude\u2019s cloud' : 'Answer Claude Code in Terminal to start it';
     case 'failed': return 'Could not start';
     case 'interrupted': return `Stopped${at >= 0 ? ` at ${STAGES[at]}` : ''}${t.stopped ? '' : ' when BotMates closed'}`;
     case 'added': return t.files ? `${files} changed again` : 'Added to the project';

@@ -274,7 +274,7 @@ test('pages made by agents are served shut in, and only from the project', async
   const { dir, project: { path: folder } } = setup(), { server, store } = createApp({ dataDir: path.join(dir, 'd'), sessions: async () => [] }), p = store.addProject(folder);
   fs.writeFileSync(path.join(folder, 'x.html'), '<h1>x</h1>'); fs.writeFileSync(path.join(folder, 'key.env'), 'secret'); fs.writeFileSync(path.join(dir, 'out.html'), 'no'); fs.symlinkSync(path.join(dir, 'out.html'), path.join(folder, 'link.html'));
   await new Promise(r => server.listen(0, '127.0.0.1', r)); const get = f => fetch(`http://localhost:${server.address().port}/api/paper?project=${p.id}&path=${encodeURIComponent(f)}`);
-  const ok = await get('x.html'), csp = ok.headers.get('content-security-policy'); assert.equal(ok.status, 200); assert.match(csp, /^sandbox allow-scripts allow-modals; default-src 'none'/); assert.doesNotMatch(csp, /allow-same-origin|connect-src|https?:/);
+  const ok = await get('x.html'), csp = ok.headers.get('content-security-policy'); assert.equal(ok.status, 200); assert.match(csp, /^sandbox allow-scripts allow-modals allow-forms; default-src 'none'.*form-action 'none'/); assert.doesNotMatch(csp, /allow-same-origin|connect-src|https?:/);
   for (const f of ['key.env', '../out.html', 'link.html', '/etc/hosts']) assert.equal((await get(f)).status, 404, f); server.close(); server.closeAllConnections();
 });
 test('a click is only made while the screen is still what the agent saw', async () => {
@@ -445,6 +445,7 @@ test('no file for Codex is left out unseen, however many or deep they are', asyn
   const { ownCommands, versionOf } = await import('../server/access.js'), { dir, project } = setup(), d = path.join(project.path, '.codex'), v = () => versionOf(ownCommands(project.path)), changes = f => { fs.writeFileSync(f, 'one'); const was = v(); fs.writeFileSync(f, 'two'); assert.notEqual(v(), was, f); };
   const deep = path.join(d, 'a/b/c/d/e/f/g'), far = path.join(dir, 'elsewhere'); fs.mkdirSync(deep, { recursive: true }); fs.mkdirSync(far); fs.symlinkSync(far, path.join(d, 'link')); fs.symlinkSync(d, path.join(far, 'round')); changes(path.join(deep, 'x.toml')); changes(path.join(far, 'y.sh'));
   for (let i = 0; i < 90; i++) fs.writeFileSync(path.join(d, `0${String(i).padStart(3, '0')}.txt`), 'x'); fs.writeFileSync(path.join(d, 'config.toml'), '#'.repeat(30000) + 'the end'); changes(path.join(d, 'zzz.sh')); const all = ownCommands(project.path); assert.match(all[0].file, /config\.toml$/); assert.match(all[0].text, /the end$/); assert.ok(all.length < 70); assert.match(all.at(-1).text, /Fingerprint/);
+  const hooks = path.join(d, 'a/hooks'); fs.mkdirSync(hooks); fs.renameSync(path.join(d, 'config.toml'), path.join(d, 'Config.toml')); for (let i = 0; i < 59; i++) fs.writeFileSync(path.join(hooks, `${i}`), 'x'); assert.match(ownCommands(project.path)[0].file, /Config\.toml$/); assert.match(ownCommands(project.path)[0].text, /the end$/); fs.writeFileSync(path.join(hooks, '60'), 'x'); assert.throws(() => ownCommands(project.path), /too many files that can start/); fs.rmSync(hooks, { recursive: true });
   for (let i = 0; i < 2100; i++) fs.writeFileSync(path.join(far, `${i}`), ''); assert.throws(() => ownCommands(project.path), /too large to check/);
 });
 test('the dashboard keeps cards, brings the same card up to date, and forgets with its project', async () => {
@@ -478,4 +479,20 @@ test('reminders come once, and the daily message only at its time', async () => 
 test('the rest of the plan is read, and missing numbers are never guessed', async () => {
   const { readLimits, Limits } = await import('../server/limits.js'); assert.deepEqual(readLimits({}), { available: false, plan: null }); const u = { rate_limits_available: true, subscription_type: 'max', rate_limits: { five_hour: { utilization: 16, resets_at: '2026-01-01T00:00:00Z' }, seven_day: { utilization: 130 }, seven_day_opus: null } }, r = readLimits(u); assert.deepEqual(r.windows.map(w => [w.left, w.resets]), [[84, Date.parse('2026-01-01T00:00:00Z')], [0, null]]);
   let asked = 0, on = true; const l = new Limits({ options: () => ({}), query: () => ({ close() {}, usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => { asked++; if (!on) throw new Error('x'); return u; } }) }); await l.get(); await l.get(); assert.equal(asked, 1); on = false; l.stale(); const old = await l.get(); assert.ok(old.old && old.available); assert.equal(asked, 2);
+});
+
+test('commands and scripts for every system', async () => {
+  const p = await import('../server/platform.js'), { connectSteps, APPS } = await import('../server/apps.js'), { resumeCommand } = await import('../server/elsewhere.js');
+  assert.equal(p.quote("it's $(x) `y`", false), "'it'\\''s $(x) `y`'"); assert.equal(p.quote("it's $(x) \u2019; rm", true), "'it''s $(x) \u2019\u2019; rm'");
+  assert.equal(p.steps(['a', 'b', 'c'], false), 'a && b && c'); assert.equal(p.steps(['a', 'b', 'c'], true), 'a; if ($?) { b; if ($?) { c } }');
+  assert.equal(resumeCommand('C:\\it\u2019s', { sessionId: 'id', agent: 'qa' }, false, true), "Set-Location -LiteralPath 'C:\\it\u2019\u2019s'; if ($?) { claude --agent 'qa' --resume id }");
+  assert.match(p.script('claude', ['/a b', '/c'], 'linux'), /^#!\/bin\/bash -l\nexport PATH='\/a b:\/c'\nclaude\n/); assert.match(p.script('claude', ['C:\\a b'], 'win32'), /^\ufeff\$env:Path = 'C:\\a b'\r\nclaude\r\n$/); assert.equal(p.scriptName('x', 'win32'), 'x.ps1');
+  assert.deepEqual(p.terminalFor('/x.sh', { platform: 'linux', find: n => n === 'konsole' && '/usr/bin/konsole' }), ['/usr/bin/konsole', ['-e', '/x.sh']]); assert.equal(p.terminalFor('/x.sh', { platform: 'linux', find: () => undefined }), null); assert.equal(p.terminalFor('C:\\x.ps1', { platform: 'win32' })[1].at(-1), 'C:\\x.ps1');
+  assert.equal(new Set(APPS.map(a => a.id)).size, APPS.length); for (const a of APPS) { assert.ok(a.plugin || /^https:\/\/[a-z0-9.-]+(\/[\w./-]*)?$/.test(a.url), a.id); for (const win of [false, true]) assert.match(p.steps(connectSteps(a, { quote: p.quote, win }), win), /claude (mcp add|plugin)/); }
+});
+test('a finished app is copied, remembers its data and keeps older versions', async () => {
+  const { Studio, templates } = await import('../server/home.js'), { dir, store } = setup(), s = new Studio(store, path.join(dir, 'data')), all = templates(); assert.ok(all.length >= 8);
+  for (const t of all) { assert.ok(t.title && t.about && t.ideas.length === 3 && fs.existsSync(t.file.replace(/html$/, 'jpg')), t.name); assert.doesNotMatch(fs.readFileSync(t.file, 'utf8'), /(src|href)="?https?:|import\s*\(|fetch\(/); }
+  const c = s.use(all[0].name), file = path.join(c.dir, 'app.html'); assert.equal(s.kept(file).data, null); s.keep(file, '{"a":1}'); assert.equal(s.kept(file).data, '{"a":1}'); assert.throws(() => s.keep(file, 'x'.repeat(4e5)), /remember more/); s.keep('/etc/hosts', 'x'); assert.throws(() => s.use('../x'), /not found/);
+  s.version(c); s.version(c); assert.equal(s.versions(c).length, 1); fs.writeFileSync(file, 'new'); s.back(c.id, s.versions(c)[0].at); assert.equal(fs.readFileSync(file, 'utf8'), fs.readFileSync(all[0].file, 'utf8')); assert.equal(s.versions(c).length, 2); assert.throws(() => s.back(c.id, 5), /version was not found/);
 });

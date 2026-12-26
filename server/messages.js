@@ -1,6 +1,6 @@
 /* Turns Claude Code messages into the simple items the screen shows:
    {kind:'user'|'text'|'tool'|'notice', id, ...} */
-const base = p => String(p || '').split('/').filter(Boolean).pop() || '';
+const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 
 export function describeTool(name, input = {}) {

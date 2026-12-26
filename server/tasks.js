@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
+import { copyFolder } from './platform.js';
 
 const run = (cmd, args, opt = {}) => new Promise((resolve, reject) => execFile(cmd, args, { maxBuffer: 256 << 20, ...opt }, (e, out, err) => e && !opt.ok?.includes(e.code) ? reject(Object.assign(new Error((err || e.message).trim().slice(0, 600)), { code: e.code })) : resolve({ out, code: e ? e.code : 0 })));
 const BASE = 'refs/botmates/base';
@@ -52,8 +53,7 @@ export class Copies {
     const home = path.join(this.root, id), dir = path.join(home, path.basename(project.path));
     fs.mkdirSync(home, { recursive: true });
     try {
-      /* cp reports sockets and files that vanish meanwhile; whether the copy is complete is checked below */
-      await run('cp', process.platform === 'darwin' ? ['-cRp', project.path, dir] : ['-a', '--reflink=auto', project.path, dir], { ok: [1] });
+      await copyFolder(project.path, dir);   /* whether it is complete is checked below */
       const g = path.join(dir, '.git');
       if (!fs.existsSync(g) || !fs.statSync(g).isDirectory()) {
         fs.rmSync(g, { force: true }); await run('git', ['init', '-q', '-b', 'main', dir]);

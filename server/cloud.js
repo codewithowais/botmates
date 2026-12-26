@@ -29,7 +29,7 @@ export function findPatch(text, nonce) {
 }
 /* Loads the cloud chat into Claude Code on this Mac, in the given folder, without a window. Resolves to its id here. */
 export const teleport = (session, cwd) => new Promise((ok, no) => {
-  const p = execFile(findClaude() || 'claude', ['-p', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--setting-sources', 'user', '--teleport', session, 'This chat is now on the owner\'s Mac. In the language of the task, say in at most three short sentences what was done and what was not tested.'], { cwd, env: childEnv(), timeout: 180000, maxBuffer: 64 << 20 }, (e, out, err) => {
+  const p = execFile(findClaude() || 'claude', ['-p', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--setting-sources', 'user', '--teleport', session, 'This chat is now on the owner\'s computer. In the language of the task, say in at most three short sentences what was done and what was not tested.'], { cwd, env: childEnv(), timeout: 180000, maxBuffer: 64 << 20 }, (e, out, err) => {
     try { const j = JSON.parse(out); if (j.session_id && !j.is_error) return ok(j.session_id); no(new UserError(`Claude Code could not load the cloud chat: ${String(j.result || '').slice(0, 300)}`)); }
     catch { no(new UserError(`Claude Code could not load the cloud chat: ${(err || out || e?.message || 'no answer').trim().slice(0, 300)}`)); }
   }); p.stdin.end();

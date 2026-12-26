@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sky Hop</title>
+<meta name="description" content="A jumping game: hop from cloud to cloud, collect stars, and do not look down."><meta name="botmates" content="sky|sun|Make it night after 500 metres|Add a rocket that lifts me up|Let me choose the character">
+<style>
+*{box-sizing:border-box}html{color-scheme:light dark;-webkit-text-size-adjust:100%}button,input,select{font:inherit;color:inherit}button{cursor:pointer}[hidden]{display:none!important}
+body{margin:0;height:100vh;overflow:hidden;display:grid;place-items:center;background:#8fd0ff;color:#12344d;font:600 17px/1.4 ui-rounded,system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+main{position:relative;height:100vh;width:min(100vw,62vh);min-width:min(100vw,320px);overflow:hidden;box-shadow:0 0 60px #1d6fa544}canvas{display:block;width:100%;height:100%}.top{position:absolute;inset:14px 16px auto;display:flex;justify-content:space-between;pointer-events:none;font-variant-numeric:tabular-nums}.top b{background:#ffffffc9;border-radius:999px;padding:6px 14px}
+.over{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:10px;background:#dff3ffb8;padding:20px}.over h1{font-size:44px;line-height:1;margin:0;letter-spacing:-.03em}.over p{margin:0 0 8px;max-width:26ch}.go{border:0;border-radius:999px;background:#ff6b57;color:#fff;font-weight:700;font-size:19px;padding:14px 34px;box-shadow:0 6px 0 #c9402e;transition:transform .1s,box-shadow .1s}.go:active{transform:translateY(5px);box-shadow:0 1px 0 #c9402e}.go:focus-visible{outline:3px solid #12344d;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main><canvas id="c" width="620" height="1000" aria-label="Game"></canvas><div class="top"><b id="h">0 m</b><b id="s">Best 0 m</b></div><div class="over" id="over" role="status"><h1 id="t1">Sky Hop</h1><p id="t2">Move left and right. You jump by yourself.</p><button class="go" id="go">Jump in</button></div></main>
+<script>
+/* Remembers your data: in BotMates it keeps it, in a browser of its own the browser does. */
+const keep = (() => { const safe = (f, d) => { try { return f(); } catch { return d; } }, inside = parent !== window; return {
+  load: () => new Promise(done => { const end = v => { removeEventListener('message', hear); done(v); }, hear = e => { if (e.source === parent && e.data?.botmates === 'kept') end(safe(() => JSON.parse(e.data.data), null)); }; addEventListener('message', hear); if (inside) parent.postMessage({ botmates: 'load' }, '*'); setTimeout(() => end(safe(() => JSON.parse(localStorage.getItem(location.pathname)), null)), inside ? 600 : 0); }),
+  save: v => { const s = JSON.stringify(v); safe(() => localStorage.setItem(location.pathname, s)); if (inside) parent.postMessage({ botmates: 'save', data: s }, '*'); } }; })();
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null && k !== false)); return n; }, $ = id => document.getElementById(id);
+const c = $('c').getContext('2d'), W = 620, H = 1000; let me, steps, stars, cam, stars2 = 0, best = 0, on = false, keys = {}, aim = null, last = 0, high, puffs;
+keep.load().then(v => { best = v?.best || 0; $('s').textContent = `Best ${best} m`; });
+const rnd = (a, b) => a + Math.random() * (b - a), metres = () => Math.max(0, Math.floor(high / 40));
+function add(y) { const hard = Math.min(1, y / 16000), kind = Math.random() < .12 + hard * .25 ? 'move' : Math.random() < hard * .35 ? 'thin' : Math.random() < .09 ? 'spring' : ''; steps.push({ x: rnd(70, W - 70), y, w: 118 - hard * 44, kind, v: Math.random() < .5 ? 1.6 + hard * 2 : -1.6 - hard * 2, dip: 0 }); if (Math.random() < .28) stars.push({ x: rnd(50, W - 50), y: y + 70 }); }
+function start() { me = { x: W / 2, y: 120, vx: 0, vy: 15, face: 1, sq: 0 }; steps = [{ x: W / 2, y: 60, w: 220, kind: '', v: 0, dip: 0 }]; stars = []; puffs = []; stars2 = 0; cam = 0; high = 0; let y = 60; while (y < 1500) add(y += rnd(90, 140)); on = true; $('over').hidden = true; }
+function end() { on = false; const m = metres() + stars2 * 10; if (m > best) { best = m; keep.save({ best }); } $('s').textContent = `Best ${best} m`; $('t1').textContent = m === best && m ? 'New best!' : 'Whoops!'; $('t2').textContent = `${metres()} metres and ${stars2} ${stars2 === 1 ? 'star' : 'stars'} make ${m}.`; $('go').textContent = 'Again'; $('over').hidden = false; $('go').focus(); }
+function tick() {
+  const want = aim != null ? Math.max(-1, Math.min(1, (aim - me.x) / 70)) : (keys.right ? 1 : 0) - (keys.left ? 1 : 0); me.vx += (want * 9.5 - me.vx) * .16; if (want) me.face = Math.sign(want); me.x = (me.x + me.vx + W) % W; const old = me.y; me.vy -= .52; me.y += me.vy; me.sq *= .85;
+  for (const s of steps) { if (s.kind === 'move') { s.x += s.v; if (s.x < 60 || s.x > W - 60) s.v *= -1; } s.dip *= .85; if (s.gone) { s.y -= 9; continue; } if (me.vy < 0 && old >= s.y + 24 && me.y <= s.y + 24 && Math.abs(me.x - s.x) < s.w / 2 + 14) { me.y = s.y + 24; me.vy = s.kind === 'spring' ? 25 : 16.2; me.sq = 1; s.dip = 12; if (s.kind === 'thin') s.gone = true; for (let i = 0; i < 6; i++) puffs.push({ x: me.x, y: s.y + 20, vx: rnd(-3, 3), vy: rnd(0, 2), t: 1 }); } }
+  stars = stars.filter(s => { if (Math.hypot(s.x - me.x, s.y - me.y - 24) > 44) return s.y > cam - 40; stars2++; for (let i = 0; i < 10; i++) puffs.push({ x: s.x, y: s.y, vx: rnd(-5, 5), vy: rnd(-5, 5), t: 1, gold: true }); return false; });
+  high = Math.max(high, me.y - 120); cam = Math.max(cam, me.y - 430); steps = steps.filter(s => s.y > cam - 60); while (steps.at(-1).y < cam + 1300) add(steps.at(-1).y + rnd(95, 150 + Math.min(60, high / 200))); puffs = puffs.filter(p => (p.t -= .035) > 0); for (const p of puffs) { p.x += p.vx; p.y += p.vy; } $('h').textContent = `${metres()} m`; if (me.y < cam - 60) end();
+}
+const Y = y => H - (y - cam), oval = (x, y, a, b, f) => { c.fillStyle = f; c.beginPath(); c.ellipse(x, y, a, b, 0, 0, 7); c.fill(); };
+function star(x, y, r, a) { c.fillStyle = '#ffc62e'; c.beginPath(); for (let i = 0; i < 10; i++) { const q = i % 2 ? r * .48 : r, t = a + i * Math.PI / 5; c.lineTo(x + Math.cos(t) * q, y + Math.sin(t) * q); } c.fill(); }
+function draw(now) {
+  let n = Math.min(4, Math.round((now - last) / 16.67) || 1); last = now; while (on && n--) tick();
+  const k = Math.min(1, (high || 0) / 24000), g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, `hsl(${205 + k * 45} 90% ${72 - k * 50}%)`); g.addColorStop(1, `hsl(${200 + k * 30} 100% ${90 - k * 45}%)`); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  for (let i = 0; i < 9; i++) { const y = (i * 171 + (cam || 0) * .35) % (H + 160) - 80, x = (i * 233) % W; c.globalAlpha = .4; oval(x, y, 70, 20, '#fff'); oval(x + 26, y - 14, 38, 22, '#fff'); } c.globalAlpha = 1;
+  if (me) {
+    for (const s of steps) { const y = Y(s.y) + s.dip, f = s.kind === 'thin' ? '#ffffff9c' : s.kind === 'move' ? '#fff0c9' : '#fff'; oval(s.x, y, s.w / 2, 17, f); oval(s.x - s.w * .22, y - 11, s.w * .2, 16, f); oval(s.x + s.w * .14, y - 14, s.w * .24, 19, f); if (s.kind === 'spring') { c.fillStyle = '#ff6b57'; c.fillRect(s.x - 20, y - 38, 40, 9); c.strokeStyle = '#7a8794'; c.lineWidth = 4; c.beginPath(); for (let i = 0; i < 5; i++) c.lineTo(s.x + (i % 2 ? 12 : -12), y - 29 + i * 5); c.stroke(); } }
+    for (const s of stars) star(s.x, Y(s.y), 21, now / 600); for (const p of puffs) { c.globalAlpha = p.t; oval(p.x, Y(p.y), 7 * p.t + 2, 7 * p.t + 2, p.gold ? '#ffc62e' : '#fff'); } c.globalAlpha = 1;
+    const y = Y(me.y), w = 30 + me.sq * 8, h = 34 - me.sq * 10 + Math.max(-6, Math.min(6, me.vy * .4)); oval(me.x - 12, y + 2, 10, 7, '#c9402e'); oval(me.x + 12, y + 2, 10, 7, '#c9402e'); oval(me.x, y - h + 4, w, h, '#ff6b57'); oval(me.x - 9, y - h - 12, 12, 7, '#ffffff40'); for (const q of [-9, 11]) { oval(me.x + q + me.face * 4, y - h - 2, 6, 8, '#fff'); oval(me.x + q + me.face * 7, y - h - 1, 3.200, 4.500, '#2b1512'); } c.strokeStyle = '#2b1512'; c.lineWidth = 3; c.beginPath(); c.arc(me.x + 1 + me.face * 5, y - h + 9, 6, .2, 2.900); c.stroke();
+  } requestAnimationFrame(draw);
+}
+$('go').onclick = start; const key = v => e => { const k = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' }[e.key]; if (k) { keys[k] = v; aim = null; e.preventDefault(); } }; addEventListener('keydown', key(true)); addEventListener('keyup', key(false));
+const point = e => { const r = $('c').getBoundingClientRect(); aim = (e.clientX - r.left) / r.width * W; }; $('c').onpointerdown = e => { $('c').setPointerCapture(e.pointerId); point(e); }; $('c').onpointermove = e => { if (aim != null && e.buttons) point(e); }; $('c').onpointerup = () => aim = null; requestAnimationFrame(draw);
+</script>
+</body>
+</html>

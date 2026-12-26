@@ -80,7 +80,8 @@ function codexFiles(dir) {
   const above = []; let top = false; for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) { above.push(d); if (fs.existsSync(path.join(d, '.git'))) { top = true; break; } }
   (top ? above : [dir]).forEach((d, i) => walk(path.join(d, '.codex'), `${'../'.repeat(i)}.codex`));
   /* What starts programs comes first and whole. Of the rest much is cut on the screen, but a change anywhere asks again. */
-  const print = d => createHash('sha256').update(d).digest('hex'), first = f => /(^|\/)(config\.toml|hooks[^/]*)$|\/hooks\//.test(f.n), sorted = [...files.filter(first), ...files.filter(f => !first(f))], out = [];
+  const print = d => createHash('sha256').update(d).digest('hex'), loaded = f => /^(\.\.\/)*\.codex\/(config\.toml|hooks\.json)$/iu.test(f.n), first = f => loaded(f) || /(^|\/)(config\.toml|hooks[^/]*)$|\/hooks\//iu.test(f.n), must = [...files.filter(loaded), ...files.filter(f => first(f) && !loaded(f))], sorted = [...must, ...files.filter(f => !first(f))], out = [];
+  if (must.length > 60) throw new UserError('The .codex folder of this project has too many files that can start programs to show them all, so nothing was started.');
   for (const f of sorted.slice(0, 60)) { const t = f.data.toString('utf8'), cut = !first(f) && t.length > 20000; out.push([f.n, cut ? `Only the start of ${t.length} characters is shown. Fingerprint: ${print(f.data)}\n\n${t.slice(0, 20000)}` : t.includes('\ufffd') ? `Not all of this is text. Fingerprint: ${print(f.data)}\n\n${t}` : t || '(empty)']); }
   const rest = sorted.slice(60); if (rest.length) out.push(['.codex', `${rest.length} more files that are not shown here. Fingerprint: ${print(JSON.stringify(rest.map(f => [f.n, print(f.data)])))}\n${rest.map(f => f.n).join('\n')}`]);
   return out;

@@ -69,10 +69,11 @@ dialog .askbox pre,dialog .own pre{max-height:260px;white-space:pre-wrap;overflo
 /* ---------- speaking ---------- */
 .mic{position:relative}.mic.hearing{color:#fff;background:var(--bad)}.mic.hearing::after{content:"";position:absolute;inset:0;border-radius:10px;background:var(--bad);z-index:-1;animation:ripple 1.3s ease-out infinite}@keyframes ripple{to{transform:scale(1.7);opacity:0}}
 
-/* ---------- the dock at the edge of the screen ---------- */
-html:has(.docked){background:none}.docked{display:block;background:none;height:100vh}#dock{position:fixed;left:10px;top:8px;display:flex;flex-direction:column;gap:4px;align-items:center;padding:8px;width:64px;border-radius:22px;background:color-mix(in srgb,var(--sheet) 88%,transparent);border:1px solid var(--line)}#dock button{border:0;background:none;padding:1px;border-radius:14px;width:48px;transition:transform .45s var(--spring)}#dock button:hover{transform:scale(1.12)}#dock button:active{transform:scale(.94)}#dock .mate{display:block;padding:0}#dock .mate:hover{background:none}#dock .seal{width:46px;height:46px}#dock .home{display:grid;place-items:center;height:36px;color:var(--soft)}
-
 @media (max-width:1080px){.settings{grid-template-columns:180px minmax(0,1fr);gap:24px}.examples{grid-template-columns:1fr 1fr}}
 @media (max-width:860px){.settings{grid-template-columns:minmax(0,1fr);gap:16px}.sets{position:static}.sets nav{display:flex;overflow-x:auto;gap:4px;margin:0 -14px;padding:0 14px 4px}.sets nav button{flex:none}.set{flex-wrap:wrap;gap:10px}.set:has(.switch){flex-wrap:nowrap}.set .seg{width:100%}.set select{max-width:100%}.tiles{grid-template-columns:minmax(0,1fr)}.wish{flex-wrap:wrap}.wish input{flex-basis:70%}.studiotop h2{font-size:26px!important}.papers{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}#places{max-height:70vh;overflow-y:auto}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 [data-motion=calm] :is(*,*::before,*::after),[data-motion=calm]::backdrop{animation:none!important;transition:none!important}
+
+/* signs of apps */
+.emblem{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#fff;box-shadow:inset 0 0 0 1px #0000001a}.emblem svg{width:25px;height:25px}.emblem.letter{background:var(--c);color:#fff;font-size:21px;font-weight:700}
+.front .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 0;border-radius:inherit}.app.ready .front .art{height:168px;overflow:hidden}.app.ready small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.8em;line-height:1.4}

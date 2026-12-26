@@ -1,6 +1,7 @@
 /* Runs chats through the Claude Agent SDK, using the Claude Code already installed and signed in on this computer. */
 import { mustTrust } from './access.js';
 import { execFile } from 'node:child_process';
+import { CLAUDE, MAC, WIN, findProgram } from './platform.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -30,16 +31,15 @@ const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', i
 export function childEnv(env = process.env) {
   const out = { ...env };
   /* Settings of a Claude session that may have started this server must not leak into the agents. */
-  for (const k of Object.keys(out)) if (/^CLAUDE/.test(k) && k !== 'CLAUDE_CONFIG_DIR') delete out[k];
+  for (const k of Object.keys(out)) if ((/^CLAUDE/.test(k) && k !== 'CLAUDE_CONFIG_DIR') || k === 'ELECTRON_RUN_AS_NODE') delete out[k];
   if (out.BOTMATES_USE_API_KEY !== '1') { delete out.ANTHROPIC_API_KEY; delete out.ANTHROPIC_AUTH_TOKEN; }
   return out;
 }
 /* The Claude Code of this computer, also when an app started from the Dock knows nothing of the Terminal's settings. */
-export function findClaude(PATH = process.env.PATH || '', home = os.homedir()) {
-  return [...PATH.split(':').filter(d => path.isAbsolute(d)), path.join(home, '.local/bin'), path.join(home, '.claude/local'), '/opt/homebrew/bin', '/usr/local/bin'].map(d => path.join(d, 'claude')).find(f => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } });
-}
-/* Agents need the same tools as in Terminal, and those are often set up only for interactive shells. */
-export function terminalPath(now = process.env.PATH || '', shell = process.env.SHELL || '/bin/zsh') {
+export const findClaude = (PATH, home) => findProgram('claude', CLAUDE, PATH, home);
+/* Agents need the same tools as in Terminal, and those are often set up only for interactive shells. Windows has one PATH for everything. */
+export function terminalPath(now = process.env.PATH || '', shell = process.env.SHELL || (MAC ? '/bin/zsh' : '/bin/bash')) {
+  if (WIN) return Promise.resolve(now);
   return new Promise(done => { const p = execFile(shell, ['-ilc', 'printf "\\n@@%s@@\\n" "$PATH"'], { timeout: 6000, encoding: 'utf8', env: childEnv() }, (e, out) => { const more = out?.match(/@@(.+?)@@/)?.[1].split(':') || []; done([...new Set([...more, ...now.split(':')])].filter(d => path.isAbsolute(d)).join(':')); }); p.stdin.end(); });
 }
 
@@ -355,7 +355,7 @@ export class Runner {
       l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
       for (const t of l.tools.values()) if (t.status === 'running' && l.stopping) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
       if (l.stopping) this.add(l, { kind: 'notice', id: randomUUID(), text: l.why || 'You stopped this.' });
-      else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? m.result || (m.errors || []).join('\n') || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? 'Claude Code is signed out on this Mac. Open Terminal, run "claude", sign in, and send your message again.' : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
+      else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? m.result || (m.errors || []).join('\n') || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? 'Claude Code is signed out on this computer. Open Terminal, run "claude", sign in, and send your message again.' : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
       l.stopping = false;
       this.changed(l);
       clearTimeout(l.idle);

@@ -18,7 +18,7 @@ button{cursor:pointer}
 :focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .ico{display:block;width:20px;height:20px;flex:none}
 .quiet,.main{border-radius:10px;padding:7px 14px;font-weight:600;border:1px solid var(--line);background:transparent;white-space:nowrap;transition:background-color .15s,border-color .15s,opacity .15s}
-a.main,a.quiet{text-decoration:none;display:inline-block;color:inherit}
+a.main,a.quiet{text-decoration:none;display:inline-block;color:inherit}a.main{color:var(--go-text)}
 .quiet:hover{background:var(--raise)}
 .main{background:var(--go);color:var(--go-text);border-color:var(--go)}
 .main:hover{opacity:.86}

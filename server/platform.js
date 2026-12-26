@@ -1,0 +1,59 @@
+/* What differs between macOS, Windows and Linux: finding programs, opening a terminal, showing a file, staying awake. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile, spawn } from 'node:child_process';
+
+export const WIN = process.platform === 'win32', MAC = process.platform === 'darwin';
+const works = f => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } };
+const places = (PATH, home) => [...PATH.split(path.delimiter).filter(d => path.isAbsolute(d)), path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local'), ...(WIN ? [path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm')] : ['/opt/homebrew/bin', '/usr/local/bin'])];
+/* A program by its name. On Windows npm leaves only a script there; the real program lies beside it in node_modules. */
+export function findProgram(name, inside = [], PATH = process.env.PATH || '', home = os.homedir()) {
+  for (const d of places(PATH, home)) for (const f of WIN ? [`${name}.exe`, ...inside.map(p => path.join('node_modules', p))] : [name]) if (works(path.join(d, f))) return path.join(d, f);
+}
+
+/* ---- the text of a command, for the shell the terminal here uses: sh, or PowerShell on Windows ---- */
+export const quote = (s, win = WIN) => win ? `'${String(s).replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&').replace(/"/g, '\u201d')}'` : `'${String(s).replace(/'/g, `'\\''`)}'`;
+/* each step only when the one before went well */
+export const steps = (list, win = WIN) => win ? list.reduceRight((rest, s) => rest ? `${s}; if ($?) { ${rest} }` : s, '') : list.join(' && ');
+export const goTo = (dir, win = WIN) => win ? `Set-Location -LiteralPath ${quote(dir, win)}` : `cd ${quote(dir, win)}`;
+
+const TERMINALS = [['x-terminal-emulator', '-e'], ['gnome-terminal', '--'], ['ptyxis', '--'], ['konsole', '-e'], ['xfce4-terminal', '-x'], ['kitty'], ['alacritty', '-e'], ['foot'], ['wezterm', 'start', '--'], ['xterm', '-e']];
+/* Which window shows a script, as a program and its arguments. */
+export function terminalFor(file, { platform = process.platform, find = findProgram } = {}) {
+  if (platform === 'darwin') return ['open', [file]];
+  if (platform === 'win32') return ['cmd.exe', ['/d', '/c', 'start', 'BotMates', 'powershell.exe', '-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', file]];
+  for (const [name, ...args] of TERMINALS) { const f = find(name); if (f) return [f, [...args, file]]; }
+  return null;
+}
+/* The text of the script. It gets the full PATH, because a new window may not know it. */
+export function script(command, dirs, platform = process.platform) {
+  if (platform === 'win32') return `\ufeff$env:Path = ${quote(dirs.join(';'), true)}\r\n${command}\r\n`;
+  const shell = platform === 'darwin' ? '/bin/zsh -l' : '/bin/bash -l', stay = platform === 'darwin' ? '' : '\necho; read -r -p "Press Enter to close this window. "\n';
+  return `#!${shell}\nexport PATH=${quote(dirs.join(':'), false)}\n${command}\n${stay}`;
+}
+export const scriptName = (name, platform = process.platform) => `${name}.${platform === 'win32' ? 'ps1' : platform === 'darwin' ? 'command' : 'sh'}`;
+
+const quiet = (cmd, args, opt = {}) => { const p = spawn(cmd, args, { stdio: 'ignore', detached: !WIN, windowsHide: true, ...opt }); p.on('error', () => {}); p.unref(); return p; };
+export function openTerminal(file) {
+  const t = terminalFor(file); if (!t) return false;
+  if (MAC) execFile(t[0], t[1], () => {}); else quiet(t[0], t[1]); return true;
+}
+/* The file, chosen in its folder. Linux has no common way to choose it, so the folder opens. */
+export function reveal(file) {
+  if (MAC) execFile('/usr/bin/open', ['-R', file], () => {}); else if (WIN) quiet('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true }); else quiet('xdg-open', [path.dirname(file)]);
+}
+/* A small helper that keeps the computer awake until it is stopped, or until this server is gone. */
+export function keepAwake(pid = process.pid) {
+  const [cmd, args] = MAC ? ['/usr/bin/caffeinate', ['-i', '-w', String(pid)]]
+    : WIN ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$t = Add-Type -PassThru -Name Awake -Namespace BotMates -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'; while (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { [void]$t::SetThreadExecutionState(1); Start-Sleep -Seconds 30 }`]]
+    : ['systemd-inhibit', ['--what=idle:sleep', '--who=BotMates', '--why=Agents are working', 'tail', `--pid=${pid}`, '-f', '/dev/null']];
+  const p = spawn(cmd, args, { stdio: 'ignore', windowsHide: true }); p.on('error', () => {}); p.unref(); return p;
+}
+/* A whole copy of a folder, made by the disk itself where it can. */
+export function copyFolder(from, to) {
+  if (WIN) return fs.promises.cp(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
+  /* cp reports sockets and files that vanish meanwhile; the caller checks whether the copy is complete */
+  return new Promise((ok, no) => execFile('cp', MAC ? ['-cRp', from, to] : ['-a', '--reflink=auto', from, to], { maxBuffer: 64 << 20 }, (e, out, err) => e && e.code !== 1 ? no(new Error((err || e.message).trim().slice(0, 600))) : ok()));
+}
+export const CLAUDE = [path.join('@anthropic-ai', 'claude-code', 'bin', 'claude.exe')];

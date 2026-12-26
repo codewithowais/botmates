@@ -1,0 +1,30 @@
+/* Two small windows outside the main one. Both are black and grow out of the edge of the screen. Only position, size and opacity move. */
+html:has(.docked){background:none;color-scheme:dark}.docked{--night:#060607;display:block;margin:0;height:100vh;overflow:hidden;background:none;zoom:1;font:500 14px/1.3 var(--font,Familjen,system-ui,sans-serif);color:#f4f4f6;user-select:none;-webkit-user-select:none;cursor:default}
+.docked::before,.docked::after{display:none}.docked button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:default}.docked button:focus-visible{outline:2px solid #8ea8ff;outline-offset:2px}
+.docked small{display:block;font-size:12.5px;font-weight:400;color:#a9abb3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.docked b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.docked .waiting small{color:#ffc36b}.plus{display:grid;place-items:center}.plus svg{width:20px;height:20px}
+
+/* ---------- at the side: one friend for each piece of work ---------- */
+#edge{--side:1;--cap:26px;position:fixed;right:0;top:var(--cap);width:66px;padding:7px 5px 7px 9px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:5px;background:var(--night);border-radius:30px 0 0 30px;transition:transform .55s var(--spring)}
+#edge::before,#edge::after{content:"";position:absolute;right:0;width:var(--cap);height:var(--cap);background:radial-gradient(circle at var(--from),transparent calc(var(--cap) - .6px),var(--night) var(--cap));transition:transform .55s var(--spring)}
+#edge::before{--from:0 0;bottom:calc(100% - .5px);transform-origin:100% 100%}#edge::after{--from:0 100%;top:calc(100% - .5px);transform-origin:100% 0}
+[data-edge=left] #edge{--side:-1;right:auto;left:0;padding:7px 9px 7px 5px;border-radius:0 30px 30px 0}[data-edge=left] #edge::before,[data-edge=left] #edge::after{right:auto;left:0}[data-edge=left] #edge::before{--from:100% 0;transform-origin:0 100%}[data-edge=left] #edge::after{--from:100% 100%;transform-origin:0 0}
+#edge.rest::before,#edge.rest::after{transform:translate3d(calc(var(--side)*-30px),0,0) scale(.4)}
+#edge.rest{transform:translate3d(calc(var(--side)*30px),0,0)}
+.docked .mate,.docked .mate:hover{background:none}.docked .row.mate.at{background:#1d1e23}#edge .mate{position:relative;display:block;width:50px;height:50px;transition:transform .45s var(--spring)}#edge .mate .seal{width:46px;height:46px}#edge :is(.mate,.plus):is(.at,:focus-visible){transform:scale(1.12)}#edge :is(.mate,.plus):active{transform:scale(.92)}
+#edge .plus{width:38px;height:38px;border-radius:50%;background:#1f2025;color:#d7d8dd;transition:transform .45s var(--spring),background-color .2s}#edge .plus.at{background:#3557e0;color:#fff}
+.tag{position:fixed;right:78px;max-width:206px;padding:8px 14px;box-sizing:border-box;border-radius:16px;background:var(--night);opacity:0;transform:translate3d(12px,-50%,0) scale(.94);transform-origin:100% 50%;transition:transform .35s var(--spring),opacity .15s;pointer-events:none}.tag.on{opacity:1;transform:translate3d(0,-50%,0)}
+[data-edge=left] .tag{right:auto;left:78px;transform:translate3d(-12px,-50%,0) scale(.94);transform-origin:0 50%}[data-edge=left] .tag.on{transform:translate3d(0,-50%,0)}
+
+/* ---------- at the top: grows out of the camera notch ---------- */
+#island{position:fixed;left:50%;top:0;width:384px;margin-left:-192px;box-sizing:border-box;padding-top:var(--bar,32px);background:var(--night);border-radius:0 0 30px 30px;clip-path:inset(0 calc((384px - var(--w))/2) calc(100% - var(--h)) round 0 0 var(--r,16px) var(--r,16px));transition:clip-path .5s cubic-bezier(.22,1.15,.36,1)}
+.cap{position:fixed;top:0;left:50%;width:12px;height:12px;background:radial-gradient(circle at 0 100%,transparent 11.4px,var(--night) 12px);transition:transform .5s cubic-bezier(.22,1.15,.36,1);transform:translate3d(calc(var(--w)/-2 - 11.7px),0,0)}.cap.r{transform:translate3d(calc(var(--w)/2 - .3px),0,0) scaleX(-1)}
+.ear{position:absolute;top:0;left:50%;height:var(--bar,32px);display:grid;place-items:center;width:40px;margin-left:-20px;transition:transform .5s cubic-bezier(.22,1.15,.36,1)}.ear.a{transform:translate3d(calc(var(--w)/-2 + 26px),0,0)}.ear.b{transform:translate3d(calc(var(--w)/2 - 26px),0,0)}
+.ear .seal{width:28px;height:28px}.ear .mate{display:block;padding:0;background:none}
+.load{display:flex;gap:3px;align-items:center}.load i{width:5px;height:5px;border-radius:50%;background:#7f9bff;animation:hop 1.1s ease-in-out infinite}.load i:nth-child(2){animation-delay:.14s}.load i:nth-child(3){animation-delay:.28s}@keyframes hop{30%{transform:translateY(-5px)}60%{transform:none}}
+.need{min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;display:grid;place-items:center;background:#ffb84d;color:#231600;font-size:12.5px;font-weight:700}.calmly{width:7px;height:7px;border-radius:50%;background:#3ecf8e}
+.view{padding:6px 12px 12px;opacity:0;transition:opacity .2s;pointer-events:none}.view[hidden]{display:none}#island.open .view,#island.said .view{opacity:1;pointer-events:auto;transition-delay:.12s}
+.row{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;text-align:left;padding:7px 10px!important;border-radius:16px}.row>span:nth-child(2){flex:1;min-width:0}.row .seal{width:38px;height:38px;flex:none}.row:is(.at,:focus-visible){background:#1d1e23}.row em{font-style:normal;font-size:12.5px;font-weight:600;padding:5px 11px;border-radius:12px;background:#ffb84d;color:#231600}
+.feet{display:flex;gap:8px;padding:8px 6px 0}.feet button{flex:1;min-height:38px;border-radius:14px;background:#1d1e23;font-weight:600}.feet button:is(.at,:hover){background:#2b2d34}.feet button:first-child{background:#3557e0;color:#fff}.feet button:first-child:is(.at,:hover){background:#4668f0}
+.rest1{padding:8px 12px 4px;color:#a9abb3}
+:is([data-motion=calm],[data-still]) .docked *{transition:none!important;animation:none!important}@media (prefers-reduced-motion:reduce){.docked *{transition:none!important;animation:none!important}}

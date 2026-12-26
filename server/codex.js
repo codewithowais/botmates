@@ -6,12 +6,16 @@ import { spawn, execFile } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { cleanUserText } from './messages.js';
+import { findProgram } from './platform.js';
 
-const find = (PATH = process.env.PATH || '') => [...PATH.split(':').filter(d => path.isAbsolute(d)), '/opt/homebrew/bin', '/usr/local/bin'].map(d => path.join(d, 'codex')).find(f => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } });
+const JS = path.join('@openai', 'codex', 'bin', 'codex.js'), find = () => findProgram('codex', [JS]);
+/* On Windows npm leaves a script instead of a program; Node runs it, and the Node inside the desktop app is told to be one */
+const start = file => file.endsWith('.js') ? [process.execPath, [file], process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}] : [file, [], {}];
+const ask = (file, args, done) => { const [cmd, first, env] = start(file); execFile(cmd, [...first, ...args], { timeout: 8000, windowsHide: true, env: { ...process.env, ...env } }, done); };
 /* 'missing', 'broken', 'signedout' or 'ready' */
 export const codexState = (file = find()) => new Promise(done => {
   if (!file) return done('missing');
-  execFile(file, ['--version'], { timeout: 8000 }, e => e ? done('broken') : execFile(file, ['login', 'status'], { timeout: 8000 }, e2 => done(e2 ? 'signedout' : 'ready')));
+  ask(file, ['--version'], e => e ? done('broken') : ask(file, ['login', 'status'], e2 => done(e2 ? 'signedout' : 'ready')));
 });
 
 /* Codex keeps its own memory of a chat. What was said is also kept here, so the chat can be read again. */
@@ -32,9 +36,9 @@ export function codexQuery({ prompt, chats, sessionId, thread, onThread = () => 
   async function* turn(text) {
     const own = m => { chats.keep(id, m); return m; }, fail = result => ({ type: 'result', subtype: 'error_during_execution', is_error: true, result });
     own({ type: 'user', message: { content: cleanUserText(text) || text } });
-    if (!file) return yield fail('Codex is not installed on this Mac.');
+    if (!file) return yield fail('Codex is not installed on this computer.');
     const flags = ['--json', '--skip-git-repo-check', '--sandbox', write() ? 'workspace-write' : 'read-only', '-C', dir, ...extra.flatMap(d => ['--add-dir', d]), ...(model ? ['-m', model] : [])];
-    child = spawn(file, ['exec', ...flags, ...(thread ? ['resume', thread, '-'] : ['-'])], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const [cmd, first, more] = start(file); child = spawn(cmd, [...first, 'exec', ...flags, ...(thread ? ['resume', thread, '-'] : ['-'])], { cwd: dir, env: { ...env, ...more }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let err = '', bad = '', ended = null; const over = new Promise(r => { child.on('error', e => { err ||= e.message; r(1); }); child.on('close', r); });
     child.stderr.on('data', d => { err = (err + d).slice(-2000); }); child.stdin.on('error', () => {}); child.stdin.end(thread ? text : `${rules}\n\nThe owner's request:\n${text}`);
     const begun = new Set();
@@ -55,7 +59,7 @@ export function codexQuery({ prompt, chats, sessionId, thread, onThread = () => 
     }
     const code = await over; child = null;
     if (stopped) { stopped = false; return yield { type: 'result', subtype: 'success' }; }
-    if (bad || code || !ended) return yield fail(/log ?in|auth|401/i.test(bad + err) ? 'Codex is signed out on this Mac. Open Terminal, run "codex login", and send your message again.' : `Codex stopped: ${(bad || err.trim().split('\n').at(-1) || `code ${code}`).slice(0, 400)}`);
+    if (bad || code || !ended) return yield fail(/log ?in|auth|401/i.test(bad + err) ? 'Codex is signed out on this computer. Open Terminal, run "codex login", and send your message again.' : `Codex stopped: ${(bad || err.trim().split('\n').at(-1) || `code ${code}`).slice(0, 400)}`);
     total.inputTokens += ended.input_tokens || 0; total.outputTokens += ended.output_tokens || 0;
     yield { type: 'result', subtype: 'success', modelUsage: { codex: { ...total } } };
   }

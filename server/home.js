@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { UserError, slug } from './store.js';
 
 const KINDS = new Set(['chart', 'stats', 'checks', 'steps', 'files', 'note']);
@@ -51,7 +52,8 @@ export class Shelf {
 
 /* Small apps made from one sentence. Each has a folder and a chat of its own, so several can be made side by side. */
 export const STUDIO = `The owner is in the App Studio of BotMates and wants a small app, game or tool. You make it yourself, from start to finish.
-- Write one complete file, app.html, in the folder you are in: all styles and scripts inside, nothing loaded from the internet. It runs shut in, without a server. Storage may be missing, so keep everything working without it.
+- Write one complete file, app.html, in the folder you are in: all styles and scripts inside, nothing loaded from the internet. It runs shut in, without a server and without localStorage. To remember something, send parent.postMessage({ botmates: 'save', data: string }, '*'); after parent.postMessage({ botmates: 'load' }, '*') the page gets a message { botmates: 'kept', data: string or null }. Take only messages whose source is parent, and keep everything working when no answer comes.
+- If app.html is already there, the owner started from a finished app: read it first, keep its look and its data, and change only what is asked.
 - Decide small things yourself. Ask only when two readings would give very different apps.
 - Make it feel like a finished product: a clear purpose at first sight, real example content, a layout that also works at 380 px width, keyboard use, visible focus, readable contrast in light and dark, and smooth movement that respects prefers-reduced-motion. Give it a look that fits its subject, not a generic template.
 - Give the page a short, good <title>. That is the app's name.
@@ -60,6 +62,10 @@ export const STUDIO = `The owner is in the App Studio of BotMates and wants a sm
 - If a browser tool is there, try the app and fix what is wrong. Otherwise say that you have not tried it.
 - When it is ready, answer in one or two sentences in the owner's language and add a ui-artifact card for app.html.
 - For later messages change the same file, and only what was asked.`;
+/* Finished apps that come with BotMates. Using one makes a copy; the original never changes. */
+const SHELF = path.join(path.dirname(fileURLToPath(import.meta.url)), '../library/apps'), decode = s => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+export const templates = (dir = SHELF) => fs.readdirSync(dir).filter(f => f.endsWith('.html')).map(f => { const t = fs.readFileSync(path.join(dir, f), 'utf8').slice(0, 2000), meta = n => decode(t.match(new RegExp(`<meta name="${n}" content="([^"]*)"`))?.[1] || ''), [color, icon, ...ideas] = meta('botmates').split('|'); return { name: f.slice(0, -5), title: t.match(/<title>([^<]+)/)[1], about: meta('description'), color, icon, ideas, file: path.join(dir, f) }; });
+const KEEP = 'saved.json', MOST = 300e3;
 export class Studio {
   constructor(store, dataDir) { Object.assign(this, { store, root: path.join(dataDir, 'studio') }); }
   get project() { return this.store.data.projects.find(p => p.studio); }
@@ -68,10 +74,29 @@ export class Studio {
     fs.mkdirSync(this.root, { recursive: true }); const p = this.project || Object.assign(this.store.addProject(this.root, 'App Studio'), { studio: true }), name = `${slug(text).split('-').slice(0, 5).join('-') || 'app'}-${randomBytes(3).toString('hex')}`, dir = path.join(p.path, name); fs.mkdirSync(dir);
     return this.store.newChat(p.id, null, { title: text.replace(/\s+/g, ' ').slice(0, 80), mode: 'acceptEdits', dir });
   }
+  /* a finished app, copied into a folder of its own */
+  use(name) {
+    const t = templates().find(t => t.name === name); if (!t) throw new UserError('That app was not found.');
+    const c = this.make(t.title); fs.copyFileSync(t.file, path.join(c.dir, 'app.html')); c.from = t.name; this.store.save(); return c;
+  }
+  one(id) { const c = this.chats().find(c => c.id === id); if (!c) throw new UserError('That app was not found.'); return c; }
+  /* the app that belongs to a file which is open */
+  at(file) { return this.chats().find(c => { try { return fs.realpathSync.native(path.join(c.dir, 'app.html')) === fs.realpathSync.native(file); } catch { return false; } }); }
+  /* what an app remembers lies beside it, in the same folder */
+  kept(file) { const c = this.at(file); try { return { data: fs.readFileSync(path.join(c.dir, KEEP), 'utf8') }; } catch { return { data: null }; } }
+  keep(file, data) { const c = this.at(file); if (!c) return; if (typeof data !== 'string' || data.length > MOST) throw new UserError('This app wants to remember more than it may.'); const f = path.join(c.dir, KEEP); fs.writeFileSync(`${f}.new`, data); fs.renameSync(`${f}.new`, f); }
+  /* before each change the app as it is now goes into its history, so nothing good is lost */
+  version(c) {
+    const file = path.join(c.dir, 'app.html'), dir = path.join(c.dir, 'versions'); let now; try { now = fs.readFileSync(file); } catch { return; }
+    const old = this.versions(c); if (old[0] && fs.readFileSync(path.join(dir, `${old[0].at}.html`)).equals(now)) return;
+    fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `${Math.max(Date.now(), (old[0]?.at || 0) + 1)}.html`), now); for (const v of old.slice(29)) fs.rmSync(path.join(dir, `${v.at}.html`));
+  }
+  versions(c) { try { return fs.readdirSync(path.join(c.dir, 'versions')).filter(f => /^\d+\.html$/.test(f)).map(f => ({ at: parseInt(f), file: path.join(c.dir, 'versions', f) })).sort((a, b) => b.at - a.at); } catch { return []; } }
+  back(id, at) { const c = this.one(id), v = this.versions(c).find(v => v.at === Number(at)); if (!v) throw new UserError('That version was not found.'); const data = fs.readFileSync(v.file); this.version(c); fs.writeFileSync(path.join(c.dir, 'app.html'), data); return {}; }
   chats() { const p = this.project; return p ? this.store.data.chats.filter(c => c.projectId === p.id && c.dir && !c.gone) : []; }
   list(status) {
-    return this.chats().map(c => { const file = path.join(c.dir, 'app.html'); let at = 0, title = ''; try { at = fs.statSync(file).mtimeMs; title = fs.readFileSync(file, 'utf8').slice(0, 20000).match(/<title>([^<]{1,80})<\/title>/i)?.[1].trim() || ''; } catch { /* not written yet */ } return { id: c.id, projectId: c.projectId, title: title || c.title, ask: c.title, file: at ? file : '', at: at || c.updatedAt, status: status(c.id), preview: c.preview }; }).sort((a, b) => b.at - a.at);
+    return this.chats().map(c => { const file = path.join(c.dir, 'app.html'); let at = 0, title = ''; try { at = fs.statSync(file).mtimeMs; title = fs.readFileSync(file, 'utf8').slice(0, 20000).match(/<title>([^<]{1,80})<\/title>/i)?.[1].trim() || ''; } catch { /* not written yet */ } return { id: c.id, projectId: c.projectId, title: title || c.title, ask: c.title, file: at ? file : '', at: at || c.updatedAt, status: status(c.id), preview: c.preview, versions: this.versions(c).length }; }).sort((a, b) => b.at - a.at);
   }
   /* only takes it off the list; the folder stays */
-  hide(id) { const c = this.chats().find(c => c.id === id); if (!c) throw new UserError('That app was not found.'); c.gone = true; this.store.save(); return { dir: c.dir }; }
+  hide(id) { const c = this.one(id); c.gone = true; this.store.save(); return { dir: c.dir }; }
 }

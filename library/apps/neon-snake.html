@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neon Snake</title>
+<meta name="description" content="Snake with levels, bonus fruit and a high score. Arrow keys or swipe."><meta name="botmates" content="violet|spark|Add walls from level 3|Make a two player mode|Use fruit pictures instead of dots">
+<style>
+*{box-sizing:border-box}html{color-scheme:light dark;-webkit-text-size-adjust:100%}button,input,select{font:inherit;color:inherit}button{cursor:pointer}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 50% 20%,#24124d,#0a0618 70%);color:#f2ecff;font:500 16px/1.4 ui-rounded,system-ui,sans-serif;touch-action:none;overflow:hidden}
+main{width:min(94vw,calc(100vh - 150px),560px);min-width:280px}header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}h1{font-size:22px;margin:0;letter-spacing:-.02em}dl{display:flex;gap:18px;margin:0}dl div{display:flex;gap:6px}dt{color:#a897d6}dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.field{position:relative;aspect-ratio:1;border-radius:22px;overflow:hidden;box-shadow:0 0 0 2px #7c4dff66,0 20px 80px #7c4dff44}canvas{display:block;width:100%;height:100%}
+.over{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;text-align:center;background:#0a0618c9;padding:20px}.over h2{margin:0;font-size:34px}.over p{margin:0;color:#cbbdf0;max-width:30ch}
+.go{border:0;border-radius:999px;background:#39ffb6;color:#04261a;font-weight:700;padding:13px 28px;min-height:48px}.go:focus-visible{outline:3px solid #fff;outline-offset:3px}footer{margin-top:12px;color:#a897d6;font-size:14px;text-align:center}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main><header><h1>Neon Snake</h1><dl><div><dt>Level</dt><dd id="lv">1</dd></div><div><dt>Points</dt><dd id="pt">0</dd></div><div><dt>Best</dt><dd id="best">0</dd></div></dl></header>
+<div class="field"><canvas id="c" width="880" height="880" aria-label="Game field"></canvas><div class="over" id="over" role="status"><h2 id="t1">Ready?</h2><p id="t2">Eat the green dots. Pink ones give five points, but only for a moment.</p><button class="go" id="go">Play</button></div></div>
+<footer>Arrow keys or W A S D. Swipe on a phone. Space pauses.</footer></main>
+<script>
+/* Remembers your data: in BotMates it keeps it, in a browser of its own the browser does. */
+const keep = (() => { const safe = (f, d) => { try { return f(); } catch { return d; } }, inside = parent !== window; return {
+  load: () => new Promise(done => { const end = v => { removeEventListener('message', hear); done(v); }, hear = e => { if (e.source === parent && e.data?.botmates === 'kept') end(safe(() => JSON.parse(e.data.data), null)); }; addEventListener('message', hear); if (inside) parent.postMessage({ botmates: 'load' }, '*'); setTimeout(() => end(safe(() => JSON.parse(localStorage.getItem(location.pathname)), null)), inside ? 600 : 0); }),
+  save: v => { const s = JSON.stringify(v); safe(() => localStorage.setItem(location.pathname, s)); if (inside) parent.postMessage({ botmates: 'save', data: s }, '*'); } }; })();
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null && k !== false)); return n; }, $ = id => document.getElementById(id);
+const N = 22, c = $('c').getContext('2d'), px = 40; let snake, was, dir, turns, dot, gift, points, best = 0, state = 'ready', last = 0, grow, sparks = [];
+keep.load().then(v => { best = v?.best || 0; $('best').textContent = best; });
+const level = () => 1 + Math.floor(points / 6), pace = () => Math.max(70, 165 - level() * 12), at = (a, x, y) => a.some(s => s[0] === x && s[1] === y);
+function free() { let p; do p = [Math.floor(Math.random() * N), Math.floor(Math.random() * N)]; while (at(snake, ...p) || (dot && dot[0] === p[0] && dot[1] === p[1])); return p; }
+function start() { snake = [[10, 11], [9, 11], [8, 11]]; was = snake.map(s => [...s]); dir = [1, 0]; turns = []; points = 0; grow = 0; dot = null; gift = null; dot = free(); sparks = []; state = 'play'; $('over').hidden = true; show(); last = performance.now(); }
+function show() { $('pt').textContent = points; $('lv').textContent = level(); if (points > best) { best = points; keep.save({ best }); } $('best').textContent = best; }
+function say(a, b, d) { $('t1').textContent = a; $('t2').textContent = b; $('go').textContent = d; $('over').hidden = false; $('go').focus(); }
+function burst(x, y, color) { for (let i = 0; i < 14; i++) sparks.push({ x: (x + .5) * px, y: (y + .5) * px, a: Math.random() * 6.3, v: 2 + Math.random() * 6, t: 1, color }); }
+function step() {
+  if (turns.length) dir = turns.shift(); was = snake.map(s => [...s]); const h = [(snake[0][0] + dir[0] + N) % N, (snake[0][1] + dir[1] + N) % N];
+  if (at(snake.slice(0, -1), ...h)) { state = 'over'; burst(...h, '#ff5ca8'); return say(points && points === best ? 'New best!' : 'Ouch!', `You made ${points} ${points === 1 ? 'point' : 'points'} and reached level ${level()}.`, 'Play again'); }
+  snake.unshift(h); if (h[0] === dot[0] && h[1] === dot[1]) { points++; grow++; burst(...h, '#39ffb6'); dot = free(); if (!gift && Math.random() < .25) gift = { p: free(), t: 45 }; show(); }
+  if (gift) { if (h[0] === gift.p[0] && h[1] === gift.p[1]) { points += 5; grow += 2; burst(...h, '#ff5ca8'); gift = null; show(); } else if (--gift.t <= 0) gift = null; }
+  if (grow > 0) { grow--; was.push(was.at(-1)); } else snake.pop();
+}
+function ball(x, y, r, color, glow) { c.shadowColor = color; c.shadowBlur = glow; c.fillStyle = color; c.beginPath(); c.arc((x + .5) * px, (y + .5) * px, r, 0, 7); c.fill(); }
+function draw(now) {
+  if (state === 'play') { while (now - last > pace() && state === 'play') { last += pace(); if (now - last > 600) last = now; step(); } }
+  const k = state === 'play' ? Math.min(1, (now - last) / pace()) : 1; c.shadowBlur = 0; c.fillStyle = '#120a2b'; c.fillRect(0, 0, 880, 880); c.fillStyle = '#ffffff09'; for (let i = 0; i < N; i++) for (let j = i % 2; j < N; j += 2) c.fillRect(i * px, j * px, px, px);
+  if (snake) {
+    ball(...dot, 11 + Math.sin(now / 180) * 2, '#39ffb6', 30); if (gift && (gift.t > 14 || gift.t % 2)) ball(...gift.p, 15 + Math.sin(now / 90) * 2, '#ff5ca8', 36);
+    for (let i = snake.length - 1; i >= 0; i--) { const s = snake[i], w = was[i] || s, near = Math.abs(s[0] - w[0]) < 2 && Math.abs(s[1] - w[1]) < 2, x = near ? w[0] + (s[0] - w[0]) * k : s[0], y = near ? w[1] + (s[1] - w[1]) * k : s[1]; ball(x, y, Math.max(10, 19 - i * .16), `hsl(${265 + i * 5 % 90} 95% ${i ? 64 : 74}%)`, i ? 12 : 26);
+      if (!i) { c.shadowBlur = 0; for (const q of [-1, 1]) { const ex = (x + .5) * px + dir[0] * 6 - dir[1] * 7 * q, ey = (y + .5) * px + dir[1] * 6 + dir[0] * 7 * q; c.fillStyle = '#fff'; c.beginPath(); c.arc(ex, ey, 5, 0, 7); c.fill(); c.fillStyle = '#1a0b3d'; c.beginPath(); c.arc(ex + dir[0] * 2, ey + dir[1] * 2, 2.5, 0, 7); c.fill(); } } }
+  }
+  c.shadowBlur = 0; sparks = sparks.filter(s => s.t > 0); for (const s of sparks) { s.x += Math.cos(s.a) * s.v; s.y += Math.sin(s.a) * s.v; s.t -= .03; c.globalAlpha = Math.max(0, s.t); c.fillStyle = s.color; c.fillRect(s.x - 3, s.y - 3, 6, 6); } c.globalAlpha = 1; requestAnimationFrame(draw);
+}
+const turn = (x, y) => { const d = turns.at(-1) || dir; if (state === 'play' && turns.length < 3 && d[0] !== -x && d[1] !== -y && !(d[0] === x && d[1] === y)) turns.push([x, y]); }, pause = () => { if (state === 'play') { state = 'pause'; say('Paused', 'Take your time.', 'Go on'); } else if (state === 'pause') { state = 'play'; last = performance.now(); $('over').hidden = true; } };
+$('go').onclick = () => state === 'pause' ? pause() : start(); addEventListener('blur', () => { if (state === 'play') pause(); });
+addEventListener('keydown', e => { const d = { ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1], ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0] }[e.key]; if (d) { e.preventDefault(); turn(...d); } else if (e.key === ' ' && e.target.id !== 'go') { e.preventDefault(); pause(); } });
+let from = null; addEventListener('pointerdown', e => from = [e.clientX, e.clientY]); addEventListener('pointermove', e => { if (!from) return; const x = e.clientX - from[0], y = e.clientY - from[1]; if (Math.hypot(x, y) < 26) return; turn(...(Math.abs(x) > Math.abs(y) ? [Math.sign(x), 0] : [0, Math.sign(y)])); from = [e.clientX, e.clientY]; }); addEventListener('pointerup', () => from = null);
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

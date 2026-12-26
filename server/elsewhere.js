@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { MAC, WIN, goTo, quote, steps } from './platform.js';
 
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 export function openElsewhere(sessionId, mine = false, dir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'sessions')) {
@@ -13,5 +14,4 @@ export function openElsewhere(sessionId, mine = false, dir = path.join(process.e
   }
   return null;
 }
-export const quote = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
-export const resumeCommand = (folder, chat, phone = false) => `cd ${quote(folder)} && ${phone ? 'caffeinate -i ' : ''}claude${chat.agent ? ` --agent ${quote(chat.agent)}` : ''} --resume ${chat.sessionId}${phone ? ` --remote-control ${quote((chat.title || 'BotMates').slice(0, 60))}` : ''}`;
+export const resumeCommand = (folder, chat, phone = false, win = WIN) => steps([goTo(folder, win), `${phone && MAC ? 'caffeinate -i ' : ''}claude${chat.agent ? ` --agent ${quote(chat.agent, win)}` : ''} --resume ${chat.sessionId}${phone ? ` --remote-control ${quote((chat.title || 'BotMates').slice(0, 60), win)}` : ''}`], win);

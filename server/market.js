@@ -6,6 +6,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { UserError, slug } from './store.js';
+import { APPS } from './apps.js';
 import { rights } from './access.js';
 import { parseHead, value } from './profile.js';
 
@@ -14,12 +15,6 @@ export function ownSkills(dir = LIBRARY) {
   return fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort().map(f => { const h = parseHead(fs.readFileSync(path.join(dir, f), 'utf8')), v = k => value(h, k); return { name: f.slice(0, -3), title: v('title'), about: v('about'), description: v('description'), group: v('group'), icon: v('icon'), color: v('color'), example: v('example'), body: h.body.trim() }; });
 }
 const fileOf = s => `---\nname: ${s.name}\ndescription: ${JSON.stringify(s.description)}\n---\n${s.body}\n`;
-
-/* The services say themselves how a program connects to them; the sign-in happens in the browser, between the owner and the service. */
-export const APPS = [
-  ['linear', 'Linear', 'Issues and projects', 'https://mcp.linear.app/mcp'], ['notion', 'Notion', 'Pages, docs and databases', 'https://mcp.notion.com/mcp'], ['atlassian', 'Jira and Confluence', 'Tickets and team docs', 'https://mcp.atlassian.com/v2/mcp'], ['sentry', 'Sentry', 'Errors from your live app', 'https://mcp.sentry.dev/mcp'],
-  ['figma', 'Figma', 'Designs and components', 'https://mcp.figma.com/mcp'], ['vercel', 'Vercel', 'Deployments and logs', 'https://mcp.vercel.com'], ['supabase', 'Supabase', 'Database, auth and storage', 'https://mcp.supabase.com/mcp'], ['stripe', 'Stripe', 'Payments and customers', 'https://mcp.stripe.com'], ['context7', 'Context7', 'Current docs for libraries', 'https://mcp.context7.com/mcp'],
-].map(([id, name, about, url]) => ({ id, name, about, url }));
 
 const MAX = { files: 40, one: 300e3, all: 1.5e6 };
 export class Market {
@@ -75,6 +70,9 @@ export class Market {
   }
 
   /* ---- apps ---- */
-  apps() { let own = {}; try { own = JSON.parse(fs.readFileSync(this.claudeFile, 'utf8')).mcpServers || {}; } catch { /* none yet */ } const urls = Object.values(own).map(s => s?.url); return APPS.map(a => ({ ...a, added: Object.hasOwn(own, a.id) || urls.includes(a.url) })); }
+  apps() {
+    const read = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; } }, own = read(this.claudeFile).mcpServers || {}, plugins = read(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(this.home, '.claude'), 'settings.json')).enabledPlugins || {}, urls = Object.values(own).map(s => s?.url);
+    return APPS.map(a => ({ ...a, added: a.plugin ? plugins[a.plugin] === true : Object.hasOwn(own, a.id) || urls.includes(a.url) }));
+  }
   app(id) { const a = APPS.find(a => a.id === id); if (!a) throw new UserError('That app was not found.'); return a; }
 }

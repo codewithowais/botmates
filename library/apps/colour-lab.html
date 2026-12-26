@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Colour Lab</title>
+<meta name="description" content="Make a palette from one colour, check that text on it can be read, and copy the CSS."><meta name="botmates" content="pink|brush|Add a gradient maker|Export as Tailwind colours|Show the palette on a sample button and card">
+<style>
+*{box-sizing:border-box}html{color-scheme:light dark;-webkit-text-size-adjust:100%}button,input,select{font:inherit;color:inherit}button{cursor:pointer}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:light-dark(#f4f4f5,#161618);color:light-dark(#18181b,#f4f4f5);font:500 16px/1.45 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:26px 18px 60px}h1{font-size:26px;letter-spacing:-.03em;margin:0}h2{font-size:17px;margin:30px 0 10px}.head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}input[type=color]{width:56px;height:46px;border:0;border-radius:12px;padding:0;background:none}input[type=text],select,.b{min-height:46px;border:1px solid light-dark(#d4d4d8,#3f3f46);border-radius:12px;background:light-dark(#fff,#232326);padding:0 14px}input[type=text]{width:112px;font-family:ui-monospace,monospace}.b{font-weight:650}
+.row{display:grid;grid-template-columns:repeat(5,1fr);height:min(44vh,340px);border-radius:24px;overflow:hidden}.sw{border:0;position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:16px;text-align:left;transition:flex .3s,filter .2s;font-weight:700}.sw small{font-weight:500;font-family:ui-monospace,monospace;font-size:14px}.sw:hover{filter:brightness(1.06)}
+.scale{display:grid;grid-template-columns:repeat(11,1fr);border-radius:14px;overflow:hidden}.scale button{border:0;height:62px;font-size:12.5px;padding:0}.pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}.pair{border-radius:16px;padding:16px;min-height:104px;display:flex;flex-direction:column;justify-content:space-between}.pair b{font-size:20px}.pair span{font-size:14px;font-weight:600}
+pre{background:#18181b;color:#e4e4e7;border-radius:16px;padding:18px;overflow:auto;font-size:14px;margin:0 0 10px}.say{position:fixed;left:50%;bottom:22px;translate:-50% 0;background:#18181b;color:#fff;border-radius:999px;padding:11px 22px;opacity:0;transition:opacity .2s}.say.on{opacity:1}:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}@media(max-width:620px){.row{grid-template-columns:1fr;height:auto}.sw{height:74px}.scale{grid-template-columns:repeat(6,1fr)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main><div class="head"><h1>Colour Lab</h1><div class="tools"><input type="color" id="pick" aria-label="Base colour"><input type="text" id="hex" maxlength="7" aria-label="Base colour as text" spellcheck="false"><select id="rule" aria-label="Kind of palette"><option value="near">Neighbours</option><option value="far">Opposites</option><option value="three">Three corners</option><option value="calm">One colour, quiet</option></select><button class="b" id="dice">Surprise me</button></div></div>
+<div class="row" id="row"></div><h2>Shades of the main colour</h2><div class="scale" id="scale"></div><h2>Can text on it be read?</h2><div class="pairs" id="pairs"></div><h2>For your CSS</h2><pre id="css"></pre><button class="b" id="copy">Copy CSS</button></main><div class="say" id="say" role="status"></div>
+<script>
+/* Remembers your data: in BotMates it keeps it, in a browser of its own the browser does. */
+const keep = (() => { const safe = (f, d) => { try { return f(); } catch { return d; } }, inside = parent !== window; return {
+  load: () => new Promise(done => { const end = v => { removeEventListener('message', hear); done(v); }, hear = e => { if (e.source === parent && e.data?.botmates === 'kept') end(safe(() => JSON.parse(e.data.data), null)); }; addEventListener('message', hear); if (inside) parent.postMessage({ botmates: 'load' }, '*'); setTimeout(() => end(safe(() => JSON.parse(localStorage.getItem(location.pathname)), null)), inside ? 600 : 0); }),
+  save: v => { const s = JSON.stringify(v); safe(() => localStorage.setItem(location.pathname, s)); if (inside) parent.postMessage({ botmates: 'save', data: s }, '*'); } }; })();
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null && k !== false)); return n; }, $ = id => document.getElementById(id);
+let base = '#e8486b', rule = 'near', timer = 0;
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), hex = a => '#' + a.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+function hsl(h) { const [r, g, b] = rgb(h).map(v => v / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2, d = M - m; let H = 0; if (d) H = M === r ? (g - b) / d % 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4; return [(H * 60 + 360) % 360, d ? d / (1 - Math.abs(2 * l - 1)) : 0, l]; }
+function of(h, s, l) { h = (h + 360) % 360; const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255; }; return hex([f(0), f(8), f(4)]); }
+const lum = h => { const [r, g, b] = rgb(h).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; }, ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); }, ink = h => ratio(h, '#ffffff') >= ratio(h, '#111114') ? '#ffffff' : '#111114';
+const NAMES = ['Main', 'Second', 'Accent', 'Soft', 'Deep'];
+function make() { const [h, s, l] = hsl(base), t = { near: [28, -28], far: [180, 200], three: [120, 240], calm: [0, 0] }[rule], q = rule === 'calm' ? .45 : 1; return [base, of(h + t[0], s * q, Math.min(.72, l + .08)), of(h + t[1], Math.min(1, s * q + .05), Math.max(.4, l - .04)), of(h, s * .5, .93), of(h, Math.min(.6, s * .7), .16)]; }
+const shades = () => { const [h, s] = hsl(base); return [97, 93, 86, 76, 65, 54, 45, 36, 27, 19, 11].map(l => of(h, s * (l > 85 ? .85 : 1), l / 100)); };
+async function copy(t, what) { let ok = true; try { await navigator.clipboard.writeText(t); } catch { const a = el('textarea', { value: t }); document.body.append(a); a.select(); ok = document.execCommand('copy'); a.remove(); } $('say').textContent = ok ? `${what} copied` : 'Copying was not allowed'; $('say').classList.add('on'); clearTimeout(timer); timer = setTimeout(() => $('say').classList.remove('on'), 1500); }
+const css = () => `:root {\n${make().map((c, i) => `  --${NAMES[i].toLowerCase()}: ${c};`).join('\n')}\n${shades().map((c, i) => `  --main-${[50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950][i]}: ${c};`).join('\n')}\n}`;
+function draw() {
+  const p = make(); $('pick').value = base; if (document.activeElement !== $('hex')) $('hex').value = base; $('rule').value = rule;
+  $('row').replaceChildren(...p.map((c, i) => { const b = el('button', { className: 'sw', title: 'Copy', onclick: () => copy(c, c) }, NAMES[i], el('small', {}, c)); b.style.background = c; b.style.color = ink(c); return b; }));
+  $('scale').replaceChildren(...shades().map((c, i) => { const b = el('button', { textContent: [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950][i], title: `Copy ${c}`, onclick: () => copy(c, c) }); b.style.background = c; b.style.color = ink(c); return b; }));
+  $('pairs').replaceChildren(...[[p[0], '#ffffff'], [p[0], '#111114'], [p[3], p[4]], [p[4], p[3]], [p[3], p[0]], [p[4], p[2]]].map(([a, b]) => { const r = ratio(a, b), n = el('div', { className: 'pair' }, el('b', {}, 'Good morning'), el('span', {}, `${r.toFixed(1)} to 1. ${r >= 7 ? 'Very clear' : r >= 4.5 ? 'Clear' : r >= 3 ? 'Only for large text' : 'Too weak'}`)); n.style.background = a; n.style.color = b; return n; })); $('css').textContent = css(); keep.save({ base, rule });
+}
+$('pick').oninput = e => { base = e.target.value; draw(); }; $('hex').oninput = e => { const v = e.target.value.replace(/^#?/, '#').toLowerCase(); if (/^#[0-9a-f]{6}$/.test(v)) { base = v; draw(); } }; $('hex').onblur = draw; $('rule').onchange = e => { rule = e.target.value; draw(); }; $('dice').onclick = () => { base = of(Math.random() * 360, .55 + Math.random() * .4, .42 + Math.random() * .22); rule = ['near', 'far', 'three', 'calm'][Math.floor(Math.random() * 4)]; draw(); }; $('copy').onclick = () => copy(css(), 'CSS');
+draw(); keep.load().then(v => { if (v?.base) { base = v.base; rule = v.rule; draw(); } });
+</script>
+</body>
+</html>

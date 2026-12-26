@@ -1,7 +1,7 @@
 /* Runs several tasks side by side: makes their copies, keeps the rest in line, and adds finished work to the project. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { keepAwake } from './platform.js';
 import { Copies, copiesRoot } from './tasks.js';
 import { randomBytes } from 'node:crypto';
 import { findPatch, teleport } from './cloud.js';
@@ -119,8 +119,8 @@ export class Desk {
   }
   /* The Mac does not fall asleep by itself while somebody is working. Closing the lid still puts it to sleep. */
   stayAwake() {
-    const need = this.awake && process.platform === 'darwin' && !this.closing && this.store.data.chats.some(c => this.runner.status(c.id) === 'working');
-    if (need && !this.keeper) { this.keeper = spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }); this.keeper.on('error', () => {}); this.keeper.unref(); }
+    const need = this.awake && !this.closing && this.store.data.chats.some(c => this.runner.status(c.id) === 'working');
+    if (need && !this.keeper) { this.keeper = keepAwake(); }
     else if (!need && this.keeper) { this.keeper.kill(); this.keeper = null; }
   }
 
