@@ -144,15 +144,17 @@ export class Desk {
   async hold(id) { let free; const was = this.holds.get(id), mine = new Promise(r => { free = () => { if (this.holds.get(id) === mine) this.holds.delete(id); r(); }; }); this.holds.set(id, mine); await was; return free; }
   async alone(id, job) { const free = await this.hold(id); try { return await job(); } finally { free(); } }
 
+  /* What of this task was already added to the project, one entry for each time */
+  parts(c) { return c.work.parts ?? (c.work.undo ? [c.work.undo] : []); }
   /* ---- going back to before a message ---- */
   /* Called before each message to a task: keeps its files as they are now. Without a point the message is still sent. */
   async before(c, shown) {
     if (!c.work?.dir) return null;
-    const free = await this.hold(c.id), w = c.work, n = (w.points?.at(-1)?.n || 0) + 1; let kept = false;
+    const free = await this.hold(c.id), w = c.work, n = (w.points?.at(-1)?.n || 0) + 1, parts = this.parts(c); let kept = false;
     if (w.dir && fs.existsSync(w.dir)) try { await this.copies.point(w.dir, `point/${n}`, !w.points && !c.sessionId); kept = true; } catch (e) { console.error('Could not keep the files as they were:', e.message); }
     return { free, wanted: () => w.state !== 'removed', point: kept ? n : 0, note: w.back ? `The owner has set the files in this folder back to how they were ${w.back.said}. What you remember about later changes is not true any more: read a file again before you rely on it.` : '',
       sent: () => {
-        if (kept) { w.points = [...(w.points || []), { n, key: keyOf(shown), at: Date.now() }]; for (const p of w.points.splice(0, Math.max(0, w.points.length - POINTS))) this.copies.forget(w.dir, `point/${p.n}`).catch(() => {}); }
+        if (kept) { w.points = [...(w.points || []), { n, key: keyOf(shown), at: Date.now(), parts }]; for (const p of w.points.splice(0, Math.max(0, w.points.length - POINTS))) this.copies.forget(w.dir, `point/${p.n}`).catch(() => {}); }
         if (w.back) { if (w.back.undo) this.copies.forget(w.dir, 'undo').catch(() => {}); delete w.back; }
       } };
   }
@@ -171,7 +173,9 @@ export class Desk {
   back(id, n, tree) {
     return this.alone(id, async () => {
       const c = this.settled(id), name = this.pointOf(c, n), p = c.work.points.find(p => p.n === Number(n)), r = await this.copies.back(c.work.dir, name, String(tree || ''));
-      c.work.back = { undo: true, tree: r.tree, said: `on ${new Date(p.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, before an earlier message` };
+      /* what was in the project at that time, for a pull request with all of the task */
+      const parts = this.parts(c); c.work.parts = p.parts || parts;
+      c.work.back = { undo: true, tree: r.tree, parts, said: `on ${new Date(p.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, before an earlier message` };
       this.tell(c, 'You set the files back to how they were before an earlier message. The chat stays as it is, and the team is told with your next message.'); this.store.save(); await this.count(c); this.changed(c.projectId); return {};
     });
   }
@@ -180,7 +184,7 @@ export class Desk {
     return this.alone(id, async () => {
       const c = this.settled(id), b = c.work.back; if (!b?.undo) throw new UserError('There is nothing to undo any more.');
       const { tree } = await this.copies.behind(c.work.dir, 'undo'); if (tree !== b.tree) throw new UserError('The files were changed since you went back, so this cannot be undone any more.');
-      await this.copies.back(c.work.dir, 'undo', tree, null); await this.copies.forget(c.work.dir, 'undo'); delete c.work.back;
+      await this.copies.back(c.work.dir, 'undo', tree, null); await this.copies.forget(c.work.dir, 'undo'); if (b.parts) c.work.parts = b.parts; delete c.work.back;
       this.tell(c, 'You undid going back. The files are as the team left them.'); this.store.save(); await this.count(c); this.changed(c.projectId); return {};
     });
   }
@@ -209,14 +213,14 @@ export class Desk {
     const c = this.settled(id); if (c.work.state === 'added' && c.work.undo && !(await this.count(c)).length) return { conflicts: [] };   /* added already, from another page */
     const r = await this.copies.add(this.free(c), c.work.dir);
     /* the parts that went into the project, for a pull request with all of the task */
-    if (!r.conflicts.length) { c.work.parts = [...(c.work.parts ?? (c.work.undo ? [c.work.undo] : [])), r.undo]; c.work.undo = r.undo; c.work.state = 'added'; c.work.files = 0; this.store.save(); this.changed(c.projectId); }
+    if (!r.conflicts.length) { c.work.parts = [...this.parts(c), r.undo]; c.work.undo = r.undo; c.work.state = 'added'; c.work.files = 0; this.store.save(); this.changed(c.projectId); }
     return { conflicts: r.conflicts };
   }
   undo(id) { return this.alone(id, () => this.takeOut(id)); }
   async takeOut(id) {
     const c = this.settled(id); if (!c.work.undo) throw new UserError('There is nothing to take back.');
     const r = await this.copies.undo(this.free(c), c.work.dir, c.work.undo);
-    if (!r.conflicts.length) { c.work.parts?.pop(); delete c.work.undo; c.work.state = 'ready'; this.store.save(); await this.count(c); this.changed(c.projectId); }
+    if (!r.conflicts.length) { const { after } = c.work.undo; c.work.parts = this.parts(c).filter(p => p.after !== after); delete c.work.undo; c.work.state = 'ready'; this.store.save(); await this.count(c); this.changed(c.projectId); }
     return r;
   }
   /* The project has moved on: bring that into the copy and let the team check its work against it. */
