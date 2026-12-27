@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 
 export const WIN = process.platform === 'win32', MAC = process.platform === 'darwin';
 const works = f => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } };
@@ -14,7 +14,12 @@ export function findProgram(name, inside = [], PATH = process.env.PATH || '', ho
 
 /* Windows would also look for a program in the folder a command runs in, and that may be a project with its own git.exe. */
 if (WIN) process.env.NoDefaultCurrentDirectoryInExePath = '1';
-let found; export const git = () => found ||= WIN ? findProgram('git') || 'git' : 'git';
+/* Is this program made only for Intel? Read from its first bytes; a program for both kinds of Mac is not. */
+export function intelOnly(f) { let fd; try { fd = fs.openSync(f, 'r'); const b = Buffer.alloc(8); fs.readSync(fd, b, 0, 8, 0); return b.readUInt32LE(0) === 0xfeedfacf && b.readUInt32LE(4) === 0x01000007; } catch { return false; } finally { if (fd !== undefined) fs.closeSync(fd); } }
+const answers = f => { try { return /^git version \d/.test(execFileSync(f, ['--version'], { timeout: 4000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); } catch { return false; } };
+/* Many Macs with an Apple chip still have a git for Intel first in line, from the computer before. Each call of it takes about twice as long, and a task makes many. If Homebrew has one made for this chip and it answers, that one is used. */
+export function quickGit({ arch = process.arch, usual = findProgram('git'), other = '/opt/homebrew/bin/git', check = answers } = {}) { return arch === 'arm64' && usual && intelOnly(usual) && works(other) && !intelOnly(other) && check(other) ? other : 'git'; }
+let found; export const git = () => found ||= WIN ? findProgram('git') || 'git' : MAC ? quickGit() : 'git';
 
 /* ---- the text of a command, for the shell the terminal here uses: sh, or PowerShell on Windows ---- */
 export const quote = (s, win = WIN) => win ? `'${String(s).replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&').replace(/"/g, '\u201d')}'` : `'${String(s).replace(/'/g, `'\\''`)}'`;
