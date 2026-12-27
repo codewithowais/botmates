@@ -1,4 +1,5 @@
 /* What keeps the page and the server light: checks beside the server, and one tempo for what moves. */
+import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { mustTrust, readCommands, versionOf } from '../server/access.js'; import { Desk } from '../server/desk.js'; import { Store, UserError } from '../server/store.js';

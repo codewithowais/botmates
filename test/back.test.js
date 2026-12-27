@@ -1,4 +1,5 @@
 /* Going back to before a message. These start Git many times, so they have a file of their own. */
+import './tidy.mjs';
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

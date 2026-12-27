@@ -1,4 +1,5 @@
 /* Git runs programs that its settings name. Here those settings come out of the project itself. */
+import './tidy.mjs';
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

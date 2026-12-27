@@ -1,4 +1,5 @@
 /* What makes BotMates quick must not lose anything: notes that are written later, changes that are counted without reading every file, words that are sent together. */
+import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { execFileSync, spawnSync } from 'node:child_process'; import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Store } from '../server/store.js'; import { Runner } from '../server/runner.js'; import { Copies } from '../server/tasks.js'; import { pastChats } from '../server/pastchats.js'; import { copyFolder } from '../server/platform.js';

@@ -1,4 +1,5 @@
 /* How the page speaks on each kind of computer. The computers are only acted here: another name for the platform, not a real Windows or Linux. */
+import './tidy.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

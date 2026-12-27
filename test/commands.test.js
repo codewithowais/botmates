@@ -1,4 +1,5 @@
 /* What the owner reads about a command: friendly in the feed when it is surely harmless, and always the command itself when a yes is asked. */
+import './tidy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

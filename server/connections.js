@@ -24,6 +24,8 @@ function address(text) {
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && near(u.hostname))) throw new UserError('The address must start with https, so your key and code cannot be read on the way.');
   return u.href.replace(/\/+$/, '').replace(/\/v1$/, '');
 }
+/* the words of a service about what went wrong. A whole web page is not one of them. */
+const why = (j, text, status) => { const said = [j?.error?.message, j?.error, j?.message, !j && !/^\s*</.test(text) && text].find(x => typeof x === 'string' && x.trim()); return String(said || `error ${status}`).trim().slice(0, 200); };
 const NAME = /^[\w~@./:[\]+-]{1,120}$/;
 
 export class Connections {
@@ -48,11 +50,11 @@ export class Connections {
   remove(id) { this.one(id); this.all = this.all.filter(c => c.id !== id); this.save(); }
   headers(c) { return { 'anthropic-version': '2023-06-01', ...(c.kind === 'anthropic' ? { 'x-api-key': c.key } : { Authorization: `Bearer ${c.key || KINDS[c.kind].token || 'none'}` }) }; }
   async call(c, url, o = {}, ms = 15000) {
-    let r; try { r = await this.ask(url, { ...o, headers: { ...this.headers(c), ...o.headers }, redirect: 'error', signal: AbortSignal.timeout(ms) }); }
-    catch (e) { throw new UserError(e.name === 'TimeoutError' ? `${c.name} did not answer in time.` : KINDS[c.kind].local ? `${c.name} is not running at ${c.base}.` : `${c.name} cannot be reached. Check the address and the internet.`); }
-    const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch { /* not JSON */ }
+    let r, text; try { r = await this.ask(url, { ...o, headers: { ...this.headers(c), ...o.headers }, redirect: 'error', signal: AbortSignal.timeout(ms) }); text = await r.text(); }
+    catch (e) { throw new UserError(e.name === 'TimeoutError' ? `${c.name} did not answer in time.` : this.away(c)); }
+    let j = null; try { j = JSON.parse(text); } catch { /* not JSON */ }
     if (r.status === 401 || r.status === 403) throw new UserError(`${c.name} did not accept the key.`);
-    if (!r.ok) throw new UserError(`${c.name} answered: ${String(j?.error?.message || j?.error || text || r.status).slice(0, 200)}`); return j;
+    if (!r.ok) throw new UserError(`${c.name} answered: ${why(j, text, r.status)}`); return j;
   }
   /* What can be chosen there. The names we know are the answer when the service has no list. */
   async models(b) {
@@ -68,6 +70,15 @@ export class Connections {
     if (!Array.isArray(j?.content)) throw new UserError(`${c.name} answered, but not in the form Claude Code needs.`); return { ok: true };
   }
 
+  /* Claude Code speaks of its own login and its own models. For another service the owner needs its name, and what to do. */
+  explain(choice, said, status) {
+    const c = this.all.find(c => c.id === this.who(choice)), model = String(choice).split(':').slice(2).join(':'); said = String(said || '').trim(); if (!c) return said;
+    if ([401, 403].includes(status) || /\/login|invalid api key|failed to authenticate/i.test(said)) return `${c.name} did not accept the key. Open Models, press Edit next to it and enter the key again.`;
+    if (status === 404 || /issue with the selected model/i.test(said)) return `${c.name} does not have the model ${model} any more, or it is not loaded. Choose another model under the message box.`;
+    if (!status && /connection error|unable to connect|econnrefused|enotfound|fetch failed|socket|timed out/i.test(said)) return this.away(c);
+    return said ? `${c.name} answered: ${said.replace(/^API Error:\s*(\d{3}\s+)?/i, '').replace(/^<[\s\S]*/, `error ${status || ''}`).trim().slice(0, 400)}` : `${c.name} did not finish this.`;
+  }
+  away(c) { return KINDS[c.kind].local ? `${c.name} is not running at ${c.base}.` : `${c.name} cannot be reached. Check the address and the internet.`; }
   valid(choice) { try { this.resolve(choice); return true; } catch { return false; } }
   /* Who answers: 'claude', 'codex' or the id of a connection */
   who(choice = '') { return /^codex(:|$)/.test(choice || '') ? 'codex' : /^c:/.test(choice || '') ? choice.split(':')[1] : 'claude'; }

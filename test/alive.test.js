@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs'; /* The friendly side: what the bots do when nobody has work, the titles in the library, and a marketplace that speaks the language of the page. */
+/* The friendly side: what the bots do when nobody has work, the titles in the library, and a marketplace that speaks the language of the page. */
+import './tidy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -43,7 +44,7 @@ test('what the bots do out of boredom ends, and moves only what the graphics chi
 });
 /* The parts of a bot have plain names (ball, wide, prop). A rule for one that names no bot would also move a window or a line of the settings with the same name, as in 0.9.0. */
 test('the moves of the bots stay with the bots', () => {
-  const read = f => readFileSync(new URL('../web/' + f, import.meta.url), 'utf8'), parts = new Set([...(read('life.js') + read('people.js')).matchAll(/class="([a-z][a-z -]*)"/g)].flatMap(m => m[1].split(' '))); assert.ok(parts.has('wide') && parts.has('ball'));
+  const read = f => fs.readFileSync(new URL('../web/' + f, import.meta.url), 'utf8'), parts = new Set([...(read('life.js') + read('people.js')).matchAll(/class="([a-z][a-z -]*)"/g)].flatMap(m => m[1].split(' '))); assert.ok(parts.has('wide') && parts.has('ball'));
   const others = ['app.js', 'settings.js', 'board.js', 'cards.js', 'home.js', 'index.html'].map(read).join('\n'), used = n => new RegExp(`(class(Name)?\\s*[=:][^;{}<]{0,80}['" ])${n}['" ]`).test(others) || new RegExp(`dialog\\.${n}\\b`).test(read('style.css')), bad = [];
   for (const [, list] of read('life.css').replace(/\/\*[^]*?\*\//g, '').matchAll(/([^{}]+)\{/g)) for (const one of list.split(/,(?![^()]*\))/)) { const m = /^\.([a-z]+)$/.exec(one.trim()); if (m && parts.has(m[1]) && used(m[1])) bad.push(one.trim()); }
   assert.deepEqual(bad, []);

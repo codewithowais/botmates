@@ -222,7 +222,7 @@ BotMates uses the Claude Code sign-in on this computer and is meant for your own
 
 `server/` is the web server, chat runner and storage. `web/` is the screen, with no build step. `native/` is the Mac app and the computer helper. `desktop/` is the app for Windows and Linux. `site/` is the website; `npm run site` writes it to `docs/`. Run `npm test` for the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
-`npm test` runs all tests. `npm run bench` measures BotMates with a small and a very large office, without using your Claude plan.
+`npm test` runs all tests. `npm run browser` checks the main ways through the page in Chrome or Edge, with a stand-in team and no account. `npm run bench` measures BotMates with a small and a very large office, without using your Claude plan.
 
 ## License
 

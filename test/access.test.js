@@ -1,4 +1,5 @@
 /* Everybody can use it: each control has a name, each text can be read, and the language files fit to the page. */
+import './tidy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

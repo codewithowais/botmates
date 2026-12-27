@@ -1,4 +1,5 @@
 /* What the owner found missed becomes a lesson for the right agents, in the right project, and never more than a reminder. */
+import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createApp } from '../server/index.js'; import { Store } from '../server/store.js'; import { Lessons, MOST, LONG, clean, soundsLikeRights } from '../server/lessons.js';
 

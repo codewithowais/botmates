@@ -1,4 +1,5 @@
 /* A small change takes the short way: builder, then review and test side by side. The board still says who really worked. */
+import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { fence, HINT } from '../server/fence.js';
 import { taskNote } from '../server/tasks.js';
