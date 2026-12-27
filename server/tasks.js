@@ -89,16 +89,18 @@ const linked = async (copy, folder, index) => {
   const out = (await list('-c')).filter(behind); if (out.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: out.join('\0') + '\0' });
   (await list('-o', '--exclude-standard')).forEach(behind); return [...new Set(ways.values())].filter(Boolean);
 };
+/* A folder that has to make room for a file is emptied by Git, and that may not go on behind a link in it. */
+const holdsLink = d => { const s = fs.lstatSync(d, { throwIfNoEntry: false }); return !!s && (s.isSymbolicLink() || s.isDirectory() && fs.readdirSync(d).some(f => holdsLink(path.join(d, f)))); };
 /* Before anything is written: nothing goes through such a link, and none is replaced. A link that Git knows as a link stands in the state it had before; one that only seems to be a new name is a junction. */
 async function open(copy, folder, from, to) {
   if (!WIN) return; const p = (await git(copy, copy, ['diff', '--name-status', '--no-renames', '-z', from, to])).out.split('\0');
-  for (let i = 0; i + 1 < p.length; i += 2) { const f = p[i + 1], at = linkTo(folder, f) || (p[i] === 'A' && fs.lstatSync(path.join(folder, f), { throwIfNoEntry: false })?.isSymbolicLink() ? f : ''); if (at) throw new UserError(`"${at}" is a link to another place, so BotMates writes nothing there. Remove the link first, then try again.`); }
+  for (let i = 0; i + 1 < p.length; i += 2) { const f = p[i + 1], at = linkTo(folder, f) || ((p[i] === 'A' || p[i] !== 'D' && real(path.join(folder, f))) && holdsLink(path.join(folder, f)) ? f : ''); if (at) throw new UserError(`"${at}" is a link to another place or holds one, so BotMates writes nothing there. Remove the link first, then try again.`); }
 }
 /* Repositories inside the folder. They are never kept in an index: Git would start a second Git inside them, with their settings, at the next look. */
 const links = out => out.split('\0').filter(l => l.startsWith('160000')).map(l => l.slice(l.indexOf('\t') + 1)), inner = async (copy, folder, index) => links((await git(copy, folder, ['ls-files', '-s', '-z'], { index })).out);
 const strip = async (copy, folder, index) => { const nested = await inner(copy, folder, index); if (nested.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: nested.join('\0') + '\0' }); return nested; };
 /* Is this file of the folder on the disk? Not one that is only reached through a link in the way: that lies somewhere else. */
-const onDisk = (folder, f) => { try { return !linkTo(folder, f) && !fs.lstatSync(path.join(folder, f)).isDirectory(); } catch { return false; } };
+const onDisk = (folder, f) => { try { const at = path.join(folder, f), s = fs.lstatSync(at); return !linkTo(folder, f) && !s.isDirectory() && !(WIN && s.isSymbolicLink() && fs.statSync(at, { throwIfNoEntry: false })?.isDirectory()); } catch { return false; } };
 /* The files in a folder as they are now, as a commit that no branch knows. The index stays, for a safe update of the same folder.
    from: the index of the folder this copy was just made from. */
 async function snapshot(copy, folder, from) {
@@ -260,6 +262,7 @@ export class Copies {
     try {
       const to = await rev(dir, `${point(name)}^{commit}`), tree = await rev(dir, `${to}^{tree}`), base = await rev(dir, `${to}^1`);
       if (now.tree !== expect) throw new UserError('The files changed since you opened this. Look at the list again.');
+      await open(dir, dir, now.tree, tree);   /* before anything is kept or written */
       /* A file of the older state that is ignored today is still a file on the disk: take it along, so it can be replaced and brought back. */
       const hidden = (await only(dir, to, now.commit)).filter(f => onDisk(dir, f)); let was = now.tree;
       if (hidden.length) { await git(dir, dir, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index, input: hidden.join('\0') }); was = (await git(dir, dir, ['write-tree'], { index })).out.trim(); }
