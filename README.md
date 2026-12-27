@@ -44,6 +44,10 @@ Not sure yet? Open the changed app from the task's own copy with "Try it", or pr
 
 ![A note on a changed line](docs/notes.webp)
 
+From an empty folder to a working app, only with the buttons in BotMates, about 25 minutes of work for the first version:
+
+![Clinic Desk, an appointment book made by a team in BotMates](docs/clinic.webp)
+
 One page for each project, with the work and the team:
 
 ![The project page: a task that asks something, its steps, and the team](docs/board.webp)
@@ -88,6 +92,11 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Your look.** Light or dark, eight colours, text size, font, backgrounds or your own picture, and lively or calm movement.
 - **Workflows.** Save the steps you repeat, who does each one, and where the team must ask you first.
 - **Schedules.** Work that starts by itself: every hour, every day, on weekdays, once a week, or only when you press it. The history shows every run.
+- **Messages in line.** Write the next requests while the team works. They wait under the message box and go out one after another; change, move or remove them until then.
+- **Issues become tasks.** Bring in open issues from GitHub, read them first, and start a task for each. A pull request from it says which issue it closes.
+- **A report of a task** as one page for a client or your boss: the request, the steps, QA's pictures and the changes. You see it first. Paths of your computer and the keys BotMates recognises are taken out.
+- **Search inside chats.** Search also finds words in your chats and opens them at that place.
+- **Begin with nothing.** BotMates makes the folder, asks what you want to build, and suggests the team for it.
 - **Pull requests and checks.** Open a pull request from a finished task. It holds only the changes of that task, never your other unsaved work, and nothing is sent before you press the button. The checks and comments of GitHub appear on the task; one button gives them to the team, another sends the fix. Merging stays with you. Needs the GitHub CLI (`gh`), which keeps your sign-in.
 
   ![A pull request on its task, with a failed check and a button for the team](docs/pull.webp)
@@ -151,7 +160,7 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - **New agent** makes one of your own, with a look, a job and a model. **Add experts** has 17 experts, such as backend, database, queue, AI, DevOps and security. "Suggest a team" reads the project and picks the right ones with knowledge of its field.
 - **How teams work** is in `server/standards.js` and applies to every project: engineers check every use of what they change and touch only what is needed, QA runs the tests that fit the change and adds screenshots, and product checks the result and QA's proof at the end.
 - **Limits**: after each message from you, agents can be started at most 25 times, and one agent cannot repeat the very same step more than 8 times without changing a file. If it keeps trying, BotMates stops the chat and says so. After 15 silent minutes you get a note. The numbers are `LIMITS` in `server/runner.js`.
-- **Permission slips** come one at a time. "Allow and switch to Auto" stops the questions for ordinary steps in that chat.
+- **Permission slips** come one at a time. "Allow and stop asking" stops the questions for ordinary steps in that chat.
 - After an update, start BotMates again. An open page then loads the new version by itself.
 - **Groups**: "Group projects" under Settings sorts projects into groups such as Office and Personal.
 - **Profile and skills**, in an agent's menu, shows an agent's skills, instructions and lessons. Edit them, or describe the change and check the draft before saving.
@@ -202,6 +211,8 @@ BotMates uses the Claude Code sign-in on this computer and is meant for your own
 ## Code
 
 `server/` is the web server, chat runner and storage. `web/` is the screen, with no build step. `native/` is the Mac app and the computer helper. `desktop/` is the app for Windows and Linux. `site/` is the website; `npm run site` writes it to `docs/`. Run `npm test` for the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+`npm test` runs all tests. `npm run bench` measures BotMates with a small and a very large office, without using your Claude plan.
 
 ## License
 

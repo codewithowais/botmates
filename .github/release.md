@@ -1,12 +1,13 @@
-### New in 0.6
+### New in 0.7
 
-- **Pull requests and checks:** open one from a finished task, see GitHub's checks and comments there, and give them to the team with one button.
-- **Updates inside the app:** BotMates tells you about a new version and installs it when you say so. If you come from 0.5 or older, download this one by hand once.
-- **Livelier and lighter:** bots think, type, read, test, raise a hand and sleep. Rows, dialogs and answers move smoothly, with about a third of the work for the computer while three tasks run.
-- **Go back** to before a message, and undo that.
-- **A limit in dollars** for one task or one day.
-- **Backup and restore**, without keys.
-- **Fixed:** "Suggest a team" and changing an agent in your own words did not work at all. A damaged data file or a full disk no longer stops BotMates. And more than ten smaller mistakes.
+- **Team room:** the bots sit at their desks on each task, the paper goes from desk to desk, and one plain sentence says what happens now.
+- **Messages in line:** write the next requests while the team works.
+- **Issues become tasks**, a **report** of a task for your client, and **search inside chats**.
+- **Begin with nothing:** BotMates makes the folder and chooses the team from what you want to build. A bot shows the first three steps, once.
+- **Honest board:** it says from the facts when a change was not reviewed or not tested.
+- **Permission questions show everything:** always the whole command, which app a tool belongs to, and signs nobody can see.
+- **Faster:** a still page uses almost no computer time, large projects are copied and opened much quicker, and long chats no longer stand still.
+- **Fixed:** QA's screenshots and the reports of agents were missing on tasks with newer versions of Claude Code.
 
 **Choose your file**
 
