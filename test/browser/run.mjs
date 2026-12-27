@@ -92,7 +92,7 @@ await step('In another language', async () => {
 });
 /* last, because a new lesson closes the chats that rest, and this team has no saved chats to open again */
 await step('Lessons in a backup', async () => {
-  for (const id of [...o.runner.live.keys()]) await o.runner.stop(id);   /* a question of the steps before is still open, and nothing may work while a restore is undone */
+  for (const id of [...o.runner.live.keys()]) o.runner.close(id);   /* a question of the steps before is still open, and nothing may work while a restore is undone */
   await p.size(1280, 800); await p.run(`localStorage.setItem('botmates-page-lang', '')`); await p.reload(); await openBackup(); same('Each one in full', await p.run(`document.querySelectorAll('#dlg .lesson').length`), 3); same('What sounds like a permission is off', await p.run(`[...document.querySelectorAll('#dlg .lesson input')].map(i => i.checked).join()`), 'true,true,false'); await look('backup-lessons');
   await p.click('#dlg .lesson', 'Open each page on a phone too.'); await p.click('#dlg .acts .main', 'Restore'); await until('the one lesson', () => o.store.data.lessons?.length === 1); await p.gone('#dlg'); same('Only what was read and left on', o.store.data.lessons.map(l => l.text).join(), 'Try an empty name and a very long name in every form, and look at what is saved.');
   await p.click('.pane button', 'Undo'); await p.click('#dlg .acts .main', 'Undo the restore'); await until('no lesson', () => !o.store.data.lessons.length); await p.gone('#dlg');
