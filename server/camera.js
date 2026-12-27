@@ -20,23 +20,23 @@ export function findBrowser({ env = process.env, home = os.homedir(), has = ther
 
 /* The gate: a proxy for exactly one port of this computer */
 export async function gate(port) {
-  const ours = (host, p) => ['localhost', '127.0.0.1'].includes(String(host).toLowerCase()) && Number(p || 80) === port, refused = new Set(), socks = new Set();
-  const no = where => { if (refused.size < 20) refused.add(String(where).slice(0, 200)); }, to = { host: 'localhost', port, autoSelectFamily: true };
+  const ours = (host, p) => ['localhost', '127.0.0.1'].includes(String(host).toLowerCase()) && Number(p || 80) === port, socks = new Set();
+  const to = { host: 'localhost', port, autoSelectFamily: true };
   const s = http.createServer((req, res) => {
     let u; try { u = new URL(req.url); } catch { /* not an address for a proxy */ }
-    if (!u || u.protocol !== 'http:' || !ours(u.hostname, u.port)) { no(u ? u.origin : req.url); res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('Not this app'); }
+    if (!u || u.protocol !== 'http:' || !ours(u.hostname, u.port)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('Not this app'); }
     const headers = { ...req.headers, host: u.host }; delete headers['proxy-connection']; delete headers['proxy-authorization'];
     const r = http.request({ ...to, method: req.method, path: u.pathname + u.search, headers, agent: false }, got => { res.writeHead(got.statusCode, got.headers); got.pipe(res); });
     r.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); }); res.on('close', () => r.destroy()); req.pipe(r);
   });
   /* A page's live connection to its own server (WebSocket) comes this way. An encrypted one to elsewhere too, and is refused. */
   s.on('connect', (req, sock) => {
-    const m = /^([^:]+):(\d+)$/.exec(req.url); sock.on('error', () => {}); if (!m || !ours(m[1], m[2])) { no(req.url); return sock.end('HTTP/1.1 403 Forbidden\r\n\r\n'); }
+    const m = /^([^:]+):(\d+)$/.exec(req.url); sock.on('error', () => {}); if (!m || !ours(m[1], m[2])) return sock.end('HTTP/1.1 403 Forbidden\r\n\r\n');
     const on = net.connect(to, () => { sock.write('HTTP/1.1 200 OK\r\n\r\n'); on.pipe(sock); sock.pipe(on); }); on.on('error', () => sock.destroy()); sock.on('close', () => on.destroy());
   });
   s.on('connection', c => { socks.add(c); c.on('close', () => socks.delete(c)); });
   await new Promise((ok, bad) => { s.on('error', bad); s.listen(0, '127.0.0.1', ok); });
-  return { port: s.address().port, refused, end: () => { s.close(); for (const c of socks) c.destroy(); } };
+  return { port: s.address().port, end: () => { s.close(); for (const c of socks) c.destroy(); } };
 }
 
 /* The browser is told what to do through two pipes that only this server holds; it opens no port for that. */
@@ -62,10 +62,11 @@ export async function snap({ browser, home, port, url, first = '', width, height
     const b = talk(child), slow = new Promise((ok, no) => { late = setTimeout(() => no(new Error('The page did not finish loading in time.')), patience); cut = () => { child.kill('SIGKILL'); no(new Error('The work was stopped.')); }; signal?.addEventListener('abort', cut); });
     const job = async () => {
       const { targetId } = await b.ask('Target.createTarget', { url: 'about:blank' }), { sessionId } = await b.ask('Target.attachToTarget', { targetId, flatten: true }), ask = (m, p) => b.ask(m, p, sessionId);
-      let status = 0, loaded = () => {}; const { frameTree } = await ask('Page.getFrameTree'), top = frameTree.frame.id;
+      const wanted = new Set(); let status = 0, loaded = () => {}; const { frameTree } = await ask('Page.getFrameTree'), top = frameTree.frame.id;
       b.on(m => {
         if (m.sessionId !== sessionId) return;
         if (m.method === 'Page.loadEventFired') loaded();
+        if (m.method === 'Network.requestWillBeSent' && /^(https?|wss?):/.test(m.params.request.url) && !mine(m.params.request.url.replace(/^ws/, 'http'))) wanted.add(new URL(m.params.request.url).origin);
         if (m.method === 'Network.responseReceived' && m.params.type === 'Document' && m.params.frameId === top) status = m.params.response.status;
         if (m.method === 'Page.javascriptDialogOpening') ask('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});   /* it would wait for ever */
       });
@@ -78,7 +79,7 @@ export async function snap({ browser, home, port, url, first = '', width, height
       const at = await where(); if (!mine(at)) throw new Error('The page went on to an address outside this app. That was refused.');
       const { data } = await ask('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
       if (!mine(await where())) throw new Error('The page went on to an address outside this app. That was refused.');
-      const now = new URL(at); return { png: Buffer.from(data, 'base64'), status, at: now.pathname + now.search + now.hash, refused: [...door.refused] };
+      const now = new URL(at); return { png: Buffer.from(data, 'base64'), status, at: now.pathname + now.search + now.hash, refused: [...wanted].map(w => w.slice(0, 200)) };   /* what the page asked for; the gate also turns away what the browser wants for itself */
     };
     const work = job(); work.catch(() => {}); return await Promise.race([work, slow]);
   } finally {

@@ -70,11 +70,22 @@ async function merge(copy, base, ours, theirs) {
 }
 /* The agents ask Git what their task changed ("diff" with the base, see taskNote). Git answers only for files it knows, and in a project where nothing was ever committed it knows none:
    every file looked deleted, and no change was seen at all. So the copy's own index learns the files of the base. Nothing is taken out of it, and no file is touched. */
+/* The copy belongs to the agent, who may have put links into it, and this runs outside its sandbox. So the new index is made beside the copy, where the agent cannot write, together with its lock,
+   and then takes the place of the old one: a rename replaces a link and never follows it. Only a real folder .git is used; a file there (a worktree) never comes out of copy(), so somebody made it later. */
 async function known(dir) {
+  const g = path.join(dir, '.git'), own = path.join(g, 'index'), index = path.join(path.dirname(dir), `.index-${randomUUID()}`);
   try {
-    const has = new Set((await git(dir, dir, ['ls-files', '-c', '-z'])).out.split('\0')), miss = (await git(dir, dir, ['ls-tree', '-r', '-z', BASE])).out.split('\0').filter(l => l && !has.has(l.slice(l.indexOf('\t') + 1)));
-    if (miss.length) await git(dir, dir, ['update-index', '-z', '--index-info'], { input: miss.join('\0') + '\0' });
+    const real = () => { if (!fs.lstatSync(dir).isDirectory() || !fs.lstatSync(g).isDirectory()) throw new Error('its Git folder is not a folder.'); }; real();
+    const old = plainFile(own); if (old) fs.writeFileSync(index, old, { flag: 'wx', mode: 0o600 });
+    const has = new Set(old ? (await git(dir, dir, ['ls-files', '-c', '-z'], { index })).out.split('\0') : []), miss = (await git(dir, dir, ['ls-tree', '-r', '-z', BASE])).out.split('\0').filter(l => l && !has.has(l.slice(l.indexOf('\t') + 1)));
+    if (!miss.length) return; await git(dir, dir, ['update-index', '-z', '--index-info'], { index, input: miss.join('\0') + '\0' }); real(); fs.renameSync(index, own);
   } catch (e) { console.error('The files of a task could not be listed for its team:', e.message); }   /* the work itself does not need it */
+  finally { for (const f of [index, `${index}.lock`]) fs.rmSync(f, { force: true }); }
+}
+/* A normal file, read without following a link and without waiting for a pipe. Nothing there: null */
+function plainFile(f) {
+  let fd; try { fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0)); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  try { if (!fs.fstatSync(fd).isFile() || fs.lstatSync(f).isSymbolicLink()) throw new Error('its index is not a file.'); return fs.readFileSync(fd); } finally { fs.closeSync(fd); }
 }
 const show = (copy, folder, from, to, { index }) => git(copy, folder, ['read-tree', '-m', '-u', from, to], { index });
 
@@ -119,6 +130,7 @@ export class Copies {
     try {
       await copyFolder(project.path, dir);   /* whether it is complete is checked below */
       const g = path.join(dir, '.git');
+      if (fs.lstatSync(g, { throwIfNoEntry: false })?.isSymbolicLink()) throw new UserError('The Git folder of this project is a link to another place, so it cannot be copied safely. Clone the project into its own folder and add that one.');
       if (!fs.existsSync(g) || !fs.statSync(g).isDirectory()) {
         fs.rmSync(g, { force: true }); await run(program(), ['init', '-q', '-b', 'main', dir]);
         fs.mkdirSync(path.join(g, 'info'), { recursive: true }); fs.writeFileSync(path.join(g, 'info', 'exclude'), SKIP.join('\n') + '\n');

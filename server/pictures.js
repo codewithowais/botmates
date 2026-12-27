@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { guess, pageIn, pages } from './preview.js';
-import { copyFolder } from './platform.js';
+import { copyFolder, placeOf } from './platform.js';
 import { findBrowser, snap } from './camera.js';
 
 export const SIZE = { width: [320, 1920, 1280], height: [320, 3000, 800] };
@@ -24,12 +24,17 @@ export function keep(root, id, at, width, png) {
   if (png.length < 8 || png.readUInt32BE(0) !== 0x89504e47) throw new Error('The browser gave no picture.');
   const name = `${at.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'start'}-${width}-${randomBytes(4).toString('hex')}.png`, f = path.join(home, name); fs.writeFileSync(f, png, { flag: 'wx', mode: 0o600 }); return f;
 }
-const clear = d => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* tidied before the next picture */ } };
+/* The folder of the task must still be the folder that BotMates made, in its place, and no link to another one. Says which folder it is. */
+const MOVED = 'The folder of this task is not in its place any more, so no picture is taken.';
+export function itself(dir) { let s; try { s = fs.lstatSync(dir); } catch { /* gone */ } const up = placeOf(path.dirname(dir)); if (!s?.isDirectory() || path.dirname(placeOf(dir)) !== up) throw new Error(MOVED); return `${s.dev} ${s.ino}`; }
+/* A folder without the right to write in it cannot be emptied, so it gets that first. Links are never followed. */
+const open = d => { fs.chmodSync(d, 0o700); for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) open(path.join(d, e.name)); };
+const clear = d => { const go = () => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); try { go(); } catch { try { open(d); go(); } catch { /* tidied before the next picture */ } } };
 const STOPPED = 'The work was stopped, so there is no picture.';
 
 export class Pictures {
   /* room: a folder of BotMates that agents cannot write to */
-  constructor(room, { browser = findBrowser, shoot = snap, copy = copyFolder } = {}) { Object.assign(this, { room, browser, shoot, copy }); this.jobs = new Map(); this.line = Promise.resolve(); }
+  constructor(room, { browser = findBrowser, shoot = snap, copy = (from, to) => copyFolder(from, to, false, true) } = {}) { Object.assign(this, { room, browser, shoot, copy }); this.jobs = new Map(); this.line = Promise.resolve(); }
   /* job: { id, dir, root, project, command, off() -> the chat was stopped or closed }. One picture at a time. */
   take(job, want) {
     const cut = new AbortController(), mine = this.jobs.get(job.id) || new Set(); this.jobs.set(job.id, mine.add(cut)); const go = () => { if (cut.signal.aborted || job.off?.()) throw new Error(STOPPED); };
@@ -44,7 +49,7 @@ export class Pictures {
     try {
       /* The files as they are now, in a place the agent cannot change. In the live copy it could put a link to a private file in the way in the moment between the check of a file and its reading,
          and get a picture of something its own sandbox does not let it read. Links are copied as links, and lead nowhere outside. */
-      await this.copy(job.dir, still); go(); if (!fs.lstatSync(still).isDirectory()) throw new Error('The copy of this task is not a folder.');
+      const was = itself(job.dir); await this.copy(job.dir, still); go(); if (itself(job.dir) !== was || !fs.lstatSync(still).isDirectory()) throw new Error(MOVED);
       if (job.command || guess(still)) throw new Error('This app has a start command, so it needs a program of its own, and BotMates runs none for a picture. If the sandbox stops your own browser too, there can be no picture: say so in your report, and that the owner can look with "Try it".');
       if (!pageIn(still)) throw new Error('There is no index.html, so there is no page to show.');
       s = await pages(still); go(); const base = `http://localhost:${s.port}`, home = path.join(own, 'browser'); fs.mkdirSync(home, { mode: 0o700 });
@@ -60,7 +65,7 @@ export class Pictures {
 /* The tool the agents see. job() describes this task; it is asked each time, because the project's settings may have changed. */
 export function pictureServer(pictures, job) {
   return createSdkMcpServer({ name: 'app', version: '1.0.0', alwaysLoad: true, tools: [
-    tool('picture', 'Takes a screenshot of one page of the app in this task\'s copy and saves it as proof, also when the sandbox stops your own browser. Only for plain pages (an index.html with its scripts and styles); an app that needs a server or a start command is refused. It cannot click, type or sign in, and the page starts with empty data. Look at the picture with Read before you use it.',
+    tool('picture', 'Takes a screenshot of one page of the app in this task\'s copy, in a real browser, and saves it as proof, also when the sandbox stops your own browser. Only for plain pages (an index.html with its scripts and styles); an app that needs a server or a start command is refused. It cannot click, type or sign in, and the page starts with empty data. Look at the picture with Read before you use it.',
       { path: z.string().optional().describe('page in the app, such as /about.html; the start page if left out'), width: z.number().optional().describe('320 to 1920, usually 1280, or 390 for a phone'), height: z.number().optional().describe('320 to 3000, usually 800') },
       async a => {
         try {

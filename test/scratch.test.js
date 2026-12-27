@@ -23,3 +23,24 @@ test('the team sees what its task changed, also when nothing in the project was 
     fs.rmSync(path.join(b, 'new.js')); assert.match(told(project, b)[0], /deleted file mode/); assert.deepEqual((await c.add(project, b)).conflicts, []); assert.deepEqual(fs.readdirSync(project.path).sort(), ['.env', 'app.js', 'page.html']); assert.equal(fs.readFileSync(path.join(project.path, 'page.html'), 'utf8').trim(), 'better');
   } finally { away(root); }
 });
+
+/* The copy belongs to the agent. What BotMates does in it later, outside the sandbox, may not follow a link that was put there. */
+test('a planted link in a copy leads BotMates nowhere when it updates what Git knows there', async t => {
+  const root = place(), project = { id: 'p', path: path.join(root, 'shop') }, c = new Copies(path.join(root, 'copies')), out = path.join(root, 'private'); fs.mkdirSync(project.path); fs.mkdirSync(out); fs.writeFileSync(path.join(project.path, 'app.js'), 'one\n'); fs.writeFileSync(path.join(out, 'mine.txt'), 'the owner\n');
+  const quiet = console.error; console.error = () => {};
+  try {
+    try { fs.symlinkSync(path.join(out, 'mine.txt'), path.join(root, 'try')); } catch { return t.skip('no links here'); }
+    const whole = () => { assert.deepEqual(fs.readdirSync(out), ['mine.txt']); assert.equal(fs.readFileSync(path.join(out, 'mine.txt'), 'utf8'), 'the owner\n'); };
+    for (const plant of [
+      g => { fs.rmSync(path.join(g, 'index')); fs.symlinkSync(path.join(out, 'mine.txt'), path.join(g, 'index')); },
+      g => { fs.rmSync(path.join(g, 'index')); fs.symlinkSync(path.join(out, 'new'), path.join(g, 'index')); },
+      g => fs.symlinkSync(path.join(out, 'mine.txt'), path.join(g, 'index.lock')),
+    ]) {
+      const { dir } = await c.make(project, randomUUID()); fs.writeFileSync(path.join(dir, 'app.js'), `${Math.random()}\n`); plant(path.join(dir, '.git')); try { await c.add(project, dir); } catch { /* it may refuse */ } whole();
+      try { await c.refresh(project, dir); } catch { /* it may refuse */ } whole(); assert.deepEqual(fs.readdirSync(path.dirname(dir)).filter(f => f.startsWith('.index')), []);
+    }
+    /* a project whose Git folder is a link gets no copy, and nothing is written there */
+    const g = path.join(root, 'elsewhere'); execFileSync('git', ['init', '-q', g]); const before = fs.readdirSync(path.join(g, '.git')).sort(); fs.symlinkSync(path.join(g, '.git'), path.join(project.path, '.git'), 'junction');
+    await assert.rejects(c.make(project, randomUUID()), /is a link to another place/); assert.deepEqual(fs.readdirSync(path.join(g, '.git')).sort(), before);
+  } finally { console.error = quiet; away(root); }
+});

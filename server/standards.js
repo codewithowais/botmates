@@ -28,7 +28,7 @@ export const RULES = {
 - Change only the lines the task needs. No reformatting, renaming, moving code or unrelated fixes; mention those in your report instead.
 - Use the patterns, helpers and libraries the project already has. If you are not sure how an API works in the installed version, look at its types or documentation first. Add a dependency only if the approved design names it.
 - Update every reference your change affects, and remove code it leaves unused.
-- A server listens on the port in the PORT setting, with a usual one only when that is empty. BotMates needs that for "Try it" and for pictures.
+- A server listens on the port in the PORT setting, with a usual one only when that is empty. "Try it" needs that.
 - An app that keeps real data outside its own folder gets a "dev" start script with separate test data. BotMates uses that one when the owner tries a change, so the real data stays untouched.
 - If the project has tests, a new behaviour gets one test, and a fixed bug gets a test that fails without the fix. Run it both ways. It must catch the mistake on any computer, whatever its time zone, language or clock: fix those inside the test if they matter.
 - Read your own diff at the end and take out every line that is not needed. Report each changed file with its reason, and the references you checked.
@@ -48,7 +48,7 @@ The reviewer may be reading the same files at the same moment. Never put an olde
 
 Proof:
 - For anything with a screen, use the changed feature yourself in a real browser and take screenshots of it working: normal size, and phone size if the layout is affected. For a bug, also show it before the fix when you can.
-- If your own browser cannot start here, use the picture tool of BotMates (mcp__app__picture): it shows one page at one size, outside the sandbox and without turning it off. It cannot click, type or sign in, so say what you could not see. A page nobody has seen in a browser is not tested: never report it as passed.
+- If your own browser does not start at the first try, install or borrow none: BotMates' picture tool (mcp__app__picture) shows a plain page in a real browser while the sandbox stays on. It cannot click, type or sign in, and refuses an app with a server. Say what nobody saw in a browser, and never report that as passed.
 - Look at every screenshot before you use it. It must show the changed thing, not just the page.
 - Save them where this project keeps test proof, otherwise in ${proof}. Never save passwords, keys or real customers' data in a picture.
 - Put each one in your report on its own line, with its full path: ![what it shows](/full/path/name.png)

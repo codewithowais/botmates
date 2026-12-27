@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Pictures, keep, pathOf, sizeOf } from '../server/pictures.js';
 import { findBrowser, flags, gate, snap } from '../server/camera.js';
+import { copyFolder } from '../server/platform.js';
 import { Runner } from '../server/runner.js';
 import { Store } from '../server/store.js';
 
@@ -65,6 +66,22 @@ test('the picture shows the files as they were when it was asked for, and nothin
     const r = await pics.take(job(p), {}); assert.equal(path.dirname(path.dirname(r.file)), fs.realpathSync.native(p.proof));
     assert.deepEqual(seen.page, [200, 'first']); assert.deepEqual(seen.file, [200, 'harmless']); assert.equal(seen.up[0], 404); assert.equal(seen.hidden[0], 404); if (linked) assert.equal(seen.out[0], 404);
     assert.deepEqual(fs.readdirSync(room(p)), []);
+  } finally { away(p.root); }
+});
+
+test('a task folder that became a link gives no picture, before the copy or during it', async t => {
+  const p = place(), other = path.join(p.root, 'other'); fs.mkdirSync(other); fs.writeFileSync(path.join(other, 'index.html'), 'private'); fs.writeFileSync(path.join(p.dir, 'index.html'), 'x'); let shots = 0; const shoot = async () => { shots++; return SHOT; };
+  const swap = () => { fs.renameSync(p.dir, p.dir + '-old'); fs.symlinkSync(other, p.dir, 'junction'); }, back = () => { fs.unlinkSync(p.dir); fs.renameSync(p.dir + '-old', p.dir); };
+  try {
+    try { swap(); } catch { return t.skip('no links here'); }
+    await assert.rejects(new Pictures(room(p), { browser: () => 'b', shoot }).take(job(p), {}), /not in its place/);
+    /* the copy itself does not follow it either */
+    await copyFolder(p.dir, path.join(p.root, 'still'), false, true); if (process.platform !== 'win32') assert.ok(fs.lstatSync(path.join(p.root, 'still')).isSymbolicLink()); back();
+    await assert.rejects(new Pictures(room(p), { browser: () => 'b', shoot, copy: async (from, to) => { swap(); await copyFolder(from, to, false, true); } }).take(job(p), {}), /not in its place/); back();
+    /* swapped and put back in time: what was copied is a link, and that counts */
+    await assert.rejects(new Pictures(room(p), { browser: () => 'b', shoot, copy: async (from, to) => { swap(); await copyFolder(from, to, false, true); back(); } }).take(job(p), {}), /not in its place|no index/);
+    assert.equal(shots, 0); assert.deepEqual(fs.readdirSync(room(p)), []); assert.deepEqual(fs.readdirSync(other), ['index.html']);
+    if (process.platform !== 'win32') { fs.mkdirSync(path.join(p.dir, 'locked')); fs.writeFileSync(path.join(p.dir, 'locked', 'a'), ''); fs.chmodSync(path.join(p.dir, 'locked'), 0o500); await new Pictures(room(p), { browser: () => 'b', shoot }).take(job(p), {}); fs.chmodSync(path.join(p.dir, 'locked'), 0o700); assert.deepEqual(fs.readdirSync(room(p)), []); }
   } finally { away(p.root); }
 });
 
