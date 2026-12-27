@@ -152,7 +152,7 @@ The app for Linux is in `desktop/`: `cd desktop`, `npm install`, `npm start`; th
 - **Workflows** start a normal task whose text spells out your steps, so you can follow and stop it like any other.
 - **Schedules** start normal tasks while BotMates is open. A time that passed while it was closed starts once, when you open it again.
 - **Added files** are kept in `data/`, beside the project, not in it.
-- **Usage** is Claude Code's own count. The price is an estimate at API prices, not a bill.
+- **Usage** shows the work done in BotMates by service, and all Claude Code work on this computer. For the second only numbers are read from Claude Code's own records, and they stay on your computer. The price is an estimate at API prices for Claude only, not a bill.
 - **Try it** runs one command, which you see and can change first, inside the task's copy. BotMates gives it a free port in `PORT`, waits for a page, and ends everything it started when you press Stop or close BotMates. Plain pages need no command. The app itself can still write to its usual database.
 - **Easy to find your way**: areas on the left, your projects beside them with what happens right now; on a phone the areas are at the bottom.
 - **Design skills for teams**: before a new web page is built, the team shows you three looks. It uses design skills, looks at its own pages in light, dark and on a phone, and the task says which skills were used. Lists and dashboards are still being improved.

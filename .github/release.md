@@ -1,3 +1,13 @@
+### New in 0.22
+
+- **Usage says which number is what.** Work done in BotMates is shown by service: Claude, Codex, Ollama and the others, each with its own colour, day by day. Below it stands everything Claude Code did on this computer in the last 14 days, also outside BotMates. For that only the numbers in Claude Code's own records are read, never what was written, and nothing leaves your computer. "% of plan left" is your whole Claude plan. The service is known for work from this version on. Codex is counted inside BotMates only.
+- **One expert joins several projects at once.** Mark the projects in the Marketplace, or choose all.
+- **Nothing you typed is lost.** Words you did not send stay when you open another page or load the page again, and a message that could not be sent goes back to its own chat. The first Escape in a window with a longer text warns you.
+- **Fast presses do one thing.** Pressing Start three times made three tasks. Now it makes one.
+- **More fits on each page.** Smaller gaps and margins everywhere, two columns in small windows, and buttons that stay in view in long windows.
+- **Smoother.** The folding list glides as one piece, projects and agents fold with a movement, and at the start the bots go into the sign at the top.
+- **Fixed:** pages had no title before the first project was added. The More menu ran out of small windows and opened below the screen on a phone. The model stands beside an answer while it is written. After a lost connection you stay where you were reading.
+
 ### New in 0.21
 
 - **The list on the left folds away.** Press the button beside the search, or ⌘B (Ctrl+B on Windows and Linux). A narrow strip stays, with your assistant and your projects one press away. "Projects" and the agents of the open project fold too, and BotMates remembers it. An agent that needs you stays in sight.
