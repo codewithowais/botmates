@@ -11,13 +11,13 @@ export function says(t, label) {
   const at = deskOf(t), files = `${t.files} ${t.files === 1 ? 'file' : 'files'}`;
   switch (t.state) {
     case 'queued': return t.budget ? 'Waiting, the limit for today is reached' : 'Waiting for a free place';
-    case 'copying': return 'Making its own copy of the project…';
+    case 'copying': return t.linked ? 'Making its own copies of the projects…' : 'Making its own copy of the project…';
     case 'waiting': return 'Needs your answer';
     case 'working': return together(t) ? 'Review and test at the same time' : t.now?.who ? `${STAGES[at]}: ${label(t.now.who)}` : 'Manager is working';
     case 'cloud': return t.fetching ? 'Coming back to this computer. This takes about a minute' : t.link ? 'In Claude\u2019s cloud' : 'Answer Claude Code in Terminal to start it';
     case 'failed': return 'Could not start';
     case 'interrupted': return t.budget ? 'Stopped at its limit' : t.limit ? t.goOnAt ? `Plan used up, goes on ${at2(t.goOnAt)}` : 'Plan used up' : `Stopped${at >= 0 ? ` at ${STAGES[at]}` : ''}${t.stopped ? '' : ' when BotMates closed'}`;
-    case 'added': return t.files ? `${files} changed again` : 'Added to the project';
+    case 'added': return t.files ? `${files} changed again` : t.linked ? 'Added to the projects' : 'Added to the project';
     case 'ready': return t.files ? `${gaps(t) || 'Finished'}, ${files} to add` : 'Finished, no files changed';
     default: return 'Finished';
   }
@@ -36,7 +36,7 @@ export function makeUp(t) {
 /* the same in one plain sentence, for the team room */
 const DOES = [w => `${w} writes down what must be right in the end`, w => `${w} decides which parts to change`, w => `${w} builds it`, w => `${w} reads the changes and looks for mistakes`, w => `${w} tries out the result`, w => `${w} compares the result with your request`];
 export function tells(t, label) {
-  const at = deskOf(t); if (!live(t)) return 'Everyone is done'; if (t.state === 'copying') return 'Making a copy of your project, so your own files stay as they are';
+  const at = deskOf(t); if (!live(t)) return 'Everyone is done'; if (t.state === 'copying') return t.linked ? 'Making copies of your projects, so your own files stay as they are' : 'Making a copy of your project, so your own files stay as they are';
   if (t.state === 'waiting') return `${label(t.now?.who)} has a question and waits for you`;
   if (together(t)) return `${label(t.steps[3].who)} reads the changes while ${label(t.steps[4].who)} tries out the result`;
   return t.now?.who && at >= 0 ? DOES[at](label(t.steps[at].who)) : at < 0 ? 'The manager reads your request' : 'The manager passes the work on';
