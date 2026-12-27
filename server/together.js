@@ -62,6 +62,8 @@ export async function takeBack(dir, folder, before, after) {
       left = m.conflicts; const at = await entries(dir, from, left), side = `${index}-side`;
       try { await git(dir, dir, ['read-tree', m.tree], { index: side }); await git(dir, dir, ['update-index', '--replace', '-z', '--index-info'], { index: side, input: left.map(f => `${at.has(f) ? `${at.get(f)}\t` : `0 ${'0'.repeat(before.length)}\t`}${f}`).join('\0') + '\0' }); to = (await git(dir, dir, ['write-tree'], { index: side })).out.trim(); } finally { for (const f of [side, `${side}.lock`]) fs.rmSync(f, { force: true }); }
     }
+    if (theirs.length) { const side = `${index}-side`, zero = '0'.repeat(before.length);   /* nothing is written where such a file lies, also when the step had deleted it */
+      try { await git(dir, dir, ['read-tree', to], { index: side }); await git(dir, dir, ['update-index', '-z', '--index-info'], { index: side, input: theirs.map(f => `0 ${zero}\t${f}`).join('\0') + '\0' }); to = (await git(dir, dir, ['write-tree'], { index: side })).out.trim(); } finally { for (const f of [side, `${side}.lock`]) fs.rmSync(f, { force: true }); } }
     await show(dir, folder, now.tree, to, now); return [...new Set([...left, ...theirs])];
   } finally { now.done(); }
 }
