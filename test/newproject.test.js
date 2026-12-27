@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Store, isFresh } from '../server/store.js';
+import { proofOf } from '../server/progress.js';
 import { Desk } from '../server/desk.js';
 import { Budget } from '../server/budget.js';
 import { Runner } from '../server/runner.js';
@@ -66,4 +67,18 @@ test('after a stop the manager is told whose work was cut off', async () => {
   const c = store.newChat(p.id, null, { sessionId: 's', interrupted: 'budget' }); await r.send(c, 'go on'); for (let i = 0; i < 100 && !got.length; i++) await new Promise(r => setTimeout(r, 5));
   assert.match(got[0], /stopped before they handed in a report: reviewer \(the reviewer part\)\. That work is not done/); assert.doesNotMatch(got[0], /engineer/); assert.equal((await r.items(c)).at(-1).text, 'go on');
   delete c.interrupted; await r.send(c, 'thanks'); for (let i = 0; i < 100 && got.length < 2; i++) await new Promise(r => setTimeout(r, 5)); assert.equal(got[1], 'thanks'); r.closeAll();
+});
+test('the report of an agent reaches the task, also when Claude Code hands it over on its own way', async () => {
+  const NOTE = 'This agent\'s report was delivered to you as a message from "k" (its SubagentHandback call). Read it there; it is not repeated here.', shot = 'PASS\n![The day](/p/day.png)';
+  const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true), c = store.newChat(p.id, null, { sessionId: 's' }), r = new Runner(store, () => {}, { elsewhere: () => null, readHelper: async () => [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'h', name: 'SubagentHandback', input: { message: shot } }] } }], readSession: async () => [{ type: 'assistant', uuid: '1', message: { content: [{ type: 'tool_use', id: 'a', name: 'Agent', input: { subagent_type: 'qa' } }] } }, { type: 'user', uuid: '2', message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: 'Async agent launched successfully.\nagentId: k' }] } }, { type: 'user', uuid: '3', message: { content: `<task-notification>\n<tool-use-id>a</tool-use-id>\n<status>completed</status>\n<result>${NOTE}</result>\n</task-notification>` } }] });
+  const saved = await r.items(c); assert.equal(saved[0].result, shot); assert.deepEqual(proofOf(saved), [{ alt: 'The day', path: '/p/day.png' }]);
+  const l = { chat: store.newChat(p.id, null), items: [], work: new Map(), tools: new Map(), inner: new Map(), pending: new Map(), helpers: new Map(), count: {} }; r.live.set(l.chat.id, l);
+  r.handle(l, { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a', name: 'Agent', input: { subagent_type: 'qa', prompt: 'x' } }] } }); r.handle(l, { type: 'system', subtype: 'task_started', task_id: 'k', tool_use_id: 'a' });
+  r.handle(l, { type: 'assistant', parent_tool_use_id: 'a', agent_id: 'k', message: { content: [{ type: 'tool_use', id: 'h', name: 'SubagentHandback', input: { message: shot } }] } }); r.handle(l, { type: 'system', subtype: 'task_notification', task_id: 'k', tool_use_id: 'a', status: 'completed', summary: NOTE });
+  assert.equal(l.items[0].result, shot); assert.equal(l.items[0].status, 'done'); assert.equal(proofOf(l.items).length, 1); clearInterval(l.watch); clearTimeout(l.idle);
+});
+test('a finished task shows its answer from the beginning', async () => {
+  const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true), c = store.newChat(p.id, null, { work: { state: 'ready' } }); let state = 'idle'; const text = 'It works. ' + 'x'.repeat(5000) + ' the end';
+  const runner = { live: new Map([[c.id, { items: [] }]]), status: () => state, requests: () => [], items: async () => [{ id: 'a', kind: 'text', text }] }, desk = new Desk({ store, runner, dataDir: dir, changed: () => {}, awake: false });
+  assert.match((await desk.peek(c.id)).lines[0].text, /^It works\..*\u2026$/); state = 'working'; assert.match((await desk.peek(c.id)).lines[0].text, /the end$/);
 });

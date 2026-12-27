@@ -129,7 +129,9 @@ export class Desk {
   /* What is going on inside a task right now, for a look without opening the chat */
   async peek(id) {
     const c = this.store.chat(id), v = this.view(c), who = v.now?.who || null, work = who ? (await this.runner.work(c)).get(who) || [] : await this.runner.items(c);
-    return { who, lines: work.filter(i => ['tool', 'text', 'notice', 'user'].includes(i.kind) && !i.who).slice(-6).map(i => ({ id: i.id, kind: i.kind, status: i.status || '', text: String(i.kind === 'tool' ? i.summary : i.text).slice(i.kind === 'text' ? -900 : 0).slice(0, 900) })).concat(v.state === 'interrupted' && v.budget?.words ? [{ id: 'budget', kind: 'notice', status: '', text: `${v.budget.words} Everything done so far is saved.` }] : []), requests: this.runner.requests(id) };
+    const lines = work.filter(i => ['tool', 'text', 'notice', 'user'].includes(i.kind) && !i.who).slice(-6), short = (t, n) => t.length > n ? t.slice(0, n).trimEnd() + '\u2026' : t;
+    /* while somebody writes, the newest words; when it is finished, the answer from its beginning */
+    return { who, lines: lines.map((i, n) => ({ id: i.id, kind: i.kind, status: i.status || '', text: i.kind === 'text' && v.now ? i.text.slice(-900) : short(String(i.kind === 'tool' ? i.summary : i.text), i.kind === 'text' && n === lines.length - 1 ? 3000 : 900) })).concat(v.state === 'interrupted' && v.budget?.words ? [{ id: 'budget', kind: 'notice', status: '', text: `${v.budget.words} Everything done so far is saved.` }] : []), requests: this.runner.requests(id) };
   }
   async count(c) {
     if (!c.work.dir || !fs.existsSync(c.work.dir)) return [];

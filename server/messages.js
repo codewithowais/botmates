@@ -137,7 +137,7 @@ export function toItems(messages, helper = false) {
     for (const i of items.slice(from)) i.at = at;
   }
   /* A saved chat is not running, so nothing in it is still in progress. */
-  for (const t of tools.values()) if (t.status === 'running') { t.status = 'done'; if (t.who && t.agentId) t.unsure = true; }   /* sent off, and nothing says how it ended: Runner.items looks in its own chat */
+  for (const t of tools.values()) { if (t.status === 'done' && t.who && t.agentId && !t.result) t.unsure = true; if (t.status === 'running') { t.status = 'done'; if (t.who && t.agentId) t.unsure = true; } }   /* sent off, and nothing says how it ended: Runner.items looks in its own chat */
   return items;
 }
 
@@ -151,12 +151,15 @@ export function endOf(messages) {
 /* A saved notice that an agent working in the background has finished */
 function noticed(text, tools) {
   const get = tag => text.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1], t = tools.get(get('tool-use-id'));
-  if (t?.who) { t.status = get('status') === 'completed' ? 'done' : 'failed'; t.result = cut(get('result') || get('summary'), 12000); }
+  if (t?.who) { t.status = get('status') === 'completed' ? 'done' : 'failed'; t.result = cut(realReport(get('result')) || realReport(get('summary')) || t.result, 12000); }
 }
 
 export const toolItem = b => ({ kind: 'tool', id: b.id, name: b.name, summary: describeTool(b.name, b.input), detail: toolDetail(b.name, b.input), status: 'running',
   /* work given to another agent */
   ...(b.name === 'Agent' || b.name === 'Task' ? { who: b.input?.subagent_type || 'helper', job: cut(b.input?.description, 140), detail: cut(b.input?.prompt, 6000) } : {}) });
+/* Newer Claude Code hands the report over on its own way and leaves only this note in its place. The report itself is in the agent's last step. */
+const ELSEWHERE = /^\s*This agent's report was delivered to you as a message/;
+export const realReport = t => t && !ELSEWHERE.test(t) ? t : '';
 const LAUNCHED = /^\s*Async agent launched|"resumedAgentId"/;
 /* The final report often repeats the last message. Keep one of them. */
 export function handback(items, text) { const last = items.at(-1); if (last?.kind !== 'text' || !text.trim().startsWith(last.text.trim())) return null; last.text = text; return last; }
@@ -169,6 +172,6 @@ export function finishTool(item, block) {
   /* An agent sent off in the background is still working. A later notice says when it finishes. */
   if (item.who && LAUNCHED.test(text)) return item;
   item.status = block.is_error ? 'failed' : 'done';
-  item.result = item.who ? cut(report(text.replace(/\n?agentId: [\s\S]*$/, '')).trim(), 12000) : cut(text, 4000);
+  item.result = item.who ? cut(realReport(report(text.replace(/\n?agentId: [\s\S]*$/, '')).trim()), 12000) || item.result || '' : cut(text, 4000);
   return item;
 }

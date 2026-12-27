@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { query as sdkQuery, getSessionMessages, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
-import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
+import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
 import { usedUp } from './resume.js';
 import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
@@ -390,7 +390,7 @@ export class Runner {
     const who = l.tools.get(m.parent_tool_use_id)?.who || this.nameOf(l, m.agent_id), content = m.message?.content; if (!who || !Array.isArray(content)) return;
     for (const b of content) {
       if (m.type === 'assistant' && b.type === 'text' && b.text.trim()) this.addWork(l, who, { kind: 'text', id: randomUUID(), text: b.text });
-      else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { const same = handback(l.work.get(who) || [], b.input?.message || ''); if (same) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: same }); else if (b.input?.message) this.addWork(l, who, { kind: 'text', id: b.id, text: b.input.message }); }
+      else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { const given = l.items.findLast(i => i.who && i.agentId && i.agentId === m.agent_id) || l.tools.get(m.parent_tool_use_id); if (given?.who && b.input?.message) given.result = String(b.input.message).slice(0, 12000); const same = handback(l.work.get(who) || [], b.input?.message || ''); if (same) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: same }); else if (b.input?.message) this.addWork(l, who, { kind: 'text', id: b.id, text: b.input.message }); }
       else if (b.type === 'tool_use') { const t = toolItem(b); l.inner.set(b.id, t); this.addWork(l, who, t); }
       else if (b.type === 'tool_result') { const t = finishTool(l.inner.get(b.tool_use_id), b); if (t) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: t }); }
     }
@@ -402,7 +402,7 @@ export class Runner {
     if (m.subtype === 'task_started') { l.helpers.set(m.task_id, t); if (!t.who && t.name === 'SendMessage') { t.who = known || m.subagent_type || 'helper'; t.job = 'Continue with a new message'; t.status = 'running'; delete t.result; } if (t.who) t.agentId = m.task_id; }
     if (!t.who) return;
     if (m.subtype === 'task_progress') { if (t.status === 'running') t.now = m.summary || t.now; }
-    if (m.subtype === 'task_notification') { if (t.status === 'running') { t.status = m.status === 'completed' ? 'done' : 'failed'; t.result ||= m.summary; } delete t.now; }
+    if (m.subtype === 'task_notification') { if (t.status === 'running') { t.status = m.status === 'completed' ? 'done' : 'failed'; t.result ||= realReport(m.summary); } delete t.now; }
     this.emit({ type: 'item', chatId: l.chat.id, item: t }); this.changed(l);
   }
   busy(l) { clearTimeout(l.idle); if (!l.working) { l.working = true; l.since = Date.now(); this.changed(l); } }
