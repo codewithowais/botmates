@@ -56,8 +56,8 @@ function when(ms) {
 DOMPurify.addHook('afterSanitizeAttributes', n => { if (n.tagName === 'A') { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener noreferrer'); } });
 /* Screenshots named in a report are shown in it. The server only gives pictures from this project. */
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-let shown = new Set();
-const shot = (path, alt) => { if (shown.has(path)) return ''; shown.add(path); return `<img src="${esc(pictureOf(chat?.projectId, path))}" alt="${esc(alt)}">`; };
+let shown = new Set(), drawnFor = null;   /* the project of a task on the board, where no chat is open */
+const shot = (path, alt) => { if (shown.has(path)) return ''; shown.add(path); return `<img src="${esc(pictureOf(drawnFor || chat?.projectId, path))}" alt="${esc(alt)}">`; };
 marked.use({ renderer: {
   image({ href, text }) { let p = href; try { p = decodeURIComponent(href.replace(/^file:\/\//, '')); } catch { /* keep it as written */ } return /^[a-z]{2,}:/i.test(p) ? esc(text || href) : shot(p, text || p.split(/[\\/]/).pop()); },
   code({ text, lang, raw }) {
@@ -379,7 +379,7 @@ function drawLane(j, t) {
 function toggle(j) { const open = !!j.open; if (open) { openJobs.delete(j.t.id); closedJobs.add(j.t.id); } else { openJobs.add(j.t.id); closedJobs.delete(j.t.id); } drawBoard(); }
 async function peek(j) {
   const d = await api('GET', `/api/peek?id=${j.t.id}`), id = d.lines.map(l => l.id + l.status + l.text.length).join(); if (!j.node.isConnected) return;
-  if (j.feedKey !== id) { j.feedKey = id; const pid = j.t.projectId, keep = projectId; projectId = pid; room(j.node, () => j.feed.replaceChildren(...(d.lines.length ? d.lines.map(l => l.kind === 'text' ? say(el('div', { className: 'reply', dir: 'auto' }), l.text.replace(/```ui-[\s\S]*?(```|$)/g, '').trim() || '…') : el('p', { className: 'step ' + (l.kind === 'tool' ? l.status : l.kind), dir: 'auto' }, l.kind === 'tool' && el('span', { className: 'dot' }), l.kind === 'user' ? `You: ${l.text}` : l.text)) : [el('p', { className: 'step' }, 'Nothing to show yet.')])), $('page').querySelector('.work2')); projectId = keep; }
+  if (j.feedKey !== id) { j.feedKey = id; const pid = j.t.projectId, keep = projectId; projectId = drawnFor = pid; room(j.node, () => j.feed.replaceChildren(...(d.lines.length ? d.lines.map(l => l.kind === 'text' ? say(el('div', { className: 'reply', dir: 'auto' }), l.text.replace(/```ui-[\s\S]*?(```|$)/g, '').trim() || '…') : el('p', { className: 'step ' + (l.kind === 'tool' ? l.status : l.kind), dir: 'auto' }, l.kind === 'tool' && el('span', { className: 'dot' }), l.kind === 'user' ? `You: ${l.text}` : l.text)) : [el('p', { className: 'step' }, 'Nothing to show yet.')])), $('page').querySelector('.work2')); projectId = keep; drawnFor = null; }
   const [r, ...rest] = d.requests; if (j.slips.dataset.id !== (r?.id || '') && !j.slips.querySelector('.done')) { j.slips.dataset.id = r?.id || ''; room(j.node, () => j.slips.replaceChildren(...(r ? [slip(r, () => { j.slips.dataset.id = 'gone'; j.slips.replaceChildren(); peek(j).catch(() => {}); }), rest.length ? el('p', { className: 'more' }, `${rest.length} more after this one`) : ''] : [])), $('page').querySelector('.work2')); }
 }
 setInterval(() => { if (board && !document.hidden) drawBoard(); }, 30000);
