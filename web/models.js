@@ -1,6 +1,7 @@
 /* Which model does the thinking: the choice under each message, and the Models page where services are added. */
 import { icon } from '/icons.js';
 import { tr, own } from '/lang.js';
+import { choice } from '/choose.js';
 
 export function modelPicker({ el, api, post, guard, toast, dialog, field, state }) {
   const group = (name, ...o) => { const g = el('optgroup', {}, ...o.map(([v, t]) => el('option', { value: v }, t))); g.label = tr(name); return g; }, CLAUDE = [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']];
@@ -9,7 +10,7 @@ export function modelPicker({ el, api, post, guard, toast, dialog, field, state 
   /* fills a choice list; the last line leads to the Models page */
   function fill(select, value = '', { add = true, first } = {}) {
     const s = state(), all = [el('option', { value: '' }, first || (s.usual ? `Usual: ${own(nameOf(s.usual))}` : 'Usual model')), group('Claude plan', ...CLAUDE), ...(s.connections || []).map(c => group(c.name, ...c.models.map(m => [`c:${c.id}:${m}`, c.kind === 'anthropic' ? CLAUDE.find(x => x[0] === m)?.[1] || m : short(m)]))), group('ChatGPT plan', ['codex', 'Codex']), ...(add ? [el('option', { value: '+' }, 'Add a model…')] : [])];
-    select.replaceChildren(...all); if (value && ![...select.options].some(o => o.value === value)) select.append(el('option', { value }, nameOf(value))); select.value = value;
+    select.replaceChildren(...all); if (value && ![...select.options].some(o => o.value === value)) select.append(el('option', { value }, nameOf(value))); select.value = value; select.paint?.();
   }
 
   function connect(k, old) {
@@ -41,10 +42,12 @@ export function modelPicker({ el, api, post, guard, toast, dialog, field, state 
     const card = (sign, name, about, right, state2 = '', more = null) => el('article', { className: state2 }, el('span', { className: 'sign' }, icon(sign)), el('div', { className: 'grow' }, el('b', {}, name), el('p', {}, about), more), right);
     const how = (...lines) => el('details', { className: 'runs' }, el('summary', {}, 'What to do'), el('p', {}, 'Open Terminal and run:'), el('pre', {}, lines.join('\n')));
     const codex = { ready: ['Ready. Uses your ChatGPT login on this computer. It works alone, without the team.', el('em', { className: 'ok' }, 'Ready')], signedout: ['Installed, but signed out.', el('em', {}, 'Signed out'), 'codex login'], broken: ['Installed, but it does not start.', el('em', {}, 'Needs repair'), 'npm install -g @openai/codex@latest'], missing: ['For your ChatGPT plan.', el('em', {}, 'Not installed'), 'npm install -g @openai/codex', 'codex login'] }[d.codex];
-    box.replaceChildren(el('div', { className: 'askbox usual' }, el('div', { className: 'grow' }, el('b', {}, 'Model for new work'), el('p', {}, 'You can still choose another one for each chat and task.')), usual),
+    box.replaceChildren(el('div', { className: 'askbox usual' }, el('div', { className: 'grow' }, el('b', {}, 'Model for new work'), el('p', {}, 'You can still choose another one for each chat and task.')), pickerFor(usual)),
       el('section', {}, el('h2', {}, 'Ready to use'), el('div', { className: 'plans' }, card('spark', 'Claude plan', 'Uses your Claude Code login on this computer. The whole team works with it.', el('em', { className: 'ok' }, 'Built in')), card('terminal', 'Codex', codex[0], codex[1], d.codex === 'ready' ? '' : 'off', codex.length > 2 && how(...codex.slice(2))),
         ...d.list.map(c => card(c.local ? 'laptop' : 'key', c.name, `${c.models.map(short).join(', ')}${c.local ? '. On this computer' : ''}`, el('div', { className: 'acts' }, ...[['Test', async e => { const b = e.currentTarget; b.disabled = true; b.textContent = tr('Testing…'); try { await post('/api/connections/test', { id: c.id, model: c.models[0] }); toast(`${c.name} works.`); } finally { b.disabled = false; b.textContent = tr('Test'); } }], ['Edit', () => connect(kind(c.kind), c)]].map(([t, f]) => el('button', { type: 'button', className: 'quiet', onclick: guard(f) }, t))))))),
       el('section', {}, el('h2', {}, 'Add more'), el('div', { className: 'kinds' }, ...d.kinds.map(k => el('button', { type: 'button', onclick: () => connect(k) }, icon(k.local ? 'laptop' : k.id === 'custom' ? 'plus' : 'key'), el('span', {}, el('b', {}, k.name), el('small', {}, k.about)))))));
   }
-  return { fill, page, nameOf };
+  /* with nothing free connected yet, the window says that this is possible */
+  const pickerFor = (select, more, foot) => choice(select, { foot: foot || (!(state().connections || []).some(c => /^(ollama|lmstudio|openrouter)$/.test(c.kind)) ? 'Free models work too: on this computer with Ollama or LM Studio, or with OpenRouter.' : ''), more });
+  return { fill, page, nameOf, choice: pickerFor };
 }

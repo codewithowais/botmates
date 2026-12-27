@@ -3,6 +3,9 @@
 
 - **A new look.** The areas are a narrow strip on the left, with your projects beside them and what happens there right now. On a phone they are at the bottom. Letters, corners, gaps and shadows follow one system on every page.
 - **"New agent" shows the ready experts.** CTO, frontend, backend, database, queue, AI, QA, security and more: 17 in all. One press fills in the job and the knowledge. You also choose the skills in the same window, your own ones too.
+- **Choosing a model has its own window,** with search and plain words about each one. It also says how free models work: Ollama or LM Studio on your computer, or OpenRouter.
+- **A ring shows how full a chat is.** Press it to see what fills it, and shorten a long chat with one press.
+- **Long chats keep their beginning.** When Claude shortened a long chat, everything before that was missing after opening it again, and Claude's summary looked like your own message. Both are repaired, also for older chats.
 - **One clear next step.** A finished task has one strong button. Everything else is behind the button with the three dots.
 - **Waiting shows what is going on.** Nothing flickers for short waits. For long work a bot shows the step in words. A message you send appears at once.
 - **New movements and pictures,** all drawn for BotMates. The Calm setting still switches the movements off.

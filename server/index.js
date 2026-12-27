@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
+import { wholeSession } from './whole.js';
 import { Store, UserError, isFresh } from './store.js';
 import { cloudNote } from './cloud.js';
 import { pastWork } from './pastwork.js';
@@ -52,7 +52,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'choose', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -133,7 +133,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const hash = createHash('sha256'); for (const b of files.values()) hash.update(b);
   const version = hash.digest('hex').slice(0, 16);
 
-  const chatView = c => c && { id: c.id, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
+  const chatView = c => c && { id: c.id, full: c.full || null, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
   /* only: the projects that changed. The page asks for them alone, so one small step does not send everything again. */
   const state = only => ({
     trouble: store.trouble || '', repaired: store.repaired || null, looks: store.data.looks || {}, connections: runner.connections.list(), usual: runner.usual(),
@@ -177,7 +177,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     },
     'GET /api/session': async q => {
       const id = q.get('id'); if (!/^[0-9a-f-]{36}$/i.test(id || '')) throw new UserError('That chat was not found.');
-      const all = toItems(await getSessionMessages(id)), n = q.get('all') ? all.length : 120;
+      const all = toItems(await wholeSession(id)), n = q.get('all') ? all.length : 120;
       return { items: all.slice(-n), hidden: Math.max(0, all.length - n) };
     },
     'GET /api/work': q => { const p = store.project(q.get('project')); return pastWork([p.path, realPath(p.path), ...desk.dirs(p.id)]); },
@@ -254,6 +254,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (c.dir && store.project(c.projectId).studio && runner.status(c.id) === 'idle') studio.version(c);
       return (run ? await runner.relay(chat, run, b.text, b.mode, !!b.anyway) : await runner.send(chat, b.text, b.mode, !!b.anyway)) || {};
     },
+    'POST /api/shorten': async b => { const { chat, run } = await target(store.chat(b.chatId)); if (run) throw new UserError('This agent works inside a task. Shorten the chat of the manager instead.'); return (await runner.shorten(chat, b.mode)) || {}; },
     'POST /api/line/add': b => ({ line: line.add(b.chatId, b.text) }),
     'POST /api/line/edit': b => { if (b.open !== undefined) { line.touch(b.chatId, b.id, !!b.open); return {}; } return { line: line.edit(b.chatId, b.id, b.text, b.n) }; },
     'POST /api/line/move': b => ({ line: line.move(b.chatId, b.ids) }),

@@ -52,7 +52,7 @@ function team({ proof, pace = 0 }) {
         yield says([{ type: 'text', text: REPORT }]); yield { type: 'result', subtype: 'success' };
       }
     }
-    again(); return Object.assign(work(), { interrupt: async () => stop(), setPermissionMode: async () => {}, setModel: async () => {}, close: () => stop() });
+    again(); return Object.assign(work(), { interrupt: async () => stop(), setPermissionMode: async () => {}, setModel: async () => {}, getContextUsage: async () => ({ totalTokens: 41200, maxTokens: 200000, categories: [['system_prompt', 3300], ['system_tools', 7400], ['memory_files', 2500], ['skills', 1600], ['messages', 26400]].map(([id, tokens]) => ({ id, tokens, kind: 'used' })) }), close: () => stop() });
   };
 }
 

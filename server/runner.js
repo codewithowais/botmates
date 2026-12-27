@@ -5,9 +5,10 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { query as sdkQuery, getSessionMessages, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
+import { wholeSession } from './whole.js';
+import { query as sdkQuery, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
 import { keepNotice, withNotices } from './notices.js';
-import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
+import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED } from './messages.js';
 import { usedUp } from './resume.js';
 import { lightOptions } from './light.js';
 import { cutOff } from './progress.js';
@@ -60,10 +61,11 @@ function inbox() {
   };
 }
 
+const SHORTEN = '/compact';
 export class Runner {
   get claude() { return this.where || findClaude(); }
   set claude(f) { this.where = f; }
-  constructor(store, emit, { query = sdkQuery, readSession = getSessionMessages, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = mac, connections, codex = codexQuery, pictures } = {}) {
+  constructor(store, emit, { query = sdkQuery, readSession = wholeSession, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = mac, connections, codex = codexQuery, pictures } = {}) {
     const dataDir = path.dirname(store.file); this.connections = connections || new Connections(dataDir); this.codexChats = new CodexChats(dataDir); this.codex = codex;
     this.device = device; this.atMac = null; this.pictures = pictures || new Pictures(path.join(dataDir, 'pictures'));
     this.limits = { ...LIMITS, ...limits };
@@ -185,7 +187,7 @@ export class Runner {
     this.budget?.gate(chat);
     const other = chat.sessionId && this.elsewhere(chat.sessionId, this.live.has(chat.id));
     if (other && (other.busy || !anyway)) return { elsewhere: other };
-    const shown = cleanUserText(text) || text, kept = await this.before?.(chat, shown);   /* a task's files, as they are before this message */
+    const shown = text === SHORTEN ? 'Shorten this chat' : cleanUserText(text) || text, kept = await this.before?.(chat, shown);   /* a task's files, as they are before this message */
     try {
       await this.sync(chat);
       /* the key, the address or the models were changed under Models: the program that still knows the old ones ends, and the chat goes on with the new ones */
@@ -361,6 +363,7 @@ export class Runner {
     if (m.type === 'system' && /^task_(started|progress|notification)$/.test(m.subtype)) return this.helper(l, m);
     if (m.type === 'rate_limit_event') return void this.limited?.(m.rate_limit_info);
     if (m.type === 'system' && m.subtype === 'api_retry') return this.retry(l, m);
+    if (m.type === 'system' && m.subtype === 'compact_boundary') { if (l.items.findLast(i => i.kind === 'text' || i.kind === 'notice')?.text !== SHORTENED) this.add(l, { kind: 'notice', id: `${m.uuid}:n`, text: SHORTENED }); return; }   /* later it comes from the saved chat itself */
     if (m.type === 'stream_event' || (m.type === 'assistant' && !m.error)) this.back(l);
     if (m.parent_tool_use_id) {
       this.inside(l, m);
@@ -402,9 +405,19 @@ export class Runner {
       if (!chat.agent && !l.working && (l.failed || m.is_error && !l.stopping)) chat.interrupted ||= 'error';   /* not finished, so it may not look finished */
       l.stopping = l.failed = false;
       this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' ')); if (!l.working) { this.pictures.stop(chat.id); this.over?.(chat, ended); }
-      clearTimeout(l.idle);
+      this.measure(l); clearTimeout(l.idle);
       if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); }
     }
+  }
+  /* How full the memory of this chat is. Claude Code knows it from its last answer, so asking costs nothing. Codex does not tell. */
+  async measure(l) {
+    try { const u = await l.query.getContextUsage?.({ detail: 'summary' }); if (!(u?.maxTokens > 0) || this.live.get(l.chat.id) !== l) return; const parts = {}; for (const c of u.categories || []) if (c.kind === 'used' && c.id) parts[c.id] = (parts[c.id] || 0) + c.tokens;
+      l.chat.full = { used: u.totalTokens, max: u.maxTokens, parts }; this.store.save(); this.emit({ type: 'full', chatId: l.chat.id, full: l.chat.full }); } catch { /* an older Claude Code cannot say it, or it has just ended */ }
+  }
+  /* Claude Code writes a summary of the chat and goes on from there. What can be read here stays. */
+  async shorten(chat, mode) {
+    if (this.connections.who(chat.model) === 'codex') throw new UserError('Codex shortens its chats by itself.'); if (this.status(chat.id) !== 'idle') throw new UserError('It can be shortened when the work is done.');
+    if (!chat.sessionId) throw new UserError('There is nothing to shorten yet.'); if (chat.interrupted && !chat.agent) throw new UserError('This work was cut off. Let the team go on first, then shorten the chat.'); return this.send(chat, SHORTEN, mode);
   }
   /* Words come one by one, up to hundreds in a second, and each piece of news holds the whole answer so far. The first one is shown at once, the rest a few at a time. */
   pour(l) {

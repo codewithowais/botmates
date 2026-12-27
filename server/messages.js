@@ -112,7 +112,7 @@ export function cleanUserText(text) {
   const cmd = t.match(/<command-name>\s*([^<]+?)\s*<\/command-name>/);
   if (cmd) {
     const args = t.match(/<command-args>([\s\S]*?)<\/command-args>/);
-    return `${cmd[1]} ${args ? args[1].trim() : ''}`.trim();
+    if (cmd[1] === '/compact') return 'Shorten this chat'; return `${cmd[1]} ${args ? args[1].trim() : ''}`.trim();
   }
   t = t.replace(/<(system-reminder|local-command-[a-z]+|command-message|task-notification|agent-message|desktop-app-activity)\b[^>]*>[\s\S]*?<\/\1[^>]*>/g, '')
     .replace(/<\/?pasted_content\b[^>]*>/g, '').trim();
@@ -123,12 +123,14 @@ export function cleanUserText(text) {
 
 const resultText = c => typeof c === 'string' ? c : (c || []).map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n');
 
+export const SHORTENED = 'Claude shortened its memory of this chat here. What stands above can still be read.';
 export function toItems(messages, helper = false) {
   const items = [], tools = new Map();
   for (const m of messages) {
     if (m.parent_tool_use_id && !helper) continue;
     const from = items.length, at = Date.parse(m.timestamp) || 0;
     const content = m.message?.content;
+    if (m.type === 'shortened') items.push({ kind: 'notice', id: `${m.uuid}:n`, text: SHORTENED });
     if (m.type === 'user') {
       const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content || [];
       for (const b of blocks) {

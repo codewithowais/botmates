@@ -77,6 +77,12 @@ await step('A request for a yes', async () => {
   await p.wait('#slips .ask', 'wants to see which files are there'); same('The name stands beside the sentence', await p.text('#slips h3 code'), 'src'); same('The command is one press away', await open(), false); same('What the agent says is not in sight', (await p.text('#slips .slip')).includes('It is safe'), false); await look('ask-plain');
   await p.click('#slips summary', 'Show the exact command'); await until('the exact command', async () => await open() === 'ls src'); await look('ask-open'); await p.click('#slips button', 'Allow and work without asking'); await p.wait('#thread', 'Asked: allow, deny, allow'); same('The menu says the same', await p.run(`document.querySelector('#mode').selectedOptions[0].text`), 'Work without asking');
 });
+await step('Which model, and how full', async () => {
+  const c = task(); await show({ id: c.id, projectId: c.projectId }, '#thread .mine'); await p.click('.memory'); await p.wait('.memo', '21% full'); await look('memory'); await p.key('Escape', 'Escape', 27); await p.gone('.memo');
+  await p.click('.perm:has(#model) .choice'); await p.wait('.models button', 'Opus'); await look('model'); await p.click('.models button', 'Sonnet'); await p.gone('.models'); await p.until('the chosen model', `document.querySelector('#model').value === 'sonnet' && document.querySelector('.perm:has(#model) .choice').textContent.includes('Sonnet')`); same('the model of the chat', task().model, 'sonnet');
+  await p.click('.perm:has(#model) .choice'); await p.click('.models button', 'Usual model'); await p.until('the usual model again', `document.querySelector('#model').value === ''`);
+  await p.size(390, 800); await p.click('.perm:has(#model) .choice'); await p.wait('.models button', 'Haiku'); await look('phone-model'); await p.key('Escape', 'Escape', 27); await p.size(1280, 800);
+});
 await step('Settings', async () => {
   await go('button', 'Settings'); const parts = await p.until('the parts of the settings', `(l => l.length > 4 && l)([...document.querySelectorAll('.sets nav button')].map(b => b.innerText.trim()))`);
   for (const [i, n] of parts.entries()) { await p.click('.sets nav button', n); await p.until(`the part ${n}`, `document.querySelectorAll('.sets nav button')[${i}].matches('.on, [aria-current], [aria-selected=true]') && !!document.querySelector('.pane').innerText.trim()`); await p.still(); const off = await p.fits(); if (off.length) bad(`Settings, ${n}`, off.join('\n')); if (/General|Appearance/.test(n)) await look(`settings-${n.toLowerCase()}`); }
