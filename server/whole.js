@@ -1,7 +1,7 @@
 /* A saved chat with everything in it. When a chat grows too long Claude Code goes on from a summary, and from then on it only gives back
    what came after. The words before that are still in its file, so they are read there: nothing the owner has seen may be gone. */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
+import { kit } from './kit.js';
 
 const SUMMARY = /^\s*This session is being continued from a previous conversation/, words = m => { const c = m.message?.content; return typeof c === 'string' ? c : (c || []).filter(b => b.type === 'text').map(b => b.text).join('\n'); };
 const HOME = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
@@ -9,7 +9,7 @@ async function fileOf(id, root) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null; let best = null;
   for (const d of await fs.promises.readdir(root).catch(() => [])) { const f = path.join(root, d, `${id}.jsonl`), s = await fs.promises.stat(f).catch(() => null); if (s?.isFile() && !(best?.at >= s.mtimeMs)) best = { f, at: s.mtimeMs }; } return best?.f || null;
 }
-export async function wholeSession(id, { read = getSessionMessages, root = HOME() } = {}) {
+export async function wholeSession(id, { read = async id => (await kit()).getSessionMessages(id), root = HOME() } = {}) {
   const rest = await read(id), first = rest.findIndex(m => m.type === 'user' && SUMMARY.test(words(m))); if (first < 0) return rest;
   const file = await fileOf(id, root), text = file && await fs.promises.readFile(file, 'utf8').catch(() => ''); if (!text) return rest;
   const all = new Map(), order = []; for (const line of text.split('\n')) if (line) try { const m = JSON.parse(line); if (m.uuid && !all.has(m.uuid)) { all.set(m.uuid, m); order.push(m); } } catch { /* a line cut off in the middle */ }

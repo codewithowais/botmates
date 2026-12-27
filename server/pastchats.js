@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getSessionInfo, listSessions } from '@anthropic-ai/claude-agent-sdk';
+import { kit } from './kit.js';
 
 const MANY = 60;   /* more changed files than this: one whole list is quicker than asking for each */
 const root = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'), quiet = p => p.catch(() => null);
@@ -17,7 +17,7 @@ async function look(dir) {
   }));
   for (const [id, m] of marks) marks.set(id, m.join()); return marks;
 }
-export function pastChats({ list = listSessions, one = getSessionInfo, dir = root } = {}) {
+export function pastChats({ list = async o => (await kit()).listSessions(o), one = async id => (await kit()).getSessionInfo(id), dir = root } = {}) {
   let known = new Map(), of = '', job = null;   /* id: { mark, chat }; chat is null when there is nothing to show in the file */
   const ask = async limit => {
     const at = dir(), marks = await quiet(look(at)); if (!marks) return list({ limit });

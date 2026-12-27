@@ -11,6 +11,7 @@ import { pastWork } from './pastwork.js';
 import { pastChats } from './pastchats.js';
 import { Runner, childEnv, findClaude } from './runner.js';
 import { pathReady } from './shell.js';
+import { kit } from './kit.js';
 import { ClaudeModels, askClaude } from './claudemodels.js';
 import { cleanUserText, toItems, nameForModel, carried } from './messages.js';
 import { readProfile, saveProfile, skillsFor } from './profile.js';
@@ -101,7 +102,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const runner = new Runner(store, emit, runnerOptions);
   desk = new Desk({ store, runner, dataDir, changed: projectId => send({ type: 'tasks', projectId }), news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
   desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); runner.linked = desk.linked; desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
-  const claude = new ClaudeModels(dataDir, () => askClaude(runner.query, { cwd: dataDir, env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }), () => send({ type: 'connections' }));
+  const claude = new ClaudeModels(dataDir, async () => (await kit(), askClaude)(runner.query, { cwd: dataDir, env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }), () => send({ type: 'connections' }));
   /* new models show up by themselves: at the start, and when somebody looks at the list. A press on the button asks at once. */
   let looked = 0; const newModels = async (now = false) => { const soon = !now && Date.now() - looked < 10 * 60000; if (!soon) looked = Date.now(); const [a, b] = await Promise.allSettled([claude.refresh(now), soon ? false : runner.connections.refresh()]); if (b.value) send({ type: 'connections' }); if (a.reason) console.error('The list of Claude models could not be read:', a.reason.message); return { claude: a.status === 'fulfilled' }; };
   const budget = runner.budget = desk.budget = new Budget({ store, runner, changed: c => { if (c) return send({ type: 'tasks', projectId: c.projectId }); send({ type: 'budget' }); desk.next(); }, tell: (c, title) => send({ type: 'nudge', title, text: c.title || '', chatId: c.id, projectId: c.projectId }) });
@@ -499,6 +500,8 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
   await runner.connections.across();
+  /* The first start of a new version proves that all of it can be read, before it says "open": else the helper of the update brings the old one back. */
+  if (process.env.BOTMATES_PACKED && !mark.proven) await kit();
   server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); previews.closeAll(); setTimeout(() => process.exit(updates.leaving ? LEAVE : 0), 300); });
 }
