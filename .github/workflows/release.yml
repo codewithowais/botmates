@@ -22,7 +22,7 @@ jobs:
       - name: Get Node and check it
         run: |
           V=$(node -p "require('./desktop/node.json').version"); H=$(node -p "require('./desktop/node.json').${{ matrix.arch }}"); mkdir node-dl; cd node-dl
-          curl -fsSL -o n.tgz "https://nodejs.org/dist/$V/node-$V-darwin-${{ matrix.arch }}.tar.gz"; echo "$H  n.tgz" | shasum -a 256 -c -; tar -xzf n.tgz --strip-components 1
+          curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors -o n.tgz "https://nodejs.org/dist/$V/node-$V-darwin-${{ matrix.arch }}.tar.gz"; echo "$H  n.tgz" | shasum -a 256 -c -; tar -xzf n.tgz --strip-components 1
       - run: node native/build.js --pack ${{ matrix.arch }} node-dl/bin/node dist
       - name: Open it once
         run: |
@@ -79,7 +79,7 @@ jobs:
       - name: Get Node and check it
         run: |
           V=$(node -p "require('./desktop/node.json').version"); H=$(node -p "require('./desktop/node.json').win"); mkdir node-dl
-          curl -fsSL -o node-dl/node.exe "https://nodejs.org/dist/$V/win-x64/node.exe"; echo "$H *node-dl/node.exe" | sha256sum -c -
+          curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors -o node-dl/node.exe "https://nodejs.org/dist/$V/win-x64/node.exe"; echo "$H *node-dl/node.exe" | sha256sum -c -
       - name: Build the app
         run: |
           set -o pipefail; node windows/build.mjs node-dl/node.exe 2>&1 | tee build.txt || { grep -E 'error|Error' build.txt | sort -u | head -12 | sed 's/^/::error::/'; exit 1; }
@@ -93,7 +93,7 @@ jobs:
       - name: Update it once, also from the last BotMates with a browser of its own
         timeout-minutes: 12
         run: |
-          mkdir before; curl -fsSL -o before/old.exe https://github.com/codewithowais/botmates/releases/download/v0.17.0/BotMates-windows-x64.exe
+          mkdir before; curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors -o before/old.exe https://github.com/codewithowais/botmates/releases/download/v0.17.0/BotMates-windows-x64.exe
           echo "ba6f5d5e4d3afb809f4fffe1be337b8831712b6f041c848102590a2cb85997b7 *before/old.exe" | sha256sum -c -
           TRY_FROM=before/old.exe node .github/try-update.mjs
   publish:
