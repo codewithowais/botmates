@@ -1,7 +1,16 @@
 /* Where a request is in the team's process, from the manager chat's own items. */
 export const STAGES = ['Plan', 'Design', 'Build', 'Review', 'Test', 'Final check'];
 export const stageOf = n => /^product/.test(n) ? 0 : /architect|cto|^ux/.test(n) ? 1 : /review|audit/.test(n) ? 3 : /(^|-)(qa|test|testing|tester)(-|$)/.test(n) ? 4 : 2;
-export function progress(items) {
+/* A question that was only answered changes nothing, so what was built, reviewed and tested still holds. A command may change files: after it nothing old is claimed. */
+const LOOKS = /^(Read|Grep|Glob|LS|WebFetch|WebSearch|ToolSearch|TaskList|TaskGet|AskUserQuestion|Skill)$/, asks = i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text);
+export function settled(items, busy = false) {
+  const out = []; let turn = [];
+  const close = last => { if (!out.length || last && busy || turn.some(i => i.who || i.kind === 'tool' && !LOOKS.test(i.name || ''))) out.push(...turn); };
+  for (const i of items) { if (asks(i) && turn.length) { close(false); turn = []; } turn.push(i); }
+  close(true); return out;
+}
+export function progress(all, busy = false) {
+  const items = settled(all, busy);
   let steps = [];
   for (const i of items) {
     /* a new request after a finished round starts a new line */
@@ -14,7 +23,8 @@ export function progress(items) {
   return Array.from({ length: 6 }, (_, n) => steps[n] || null);
 }
 /* The pictures QA took in its last round: what is shown when the work is tested. Without a QA agent, the pictures in the last answer. */
-export function proofOf(items) {
+export function proofOf(whole, busy = false) {
+  const items = settled(whole, busy);
   const from = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), now = items.slice(Math.max(0, from)), find = t => [...String(t || '').matchAll(/!\[([^\]\n]*)\]\(((?:\/|[A-Za-z]:[\\/])[^)\n]+?\.(?:png|jpe?g|webp|gif))\)/gi)].map(m => ({ alt: m[1].slice(0, 120), path: m[2] }));
   const qa = now.findLast(i => i.who && stageOf(i.who) === 4 && i.status === 'done' && find(i.result).length), all = qa ? find(qa.result) : find(now.findLast(i => i.kind === 'text' && find(i.text).length)?.text);
   return [...new Map(all.map(p => [p.path, p])).values()].slice(0, 8);

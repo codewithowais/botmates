@@ -33,8 +33,8 @@ export class Desk {
     const direct = this.store.data.chats.findLast(c => c.projectId === projectId && !c.agent && !c.work && (this.runner.live.has(c.id) || c.steps));
     return this.store.data.chats.filter(c => c.projectId === projectId && (c === direct && (this.steps(c).some(Boolean) || this.runner.status(c.id) !== 'idle') || c.work && c.work.state !== 'removed')).map(c => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, projectId, ...this.view(c) })).reverse();
   }
-  steps(c) { const l = this.runner.live.get(c.id); return l ? progress(l.items) : c.steps || []; }
-  proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items) : c.proof || []; }
+  steps(c) { const l = this.runner.live.get(c.id); return l ? progress(l.items, this.runner.status(c.id) !== 'idle') : c.steps || []; }
+  proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items, this.runner.status(c.id) !== 'idle') : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
     return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), canTry: !!c.work?.dir, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), since: s !== 'idle' ? l?.since || 0 : 0,

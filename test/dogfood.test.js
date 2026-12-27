@@ -16,3 +16,13 @@ test('after a restart the report of an agent is what it wrote, not that it has f
   const t = chat("This agent's report was delivered to you as a message."); assert.equal(t.agentId, 'a412'); assert.equal(t.status, 'done'); assert.equal(t.result, ''); assert.equal(t.unsure, true, 'its own chat is read');
   assert.equal(chat('APPROVE. All good.').result, 'APPROVE. All good.'); assert.equal(realReport('Agent "x" failed: no space'), 'Agent "x" failed: no space');
 });
+
+test('a question after the work is finished keeps what was built, reviewed and tested', async () => {
+  const { progress, proofOf } = await import('../server/progress.js'), at = (l, busy) => progress(l, busy).map(s => s?.state || '-').join(' ');
+  const work = [{ kind: 'user', text: 'add it' }, ...['frontend-engineer', 'reviewer', 'qa-engineer'].map(who => ({ kind: 'tool', name: 'Agent', who, status: 'done', result: who === 'qa-engineer' ? 'PASS\n![The tab](/p/tab.png)' : 'ok' }))], ask = { kind: 'user', text: 'how do I switch it off?' }, look = { kind: 'tool', name: 'Read' }, answer = { kind: 'text', text: 'Remove one word.' }, full = '- - done done done -', none = '- - - - - -';
+  assert.equal(at([...work, ask, look, answer]), full); assert.equal(proofOf([...work, ask, look, answer]).length, 1);
+  assert.equal(at([...work, ask], true), none, 'while the team works on it, nothing old is shown'); assert.equal(proofOf([...work, ask], true).length, 0);
+  for (const name of ['Edit', 'Write', 'Bash', 'mcp__x__y']) { const l = [...work, ask, { kind: 'tool', name }, answer]; assert.equal(at(l), none, `${name} may have changed something that nobody tested`); assert.equal(proofOf(l).length, 0); }
+  assert.equal(at([...work, ask, { kind: 'tool', name: 'Edit' }, answer, ask, answer]), none, 'an untested change stays untested after a question');
+  assert.equal(at([...work, ask, { kind: 'tool', name: 'Agent', who: 'backend-engineer', status: 'done' }]), '- - done - - -');
+});
