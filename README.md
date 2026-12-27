@@ -208,7 +208,7 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 | --- | --- | --- | --- |
 | Team, studio, marketplace, schedules | yes | yes | yes |
 | Island and dock | yes | yes | yes, needs X11 or XWayland |
-| Agents use mouse and keyboard | yes | not yet | not yet |
+| Agents use mouse and keyboard | yes | yes | not yet |
 | Speaking to the app | yes | with Windows + H | not yet |
 | Tasks in Claude's cloud | yes | not yet | yes |
 

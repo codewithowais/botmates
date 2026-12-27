@@ -1,3 +1,9 @@
+### New in 0.18.1
+
+- **Computer use works on Windows too.** An agent can see the screen and use the mouse and keyboard, after your yes in each chat. Password fields and windows with administrator rights stay in your hands.
+- **Fixed on a Mac: the button that opened nothing.** Settings, Computer use has an Allow button for each permission. It opens the right page of System Settings, also when macOS does not ask any more, and the tick appears by itself.
+- **No project needed.** My assistant can use your computer and your browser too.
+
 
 ### New in 0.18
 
