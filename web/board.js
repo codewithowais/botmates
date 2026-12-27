@@ -5,13 +5,15 @@ export const ago = ms => { const m = Math.floor(ms / 60000); return m < 1 ? 'jus
 /* the desk that has the file: a running one, else the last one that did something */
 export const deskOf = t => { const s = t.steps || [], r = s.findLastIndex(x => x?.state === 'running'); return r >= 0 ? r : s.findLastIndex(Boolean); };
 const at2 = ms => { const d = new Date(ms), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? `at ${time}` : `on ${d.toLocaleDateString([], { weekday: 'long' })} at ${time}`; };
+/* a small change is reviewed and tested at the same time */
+const together = t => t.steps?.[3]?.state === 'running' && t.steps[4]?.state === 'running';
 export function says(t, label) {
   const at = deskOf(t), files = `${t.files} ${t.files === 1 ? 'file' : 'files'}`;
   switch (t.state) {
     case 'queued': return t.budget ? 'Waiting, the limit for today is reached' : 'Waiting for a free place';
     case 'copying': return 'Making its own copy of the project…';
     case 'waiting': return 'Needs your answer';
-    case 'working': return t.now?.who ? `${STAGES[at]}: ${label(t.now.who)}` : 'Manager is working';
+    case 'working': return together(t) ? 'Review and test at the same time' : t.now?.who ? `${STAGES[at]}: ${label(t.now.who)}` : 'Manager is working';
     case 'cloud': return t.fetching ? 'Coming back to this computer. This takes about a minute' : t.link ? 'In Claude\u2019s cloud' : 'Answer Claude Code in Terminal to start it';
     case 'failed': return 'Could not start';
     case 'interrupted': return t.budget ? 'Stopped at its limit' : t.limit ? t.goOnAt ? `Plan used up, goes on ${at2(t.goOnAt)}` : 'Plan used up' : `Stopped${at >= 0 ? ` at ${STAGES[at]}` : ''}${t.stopped ? '' : ' when BotMates closed'}`;
@@ -23,18 +25,20 @@ export function says(t, label) {
 /* What the team did not do, from who really worked and not from what the report says. Only when an agent built something. */
 export function gaps(t) {
   const done = n => t.steps?.[n]?.state === 'done'; if (!done(2)) return '';
-  const left = [!done(3) && 'reviewed', !done(4) && 'tested'].filter(Boolean); return left.length ? `Not ${left.join(' and not ')}` : '';
+  const left = [!done(3) && 'reviewed', !done(4) && 'tested'].filter(Boolean), old = [done(3) && t.steps[3].old && 'reviewed', done(4) && t.steps[4].old && 'tested'].filter(Boolean);
+  return [left.length && `Not ${left.join(' and not ')}`, old.length && `Last change not ${old.join(' and not ')}`].filter(Boolean).join('. ');
 }
 /* one press for what was left out */
 export function makeUp(t) {
-  const done = n => t.steps?.[n]?.state === 'done'; if (!gaps(t) || t.direct || !(t.files > 0) || !['ready', 'added'].includes(t.state)) return null; const r = !done(3), q = !done(4);
-  return { words: r && q ? 'Review and test it now' : r ? 'Review it now' : 'Test it now', text: `${r ? 'Nobody has reviewed the changes of this task yet. Have an agent who did not write them read every changed line and each place that uses it.' : ''}${r && q ? ' Then ' : ''}${q ? `${r ? 'have' : 'Nobody has tested the changes of this task yet. Have'} QA try the changed parts with only the tests that fit, with a screenshot where something is on a screen.` : ''} Fix only real problems, and say plainly what was found.` };
+  const done = n => t.steps?.[n]?.state === 'done' && !t.steps[n].old, what = n => t.steps?.[n]?.old ? 'the last changes' : 'the changes'; if (!gaps(t) || t.direct || !(t.files > 0) || !['ready', 'added'].includes(t.state)) return null; const r = !done(3), q = !done(4);
+  return { words: r && q ? 'Review and test it now' : r ? 'Review it now' : 'Test it now', text: `${r ? 'Nobody has reviewed ${what(3)} of this task yet. Have an agent who did not write them read every changed line and each place that uses it.' : ''}${r && q ? ' Then ' : ''}${q ? `${r ? 'have' : `Nobody has tested ${what(4)} of this task yet. Have`} QA try the changed parts with only the tests that fit, with a screenshot where something is on a screen.` : ''} Fix only real problems, and say plainly what was found.` };
 }
 /* the same in one plain sentence, for the team room */
 const DOES = [w => `${w} writes down what must be right in the end`, w => `${w} decides which parts to change`, w => `${w} builds it`, w => `${w} reads the changes and looks for mistakes`, w => `${w} tries out the result`, w => `${w} compares the result with your request`];
 export function tells(t, label) {
   const at = deskOf(t); if (!live(t)) return 'Everyone is done'; if (t.state === 'copying') return 'Making a copy of your project, so your own files stay as they are';
   if (t.state === 'waiting') return `${label(t.now?.who)} has a question and waits for you`;
+  if (together(t)) return `${label(t.steps[3].who)} reads the changes while ${label(t.steps[4].who)} tries out the result`;
   return t.now?.who && at >= 0 ? DOES[at](label(t.steps[at].who)) : at < 0 ? 'The manager reads your request' : 'The manager passes the work on';
 }
 /* what really happened to it, never more */
@@ -47,16 +51,18 @@ export const making = (lines, was = 0) => { const done = lines.filter(l => l.kin
 export const live = t => ['queued', 'copying', 'working', 'waiting'].includes(t.state);
 export const rank = t => t.state === 'waiting' ? 0 : ['interrupted', 'failed'].includes(t.state) ? 1 : ['working', 'cloud'].includes(t.state) ? 2 : ['copying', 'queued'].includes(t.state) ? 3 : t.files ? 4 : 5;
 
+/* A desk nobody sat at, when the work has gone past it: a small change needs no plan and no design, and that is not something left to do. A missing review or test is. */
+const past = (t, i) => { if (t.steps?.[i]) return ''; const built = !!t.steps?.[2]; return i < 2 ? built || t.steps?.slice(i + 1).some(Boolean) ? 'skipped' : '' : i === 5 ? built && !live(t) ? 'skipped' : '' : i > 2 && built && !live(t) ? 'missing' : ''; };
 /* the state of a desk in words, for those who cannot see its colour */
-const DESK = { done: 'Finished', running: 'Working now', waiting: 'Needs your answer', failed: 'Did not finish', todo: 'Nobody yet' };
+const DESK = { done: 'Finished', running: 'Working now', waiting: 'Needs your answer', failed: 'Did not finish', todo: 'Nobody yet', skipped: 'No agent did this', missing: 'Not done' };
 export function lane({ el, seal, label }, t, open) {
   const at = deskOf(t), going = live(t);
   const ol = el('ol', { className: 'lane' + (going ? ' going' : '') }, ...STAGES.map((name, i) => {
-    const s = t.steps?.[i], here = i === at && going, state = !s ? 'todo' : here && t.state === 'waiting' ? 'waiting' : s.state === 'running' && !going ? 'failed' : s.state;
-    const b = el('button', { type: 'button', disabled: !s, title: s ? `${label(s.who)}: open this chat` : `${name}: nobody yet`, ariaLabel: [tr(name), s && label(s.who), tr(DESK[state] || '')].filter(Boolean).join('. '), onclick: e => { e.stopPropagation(); open(s.who); } }, s ? seal(s.who, state, i === at ? t.now?.text : '') : el('span', { className: 'empty' }), el('span', { className: 'plank' }), el('span', { className: 'name' }, name), el('small', {}, !s ? '' : state === 'waiting' ? 'Asks you' : state === 'running' ? '' : state === 'failed' ? t.state === 'interrupted' && i === at ? 'Stopped' : 'Did not finish' : s.n > 1 ? `Round ${s.n}` : ''));
+    const s = t.steps?.[i], here = i === at && going, state = !s ? past(t, i) || 'todo' : here && t.state === 'waiting' ? 'waiting' : s.state === 'running' && !going ? 'failed' : s.state;
+    const b = el('button', { type: 'button', disabled: !s, title: s ? `${label(s.who)}: open this chat` : state === 'skipped' ? `${name}: no agent did this` : state === 'missing' ? `${name}: not done` : `${name}: nobody yet`, ariaLabel: [tr(name), s && label(s.who), tr(DESK[state] || ''), s?.old && tr('Before the last change')].filter(Boolean).join('. '), onclick: e => { e.stopPropagation(); open(s.who); } }, s ? seal(s.who, state, i === at ? t.now?.text : '') : el('span', { className: 'empty' }), el('span', { className: 'plank' }), el('span', { className: 'name' }, name), el('small', {}, !s ? state === 'skipped' ? 'Skipped' : state === 'missing' ? 'Not done' : '' : s.old && state === 'done' ? 'Outdated' : state === 'waiting' ? 'Asks you' : state === 'running' ? '' : state === 'failed' ? t.state === 'interrupted' && i === at ? 'Stopped' : 'Did not finish' : s.n > 1 ? `Round ${s.n}` : ''));
     return el('li', { className: state + (at >= 0 && i <= at ? ' past' : '') + (i === at ? ' here' : '') }, b);
   }));
   return ol;
 }
 /* the same in small, for lists */
-export const dots = (el, t) => { const at = deskOf(t); return el('span', { className: 'dots', ariaHidden: 'true', title: at >= 0 ? STAGES[at] : '' }, ...STAGES.map((_, i) => el('i', { className: !t.steps?.[i] ? '' : i === at && live(t) ? t.state === 'waiting' ? 'waiting' : 'now' : t.steps[i].state === 'failed' ? 'failed' : 'done' }))); };
+export const dots = (el, t) => { const at = deskOf(t); return el('span', { className: 'dots', ariaHidden: 'true', title: at >= 0 ? STAGES[at] : '' }, ...STAGES.map((_, i) => el('i', { className: !t.steps?.[i] ? past(t, i) : i === at && live(t) ? t.state === 'waiting' ? 'waiting' : 'now' : t.steps[i].state === 'failed' ? 'failed' : 'done' }))); };

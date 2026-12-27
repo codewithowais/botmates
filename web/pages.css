@@ -279,3 +279,7 @@ pre .line:focus-visible{outline:2px solid var(--link);outline-offset:-2px}:is(im
   :is(.dot,.busy,.mark,.dots i,.track i,.bars i,.legend i,.seal::after,.lane li+li.past::after,#process li+li::after,.accents button,.swatches i,.c-compare i){forced-color-adjust:none}
   :is(.main,.pop,dialog,#toast,.job,.slip,.mine,.asked,#paper){border:1px solid CanvasText}
 }
+
+/* a small change: desks nobody needed stand back, a review or test that did not happen does not */
+.lane li.skipped{opacity:.62}.lane li.skipped .empty{border-style:dotted}.lane li.skipped .plank{opacity:.5}.lane li.skipped .name{color:var(--soft);font-weight:500}.lane li.missing :is(.name,small){color:var(--stamp)}
+.dots .skipped{flex:.4;opacity:.6}
