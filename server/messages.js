@@ -164,7 +164,8 @@ export const toolItem = b => ({ kind: 'tool', id: b.id, name: b.name, summary: d
   /* work given to another agent */
   ...(b.name === 'Agent' || b.name === 'Task' ? { who: b.input?.subagent_type || 'helper', job: cut(b.input?.description, 140), detail: cut(b.input?.prompt, 6000) } : {}) });
 /* Newer Claude Code hands the report over on its own way and leaves only this note in its place. The report itself is in the agent's last step. */
-const ELSEWHERE = /^\s*This agent's report was delivered to you as a message/;
+/* Two notes stand where a report could be: that it went another way, and only that the agent has finished. The report itself is in the agent's own chat. */
+const ELSEWHERE = /^\s*This agent's report was delivered to you as a message|^\s*Agent "[^\n]*" (finished|completed)\.?\s*$/;
 export const realReport = t => t && !ELSEWHERE.test(t) ? t : '';
 const LAUNCHED = /^\s*Async agent launched|"resumedAgentId"/;
 /* The final report often repeats the last message. Keep one of them. */
