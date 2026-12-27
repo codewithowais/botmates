@@ -38,7 +38,7 @@
 
 /* ---------- opening, closing, loading ---------- */
 /* small things leave as softly as they come */
-.pop[hidden],#toast[hidden],#latest[hidden]{opacity:0;pointer-events:none}.pop{transition:opacity .13s,display .13s allow-discrete}#toast{transition:opacity .2s,display .2s allow-discrete}#latest{transition:opacity .15s,display .15s allow-discrete}#latest:not([hidden]){animation:opened .2s var(--out)}
+.pop[hidden],#latest[hidden]{opacity:0;pointer-events:none}.pop[hidden]{transform:translateY(-3px) scale(.96)}.pop.up[hidden]{transform:translateY(3px) scale(.96)}.pop{transition:opacity .13s,transform .13s ease-in,display .13s allow-discrete}#latest{transition:opacity .15s,display .15s allow-discrete}#latest:not([hidden]){animation:opened .2s var(--out)}
 details[open]>:not(summary){animation-duration:.3s}
 .still{animation:none!important}
 /* the outline of what is coming */

@@ -7,6 +7,7 @@ import { clockOf, inTime, runAlong } from '/moves.js';
 import { inside } from '/find.js';
 import { tr, own, bare } from '/lang.js';
 import { meansLine } from '/asks.js';
+import { about as jobOf } from '/about.js';
 
 export const ATTACHED = '\n\nAttached files:\n';
 /* a sent message: its words, and the files that went with it */
@@ -44,7 +45,7 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
     area.addEventListener('input', async () => {
       const mine = ++turn, m = area.value.slice(0, area.selectionStart).match(/(^|\s)([@/])([\w-]*)$/); if (!m || (m[2] === '/' && area.selectionStart !== m[3].length + 1)) return shut();
       const id = projectId(), p = state().projects.find(p => p.id === id); if (!p) return shut(); let all;
-      if (m[2] === '@') all = p.agents.filter(a => a.name).map(a => ({ put: '@' + a.name, name: label(a.name), about: a.title, face: seal(a.name) }));
+      if (m[2] === '@') all = p.agents.filter(a => a.name).map(a => ({ put: '@' + a.name, name: label(a.name), about: jobOf(a.name, a.title), face: seal(a.name) }));
       else { if (!skills.has(id)) skills.set(id, await api('GET', '/api/skills?project=' + id).catch(() => [])); if (mine !== turn) return; all = skills.get(id).map(s => ({ put: '/' + s.name, name: '/' + s.name, about: s.about })); }
       rows = all.filter(r => r.put.slice(1).includes(m[3].toLowerCase()) || r.name.toLowerCase().includes(m[3].toLowerCase())).slice(0, 8); if (!rows.length) return shut();
       from = area.selectionStart - m[3].length - 1; at = 0; list.hidden = false; list.replaceChildren(...rows.map(r => { const b = el('button', { type: 'button', onmousedown: e => { e.preventDefault(); choose(r); } }, r.face, el('span', {}, el('b', {}, own(r.name)), el('small', { dir: 'auto' }, r.about))); b.setAttribute('role', 'option'); b.tabIndex = -1; return b; })); mark();

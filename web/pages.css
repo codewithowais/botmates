@@ -12,7 +12,7 @@ dialog{max-height:calc(86vh/var(--zoom,1));max-width:calc(100vw/var(--zoom,1) - 
 .switch{transition:background-color .2s}.switch::before{transition:transform .42s var(--spring),width .16s!important}.switch:active::before{width:22px}.switch:checked:active::before{transform:translateX(12px)}
 .fold{transition:transform .4s var(--spring)!important}.peek button,.swatches button{transition:transform .45s var(--spring)!important}
 .pop{transform-origin:100% 0;animation:popin .2s var(--out)}.hints{transform-origin:0 100%}@keyframes popin{from{opacity:0;transform:translateY(-4px) scale(.95)}}
-#toast{animation:drop .5s var(--spring)}@keyframes drop{from{opacity:0;transform:translate(-50%,-26px) scale(.94)}}#toast button{margin-left:14px;border:0;background:none;color:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:0 2px}
+#toast{animation:lifts .4s var(--spring)}@keyframes lifts{from{opacity:0;transform:translateY(18px) scale(.96)}}#toast button:not(.icon){border:0;background:none;color:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:0 2px;white-space:nowrap}
 details[open]>:not(summary){animation:unfold .26s var(--out)}@keyframes unfold{from{opacity:0;transform:translateY(-5px)}}
 .seg button{position:relative;isolation:isolate;padding:0 14px}.seg button::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:9px;transform-origin:0 0}.seg [aria-pressed=true]{background:none!important;box-shadow:none!important}.seg [aria-pressed=true]::before{background:var(--sheet);box-shadow:0 1px 3px var(--shade)}
 /* a menu row that is not yet needed costs nothing to lay out */
@@ -231,7 +231,7 @@ kbd{font-size:13px}.c-artifact .sheet{font-size:13px}
 .usage.usage .bars i{animation:none}.usage.usage .bars.grows i{animation:grow .2s var(--d) var(--out) backwards}.bars>div:last-child span{color:var(--ink);font-weight:650}.bars>div:hover i{opacity:.8}
 
 /* ---------- settings: the marker goes along the list ---------- */
-.pane{grid-template-columns:minmax(0,1fr)}.set>.grow{flex:1 1 210px}.sets nav button{position:relative;isolation:isolate}.sets nav button::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:10px;transform-origin:0 0}.sets nav [aria-current=true]{background:none!important}.sets nav [aria-current=true]::before{background:var(--raise)}
+.pane{grid-template-columns:minmax(0,1fr)}.set>.grow{flex:1 1 210px}.sets nav button{position:relative;isolation:isolate}.sets nav button::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:10px;transform-origin:0 0}.sets nav [aria-current=true]{background:none!important}.sets nav [aria-current=true]::before{background:var(--here)}
 
 /* ---------- search ---------- */
 .results{padding-bottom:12px}.results button{min-height:44px}.results button>.ico{transition:transform .3s var(--spring)}.results [aria-selected=true]>.ico{color:var(--link);transform:scale(1.12)}
@@ -261,7 +261,7 @@ body .seal:not(.you)::before{content:"z" / ""}
 .aloud{position:fixed;left:0;top:0;width:1px;height:1px;margin:0!important;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #skip{position:fixed;left:12px;top:12px;z-index:31;padding:9px 16px;border:1px solid var(--line);border-radius:10px;background:var(--go);color:var(--go-text);font-weight:600;transform:translateY(-80px)}#skip:focus{transform:none}
 :is(#desk,#pname,#pastname,#cname):focus{outline:none}.crew>.place{display:contents}
-.tongue{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;margin:0 0 18px;font-size:15px}.tongue .quiet{margin-left:6px}
+.tongue{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:center;justify-content:center;margin:20px 0 0;font-size:14.5px;color:var(--soft)}.tongue .quiet{border-color:transparent;padding:6px 8px;font-size:14.5px;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
 /* names and titles in Urdu or Arabic get a font that fits into one line; whole messages in Urdu are in Nastaliq, see below */
 @font-face{font-family:Familjen;font-weight:400 700;font-display:swap;src:local("Geeza Pro Regular"),local("Geeza Pro"),local("GeezaPro"),local("Segoe UI"),local("Noto Naskh Arabic"),local("Noto Sans Arabic"),local("DejaVu Sans");unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
 /* text that begins with Urdu or Arabic runs from the right, part by part, and code never does */
@@ -269,7 +269,7 @@ body .seal:not(.you)::before{content:"z" / ""}
 :is(code,kbd){unicode-bidi:isolate;direction:ltr}pre{direction:ltr;text-align:left}pre:is([dir=auto]){direction:inherit;text-align:start;unicode-bidi:plaintext}
 :is(.reply,.mine):lang(ur){font-family:"Noto Nastaliq Urdu","Jameel Noori Nastaleeq","Urdu Typesetting",var(--font,Familjen),system-ui,serif;line-height:2.15}:is(.reply,.mine):lang(ur) :is(.card,.code,button){line-height:1.5}
 /* the focus is seen on everything that can have it */
-.inslips:focus{outline:none}.slip h3:focus{outline:2px solid var(--link);outline-offset:4px;border-radius:4px}
+.inslips:focus{outline:none}.slip h3:focus-visible{outline:2px solid var(--link);outline-offset:4px;border-radius:4px}
 pre .line:focus-visible{outline:2px solid var(--link);outline-offset:-2px}:is(img,summary,.bar select,.perm select):focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:8px}
 /* very large text or a narrow window: things go below each other instead of out of sight */
 .tools{flex-wrap:wrap;gap:8px}#paper header{flex-wrap:wrap}:is(.quiet,.main):not(.icon){white-space:normal}
@@ -315,3 +315,43 @@ dialog .readme{font-size:16px;margin:16px 0 4px}dialog label.lesson.line2{align-
 dialog .pick>label{display:flex;flex-direction:row;gap:11px;align-items:start;margin:0;font-weight:400;cursor:pointer}.pick>label input{flex:none;width:auto;margin-top:4px}.pick>label span{min-width:0}.pick small{display:block;font-size:14px;color:var(--soft);overflow-wrap:anywhere}.pick .what{margin:9px 0 2px 28px}.pick .what[hidden]{display:none}.pick .what input{width:100%;margin:0}.pick .what small{margin-top:5px}
 .members ul{list-style:none;margin:0 0 10px;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--desk);overflow:hidden}.members li+li{border-top:1px solid var(--line)}.members li>:is(button,div){display:block;width:100%;text-align:start;padding:11px 14px;background:none;border:0;border-radius:0;color:inherit;font:inherit}.members li>button:hover{background:var(--code)}.members li small{display:block;font-size:14px;color:var(--soft);overflow-wrap:anywhere}.members li>.warn{padding:0 14px 10px;color:var(--stamp)}
 .part+.part{margin-top:18px}.part>h3{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;margin:0 0 8px;font-size:16px}.part>h3 small{font-weight:400;font-size:14px;color:var(--soft)}
+
+/* ---------- one next step, the rest quiet ---------- */
+/* a list to choose from has the size, the corners and the arrow of everything else, in every browser */
+html select:not([multiple],[size]){appearance:none;min-height:38px;border-radius:10px;padding:6px 30px 6px 11px;text-overflow:ellipsis;background-image:linear-gradient(45deg,transparent 42%,var(--soft) 42% 60%,transparent 60%),linear-gradient(-45deg,transparent 42%,var(--soft) 42% 60%,transparent 60%);background-size:6px 6px;background-repeat:no-repeat;background-position:calc(100% - 17px) 54%,calc(100% - 12px) 54%;transition:background-color .15s,border-color .15s}html select:not([multiple],[size]):hover:not(:disabled){background-color:var(--column)}
+html .perm select{field-sizing:content;padding-left:8px;padding-right:26px;background-position:calc(100% - 13px) 54%,calc(100% - 8px) 54%}html .wish select{field-sizing:content}
+/* what scrolls goes away softly below the title, never through the middle of a word */
+#board{scroll-padding-top:104px}#board>header::after{content:"";position:absolute;left:-18px;right:-18px;top:100%;height:26px;background:linear-gradient(var(--desk),transparent);opacity:0;pointer-events:none;transition:opacity .18s}#board.scrolled>header::after{opacity:1}[data-scene] #board>header::after{display:none}
+/* nothing here yet: in the middle, the same way on every page */
+#page .hello{margin:clamp(20px,8vh,90px) auto 14px;text-align:center}#page .hello>:is(.seal,.trio){margin-left:auto;margin-right:auto}#page .hello .trio{justify-content:center;padding-left:8px}#page .hello .starters{justify-content:center}#page .hello p{text-wrap:balance}
+@media (min-width:861px){#board.first>header{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}#board.first .welcome{margin-top:9vh}}
+/* one friend looks over the edge of the question: the one who takes it. The others come up when you call them or when they need you */
+.askwrap{padding-top:40px}.peek button:not(:first-child,.called,.waiting){display:none}.peek button:is(.called,.waiting):not(:first-child){animation:upon .35s var(--spring)}@keyframes upon{from{transform:translateY(30px)}}
+.askwrap .starters{gap:6px}.askwrap>.starters button{border-color:transparent;background:var(--column);font-size:14.5px;padding:5px 12px}.askwrap>.starters button:hover{background:var(--raise)}
+/* the menu behind one small button */
+.folded{display:inline-flex;align-items:center}.folded>.icon{width:36px;height:36px;border-radius:10px}.folded>.quiet{display:flex;align-items:center;gap:6px;border-color:transparent;color:var(--soft);padding:5px 10px 5px 8px}.folded>.quiet .ico{width:17px;height:17px}.folded>[aria-expanded=true]{background:var(--raise);color:var(--ink)}.folded>.pop{white-space:normal;font-size:16px;font-weight:400;color:var(--ink);min-width:210px;width:max-content;max-width:min(320px,80vw)}.pop.up{top:auto;bottom:calc(100% + 4px);transform-origin:100% 100%}.pop.right{right:auto;left:0;transform-origin:0 0}.pop.up.right{transform-origin:0 100%}
+:is(.job .acts,#taskbar) .folded .pop button{display:block;width:100%;min-height:40px;padding:8px 12px;font-size:16px;font-weight:400;text-align:left;border:0;border-radius:9px;color:var(--ink)}
+.job .more2{align-items:center}.job .more2 .quiet{border-color:transparent;color:var(--soft)}.job .more2 .quiet:hover{color:var(--ink)}.job .more2>.quiet:first-child{margin-left:-11px}
+/* finished: the sentence in the green field says it, so it is not said twice */
+.job.best .sub>span:not(.of){display:none}.job.best .sub{min-height:0}.job.best .proof>b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.job.best .next .main{padding-left:24px;padding-right:24px}.job.best .next .quiet{border-color:transparent}
+.job .faces+.praise{flex:1}
+/* above a chat: what is over needs less room than what goes on */
+#process.rest #steps{padding:8px 18px 7px}#process.rest .seal{width:26px;height:26px;margin:0 auto 1px}#process.rest li+li::before,#process.rest li+li::after{top:12px;right:calc(50% + 18px);left:calc(-50% + 18px)}#process.rest li.done span:not(.seal){display:none}#process.rest li.stamped .seal{animation:none}
+#taskbar .quiet{border-color:transparent}
+.given .state .quiet{border-color:transparent;color:var(--soft)}.given .state .quiet:hover{color:var(--ink)}
+/* a card is put on the dashboard from beside it */
+#thread .keep{width:calc(100% - 44px)}.pinit{top:-2px;right:-44px;background:none;border-color:transparent!important}
+.folders>p{padding:0 10px;margin:0}.folders:has(>p:only-child){margin-bottom:14px}
+
+/* ---------- waiting: web/wait.js ---------- */
+.typing.inside3{position:absolute;inset:0;padding:0;align-items:center;justify-content:center;background:none}.typing.inside3 i{background:var(--ink)}.main .typing.inside3 i{background:var(--go-text)}:is(.main,.quiet,.icon,.round):has(>.inside3){position:relative;color:transparent!important;opacity:1}:is(.main,.quiet,.icon,.round):has(>.inside3)>:not(.inside3){visibility:hidden}
+.atwork{display:flex;align-items:center;gap:11px;margin:12px 0;font-size:15px;color:var(--soft);animation:arrive .3s var(--out)}.atwork .seal{width:44px;height:44px}.atwork .seal::after{display:none}.atwork .what{color:var(--busy);min-width:0}.atwork time{font-size:14px;font-variant-numeric:tabular-nums}.trial>.seal{width:44px;height:44px}.trial>.seal::after{display:none}
+#coming{position:absolute;inset:0;z-index:5;background:var(--desk);display:flex;flex-direction:column;align-items:center;padding:110px 24px 0;animation:show .18s ease-out}#coming .bones{max-width:752px;gap:16px}#coming .bones i{height:20px;border-radius:8px}#coming .bones .mine1{grid-column:4/-1;height:42px;border-radius:18px 18px 5px 18px;margin:12px 0}#coming .bones .two{grid-column:1/6}#coming .bones .three{grid-column:1/4}#coming .atwork{animation:show .3s 1.2s ease-out backwards;margin-top:28px}
+@media (max-width:860px){#coming{top:58px;padding:26px 14px 0}}
+/* a message on its way */
+.mine.sending{position:relative}.mine.sending.slow{opacity:.7;transition:opacity .3s}
+/* what did not work is seen, once */
+dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{transform:translateX(-5px)}60%{transform:translateX(4px)}}
+@media (max-width:860px){.askwrap .starters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-left:-14px;margin-right:-14px;padding:0 14px}.askwrap .starters button{flex:none;white-space:nowrap}.bubble .starters{flex-wrap:wrap!important;margin-left:0!important;margin-right:0!important;padding:0!important}.bubble .starters button{white-space:normal!important}.folded>.icon{width:40px;height:40px}#taskbar{flex-wrap:wrap}.job.best .next .folded{margin-left:auto}#thread .keep{width:100%}#thread .keep>.pinit{position:static!important;margin:6px 0 0 -8px}}
+@media (prefers-reduced-motion:reduce){:is(*,#_),:is(*,#_)::before,:is(*,#_)::after{animation:none!important;transition:none!important}}
+[data-motion=calm] :is(*,#_),[data-motion=calm] :is(*,#_)::before,[data-motion=calm] :is(*,#_)::after{animation:none!important;transition:none!important}

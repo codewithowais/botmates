@@ -479,6 +479,6 @@ export class Runner {
     keepNotice(l.chat, { ...item, at: Date.now() }); this.store.save();
   }
   add(l, item) { item.at ||= Date.now(); l.items.push(item); this.emit({ type: 'item', chatId: l.chat.id, item }); }
-  note(chat, text) { chat.preview = text.replace(/```ui-[\s\S]*?(```|$)/g, ' ').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140) || chat.preview;   /* a card alone leaves the line before it */ chat.updatedAt = Date.now(); this.store.save(); this.emit({ type: 'preview', chatId: chat.id, preview: chat.preview, updatedAt: chat.updatedAt }); }
+  note(chat, text) { chat.preview = text.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140) || chat.preview;   /* a card alone leaves the line before it */ chat.updatedAt = Date.now(); this.store.save(); this.emit({ type: 'preview', chatId: chat.id, preview: chat.preview, updatedAt: chat.updatedAt }); }
   changed(l) { this.emit({ type: 'status', chatId: l.chat.id, status: this.status(l.chat.id), team: this.team(l.chat.id) }); }
 }
