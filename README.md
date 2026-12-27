@@ -110,6 +110,8 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Review it now.** If the team left out the review or the test, the task says so, with a button to make up for it.
 - **Long chats stay readable.** The steps between two answers stand behind one line that opens.
 - **Schedules you can see.** Each one shows a small clock that fills until its next run.
+- **English and Roman Urdu.** Choose the language in Settings. Another language is one file in `web/lang/`.
+- **Works with the keyboard alone**, and tells screen readers when a task is done or a question waits.
 - **Tidy up** removes finished tasks and their copies in one step.
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
 - **Rich answers.** Check lists, charts, before and after pictures, coloured changes and small working pages.
