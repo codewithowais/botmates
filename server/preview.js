@@ -53,9 +53,9 @@ export class Previews {
     command = String(command || '').trim(); if (command.length > 500 || /[\r\n\0]/.test(command)) throw new UserError('Write the command in one line.');
     if (!command && !pageIn(dir)) throw new UserError('Write the command that starts this app.');
     await this.stop(id); if ([...this.all.values()].filter(p => ['starting', 'open'].includes(p.state)).length >= 3) throw new UserError('Three apps are open already. Stop one first.');
-    const p = { state: 'starting', url: '', error: '', said: '', own: command ? false : null, end: () => {} }; this.all.set(id, p);
-    if (!command) { try { const s = await pages(dir); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: s.url, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
-    const port = await freePort(); if (this.all.get(id) !== p) return;
+    const p = { state: 'starting', url: '', error: '', said: '', own: command ? false : null, given: 0, end: () => {} }; this.all.set(id, p);
+    if (!command) { try { const s = await pages(dir); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: s.url, given: s.port, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
+    const port = p.given = await freePort(); if (this.all.get(id) !== p) return;
     let env = this.env(), place = null; if (own) try { place = makePlace(own); env = ownEnv(env, place.root, place.tmp); p.own = true; } catch (e) { Object.assign(p, { state: 'failed', error: `Its own empty data could not be prepared, so it was not started. ${e.message}` }); return this.changed(id); }
     const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } });
     const hear = d => { p.said = (p.said + d).slice(-8000); }; child.stdout.on('data', hear); child.stderr.on('data', hear);

@@ -37,7 +37,7 @@ export function plainCommand(command) {
 }
 const names = list => [...new Set(list.map(base))].join(', ');
 /* ---- the slip that asks the owner for a yes ---- */
-const SHELL = new Set(['Bash', 'PowerShell', 'Monitor']), FAMILIAR = new Set(['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Task', 'Agent', 'SendMessage', 'Skill', 'AskUserQuestion', 'Computer']);
+const SHELL = new Set(['Bash', 'PowerShell', 'Monitor']), FAMILIAR = new Set(['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Task', 'Agent', 'SendMessage', 'Skill', 'AskUserQuestion', 'Computer', 'Start app']);
 /* What runs a command on this computer is always asked with the same words, and the command stands below them, whole. A tool of an app, or one BotMates does not know, is always named. */
 export function askTitle(name, input = {}) {
   if (SHELL.has(name)) return typeof input.command === 'string' ? 'Run this command?' : name === 'Monitor' ? 'Listen to this address?' : `Allow the tool ${name}?`;
@@ -66,6 +66,7 @@ export function describeTool(name, input = {}) {
     case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': return 'Update its task list';
     case 'mcp__computer__look': return 'Look at the screen';
     case 'mcp__computer__act': return cut({ click: 'Click', double_click: 'Double-click', right_click: 'Right-click', move: 'Move the mouse', drag: 'Drag', scroll: 'Scroll', type: 'Type text', key: `Press ${input.key}`, open: `Open ${input.app}` }[input.action] || 'Use the Mac', 80);
+    case 'mcp__app__picture': return `Take a picture of ${cut(input.path || 'the start page', 80)}`;
     case 'AskUserQuestion': return 'Question for you';
     case 'ToolSearch': return 'Look for the right tool'; case 'TaskStop': case 'KillShell': return 'End something it started'; case 'TaskOutput': case 'BashOutput': return 'Wait for something it started';
     /* it runs a command of its own, or listens to an address: always say which */
@@ -81,6 +82,7 @@ export function toolDetail(name, input = {}, max = 6000) {
   if (SHELL.has(name) && text(input.command)) { const { command, ...more } = input; if (ownWords(name, input)) delete more.description; return all(command, more); }
   if (name === 'Edit' && text(input.file_path) && text(input.old_string) && text(input.new_string)) { const { file_path, old_string, new_string, ...more } = input; if (more.replace_all === false) delete more.replace_all; return all(`${file_path}\n\n- ${old_string.split('\n').join('\n- ')}\n+ ${new_string.split('\n').join('\n+ ')}`, more); }
   if (name === 'Write' && text(input.file_path) && text(input.content)) { const { file_path, content, ...more } = input; return all(`${file_path}\n\n${content}`, more); }
+  if (name === 'Start app') return cut(String(input.command), max);   /* asked by BotMates itself (server/runner.js) */
   return cut(JSON.stringify(input, null, 2), max);
 }
 

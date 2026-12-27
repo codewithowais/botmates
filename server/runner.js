@@ -16,6 +16,7 @@ import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
 import { fence } from './fence.js';
 import { taskNote } from './tasks.js';
 import { computerServer, mac } from './computer.js';
+import { Pictures, pictureServer } from './pictures.js';
 import { ROLES } from './library.js';
 import { STUDIO } from './home.js';
 import { countAside, countUse } from './extras.js';
@@ -57,9 +58,9 @@ function inbox() {
 export class Runner {
   get claude() { return this.where || findClaude(); }
   set claude(f) { this.where = f; }
-  constructor(store, emit, { query = sdkQuery, readSession = getSessionMessages, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = mac, connections, codex = codexQuery } = {}) {
+  constructor(store, emit, { query = sdkQuery, readSession = getSessionMessages, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = mac, connections, codex = codexQuery, pictures = new Pictures() } = {}) {
     const dataDir = path.dirname(store.file); this.connections = connections || new Connections(dataDir); this.codexChats = new CodexChats(dataDir); this.codex = codex;
-    this.device = device; this.atMac = null;
+    this.device = device; this.atMac = null; this.pictures = pictures;
     this.limits = { ...LIMITS, ...limits };
     this.store = store; this.emit = emit; this.query = query; this.readSession = async id => this.codexChats.has(id) ? this.codexChats.read(id) : readSession(id); this.readHelper = readHelper; this.elsewhere = elsewhere;
     this.proofRoot = path.join(path.dirname(store.file), 'proof');   /* screenshots, outside the project's own files */
@@ -207,7 +208,7 @@ export class Runner {
       there(); await mustTrust(project, dir, chat.id); there();   /* it may have been removed during the check */
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
-      const note = chat.work ? taskNote(project, dir) : '', computer = this.device.available();
+      const note = chat.work ? taskNote(project, dir) : '', computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio;
       const l = { chat, mode, items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
@@ -220,9 +221,9 @@ export class Runner {
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
           PreToolUse: [{ hooks: [async i => this.limit(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
-        ...(computer ? { mcpServers: { computer: computerServer(() => this.useMac(l), this.device) } } : {}),
+        ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
-        allowedTools: [...(project.personal ? [`Edit(/${project.path}/memory.md)`] : []), ...(computer ? ['mcp__computer__look', 'mcp__computer__act'] : [])],
+        allowedTools: [...(project.personal ? [`Edit(/${project.path}/memory.md)`] : []), ...(computer ? ['mcp__computer__look', 'mcp__computer__act'] : []), ...(photo ? ['mcp__app__picture'] : [])],
         ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}),
         /* a studio app is one file: no commands, so nothing waits for a yes */
         ...(project.studio ? { disallowedTools: ['Bash', 'Agent', 'Task'] } : {}),
@@ -293,6 +294,14 @@ export class Runner {
     if (this.atMac !== l) this.device.forget?.(); this.atMac = l; return null;
   }
 
+  /* What the camera may know about this task (server/pictures.js). A yes for the whole chat counts only for this very command and what it runs. */
+  photoJob(l, project, dir) {
+    return { id: l.chat.id, dir, root: this.proofRoot, project: project.id, command: project.tryWith, alone: l.mode === 'auto', allow: async (command, runs, signal) => {
+      const key = `${command}\n${runs}`; if (l.photo === key) return true;
+      const r = await this.ask(l, 'Start app', { command: runs && runs !== command ? `${command}\n${runs}` : command }, { signal, suggestions: [{}], title: 'Start this app to take pictures of it?', decisionReason: 'It runs outside Claude Code\u2019s sandbox, from the task\u2019s own copy and with empty data. BotMates only takes pictures of it, and stops it afterwards.' });
+      if (r.behavior !== 'allow') return r.message; if (r.updatedPermissions) l.photo = key; return l.stopping ? 'the chat was stopped.' : true;
+    } };
+  }
   /* Two chats must not change the same project's files at once. The one that started first keeps going. */
   taken(l) {
     const first = [...this.live.values()].find(o => o !== l && this.dirOf(o.chat) === this.dirOf(l.chat) && this.status(o.chat.id) !== 'idle' && o.since < l.since);
@@ -325,6 +334,7 @@ export class Runner {
     for (const p of l.pending.values()) p.finish({ behavior: 'deny', message: 'The chat was closed.' });
     this.pour(l); clearTimeout(l.flow); l.working = false; l.streaming = null;
     this.budget?.closed(l);
+    this.pictures.stop(l.chat.id).catch(() => {});
     if (this.live.get(l.chat.id) === l) this.live.delete(l.chat.id);
     /* nobody listens any more, so the program may not go on alone */
     l.closed = true; l.inbox.close(); try { l.query.close?.(); } catch { /* it has ended */ }
@@ -376,7 +386,7 @@ export class Runner {
       else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? m.result || (m.errors || []).join('\n') || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
       const full = m.is_error && !l.stopping && this.connections.who(chat.model) === 'claude' && usedUp(m.result || (m.errors || []).join(' ')); if (!m.is_error) this.finished?.(chat);
       l.stopping = false;
-      this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' ')); if (!l.working) this.over?.(chat, ended);
+      this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' ')); if (!l.working) { this.pictures.stop(chat.id).catch(() => {}); this.over?.(chat, ended); }
       clearTimeout(l.idle);
       if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); }
     }
@@ -450,7 +460,7 @@ export class Runner {
   /* An edited agent takes effect with its next message. A chat that is working keeps going with the old version. */
   reload(projectId) { for (const l of [...this.live.values()]) if (l.chat.projectId === projectId && this.status(l.chat.id) === 'idle') this.close(l.chat.id); }
   close(chatId) { const l = this.live.get(chatId); if (!l) return; l.stopping = true; this.live.delete(chatId); l.inbox.close(); l.query.close?.(); }
-  closeAll() { for (const id of [...this.live.keys()]) this.close(id); }
+  closeAll() { for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); }
 
   add(l, item) { item.at ||= Date.now(); l.items.push(item); this.emit({ type: 'item', chatId: l.chat.id, item }); }
   note(chat, text) { chat.preview = text.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140); chat.updatedAt = Date.now(); this.store.save(); this.emit({ type: 'preview', chatId: chat.id, preview: chat.preview, updatedAt: chat.updatedAt }); }
