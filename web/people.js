@@ -61,7 +61,8 @@ export function face(name) {
 
 /* ---- life: they blink, and the ones that greet you look at the pointer ---- */
 const less = matchMedia('(prefers-reduced-motion:reduce)'), calm = { get matches() { return less.matches || document.documentElement.dataset.motion === 'calm'; } };
-setInterval(() => { if (document.hidden || calm.matches || 'away' in document.documentElement.dataset) return; const all = document.querySelectorAll('.bot'); for (let i = 0; i < Math.ceil(all.length / 9); i++) { const b = all[Math.floor(Math.random() * all.length)]; b.classList.add('blink'); setTimeout(() => b.classList.remove('blink'), 130); } }, 1100);
+/* A blink is two pictures, shut and open. Each picture makes the whole window work for a moment, so there are few of them: this was most of what an idle page used. */
+setInterval(() => { if (document.hidden || calm.matches || 'away' in document.documentElement.dataset) return; const all = document.querySelectorAll('.bot'); for (let i = 0; i < Math.ceil(all.length / 6); i++) { const b = all[Math.floor(Math.random() * all.length)]; b.classList.add('blink'); setTimeout(() => b.classList.remove('blink'), 130); } }, 2800);
 let spot = null; addEventListener('pointermove', e => {
   if (calm.matches || e.pointerType === 'touch') return; if (spot) { spot = e; return; } spot = e;
   requestAnimationFrame(() => { const { clientX: x, clientY: y } = spot; spot = null; const seen = [...document.querySelectorAll('.peek .seal,.hello>.seal,.looks>.seal,.crowd .seal,.big .seal,.seal[data-does=wait]')].map(n => [n, n.getBoundingClientRect()]);

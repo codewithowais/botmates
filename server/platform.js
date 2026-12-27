@@ -63,8 +63,11 @@ export function keepAwake(pid = process.pid) {
   const p = spawn(cmd, args, { stdio: 'ignore', windowsHide: true }); p.on('error', () => {}); p.unref(); return p;
 }
 /* A whole copy of a folder, made by the disk itself where it can. */
-export function copyFolder(from, to) {
+export function copyFolder(from, to, file = false) {
   if (WIN) return fs.promises.cp(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
+  /* On a Mac the disk can copy the whole folder in one step, about ten times quicker than file by file. cp cannot ask for that, but Perl is part of every Mac
+     (462 is clonefileat, -2 this folder). It does everything or nothing; another disk, or anything it cannot copy, goes the usual way. */
+  if (MAC && !file) return new Promise(r => execFile('/usr/bin/perl', ['-e', 'exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 ? 0 : 1)', from, to], { env: {} }, e => r(!e))).then(whole => { if (whole) return; fs.rmSync(to, { recursive: true, force: true }); return copyFolder(from, to, true); });
   /* cp reports sockets and files that vanish meanwhile; the caller checks whether the copy is complete */
   return new Promise((ok, no) => execFile('cp', MAC ? ['-cRp', from, to] : ['-a', '--reflink=auto', from, to], { maxBuffer: 64 << 20 }, (e, out, err) => e && e.code !== 1 ? no(new Error((err || e.message).trim().slice(0, 600))) : ok()));
 }

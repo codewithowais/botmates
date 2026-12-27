@@ -14,4 +14,4 @@ export function openElsewhere(sessionId, mine = false, dir = path.join(process.e
   }
   return null;
 }
-export const resumeCommand = (folder, chat, phone = false, win = WIN) => steps([goTo(folder, win), `${phone && MAC ? 'caffeinate -i ' : ''}claude${chat.agent ? ` --agent ${quote(chat.agent, win)}` : ''} --resume ${chat.sessionId}${phone ? ` --remote-control ${quote((chat.title || 'BotMates').slice(0, 60), win)}` : ''}`], win);
+export const resumeCommand = (folder, chat, phone = false, win = WIN) => steps([goTo(folder, win), `${phone && MAC ? 'caffeinate -i ' : ''}claude${chat.agent ? ` --agent ${quote(chat.agent, win)}` : ''} --resume ${chat.sessionId}${phone ? ` --remote-control ${quote((chat.outside || chat.title || 'BotMates').slice(0, 60), win)}` : ''}`], win);

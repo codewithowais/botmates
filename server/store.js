@@ -16,9 +16,15 @@ export function parseAgent(source, fallbackName) {
 
 export const slug = s => String(s || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
+/* What is not on the disk yet. However this program ends by itself, it is written first. */
+const unsaved = new Set(); let guarded = false;
+const guard = () => { if (guarded) return; guarded = true; process.on('exit', () => { for (const s of unsaved) s.save(true); }); };
+
 export class Store {
-  constructor(dataDir) {
-    this.file = path.join(dataDir, 'state.json');
+  /* later: changes wait this many ms and are then written together, beside the work. 0 writes each one at once. */
+  constructor(dataDir, { later = 0 } = {}) {
+    this.file = path.join(dataDir, 'state.json'); this.later = later; this.turn = 0; this.read = new Map();   /* agents by their file */
+    for (const s of unsaved) if (s.file === this.file) s.save(true);
     fs.mkdirSync(dataDir, { recursive: true });
     this.data = { projects: [], chats: [], current: {} };
     if (fs.existsSync(this.file)) this.data = { ...this.data, ...this.load() };
@@ -33,17 +39,32 @@ export class Store {
       try { const d = read(good); this.repaired = { from: 'last', at }; return d; } catch { this.repaired = { from: 'empty', at }; return {}; }
     }
   }
-  /* Everything stays in memory when the disk refuses, and it tries again. A full disk must not stop work or lose the old file. */
-  save() {
-    try { this.write(); if (this.trouble) { this.trouble = ''; this.onTrouble?.(''); } }
-    catch (e) {
-      const first = !this.trouble; this.trouble = e.code === 'ENOSPC' ? 'The disk is full.' : `The disk answered: ${e.message}`; if (first) { console.error('Could not save:', e.message); this.onTrouble?.(this.trouble); }
-      clearTimeout(this.again); this.again = setTimeout(() => this.save(), 5000); this.again.unref();
-    }
+  /* Everything stays in memory when the disk refuses, and it tries again. A full disk must not stop work or lose the old file.
+     now: for a step that cannot be told from the files later, like work that was just added to a project */
+  save(now = false) {
+    if (this.later && !now) { this.fresh = true; if (!unsaved.has(this)) { unsaved.add(this); guard(); } if (!this.timer && !this.writing) this.timer = setTimeout(() => this.writeSoon(), this.later).unref(); return; }
+    clearTimeout(this.timer); this.timer = null; this.turn++; this.fresh = false;
+    try { this.write(); unsaved.delete(this); this.fine(); } catch (e) { this.refused(e); }
+  }
+  fine() { if (this.trouble) { this.trouble = ''; this.onTrouble?.(''); } }
+  refused(e) {
+    if (this.later) { unsaved.add(this); guard(); }
+    const first = !this.trouble; this.trouble = e.code === 'ENOSPC' ? 'The disk is full.' : `The disk answered: ${e.message}`; if (first) { console.error('Could not save:', e.message); this.onTrouble?.(this.trouble); }
+    clearTimeout(this.again); this.again = setTimeout(() => this.save(), 5000); this.again.unref();
+  }
+  /* The same as write(), but the disk works beside the program: a large file held everything up for a moment after each message.
+     The new file is complete on the disk before it takes the place of the old one, so a power cut leaves one of the two whole. */
+  async writeSoon() {
+    this.timer = null; this.fresh = false; const turn = ++this.turn, tmp = `${this.file}.next`; this.writing = true;
+    try {
+      await fs.promises.writeFile(tmp, JSON.stringify(this.data), { mode: 0o600, flush: true });
+      if (turn === this.turn) { fs.renameSync(tmp, this.file); if (!this.fresh) unsaved.delete(this); this.fine(); }   /* else a newer one was written meanwhile */
+    } catch (e) { fs.promises.rm(tmp, { force: true }).catch(() => {}); if (turn === this.turn) this.refused(e); }
+    this.writing = false; if (this.fresh) this.save();
   }
   write() {
     const tmp = this.file + '.tmp';
-    try { fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 }); fs.renameSync(tmp, this.file); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch { /* the disk is gone */ } throw e; }
+    try { fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600, ...(this.later ? { flush: true } : {}) }); fs.renameSync(tmp, this.file); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch { /* the disk is gone */ } throw e; }
   }
 
   project(id) { const p = this.data.projects.find(p => p.id === id); if (!p) throw new UserError('That project is not in BotMates any more.'); return p; }
@@ -85,7 +106,11 @@ export class Store {
   agents(project) {
     const dir = path.join(project.path, '.claude', 'agents');
     if (!fs.existsSync(dir)) return [];
-    return fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort().map(f => parseAgent(fs.readFileSync(path.join(dir, f), 'utf8'), f.slice(0, -3)));
+    return fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort().map(f => {
+      const file = path.join(dir, f), s = fs.statSync(file), mark = `${s.mtimeMs} ${s.ctimeMs} ${s.size} ${s.ino}`; let k = this.read.get(file);
+      if (k?.mark !== mark) this.read.set(file, k = { mark, agent: parseAgent(fs.readFileSync(file, 'utf8'), f.slice(0, -3)) });
+      return { ...k.agent };
+    });
   }
   hasSkill(project, name) { return fs.existsSync(path.join(project.path, '.claude', 'skills', name, 'SKILL.md')); }
   createAgent(projectId, { name, title, instructions, tools, model }) {
@@ -102,10 +127,15 @@ export class Store {
     return id;
   }
 
-  chat(id) { const c = this.data.chats.find(c => c.id === id); if (!c) throw new UserError('That chat was not found.'); return c; }
+  /* a chat by its id: this is asked hundreds of times for one page */
+  find(id) {
+    const { chats } = this.data; let c = this.index?.of === chats ? this.index.get(id) : null; if (c || !id) return c || null;
+    if (this.index?.of !== chats || this.index.size !== chats.length) { this.index = new Map(chats.map(c => [c.id, c])); this.index.of = chats; } return this.index.get(id) || null;
+  }
+  chat(id) { const c = this.find(id); if (!c) throw new UserError('That chat was not found.'); return c; }
   chatFor(projectId, agent) {
     const id = this.data.current[`${projectId}/${agent || ''}`];
-    return this.data.chats.find(c => c.id === id) || null;
+    return this.find(id);
   }
   newChat(projectId, agent, extra = {}) {
     const p = this.project(projectId);

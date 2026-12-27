@@ -1,7 +1,6 @@
 /* Runs chats through the Claude Agent SDK, using the Claude Code already installed and signed in on this computer. */
 import { mustTrust } from './access.js';
-import { execFile } from 'node:child_process';
-import { CLAUDE, MAC, WIN, findProgram, placeOf } from './platform.js';
+import { CLAUDE, findProgram, placeOf } from './platform.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,9 +19,11 @@ import { Connections } from './connections.js';
 import { CodexChats, codexQuery } from './codex.js';
 import { readProfile } from './profile.js';
 import { UserError } from './store.js';
+import { childEnv } from './shell.js';
+export { childEnv, terminalPath } from './shell.js';
 
 const MODES = new Set(['default', 'acceptEdits', 'auto', 'plan']);
-const IDLE_CLOSE_MS = 30 * 60 * 1000;
+const IDLE_CLOSE_MS = 30 * 60 * 1000, FLOW = 40;
 /* Hard stops, so that work can never go round for ever. All of them count from the owner's last message.
    agents: how often agents may be started or sent back. same: how often one agent may repeat the very same step without changing a file.
    repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. */
@@ -30,22 +31,9 @@ export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, 
 const LIMITS = { agents: 25, same: 8, repeat: 25, quiet: 15, pause: 1500 };
 const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', isEdit = n => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n);
 
-export function childEnv(env = process.env) {
-  const out = { ...env };
-  /* Settings of a Claude session that may have started this server must not leak into the agents. */
-  for (const k of Object.keys(out)) if ((/^CLAUDE/.test(k) && k !== 'CLAUDE_CONFIG_DIR') || k === 'ELECTRON_RUN_AS_NODE') delete out[k];
-  if (out.BOTMATES_USE_API_KEY !== '1') { delete out.ANTHROPIC_API_KEY; delete out.ANTHROPIC_AUTH_TOKEN; }
-  return out;
-}
 /* The Claude Code of this computer, also when an app started from the Dock knows nothing of the Terminal's settings. */
 /* the owner's own Claude Code, else the one that came with the agent kit (server/boot.js) */
 export const findClaude = (PATH, home) => findProgram('claude', CLAUDE, PATH, home) || process.env.BOTMATES_CLAUDE;
-/* Agents need the same tools as in Terminal, and those are often set up only for interactive shells. Windows has one PATH for everything. */
-export function terminalPath(now = process.env.PATH || '', shell = process.env.SHELL || (MAC ? '/bin/zsh' : '/bin/bash')) {
-  if (WIN) return Promise.resolve(now);
-  return new Promise(done => { const p = execFile(shell, ['-ilc', 'printf "\\n@@%s@@\\n" "$PATH"'], { timeout: 6000, encoding: 'utf8', env: childEnv() }, (e, out) => { const more = out?.match(/@@(.+?)@@/)?.[1].split(':') || []; done([...new Set([...more, ...now.split(':')])].filter(d => path.isAbsolute(d)).join(':')); }); p.stdin.end(); });
-}
-
 /* A message queue the SDK reads from, so one process can serve a whole conversation. */
 function inbox() {
   const waiting = []; let wake = null, closed = false;
@@ -171,7 +159,8 @@ export class Runner {
     throw new UserError('The change could not be drafted. Try again.');
   }
 
-  async send(chat, text, mode = 'default', anyway = false) {
+  /* take: asked in the last moment, for a message that waited in line (server/line.js) */
+  async send(chat, text, mode = 'default', anyway = false, take = null) {
     text = String(text || '').trim();
     if (!text) throw new UserError('Write a message first.');
     if (!MODES.has(mode)) mode = 'default';
@@ -186,6 +175,7 @@ export class Runner {
       /* it may have ended while this was waiting; a message to a closed chat would be lost */
       const l = this.live.get(chat.id) || await this.start(chat, mode);
       if (kept && !kept.wanted()) { this.close(chat.id); throw new UserError('This task was taken back.'); }   /* while the team was called */
+      if (take && !take()) { if (this.status(chat.id) === 'idle') this.close(chat.id); return { off: true }; } if (take) this.store.save(true);   /* it left the line: also after a power cut it may not go out twice */
       this.add(l, { kind: 'user', id: randomUUID(), text: shown, ...(kept?.point ? { point: kept.point } : {}) }); kept?.sent();
       chat.title ||= wordsOf(shown).slice(0, 80);
       this.note(chat, 'You: ' + wordsOf(shown));
@@ -304,7 +294,7 @@ export class Runner {
     if (l.working && !l.stopping && !l.closed) {
       for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId: l.chat.id, item: t }); }
       if (!l.chat.agent) l.chat.interrupted = 'crashed';
-      this.add(l, { kind: 'notice', id: randomUUID(), text: 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.' }); this.store.save();
+      this.add(l, { kind: 'notice', id: randomUUID(), text: 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.' }); this.store.save(); this.over?.(l.chat, 'crashed');
     }
     this.end(l);
   }
@@ -318,7 +308,7 @@ export class Runner {
   end(l) {
     clearTimeout(l.idle); clearInterval(l.watch);
     for (const p of l.pending.values()) p.finish({ behavior: 'deny', message: 'The chat was closed.' });
-    l.working = false; l.streaming = null;
+    this.pour(l); clearTimeout(l.flow); l.working = false; l.streaming = null;
     this.budget?.closed(l);
     if (this.live.get(l.chat.id) === l) this.live.delete(l.chat.id);
     /* nobody listens any more, so the program may not go on alone */
@@ -343,8 +333,7 @@ export class Runner {
       const e = m.event;
       if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
         if (!l.streaming) { l.streaming = { kind: 'text', id: randomUUID(), text: '', at: Date.now() }; l.items.push(l.streaming); }
-        l.streaming.text += e.delta.text;
-        this.emit({ type: 'item', chatId: chat.id, item: l.streaming });
+        l.streaming.text += e.delta.text; l.unsent = true; if (!l.flow) this.pour(l);
       }
       this.busy(l);
     } else if (m.type === 'assistant') {
@@ -353,7 +342,7 @@ export class Runner {
           if (signedOut(b.text)) continue;   /* the message below says it in better words */
           const item = l.streaming || { kind: 'text', id: randomUUID(), text: '' };
           item.text = b.text;
-          if (l.streaming) { l.streaming = null; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
+          if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
         } else if (b.type === 'tool_use') { const t = toolItem(b); l.tools.set(b.id, t); this.add(l, t);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
@@ -365,16 +354,22 @@ export class Runner {
       for (const b of m.message.content) if (b.type === 'tool_result') { const t = finishTool(l.tools.get(b.tool_use_id), b); if (t) { if (t.status !== 'running') delete t.now; this.emit({ type: 'item', chatId: chat.id, item: t }); if (t.who) this.changed(l); } }
     } else if (m.type === 'result') {
       countUse(this.store, chat, { ...m, guess: l.bill?.sum || 0, resumed: l.resumed, ...(l.priced ? {} : { total_cost_usd: 0 }) });
-      l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
+      const ended = l.stopping ? !l.why || l.why === 'You stopped this.' ? 'stopped' : 'circle' : m.is_error ? 'error' : '';
+      this.pour(l); l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
       for (const t of l.tools.values()) if (t.status === 'running' && l.stopping) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
       if (l.stopping) this.add(l, { kind: 'notice', id: randomUUID(), text: l.why || 'You stopped this.' });
       else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? m.result || (m.errors || []).join('\n') || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
       const full = m.is_error && !l.stopping && this.connections.who(chat.model) === 'claude' && usedUp(m.result || (m.errors || []).join(' ')); if (!m.is_error) this.finished?.(chat);
       l.stopping = false;
-      this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' '));
+      this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' ')); if (!l.working) this.over?.(chat, ended);
       clearTimeout(l.idle);
       if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); }
     }
+  }
+  /* Words come one by one, up to hundreds in a second, and each piece of news holds the whole answer so far. The first one is shown at once, the rest a few at a time. */
+  pour(l) {
+    clearTimeout(l.flow); l.flow = null; if (!l.unsent || !l.streaming) return; l.unsent = false; this.emit({ type: 'item', chatId: l.chat.id, item: l.streaming });
+    l.flow = setTimeout(() => this.pour(l), FLOW); l.flow.unref?.();
   }
   nameOf(l, to) { return l.items.findLast(i => i.who && (i.agentId === to || i.who === to))?.who; }
   /* A message from inside an agent's own work */
@@ -433,7 +428,7 @@ export class Runner {
     /* Agents in the background would carry on, or wake the manager again. End them all; the next message picks the saved chat up. */
     for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId, item: t }); }
     this.add(l, { kind: 'notice', id: randomUUID(), text: why });
-    await l.query.interrupt().catch(() => {}); this.close(chatId); this.end(l);
+    await l.query.interrupt().catch(() => {}); this.close(chatId); this.end(l); this.over?.(l.chat, why === 'You stopped this.' ? 'stopped' : 'circle');
   }
   /* An edited agent takes effect with its next message. A chat that is working keeps going with the old version. */
   reload(projectId) { for (const l of [...this.live.values()]) if (l.chat.projectId === projectId && this.status(l.chat.id) === 'idle') this.close(l.chat.id); }

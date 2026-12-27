@@ -32,7 +32,7 @@ kbd{font:500 12.5px Familjen,system-ui;color:var(--soft);border:1px solid var(--
 #shine-def{position:absolute}
 .seal{display:grid;place-items:center;flex:none;width:40px;height:40px;position:relative}.seal .bot{display:block;width:100%;height:100%;overflow:visible}
 .seal.you{border-radius:50%;background:#6b7480;color:#fff}.seal.you .ico{width:58%;height:58%}
-.bot :is(.eyes,.joy,.mouth){transform-box:fill-box;transform-origin:center}.bot .arm{transform-box:fill-box;transform-origin:50% 0;transition:transform .25s cubic-bezier(.2,1.5,.4,1)}.eyes{transition:transform .09s ease-out}.joy{opacity:0}.look{translate:var(--ex,0) var(--ey,0);transition:translate .12s ease-out}
+.bot :is(.eyes,.joy,.mouth){transform-box:fill-box;transform-origin:center}.bot .arm{transform-box:fill-box;transform-origin:50% 0;transition:transform .25s cubic-bezier(.2,1.5,.4,1)}.joy{opacity:0}.look{translate:var(--ex,0) var(--ey,0);transition:translate .12s ease-out}
 .bot.blink .eyes{transform:scaleY(.08)}
 /* what they do while they work stands in life.css */
 .peek .bot .arm{opacity:0}
