@@ -27,6 +27,8 @@ export function atWork(face, words) {
 
 /* A chat on its way: its outline lies over the page that is left, and goes when the chat is there. Several steps of the same way count as one. */
 let ways = 0, stop = null, sheet = null;
+/* a thin line along the upper edge: the page is there, and something newer is on its way */
+export const line = desk => { const n = el('i', { className: 'lineload', ariaHidden: 'true' }); desk.append(n); return () => n.remove(); };
 export async function coming(desk, face, work) {
   if (!ways++) stop = later(() => { sheet = el('div', { id: 'coming', role: 'status', ariaLabel: 'Loading' }, el('div', { className: 'bones talk' }, ...['one', 'two', 'mine1', 'two', 'three'].map(c => el('i', { className: c }))), el('div', { className: 'atwork' }, act(face(), 'working', 'Look'), el('span', { className: 'what' }, 'Looking for the chat'), dots3())); desk.append(sheet); });
   try { return await work(); } finally { if (!--ways) { stop(); const n = sheet; sheet = null; if (n) { act(n.querySelector('.seal'), 'idle'); if (calm()) n.remove(); else { const go = n.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out', fill: 'forwards' }); n.style.pointerEvents = 'none'; go.onfinish = go.oncancel = () => n.remove(); } } } }
@@ -39,6 +41,11 @@ export function grows(n, from) { if (calm() || !from || !n?.isConnected) return;
 export function goesBack(n, to) { if (calm() || !to || !n?.isConnected) return void n?.remove(); const b = n.getBoundingClientRect(), go = n.animate([{ transform: 'none', opacity: 1 }, { transform: `translate3d(0,${(to.bottom - b.bottom) / zoom()}px,0) scale(.94)`, opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' }); go.onfinish = go.oncancel = () => n.remove(); }
 /* the sign of BotMates goes from the middle of the screen to its place on the left, and the page is there */
 export function opens(boot) {
-  if (!boot) return; const sign = boot.querySelector('img'), home = document.querySelector('.brand img'), a = placeOf(sign), b = placeOf(home), seen = sign && Number(getComputedStyle(sign).opacity) > .2; boot.classList.add('gone'); setTimeout(() => boot.remove(), 400);
-  if (calm() || !seen || !a || !b) return; const z = zoom(); sign.getAnimations().forEach(x => x.cancel()); sign.style.opacity = 1; sign.animate([{ transform: 'none' }, { transform: `translate3d(${(b.left + b.width / 2 - a.left - a.width / 2) / z}px,${(b.top + b.height / 2 - a.top - a.height / 2) / z}px,0) scale(${b.width / a.width})` }], { duration: 380, easing: OUT, fill: 'forwards' }); home.animate([{ transform: 'scale(.8)' }, { transform: 'none' }], { duration: 420, delay: 260, easing: SPRING, fill: 'backwards' });
+  if (!boot) return; const sign = boot.querySelector('.f2'), home = document.querySelector('.brand img'), a = placeOf(sign), b = placeOf(home), seen = sign && Number(getComputedStyle(boot.querySelector('.friends')).opacity) > .2; boot.classList.add('gone'); setTimeout(() => boot.remove(), 400);
+  if (calm() || !seen || !a || !b) return; const z = zoom(); sign.getAnimations().forEach(x => x.cancel()); sign.animate([{ transform: 'none' }, { transform: `translate3d(${(b.left + b.width / 2 - a.left - a.width / 2) / z}px,${(b.top + b.height / 2 - a.top - a.height / 2) / z}px,0) scale(${b.width / a.width})` }], { duration: 380, easing: OUT, fill: 'forwards' }); home.animate([{ transform: 'scale(.8)' }, { transform: 'none' }], { duration: 420, delay: 260, easing: SPRING, fill: 'backwards' });
+}
+/* taken out again: the paper that went into the project comes back to its task, in a low bow */
+export function paperBack(from, to) {
+  const a = placeOf(from), b = placeOf(to); if (calm() || !a || !b) return; const z = zoom(), n = el('i', { className: 'paper1', ariaHidden: 'true' }), x = a.left + a.width / 2, y = a.top + a.height / 2, dx = (b.left + 40 - x) / z, dy = (b.top + b.height / 2 - y) / z; n.style.left = `${x / z}px`; n.style.top = `${y / z}px`; document.body.append(n);
+  const go = n.animate([{ transform: 'translate3d(0,0,0) scale(.4)', opacity: 0 }, { transform: `translate3d(${dx * .5}px,${dy * .5 + 34}px,0) rotate(-10deg)`, opacity: 1, offset: .5 }, { transform: `translate3d(${dx}px,${dy}px,0) scale(.7)`, opacity: 0 }], { duration: 520, easing: 'ease-in-out' }); go.onfinish = go.oncancel = () => n.remove();
 }

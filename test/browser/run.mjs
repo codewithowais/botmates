@@ -11,8 +11,14 @@ const o = await office({ pace: 250 }), browser = await openBrowser(), p = browse
 console.log(`${browser.version} on ${process.platform}`);
 const bad = (what, why) => { failed.push(what); console.log(`   FAIL ${what}: ${why}`); if (process.env.GITHUB_ACTIONS) console.log(`::error title=${process.platform} ${what.replace(/[:,\n]/g, ' ')}::${String(why).replace(/%/g, '%25').replace(/\r?\n/g, '%0A').slice(0, 2000)}`); };
 const same = (what, is, want) => { if (is !== want) throw new Error(`${what}: ${JSON.stringify(is)}, expected ${JSON.stringify(want)}`); };
+/* What the owner found, on every page that is looked at: a short message lies over nothing, one place on the left looks chosen (also with the pointer on another), and nothing is cut hard below the title. */
+const faults = () => p.run(`(() => { const out = [], box = n => n.getBoundingClientRect(), t = document.querySelector('#toast'), clear = c => c === 'transparent' || /, 0\\)$|\\/ 0\\)$/.test(c);
+  if (!t.hidden) { const a = box(t); if (getComputedStyle(t).position === 'fixed') out.push('the message floats over the page'); for (const n of document.querySelectorAll('#pname, #cname, #chead button, #board>header button, #composer .box, #slips .slip, #page h2')) { const b = box(n); if (n.checkVisibility() && b.width && !n.closest('#page') && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.push('the message covers ' + (n.id || n.className || n.tagName)); } }
+  const marked = [...document.querySelectorAll('#rail button')].filter(n => n.checkVisibility() && !clear(getComputedStyle(n, '::before').backgroundColor)); if (marked.length > 1) out.push('chosen at once: ' + marked.map(n => n.innerText).join(' and '));
+  const b = document.querySelector('#board'), h = b.querySelector('header'); if (!b.hidden && b.scrollTop > 8 && !document.body.matches('[data-scene]') && getComputedStyle(h).position === 'sticky' && !b.classList.contains('scrolled')) out.push('cut hard below the title');
+  return out.join('; '); })()`);
 /* a picture of a page, and whether everything on it fits */
-const look = async name => { await p.still(); const off = await p.fits(); await p.picture(path.join(pictures, `${String(++shots).padStart(2, '0')}-${name}.png`)); if (off.length) bad(`${at}, ${name}`, off.join('\n')); };
+const look = async name => { await p.still(); const off = await p.fits(), wrong = await faults(); if (wrong) off.push(wrong); await p.picture(path.join(pictures, `${String(++shots).padStart(2, '0')}-${name}.png`)); if (off.length) bad(`${at}, ${name}`, off.join('\n')); };
 const step = async (name, f) => {
   if (failed.length > 6) return; at = name; const t = Date.now(); try { await f(); } catch (e) { bad(name, `${e.message}\n${await about().catch(x => x.message)}`); await p.picture(path.join(pictures, `${String(++shots).padStart(2, '0')}-FAILED.png`)).catch(() => {}); await p.run(`document.querySelector('dialog[open]')?.close()`).catch(() => {}); }
   if (p.wrong.length) bad(`${name}, in the browser`, p.wrong.splice(0).join('\n')); console.log(`${((Date.now() - t) / 1000).toFixed(1).padStart(5)} s  ${name}`);
@@ -53,6 +59,16 @@ await step('Undo it', async () => {
   await until('the project as it was', () => !o.read('src/total.js').includes(work) && !o.has('src/coupon.test.js')); await p.wait('.job button', 'Add to project');
 });
 await step('The chat', async () => { await show({ id: task().id, projectId: task().projectId }, '#thread .c-checks', 'An expired coupon is refused'); await p.wait('#thread .mine', ask); await look('chat'); });
+await step('Messages, choices and edges', async () => {
+  await show({ page: task().projectId }, '#ask'); await p.run(`void document.querySelector('#rail [data-k="p:${task().projectId}"]').focus()`);
+  /* a message ends with the page it belongs to: this one was said two seconds ago */
+  await p.click('.job .main', 'Add to project'); await p.wait('#dlg', '2 files change in'); await p.click('#dlg .acts .main', 'Add to project'); await p.until('the message', `!document.querySelector('#toast').hidden`); same('It covers nothing', await faults(), ''); await new Promise(r => setTimeout(r, 1300)); await show({ page: 'dashboard' }, '#pname', 'Dashboard'); await p.until('the message to end with its page', `document.querySelector('#toast').hidden`);
+  await show({ page: task().projectId }, '#ask'); await p.run(`void document.querySelector('#board').scrollTo(0, 60)`); await p.until('the soft edge', `getComputedStyle(document.querySelector('#board>header'), '::after').opacity === '1' || document.querySelector('#board').scrollTop < 7`); same('Nothing is cut hard', await faults(), ''); await p.run(`void document.querySelector('#board').scrollTo(0, 0)`);
+  if (!await p.sees('.job button', 'Undo')) await p.click('.job .top'); await p.click('.job button', 'Undo'); await p.click('#dlg .acts .main', 'Undo'); await until('the project as it was', () => !o.read('src/total.js').includes(work)); await p.wait('.job button', 'Add to project');
+  /* what is seldom needed is one press away, not gone */
+  await p.click('.job.best .folded>button, .job .folded>button'); await p.wait('.folded .pop:not([hidden]) button', 'Something was missed'); await p.wait('.folded .pop:not([hidden]) button', 'Remove'); await p.run(`void document.querySelector('.folded .pop:not([hidden])').closest('.folded').firstChild.click()`);
+  await show({ id: task().id, projectId: task().projectId }, '#thread .mine', ask);
+});
 await step('A request for a yes', async () => {
   const open = () => p.run(`(n => n.checkVisibility() && n.textContent)(document.querySelector('#slips pre'))`);
   await p.write('#text', 'MAY I do a few things'); await p.click('#send'); await p.wait('#slips .unsure', 'This deletes files. Look at the names below.'); same('The names stand open below it', (await open()).startsWith('rm -rf old-pictures'), true);

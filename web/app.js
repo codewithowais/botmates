@@ -27,7 +27,7 @@ import { lineBox, lineShort } from '/line.js';
 import { stepLines } from '/steps.js';
 import { arrives, walkIn } from '/moves.js';
 import { moment, between, each } from '/moments.js';
-import { delivered } from '/joy.js';
+import { delivered, homeOf } from '/joy.js';
 import { issues } from '/issues.js';
 import { learning } from '/learn.js';
 import { linking } from '/linked.js';
@@ -37,7 +37,8 @@ import { dataChoice } from '/trial.js';
 import { el, tr, own, bare, script } from '/lang.js';
 import { hear } from '/heard.js';
 import { holding, arrive, appears } from '/keys.js';
-import { SOON, waits as busyOn, atWork, coming, placeOf, grows, goesBack, opens, later } from '/wait.js';
+import { SOON, waits as busyOn, atWork, coming, placeOf, grows, goesBack, opens, later, line, paperBack } from '/wait.js';
+import { dress } from '/art.js';
 import { fold } from '/fold.js';
 import { about as jobOf } from '/about.js';
 import { askedFor, heardAs, meansLine, FREELY, FREELY_MEANS } from '/asks.js';
@@ -180,12 +181,16 @@ const PLACES = [['all', 'All work', 'inbox'], ['dashboard', 'Dashboard', 'board'
 const pinned = () => { const p = saved.get('pins'); return p === null ? ['all', 'dashboard', 'studio', 'market'] : p.split(','); };
 const lastUsed = p => Math.max(0, ...p.agents.map(a => a.chat?.updatedAt || 0), ...p.tasks.map(t => t.updatedAt || 0), Number(saved.get('used-' + p.id)) || 0);
 function drawRail() { holding(paintRail); }
+/* what goes on in a project, in one short line */
+const pulse = p => { const n = s => p.tasks.filter(t => s.includes(t.state)).length, w = waits(p), on = n(['working', 'copying', 'queued']), ready = p.tasks.filter(t => t.state === 'ready' && t.files > 0).length; return tr(w ? 'Needs your answer' : on ? on === 1 ? 'Working on 1 task' : `Working on ${on} tasks` : ready ? `${ready} ready to add` : p.tasks.length || p.agents.some(a => a.chat) ? 'Nobody is working right now' : 'Ready for the first task'); };
+/* three faces of the team stand for the project */
+const crewFace = p => { const some = p.agents.filter(a => a.name).slice(0, 2); return el('span', { className: 'crewface' }, ...(p.agents.length ? [seal(null), ...some.map(a => seal(a.name))] : [icon(p.linked ? 'layers' : 'folder')])); };
 function paintRail() {
   const total = state.projects.reduce((n, p) => n + waits(p), 0), here = id => !all && !PAGES.has(board) && id === projectId;
   const item = (words, fn, on, extra, sign, about) => { const b = el('button', { type: 'button', onclick: fn }, sign, el('span', { className: 'name' }, words, about && el('small', { dir: 'auto' }, about)), extra); if (on) b.setAttribute('aria-current', 'true'); return b; }, count = (n, where) => n > 0 && el('span', { className: 'mark', role: 'img', title: `${n} waiting for you${where}`, ariaLabel: `${n} waiting for you${where}` }, String(n));
-  const tab = p => { const busy = p.tasks.some(t => t.state === 'working') || p.agents.some(a => a.chat?.status === 'working'); const b = item(seat(p), () => pickProject(p.id), here(p.id) && !(chat?.id && !p.personal), count(waits(p), '') || (busy ? el('span', { className: 'busy', role: 'img', title: 'Working now', ariaLabel: 'Working now' }) : null), p.personal ? seal(p.agents[0]?.name || 'assistant') : icon(p.linked ? 'layers' : 'folder'), p.missing && tr('Folder not found')); b.title = p.linked ? tr('Linked projects') : p.path; b.dataset.k = 'p:' + p.id; return b; };
+  const tab = p => { const busy = p.tasks.some(t => t.state === 'working') || p.agents.some(a => a.chat?.status === 'working'); const b = item(seat(p), () => pickProject(p.id), here(p.id) && !(chat?.id && !p.personal), count(waits(p), '') || (busy ? el('span', { className: 'busy', role: 'img', title: 'Working now', ariaLabel: 'Working now' }) : null), p.personal ? seal(p.agents[0]?.name || 'assistant') : crewFace(p), p.missing ? tr('Folder not found') : p.personal ? '' : pulse(p)); b.classList.toggle('busyrow', !!busy); b.classList.toggle('asks', waits(p) > 0 || !!p.missing); b.title = p.linked ? tr('Linked projects') : p.path; b.dataset.k = 'p:' + p.id; return b; };
   /* beside an open chat: everyone else on the team, one press away */
-  const mates = p => !chat?.id || p.personal || !here(p.id) ? [] : p.agents.map(a => { const d = doing(p, a), b = item(label(a.name), guard(() => d.open ? d.open() : openAgent(a.name)), (chat.agent || null) === (a.name || null), null, seal(a.name, d.state, d.text), ['working', 'waiting'].includes(d.state) ? d.text : ''); b.classList.add('mini', d.state); b.dataset.k = `a:${p.id}:${a.name}`; return b; });
+  const mates = p => !chat?.id || p.personal || !here(p.id) ? [] : p.agents.map(a => { const d = doing(p, a), b = item(label(a.name), guard(() => d.open ? d.open() : openAgent(a.name)), (chat.agent || null) === (a.name || null), null, seal(a.name, d.state, d.text), d.text); b.classList.add('mini', d.state); b.dataset.k = `a:${p.id}:${a.name}`; return b; });
   const head = words => { const h = el('h3', { ariaLevel: 2 }, words); h.dataset.k = 'h:' + words; return h; }, projects = state.projects.filter(p => !p.personal), names = groupNames(), block = p => [tab(p), ...mates(p)];
   /* The ones in use come first; the rest is one press away. */
   const recent = projects.map((p, i) => [p, i]).sort((a, b) => (waits(b[0]) > 0) - (waits(a[0]) > 0) || lastUsed(b[0]) - lastUsed(a[0]) || a[1] - b[1]).map(x => x[0]), few = recent.filter((p, i) => i < 6 || p.id === projectId), rows = !everyProject ? few.flatMap(block) : names.length ? [...names, ''].flatMap(g => { const ps = projects.filter(p => (p.group || '') === g); return ps.length ? [head(own(g) || 'No group'), ...ps.flatMap(block)] : []; }) : recent.flatMap(block);
@@ -335,7 +340,7 @@ function showBoard(id) {
 /* the outline of a page while it loads, about as large as what comes */
 const FORMS = { dashboard: 'line card card', market: 'seg line tile tile tile tile tile tile', library: 'seg tall tall tall tall', studio: 'gap mid big tall tall tall', settings: 'side', models: 'line tile tile tile', schedules: 'row row row', workflows: 'big big', usage: 'line big' };
 const bones = what => el('div', { className: 'bones', ariaLabel: 'Loading' }, ...(FORMS[what]?.split(' ') || Array(Number(what) || 4).fill('row')).map(c => el('i', { className: c })));
-const drawPage = guard(async first => { const name = board, box = el('div', { className: name }), wait = !$('page').firstChild && setTimeout(() => { if (board === name && !$('page').firstChild) $('page').append(bones(name)); }, SOON); try { await extra[name](box, first === true); } finally { clearTimeout(wait); } if (board === name && box.firstChild) { holding(() => $('page').replaceChildren(box)); if (first === true) come(box, $('page').way); } });
+const drawPage = guard(async first => { const name = board, box = el('div', { className: name }), wait = !$('page').firstChild && setTimeout(() => { if (board === name && !$('page').firstChild) { $('page').append(bones(name)); $('page').line = line($('desk')); } }, SOON); try { await extra[name](box, first === true); } finally { clearTimeout(wait); $('page').line?.(); $('page').line = null; } dress(box, name); if (board === name && box.firstChild) { holding(() => $('page').replaceChildren(box)); if (first === true) come(box, $('page').way); } });
 function drawBoard() { return holding(paintBoard); }
 function paintBoard() {
   if (ABOUT[board]) { [$('pname').textContent, $('psub').textContent] = ABOUT[board].map(tr); $('pmore').hidden = true; return; }
@@ -525,7 +530,7 @@ async function addWork(t) {
     toast(d.projects ? 'Added to all of its projects.' : 'Added to the project.'); const j = jobs.get(t.id); setTimeout(delivered, 160, board ? j?.win.hidden ? j?.top.firstChild : j?.faces : $('cseal'), t.projectId, d.files.length); await refresh();
   }, true);
 }
-async function undoWork(t) { dialog('Take this task out again?', t.linked ? 'Its changes leave all of the projects together. Everything changed since stays, and the task keeps its work.' : 'Its changes leave the project. Everything changed since stays, and the task keeps its work.', [], 'Undo', async () => { const r = await post('/api/task/undo', { id: t.id }); if (r.conflicts.length) throw new Error(`It cannot be taken out automatically, because these files were changed again: ${r.conflicts.join(', ')}.`); toast('The changes were taken out.'); await refresh(); }); }
+async function undoWork(t) { dialog('Take this task out again?', t.linked ? 'Its changes leave all of the projects together. Everything changed since stays, and the task keeps its work.' : 'Its changes leave the project. Everything changed since stays, and the task keeps its work.', [], 'Undo', async () => { const r = await post('/api/task/undo', { id: t.id }); if (r.conflicts.length) throw new Error(`It cannot be taken out automatically, because these files were changed again: ${r.conflicts.join(', ')}.`); toast('The changes were taken out.'); await refresh(); paperBack(homeOf(t.projectId), jobs.get(t.id)?.node); }); }
 function drawTask() {
   const t = chat?.task, bar = $('taskbar'), spent = t ? t.budget : chat?.interrupted === 'budget' ? chat.budget : null; if (!chat?.id || (!t && !chat.interrupted) || t && ['working', 'waiting'].includes(t.state)) { /* the steps above say it already */ bar.hidden = true; return; }
   const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words), row = t && { ...t, id: chat.id, projectId: chat.projectId }, later = t && !live(t), hubs = later && hub.button(row, act);
