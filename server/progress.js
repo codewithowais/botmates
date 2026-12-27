@@ -7,7 +7,8 @@ export function progress(items) {
     /* a new request after a finished round starts a new line */
     if (i.kind === 'user' && !/^To [\w-]+: /.test(i.text) && steps[4] && steps.every(s => !s || s.state !== 'running')) steps = [];
     if (!i.who) continue;
-    const at = stageOf(i.who) === 0 && steps[4] ? 5 : stageOf(i.who), s = steps[at] ||= { who: i.who, n: 0 };
+    /* a team without a reviewer gives the review to somebody else who did not build it */
+    const own = stageOf(i.who), at = own === 0 && steps[4] ? 5 : own < 2 && steps[2] && /^(re-?|independent |code )?review/i.test(i.job || '') ? 3 : own, s = steps[at] ||= { who: i.who, n: 0 };
     s.who = i.who; s.n++; s.state = i.status;
   }
   return Array.from({ length: 6 }, (_, n) => steps[n] || null);

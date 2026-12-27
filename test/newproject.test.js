@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store, isFresh } from '../server/store.js';
 import { managerPrompt, rulesFor } from '../server/standards.js';
-import { proofOf } from '../server/progress.js';
+import { progress, proofOf } from '../server/progress.js';
 import { Desk } from '../server/desk.js';
 import { Budget } from '../server/budget.js';
 import { Runner } from '../server/runner.js';
@@ -91,4 +91,10 @@ test('the board says itself what nobody did', async () => {
   const { gaps } = await import('../web/board.js'), step = state => ({ who: 'x', state }), t = (...s) => ({ steps: s });
   assert.equal(gaps(t(null, null, step('done'), null, step('done'), null)), 'Not reviewed'); assert.equal(gaps(t(null, null, step('done'), step('failed'), null, null)), 'Not reviewed and not tested');
   assert.equal(gaps(t(null, null, step('done'), step('done'), step('done'), null)), ''); assert.equal(gaps(t(null, null, null, null, null, null)), ''); assert.equal(gaps({}), '');
+});
+test('a review counts as a review, whoever of the others does it', () => {
+  const i = (who, job, status = 'done') => ({ kind: 'tool', who, job, status }), at = items => progress(items).map(s => s?.who || null);
+  assert.deepEqual(at([i('frontend-engineer', 'Merge'), i('architect', 'Review merged app.js')]), [null, null, 'frontend-engineer', 'architect', null, null]);
+  assert.deepEqual(at([i('architect', 'Review the request'), i('frontend-engineer', 'Build')]), [null, 'architect', 'frontend-engineer', null, null, null]);
+  assert.deepEqual(at([i('frontend-engineer', 'Build'), i('architect', 'Design the next part')]), [null, 'architect', 'frontend-engineer', null, null, null]);
 });
