@@ -1,4 +1,5 @@
 /* A build from source has its own name and never takes the place of a downloaded BotMates; the release keeps its name, since updates look for it. */
+import './tidy.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

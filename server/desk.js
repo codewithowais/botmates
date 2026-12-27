@@ -37,7 +37,7 @@ export class Desk {
   proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items, this.runner.status(c.id) !== 'idle') : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
-    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), canTry: !!c.work?.dir, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), since: s !== 'idle' ? l?.since || 0 : 0,
+    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget', 'error'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), canTry: !!c.work?.dir, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), learned: this.lessons?.view(c) || [], since: s !== 'idle' ? l?.since || 0 : 0,
       now: s === 'idle' ? null : { who: t?.who || null, text: l?.retrying ? l.retrying.text : s === 'waiting' ? '' : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
   }
   /* A turn can take half an hour, and its real price comes at the end: until then the estimate is shown, in whole cents. */
@@ -118,6 +118,7 @@ export class Desk {
     const open = status !== 'idle';
     if (!!c.open !== open) { if (open) { c.open = true; delete c.interrupted; delete c.goOnAt; } else delete c.open; this.store.save(); }
     if (!c.agent && this.runner.live.has(c.id)) { c.steps = this.steps(c); c.proof = this.proof(c); }
+    if (!open) this.lessons?.hear(c, this.runner.live.get(c.id)?.items || []);
     this.stayAwake();
     if (!c.agent) this.changed(c.projectId); if (!c.work) return;
     if (status !== 'working') this.next();

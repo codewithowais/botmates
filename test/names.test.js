@@ -1,5 +1,6 @@
 /* The bots' parts and the page share one style sheet world. A part called like something on the page changes that too:
    the yawning mouth was called "wide", and every wide window shrank to a fifth of its size after two seconds. */
+import './tidy.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

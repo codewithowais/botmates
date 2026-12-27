@@ -1,3 +1,7 @@
+### Fixed in 0.9.1
+
+- **Large windows stay large.** In 0.9.0 some of them, such as adding work to a project, shrank to a fifth of their size about two seconds after they opened.
+
 ### New in 0.9
 
 - **Small changes are done sooner:** one expert builds, then review and test run side by side. In our test on a real project a bug fix took 7 minutes instead of 19. Money, sign-in, saved data and larger work still get the full way.

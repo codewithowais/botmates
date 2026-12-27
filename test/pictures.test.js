@@ -1,4 +1,5 @@
 /* Pictures for QA, and everything an agent or a page could try with them (server/pictures.js, server/camera.js). */
+import './tidy.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

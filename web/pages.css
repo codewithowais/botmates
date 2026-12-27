@@ -293,3 +293,9 @@ pre .line:focus-visible{outline:2px solid var(--link);outline-offset:-2px}:is(im
 /* one movement at a time on what a friend holds (web/moves.js), and its times on the 40 ms of web/life.js, or it would ask for pictures of its own between those of the others */
 html .seal[data-does=test] .prop.new{animation:take .32s var(--spring,ease-out)}html .seal[data-does=test] .prop:not(.new){animation:sweep2 3s var(--soft24,ease-in-out) infinite;animation-delay:var(--at)}
 @keyframes sweep2{0%,17.3333%,100%{transform:none}49.3333%,68%{transform:translateX(-24%) rotate(-6deg)}}
+/* what agents have learned (web/learn.js) */
+dialog .lesson p{color:var(--ink)}.lessons{border:1px solid var(--line);border-radius:12px;background:var(--desk);margin-bottom:14px}.lesson{padding:11px 14px}.lesson+.lesson{border-top:1px solid var(--line)}.lessons p{margin:0 0 4px;overflow-wrap:anywhere}.lessons>.fine{padding:12px 14px;margin:0}.lesson small{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:14px;color:var(--soft)}.lesson .old{color:var(--stamp)}dialog .lesson .acts.left{margin:8px 0 0}dialog .lesson textarea{margin:0}.learnt h3{font-size:16px;margin:0 0 6px}
+.skills.leave>div{grid-template-columns:1fr}.skills.leave label{font-weight:400}.quiet.missed{margin:8px 0 4px}
+.learned{border:1px solid var(--line);border-radius:12px;margin:0 0 12px;background:var(--desk)}.learned summary{padding:9px 13px;cursor:pointer;font-weight:600}.learned ul{list-style:none;margin:0;padding:0 13px}.learned li{padding:7px 0;overflow-wrap:anywhere}.learned li+li{border-top:1px solid var(--line)}.learned small{display:block;margin-top:3px;font-size:14px;color:var(--soft)}.learned>.fine{padding:4px 13px 11px;margin:0}
+/* the chosen line of a list can be read in full, also in a language with longer words */
+@media (min-width:861px){.set select{flex:none;max-width:300px}}

@@ -135,7 +135,7 @@ export function toItems(messages, helper = false) {
       }
     } else if (m.type === 'assistant') {
       for (const b of Array.isArray(content) ? content : []) {
-        if (b.type === 'text' && signedOut(b.text)) continue;
+        if (b.type === 'text' && (signedOut(b.text) || m.message.model === '<synthetic>' && b.text.trim() === 'No response requested.')) continue;   /* written by the program after a stop, not by an agent */
         if (b.type === 'text' && b.text.trim()) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.text });
         else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { if (b.input?.message && !handback(items, b.input.message)) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.input.message }); }
         else if (b.type === 'tool_use') { const t = toolItem(b); tools.set(b.id, t); items.push(t); }

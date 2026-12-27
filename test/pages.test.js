@@ -1,3 +1,4 @@
+import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
 /* these files are for the page: here they stand alone, without what they load */
 const alone = f => import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/^setInterval\(.*$/gm, '')));

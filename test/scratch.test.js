@@ -1,4 +1,5 @@
 /* What a beginner met who started with an empty folder. */
+import './tidy.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

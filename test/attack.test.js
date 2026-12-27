@@ -1,4 +1,5 @@
 /* What a web page, another account on this computer or a stranger's project may try. Everything here happens on a throwaway office. */
+import './tidy.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

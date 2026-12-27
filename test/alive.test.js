@@ -1,4 +1,5 @@
 /* The friendly side: what the bots do when nobody has work, the titles in the library, and a marketplace that speaks the language of the page. */
+import './tidy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -40,4 +41,11 @@ test('what the bots do out of boredom ends, and moves only what the graphics chi
   const css = read('web/life.css'), js = read('web/life.js'), times = [.../IDLE = \{ (.+?) \}/.exec(js)[1].matchAll(/(\w+): (\d+)/g)]; assert.equal(times.length, 3);
   for (const [, name, ms] of times) for (const m of css.matchAll(new RegExp(`\\[data-does=${name}\\][^{}]*\\{animation:([^}]+)\\}`, 'g'))) { assert.doesNotMatch(m[1], /infinite/); const [long, wait = 0] = [...m[1].matchAll(/([\d.]+)s/g)].map(x => Number(x[1])), times2 = Number(/ (\d)$/.exec(m[1])?.[1] || 1); assert.ok((long * times2 + wait) * 1000 <= Number(ms), `${name}: ${m[1]}`); }
   for (const k of ['peep', 'lean1', 'toss', 'watch1', 'yawn1', 'sleepy', 'wide']) { const at = css.indexOf(`@keyframes ${k}{`); assert.ok(at > 0, k); let i = css.indexOf('{', at), deep = 0; const from = i; do { if (css[i] === '{') deep++; if (css[i] === '}') deep--; i++; } while (deep); for (const [, p] of css.slice(from + 1, i).matchAll(/[{;]([a-z-]+):/g)) assert.match(p, /^(transform|opacity|animation-timing-function)$/, k); }
+});
+/* The parts of a bot have plain names (ball, wide, prop). A rule for one that names no bot would also move a window or a line of the settings with the same name, as in 0.9.0. */
+test('the moves of the bots stay with the bots', () => {
+  const read = f => fs.readFileSync(new URL('../web/' + f, import.meta.url), 'utf8'), parts = new Set([...(read('life.js') + read('people.js')).matchAll(/class="([a-z][a-z -]*)"/g)].flatMap(m => m[1].split(' '))); assert.ok(parts.has('gape') && parts.has('ball'));
+  const others = ['app.js', 'settings.js', 'board.js', 'cards.js', 'home.js', 'index.html'].map(read).join('\n'), used = n => new RegExp(`(class(Name)?\\s*[=:][^;{}<]{0,80}['" ])${n}['" ]`).test(others) || new RegExp(`dialog\\.${n}\\b`).test(read('style.css')), bad = [];
+  for (const [, list] of read('life.css').replace(/\/\*[^]*?\*\//g, '').matchAll(/([^{}]+)\{/g)) for (const one of list.split(/,(?![^()]*\))/)) { const m = /^\.([a-z]+)$/.exec(one.trim()); if (m && parts.has(m[1]) && used(m[1])) bad.push(one.trim()); }
+  assert.deepEqual(bad, []);
 });

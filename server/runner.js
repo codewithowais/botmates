@@ -182,6 +182,8 @@ export class Runner {
     const shown = cleanUserText(text) || text, kept = await this.before?.(chat, shown);   /* a task's files, as they are before this message */
     try {
       await this.sync(chat);
+      /* the key, the address or the models were changed under Models: the program that still knows the old ones ends, and the chat goes on with the new ones */
+      const old = this.live.get(chat.id); if (old && this.status(chat.id) === 'idle' && old.way !== JSON.stringify(this.connections.resolve(chat.model))) this.close(chat.id);
       if (!this.live.has(chat.id)) await this.start(chat, mode);
       await this.setMode(chat, mode);
       /* it may have ended while this was waiting; a message to a closed chat would be lost */
@@ -209,15 +211,15 @@ export class Runner {
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
       const note = chat.work ? taskNote(project, dir) : '', computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio;
-      const l = { chat, mode, items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
+      const l = { chat, mode, way: JSON.stringify(way), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
       if (way.codex) return this.startCodex(l, project, dir, way, note);
-      const atFence = fence();
+      const atFence = fence(), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
       const options = {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, env: { ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
-        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }], ...(chat.agent ? { SessionStart: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, note].filter(Boolean).join('\n\n') } })] }] } : {}),
+        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), this.lessons?.give(chat, project, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }], ...(chat.agent ? { SessionStart: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, taught, note].filter(Boolean).join('\n\n') } })] }] } : {}),
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
           PreToolUse: [{ hooks: [async i => this.limit(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
@@ -227,7 +229,7 @@ export class Runner {
         ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}),
         /* a studio app is one file: no commands, so nothing waits for a yes */
         ...(project.studio ? { disallowedTools: ['Bash', 'Agent', 'Task'] } : {}),
-        ...(chat.agent ? { agent: chat.agent } : { systemPrompt: { type: 'preset', preset: 'claude_code', append: [project.studio ? STUDIO : managerPrompt(this.store.agents(project), this.store.hasSkill(project, 'build-feature')), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, note].filter(Boolean).join('\n\n') } }),
+        ...(chat.agent ? { agent: chat.agent } : { systemPrompt: { type: 'preset', preset: 'claude_code', append: [project.studio ? STUDIO : managerPrompt(this.store.agents(project), this.store.hasSkill(project, 'build-feature')), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, taught, note].filter(Boolean).join('\n\n') } }),
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
       };
       if (this.store.data.light && !project.personal && !project.studio && way.claude) Object.assign(options, lightOptions(dir, skillsFor(project).filter(s => s.where === 'project').map(s => s.name), path.join(path.dirname(this.store.file), 'light.json')));
@@ -244,7 +246,7 @@ export class Runner {
   startCodex(l, project, dir, way, note) {
     const { chat } = l; if (chat.copyOf) throw new UserError('Codex cannot go on with a chat from Claude Code. Start a new chat.');
     const own = project.studio ? STUDIO : chat.agent ? readProfile(project, chat.agent).instructions : 'You do the whole request yourself: understand it, build it, review your own diff, and test it.';
-    const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
+    const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), !project.studio && this.lessons?.give(chat, project, chat.agent || '', !chat.agent), note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
     const may = () => ['acceptEdits', 'auto'].includes(l.mode) && !Object.keys(this.taken(l)).length;
     if (!may()) this.add(l, { kind: 'notice', id: randomUUID(), text: 'Codex cannot ask you in the middle of its work. With this permission it only reads. Choose "May change files" to let it change files in this folder.' });
     l.resumed = false; l.query = this.codex({ prompt: l.inbox, chats: this.codexChats, sessionId: chat.sessionId, thread: chat.thread, onThread: t => { chat.thread = t; this.store.save(); }, dir, extra: [this.proofDir(project)], write: may, model: way.model, rules, env: childEnv(), used: chat.used });
@@ -319,10 +321,13 @@ export class Runner {
   /* Claude cannot be reached: tell the owner why it takes so long. The same line is updated, so they do not pile up. */
   retry(l, m) {
     const at = m.usage_limit?.resets_at, n = m.attempt; if (n < 2 && !at) return;
-    const text = at ? `Your Claude usage limit is reached. The work goes on by itself after ${new Date(at < 1e12 ? at * 1000 : at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, as long as BotMates stays open. To go on now, start a new chat with another model.` : `${m.error_status === null ? 'No connection to Claude. Check the internet.' : m.error_status === 529 || m.error === 'overloaded' ? 'Claude is very busy.' : m.error === 'rate_limit' ? 'Claude asks to slow down.' : 'Claude gave an error.'} Trying again by itself (${n} of ${m.max_retries})…`;
+    const other = this.connections.all.find(c => c.id === this.connections.who(l.chat.model)), name = other?.name || 'Claude';
+    /* a wrong key does not get better by asking ten times */
+    if (other && [401, 403].includes(m.error_status)) { if (!l.stopping) { l.failed = true; this.stop(l.chat.id, this.connections.explain(l.chat.model, '', m.error_status)).catch(() => {}); } return; }
+    const text = at ? `Your Claude usage limit is reached. The work goes on by itself after ${new Date(at < 1e12 ? at * 1000 : at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, as long as BotMates stays open. To go on now, start a new chat with another model.` : `${m.error_status === null ? other ? this.connections.away(other) : 'No connection to Claude. Check the internet.' : m.error_status === 529 || m.error === 'overloaded' ? `${name} is very busy.` : m.error === 'rate_limit' ? `${name} asks to slow down.` : `${name} gave an error.`} Trying again by itself (${n} of ${m.max_retries})…`;
     if (l.retrying) { l.retrying.text = text; this.emit({ type: 'item', chatId: l.chat.id, item: l.retrying }); } else this.add(l, l.retrying = { kind: 'notice', id: randomUUID(), text });
   }
-  back(l) { if (!l.retrying) return; l.retrying.text = 'The connection to Claude was gone for a while and is back.'; this.emit({ type: 'item', chatId: l.chat.id, item: l.retrying }); l.retrying = null; }
+  back(l) { if (!l.retrying) return; l.retrying.text = `The connection to ${this.connections.all.find(c => c.id === this.connections.who(l.chat.model))?.name || 'Claude'} was gone for a while and is back.`; this.emit({ type: 'item', chatId: l.chat.id, item: l.retrying }); l.retrying = null; }
   end(l) {
     clearTimeout(l.idle); clearInterval(l.watch);
     for (const p of l.pending.values()) p.finish({ behavior: 'deny', message: 'The chat was closed.' });
@@ -349,7 +354,7 @@ export class Runner {
       return;
     }
     if (m.type === 'stream_event') {
-      const e = m.event;
+      const e = m.event; if (e.type === 'message_start' && l.streaming) l.streaming.text = '';   /* the answer was cut off in the middle and begins again */
       if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
         if (!l.streaming) { l.streaming = { kind: 'text', id: randomUUID(), text: '', at: Date.now() }; l.items.push(l.streaming); }
         l.streaming.text += e.delta.text; l.unsent = true; if (!l.flow) this.pour(l);
@@ -358,7 +363,7 @@ export class Runner {
     } else if (m.type === 'assistant') {
       for (const b of m.message.content) {
         if (b.type === 'text' && b.text.trim()) {
-          if (signedOut(b.text)) continue;   /* the message below says it in better words */
+          if (signedOut(b.text) || m.error && this.connections.who(chat.model) !== 'claude') continue;   /* the message below says it in better words */
           const item = l.streaming || { kind: 'text', id: randomUUID(), text: '' };
           item.text = b.text;
           if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
@@ -373,13 +378,14 @@ export class Runner {
       for (const b of m.message.content) if (b.type === 'tool_result') { const t = finishTool(l.tools.get(b.tool_use_id), b); if (t) { if (t.status !== 'running') delete t.now; this.emit({ type: 'item', chatId: chat.id, item: t }); if (t.who) this.changed(l); } }
     } else if (m.type === 'result') {
       countUse(this.store, chat, { ...m, guess: l.bill?.sum || 0, resumed: l.resumed, ...(l.priced ? {} : { total_cost_usd: 0 }) });
-      const ended = l.stopping ? !l.why || l.why === 'You stopped this.' ? 'stopped' : 'circle' : m.is_error ? 'error' : '';
+      const ended = l.failed ? 'error' : l.stopping ? !l.why || l.why === 'You stopped this.' ? 'stopped' : 'circle' : m.is_error ? 'error' : '';
       this.pour(l); l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
-      for (const t of l.tools.values()) if (t.status === 'running' && l.stopping) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
+      for (const t of l.tools.values()) if (t.status === 'running' && (l.stopping || m.is_error && !t.who)) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
       if (l.stopping) this.add(l, { kind: 'notice', id: randomUUID(), text: l.why || 'You stopped this.' });
-      else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? m.result || (m.errors || []).join('\n') || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
+      else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? this.connections.explain(chat.model, m.result || (m.errors || []).join('\n'), m.api_error_status) || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
       const full = m.is_error && !l.stopping && this.connections.who(chat.model) === 'claude' && usedUp(m.result || (m.errors || []).join(' ')); if (!m.is_error) this.finished?.(chat);
-      l.stopping = false;
+      if (!chat.agent && !l.working && (l.failed || m.is_error && !l.stopping)) chat.interrupted ||= 'error';   /* not finished, so it may not look finished */
+      l.stopping = l.failed = false;
       this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' ')); if (!l.working) { this.pictures.stop(chat.id); this.over?.(chat, ended); }
       clearTimeout(l.idle);
       if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); }
@@ -449,7 +455,7 @@ export class Runner {
     /* Agents in the background would carry on, or wake the manager again. End them all; the next message picks the saved chat up. */
     for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId, item: t }); }
     this.add(l, { kind: 'notice', id: randomUUID(), text: why });
-    await l.query.interrupt().catch(() => {}); this.close(chatId); this.end(l); this.over?.(l.chat, why === 'You stopped this.' ? 'stopped' : 'circle');
+    await l.query.interrupt().catch(() => {}); if (l.failed && !l.chat.agent) l.chat.interrupted ||= 'error'; this.close(chatId); this.end(l); this.over?.(l.chat, l.failed ? 'error' : why === 'You stopped this.' ? 'stopped' : 'circle');
   }
   /* An edited agent takes effect with its next message. A chat that is working keeps going with the old version. */
   reload(projectId) { for (const l of [...this.live.values()]) if (l.chat.projectId === projectId && this.status(l.chat.id) === 'idle') this.close(l.chat.id); }
@@ -457,6 +463,6 @@ export class Runner {
   closeAll() { for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); }
 
   add(l, item) { item.at ||= Date.now(); l.items.push(item); this.emit({ type: 'item', chatId: l.chat.id, item }); }
-  note(chat, text) { chat.preview = text.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140); chat.updatedAt = Date.now(); this.store.save(); this.emit({ type: 'preview', chatId: chat.id, preview: chat.preview, updatedAt: chat.updatedAt }); }
+  note(chat, text) { chat.preview = text.replace(/```ui-[\s\S]*?(```|$)/g, ' ').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140) || chat.preview;   /* a card alone leaves the line before it */ chat.updatedAt = Date.now(); this.store.save(); this.emit({ type: 'preview', chatId: chat.id, preview: chat.preview, updatedAt: chat.updatedAt }); }
   changed(l) { this.emit({ type: 'status', chatId: l.chat.id, status: this.status(l.chat.id), team: this.team(l.chat.id) }); }
 }

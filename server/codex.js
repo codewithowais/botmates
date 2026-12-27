@@ -28,6 +28,10 @@ export class CodexChats {
 }
 
 const TOOLS = { command_execution: i => ['Bash', { command: i.command }], file_change: i => ['Edit', { file_path: i.changes?.map(c => c.path).join(', ') || 'files', old_string: '', new_string: (i.changes || []).map(c => `${c.kind}: ${c.path}`).join('\n') }], mcp_tool_call: i => [`mcp__${i.server}__${i.tool}`, i.arguments || {}], web_search: i => ['WebSearch', { query: i.query }] };
+/* what went wrong, in words that say what to do */
+const trouble = (last, all) => /not logged in|log ?in again|codex login|please log ?in|unauthorized|\b401\b|(token|session)\b.{0,40}\b(expired|revoked|invalid)/i.test(all) ? 'Codex is signed out on this computer. Open Terminal, run "codex login", and send your message again.'
+  : /stream disconnected|error sending request|dns error|failed to lookup|connection (refused|reset|failed)|network|timed out/i.test(all) ? 'Codex has no connection to its service. Check the internet, then send your message again.'
+    : last ? `Codex stopped: ${last.slice(0, 400)}` : 'Codex stopped in the middle of this. What was done so far is saved. Send a message and it goes on.';
 const said = i => i.aggregated_output || i.error?.message || (typeof i.result === 'string' ? i.result : i.result ? JSON.stringify(i.result) : i.status || 'done');
 
 /* prompt: the owner's messages as they come. write: may it change files? */
@@ -46,7 +50,7 @@ export function codexQuery({ prompt, chats, sessionId, thread, onThread = () => 
       let e; try { e = JSON.parse(line); } catch { continue; }
       if (e.type === 'thread.started' && e.thread_id) onThread(thread = e.thread_id);
       else if (e.type === 'turn.failed' || e.type === 'error') bad = e.error?.message || e.message || 'Codex stopped.';
-      else if (e.type === 'turn.completed') ended = e.usage || {};
+      else if (e.type === 'turn.completed') { ended = e.usage || {}; bad = ''; }   /* it says each time that it connects again; when it came to the end, that is over */
       else if (/^item\./.test(e.type || '') && e.item) {
         const i = e.item;
         if (i.type === 'agent_message' && e.type === 'item.completed' && i.text) yield own({ type: 'assistant', message: { content: [{ type: 'text', text: i.text }] } });
@@ -59,7 +63,7 @@ export function codexQuery({ prompt, chats, sessionId, thread, onThread = () => 
     }
     const code = await over; child = null;
     if (stopped) { stopped = false; return yield { type: 'result', subtype: 'success' }; }
-    if (bad || code || !ended) return yield fail(/log ?in|auth|401/i.test(bad + err) ? 'Codex is signed out on this computer. Open Terminal, run "codex login", and send your message again.' : `Codex stopped: ${(bad || err.trim().split('\n').at(-1) || `code ${code}`).slice(0, 400)}`);
+    if (bad || code || !ended) return yield fail(trouble(bad || err.trim().split('\n').at(-1) || '', bad || err));
     total.inputTokens += ended.input_tokens || 0; total.outputTokens += ended.output_tokens || 0;
     yield { type: 'result', subtype: 'success', modelUsage: { codex: { ...total } } };
   }
