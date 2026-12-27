@@ -3,21 +3,41 @@
 const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 
-/* Agents often work with long commands and say nothing about them. The owner reads what one is for, not its first line.
-   Plain words are used only when every part of the command is known to do no more than they say. Anything else is shown as it is. */
-export function plainCommand(command) {
-  const c = String(command || '').trim().replace(/^(?:cd\s+(?:"[^"$`]*"|'[^']*'|[^\s"'$`;&|<>()]+)\s*(?:&&|;|\n)\s*)+/, ''), files = list => { const n = [...new Set(list.map(base))]; return n.slice(0, 3).join(', ') + (n.length > 3 ? ` and ${n.length - 3} more` : ''); };
-  /* the text of a file that is written this way is no command */
-  const wrote = [], rest = c.replace(/(^|\n|&&\s*|;\s*)cat\s*>>?\s*([\w./-]+)\s*<<'(\w+)'\n[\s\S]*?\n\3(?=\n|$)/g, (_, before, f) => { wrote.push(f); return before; });
-  if (/[`$<(){}\\]/.test(rest)) return c;
-  const parts = rest.replace(/\s2>(&1|\s?\/dev\/null)(?=\s|;|$)/g, '').split(/&&|\|\||[;|\n]/).map(x => x.trim()).filter(Boolean); if (parts.some(x => /[>&]/.test(x))) return c;
-  const is = r => parts.length > 0 && parts.every(x => r.test(x) || /^(head|tail|wc|echo|pwd)\b/.test(x));
-  if (wrote.length) return parts.every(x => /^mkdir\s/.test(x)) ? `Write ${files(wrote)}` : c;
-  if (/^(npm (run )?test|(pnpm|yarn|bun) (run )?test|node (--\S+ )*--test)\b/.test(parts[0] || '') && is(/^(npm|pnpm|yarn|bun|node)\b/) && parts.filter(x => /^(npm|pnpm|yarn|bun|node)\b/.test(x)).length === 1) return `Run the tests: ${parts[0]}`;
-  if (is(/^(cat|sed -n ['"]?[\d,$]+p['"]?)\s/)) { const f = parts.flatMap(x => /^(cat|head|tail|sed)\b/.test(x) ? x.split(/\s+/).slice(1) : []).filter(x => /^[\w./-]*[./][\w./-]*$/.test(x) && !/^[-\d]/.test(x)); if (f.length) return `Read ${files(f)}`; }
-  if (is(/^(ls|tree|git status)\b/)) return 'Look at the files'; if (is(/^(ls|git (status|diff|log|show))\b(?!.*--(output|ext-diff))/)) return 'Look at the changes';
-  return c;
+/* Friendly names for commands, for steps in the feed only. A request for a yes never uses them: it shows the command itself (askTitle).
+   This knows a short list of harmless commands. Whatever is not on it, in any part, is shown as it was written. */
+const PATH = /^[\w./@][\w./@+,=-]*$/, KNOWN = {
+  cat: ['read', /^$/], head: ['read', /^-(n\d*|c\d*|\d+)$/], tail: ['read', /^-(n\d*|c\d*|\d+)$/], sed: ['read', /^-n$/],
+  ls: ['files', /^-[1aAhlrRtSd]+$/], tree: ['files', /^-(a|d|L\d*)$/], wc: ['count', /^-[lwc]$/],
+  'git status': ['changes', /^(-s|-b|--short|--branch|--porcelain)$/], 'git diff': ['changes', /^--(stat|name-only|name-status|cached|staged)$/], 'git log': ['changes', /^(--oneline|--stat|-n|-n?\d+)$/], 'git show': ['changes', /^--(stat|name-only|name-status|oneline)$/],
+};
+function partOf(words) {
+  const name = words[0] === 'git' ? words.slice(0, 2).join(' ') : words[0], [kind, flag] = Object.hasOwn(KNOWN, name) ? KNOWN[name] : []; if (!kind) return null;
+  const args = words.slice(name.split(' ').length), files = []; let script = name === 'sed';
+  if (script && args[0] !== '-n') return null;
+  for (const [i, a] of args.entries()) {
+    if (a.startsWith('-')) { if (!flag.test(a)) return null; }
+    else if (script) { if (!/^\d+(,\d+)?p$/.test(a)) return null; script = false; }
+    else if (/^-[ncL]$/.test(args[i - 1] || '') && name !== 'sed') { if (!/^\d+$/.test(a)) return null; }
+    else if (PATH.test(a)) files.push(a); else return null;
+  }
+  if (script || (name === 'cat' && !files.length)) return null; return { kind: files.length || !['read', 'count'].includes(kind) ? kind : 'filter', files };
 }
+export function plainCommand(command) {
+  const raw = String(command || '').trim(), lines = raw.split('\n'), parts = [], wrote = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i]; const doc = line.match(/(^|&& *|; *)cat >>? ?([\w./-]+) <<'(\w+)'$/);
+    /* a file written this way ends at the first line that is only its end word, also when that is the very next one */
+    if (doc) { const end = lines.indexOf(doc[3], i + 1); if (end < 0) return raw; wrote.push(doc[2]); line = line.slice(0, doc.index); i = end; }
+    for (const p of line.replace(/ 2>(&1|\/dev\/null)(?=[ ;|]|$)/g, '').split(/&&|\|\||[;|]/)) { if (/^[ \t]*$/.test(p)) continue; const words = p.replace(/ '(\d+(,\d+)?p)'(?= |$)/g, ' $1').trim().split(/[ \t]+/); if (!words.every(w => /^[\w./@+,=:-]+$/.test(w))) return raw; parts.push(words); }
+  }
+  if (wrote.length) return parts.every(w => w[0] === 'mkdir' && w.slice(1).every(a => a === '-p' || PATH.test(a))) ? `Write ${names(wrote)}` : raw;
+  const known = parts.map(partOf); if (!parts.length || known.includes(null)) return raw;
+  const kinds = new Set(known.map(k => k.kind).filter(k => k !== 'filter')), all = known.flatMap(k => k.files); if (kinds.size !== 1) return raw;
+  return kinds.has('read') ? `Read ${names(all)}` : kinds.has('files') ? 'Look at the files' : kinds.has('changes') ? 'Look at the changes' : raw;
+}
+const names = list => [...new Set(list.map(base))].join(', ');
+/* The question on a permission slip. What runs a command is always asked with the same words, and the command stands below them, whole. */
+export const askTitle = (name, input = {}) => typeof input.command === 'string' ? 'Run this command?' : name === 'Monitor' ? 'Listen to this address?' : '';
 export function describeTool(name, input = {}) {
   switch (name) {
     case 'Bash': return cut(input.description || plainCommand(input.command) || 'Run a command', 140);
@@ -44,8 +64,8 @@ export function describeTool(name, input = {}) {
 
 /* A permission slip passes a high max: nobody should allow something they cannot see in full. */
 export function toolDetail(name, input = {}, max = 6000) {
-  if (name === 'Bash') return cut(input.command, max);
-  if (name === 'Monitor' && input.command) return cut(input.ws ? `${input.command}\n\n${JSON.stringify(input.ws, null, 2)}` : input.command, max);
+  /* the command as it is, and below it whatever else goes along with it */
+  if (typeof input.command === 'string') { const { command, description, ...more } = input; return cut(command + (Object.keys(more).length ? `\n\n${JSON.stringify(more, null, 2)}` : ''), max); }
   if (name === 'Edit') return cut(`${input.file_path}\n\n- ${String(input.old_string ?? '').split('\n').join('\n- ')}\n+ ${String(input.new_string ?? '').split('\n').join('\n+ ')}`, max);
   if (name === 'Write') return cut(`${input.file_path}\n\n${input.content ?? ''}`, max);
   return cut(JSON.stringify(input, null, 2), max);
