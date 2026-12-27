@@ -43,6 +43,7 @@ const SAME = ['-c', 'core.checkStat=minimal', '-c', 'core.trustctime=false'];
 async function snapshot(copy, folder, from) {
   const index = path.join(copy, '.git', `botmates-${randomUUID()}`), own = path.join(copy, '.git', 'index'), kept = path.join(copy, '.git', `botmates-look-${folder === copy ? 'copy' : 'project'}`), mark = stamp(own);
   const done = () => { for (const f of [index, `${index}.lock`, `${index}.kept`]) fs.rmSync(f, { force: true }); };
+  for (const f of [copy, path.join(copy, '.git')]) if (!fs.lstatSync(f).isDirectory()) throw new UserError('The Git folder of this task was replaced by something else, so BotMates does not touch it.');   /* a link would lead to another place */
   try {
     /* Windows gives Git neither the time a file was swapped nor its number, so a file with the size and time of another could go unseen: there all files are read. */
     const again = !WIN && !from && looks.get(kept) === mark && fs.existsSync(kept);
@@ -150,8 +151,8 @@ export class Copies {
 
   /* Makes the copy what it was at the start plus this change. */
   async apply(dir, patch) {
-    const now = await snapshot(dir, dir), file = path.join(dir, '.git', 'botmates.patch');
-    try { await show(dir, dir, now.tree, await rev(dir, `${BASE}^{tree}`), now); fs.writeFileSync(file, patch); if (patch.length) await git(dir, dir, ['apply', '--whitespace=nowarn', file]); }
+    const now = await snapshot(dir, dir), file = path.join(dir, '.git', `botmates-${randomUUID()}.patch`);   /* a new name each time: a link that waits there is never written through */
+    try { await show(dir, dir, now.tree, await rev(dir, `${BASE}^{tree}`), now); fs.writeFileSync(file, patch, { flag: 'wx' }); if (patch.length) await git(dir, dir, ['apply', '--whitespace=nowarn', file]); }
     finally { now.done(); fs.rmSync(file, { force: true }); }
   }
   async changes(dir) {

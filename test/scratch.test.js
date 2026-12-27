@@ -21,6 +21,8 @@ test('the team sees what its task changed, also when nothing in the project was 
     assert.deepEqual((await c.add(project, a)).conflicts, []); assert.deepEqual(told(project, a), ['', '']); put(b, 'page.html', 'better\n'); assert.deepEqual((await c.refresh(project, b)).conflicts, []);
     const [mine, others] = told(project, b); assert.match(mine, /\+better/); assert.doesNotMatch(mine, /app\.js|new\.js/); assert.equal(others, '');
     fs.rmSync(path.join(b, 'new.js')); assert.match(told(project, b)[0], /deleted file mode/); assert.deepEqual((await c.add(project, b)).conflicts, []); assert.deepEqual(fs.readdirSync(project.path).sort(), ['.env', 'app.js', 'page.html']); assert.equal(fs.readFileSync(path.join(project.path, 'page.html'), 'utf8').trim(), 'better');
+    /* a file that the task tells Git to ignore is not a deleted file: it stays in the project */
+    const d = (await c.make(project, randomUUID())).dir; put(d, '.gitignore', 'page.html\n'); assert.deepEqual((await c.add(project, d)).conflicts, []); assert.equal(fs.readFileSync(path.join(project.path, 'page.html'), 'utf8').trim(), 'better');
   } finally { away(root); }
 });
 
@@ -39,6 +41,9 @@ test('a planted link in a copy leads BotMates nowhere when it updates what Git k
       const { dir } = await c.make(project, randomUUID()); fs.writeFileSync(path.join(dir, 'app.js'), `${Math.random()}\n`); plant(path.join(dir, '.git')); try { await c.add(project, dir); } catch { /* it may refuse */ } whole();
       try { await c.refresh(project, dir); } catch { /* it may refuse */ } whole(); assert.deepEqual(fs.readdirSync(path.dirname(dir)).filter(f => f.startsWith('.index')), []);
     }
+    /* the change of another task is written under a name nobody can know; a Git folder that became a link is left alone */
+    { const { dir } = await c.make(project, randomUUID()), g = path.join(dir, '.git'), far = path.join(out, 'git'); fs.symlinkSync(path.join(out, 'mine.txt'), path.join(g, 'botmates.patch')); await c.apply(dir, Buffer.from('')); whole();
+      fs.renameSync(g, far); fs.symlinkSync(far, g, 'junction'); const list = d => fs.readdirSync(d, { recursive: true }).sort(), was = list(far); for (const f of [() => c.changes(dir), () => c.add(project, dir), () => c.refresh(project, dir), () => c.apply(dir, Buffer.from(''))]) await assert.rejects(f(), /was replaced by something else/); assert.deepEqual(list(far), was); fs.rmSync(far, { recursive: true }); }
     /* a project whose Git folder is a link gets no copy, and nothing is written there */
     const g = path.join(root, 'elsewhere'); execFileSync('git', ['init', '-q', g]); const before = fs.readdirSync(path.join(g, '.git')).sort(); fs.symlinkSync(path.join(g, '.git'), path.join(project.path, '.git'), 'junction');
     await assert.rejects(c.make(project, randomUUID()), /is a link to another place/); assert.deepEqual(fs.readdirSync(path.join(g, '.git')).sort(), before);
