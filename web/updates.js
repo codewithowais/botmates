@@ -21,7 +21,7 @@ export function updatesPart({ el, api, post, guard, toast, dialog, mac, rich }) 
       if (u.state === 'checking') return [fine('Checking the download\u2026'), acts(button('Cancel', does(['cancel'])))];
       if (u.state === 'ready' && u.kind === 'deb') return [fine('It is here and checked. Linux needs your password to install it, so Terminal does the last step. Then quit BotMates and open it again.'), el('pre', {}, u.command), acts(button('Install in Terminal', () => post('/api/update/file'), true), button('Show the file', () => post('/api/update/file', { show: true })), button('Not now', does(['cancel'])))];
       if (u.state === 'ready' && !mac.here) return [fine('It is here and checked. Open this page in the BotMates app itself to finish the update.')];
-      if (u.state === 'ready') return [fine(u.busy ? 'It is here and checked. Agents are still working, so BotMates restarts only when they are done.' : `It is here and checked. BotMates closes and opens again by itself.${u.kind === 'mac' ? ' macOS may ask again for the microphone or the screen, because this app is not signed with a paid certificate yet.' : ''}`), acts(button(u.busy ? 'Restart when they are done' : 'Restart to finish', does(['restart', { wait: !!u.busy }]), true), button('Not now', does(['cancel'])))];
+      if (u.state === 'ready') return [fine(u.busy ? 'It is here and checked. Agents are still working, so BotMates restarts only when they are done.' : tr('It is here and checked. BotMates closes and opens again by itself.') + (u.kind === 'mac' ? ` ${tr('macOS may ask again for the microphone or the screen, because this app is not signed with a paid certificate yet.')}` : '')), acts(button(u.busy ? 'Restart when they are done' : 'Restart to finish', does(['restart', { wait: !!u.busy }]), true), button('Not now', does(['cancel'])))];
       if (u.state === 'waiting') return [fine('BotMates restarts by itself as soon as no agent is working.'), acts(button('Do not restart yet', does(['cancel'])))];
       if (['starting', 'leaving'].includes(u.state)) return [fine('BotMates closes now and opens again by itself.')];
       if (u.cannot) return [fine(u.cannot), acts(page('Open the download page'))];
@@ -38,7 +38,7 @@ export function updatesPart({ el, api, post, guard, toast, dialog, mac, rich }) 
       if (u.state === 'getting' && bar) { const part = u.all ? u.have / u.all : 0; bar.style.transform = `scaleX(${part})`; bar.parentNode.setAttribute('aria-valuenow', Math.round(part * 100)); words.textContent = tr(u.all ? `${MB(u.have)} of ${MB(u.all)} MB` : 'Starting\u2026'); }
     }
     const news = e => { if (b.isConnected) draw(e.detail); else removeEventListener('botmates-update', news); };
-    b.replaceChildren(el('div', { className: 'setbox' }, row(`BotMates ${v.version}`, [v.commit && `Build ${v.commit}`, v.date && new Date(v.date).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }), u.checkedAt && `checked ${new Date(u.checkedAt).toLocaleDateString([], { day: 'numeric', month: 'long' })}`].filter(Boolean).join(', '), check),
+    b.replaceChildren(el('div', { className: 'setbox' }, row(`BotMates ${v.version}`, [v.commit && `Build ${v.commit}`, v.date && new Date(v.date).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }), u.checkedAt && `checked ${new Date(u.checkedAt).toLocaleDateString([], { day: 'numeric', month: 'long' })}`].filter(Boolean).map(tr).join(', '), check),
       row('Look for updates once a day', 'BotMates asks GitHub for the newest version and sends nothing about you or your work. Like every website, GitHub sees your internet address. Nothing is installed without you.', on)), said, more, card);
     draw(); addEventListener('botmates-update', news);
   };
@@ -48,7 +48,7 @@ export function updatesPart({ el, api, post, guard, toast, dialog, mac, rich }) 
 export function updateNote({ el, api, post, dialog, toast, go, mac, rich, keep }) {
   const words = el('span', { className: 'name' }), note = el('button', { type: 'button', id: 'updnote', hidden: true, onclick: () => open() }, el('i'), words), open = () => { dispatchEvent(new CustomEvent('botmates-settings', { detail: 'updates' })); return go.page('settings'); };
   function on(u) {
-    note.hidden = !u.newest; words.textContent = tr({ getting: `Getting the update${u.all ? `, ${Math.floor(u.have / u.all * 100)}%` : ''}`, checking: 'Checking the update', ready: u.kind === 'deb' ? 'Update ready to install' : 'Restart to finish the update', waiting: 'Restarts when agents are done', starting: 'Restarting', leaving: 'Restarting' }[u.state] || 'Update ready to get'); note.title = u.newest ? `BotMates ${u.newest.version}` : '';
+    note.hidden = !u.newest; words.textContent = tr({ getting: tr('Getting the update') + (u.all ? `, ${Math.floor(u.have / u.all * 100)}%` : ''), checking: 'Checking the update', ready: u.kind === 'deb' ? 'Update ready to install' : 'Restart to finish the update', waiting: 'Restarts when agents are done', starting: 'Restarting', leaving: 'Restarting' }[u.state] || 'Update ready to get'); note.title = u.newest ? `BotMates ${u.newest.version}` : '';
     dispatchEvent(new CustomEvent('botmates-update', { detail: u })); if (u.state === 'leaving') { keep(); mac.tell({ leave: true }); }
   }
   async function load() {

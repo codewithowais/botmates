@@ -13,7 +13,7 @@ const HOLDS = {
   wait: ['', `<path d="M39.800 28.500 43.600 16" stroke="var(--skin,#777)" stroke-width="5.200" stroke-linecap="round"/><circle cx="44" cy="14.200" r="3.500" ${HAND}/>`],
   sad: ['face', '<path d="M13.700 19.700l5.200-2.500M34.300 19.700l-5.200-2.500M21.300 32.500q2.700-2.600 5.400 0" fill="none" stroke="var(--pen,#23212e)" stroke-width="1.600" stroke-linecap="round"/>'],
   /* nobody has work: a ball, a yawn. Looking around needs no prop */
-  ball: ['', `<g class="ball"><circle cx="24" cy="39" r="4.300" fill="#ff8a5c"/><path d="M20.300 37.300q3.700 2.600 7.400 0M24 34.700v8.600" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="1.100" stroke-linecap="round"/></g>${hand(1, 16.500, 43)}${hand(2, 31.500, 43)}`],
+  ball: ['', `<g class="ball"><circle cx="24" cy="39" r="4.400" fill="#fff" stroke="#454d61" stroke-width=".9"/><path d="M20.200 37.400q3.800 2.700 7.600 0M24 35v8" fill="none" stroke="#3f7cf0" stroke-width="1.500" stroke-linecap="round"/></g>${hand(1, 16.500, 43)}${hand(2, 31.500, 43)}`],
   yawn: ['face', `<ellipse class="wide" cx="24" cy="31.500" rx="2.700" ry="3.400" fill="var(--pen,#23212e)"/>${hand(2, 31, 35.500)}`],
 };
 const sheets = new Map();

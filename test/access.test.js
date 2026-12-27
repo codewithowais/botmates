@@ -6,6 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reader, flat } from '../web/lang.js';
 import { says, tells, proud } from '../web/board.js';
+import { ownSkills } from '../server/market.js';
+import { templates } from '../server/home.js';
+import { ROLES } from '../server/library.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url))), read = f => fs.readFileSync(path.join(ROOT, f), 'utf8'), scripts = dir => fs.readdirSync(path.join(ROOT, dir)).filter(f => f.endsWith('.js')).map(f => `${dir}/${f}`);
 
@@ -64,6 +67,8 @@ test('a language file has only words that are on the page, and keeps their place
   for (const s of [...Object.keys(ACCENTS), ...[...read('web/people.js').matchAll(/(\w+): (?:\[|'#|null)/g)].map(m => m[1])]) made.add(s);
   const known = new Set([...web, ...scripts('server').map(f => scan(read(f)))].flatMap(x => x.words).map(s => s.trim()));
   for (const m of read('web/index.html').matchAll(/>([^<>]+)<|(?:aria-label|title|placeholder)="([^"]+)"/g)) known.add((m[1] || m[2]).trim());
+  /* the marketplace shows what stands in library/ */
+  for (const x of [...ownSkills(), ...templates()]) for (const w of [x.title, x.about]) known.add(w); for (const r of ROLES) known.add(r.title.split(': ').pop());
   const files = fs.readdirSync(path.join(ROOT, 'web/lang')); assert.ok(files.length);
   for (const f of files) {
     const file = JSON.parse(read(`web/lang/${f}`)), strings = flat(file), gone = [], places = [], twice = []; assert.ok(file.name && file.offer, f); known.add(file.name); let n = 0; for (const g of Object.values(file.strings)) n += Object.keys(g).length;

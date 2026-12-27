@@ -288,7 +288,7 @@ async function refresh(only) { const old = new Map(state.projects.flatMap(p => p
 
 /* ---------- chat ---------- */
 const openAgent = async name => showChat(await post('/api/open', { projectId, agent: name }));
-function closeChat() { keepDraft(); stopListening(); chat = null; $('now').hidden = $('chead').hidden = $('process').hidden = $('taskbar').hidden = $('readonly').hidden = $('composer').hidden = $('latest').hidden = true; dropPen(); $('thread').replaceChildren(); }
+function closeChat() { keepDraft(); stopListening(); chat = null; /* nobody sees them now: their hands rest, or the slow clock in life.js would go on for them */ for (const n of [$('now').firstChild, $('cseal').firstChild]) if (n) act(n, 'idle'); $('now').hidden = $('chead').hidden = $('process').hidden = $('taskbar').hidden = $('readonly').hidden = $('composer').hidden = $('latest').hidden = true; dropPen(); $('thread').replaceChildren(); }
 
 /* ---------- work board ---------- */
 const PAGES = new Set([...PLACES.map(p => p[0]), 'settings']), ABOUT = { settings: ['Settings', ''], dashboard: ['Dashboard', 'Numbers, charts and notes your agents keep up to date'], studio: ['App Studio', 'Small apps, games and tools from one sentence'], market: ['Marketplace', 'Skills, agents and apps for your team'], library: ['Library', 'Everything your agents made to look at or keep'], models: ['Models', 'Your Claude or ChatGPT plan, API keys, and open models'], schedules: ['Schedules', 'Work that starts by itself'], workflows: ['Workflows', 'Steps you use again and again'], usage: ['Usage', 'The last 14 days, for work done in BotMates'] };
@@ -536,7 +536,7 @@ function drawHead() {
 const since = new Map();
 function nowWords() { const run = chat.items.findLast(i => i.status === 'running'), last = chat.items.at(-1); return run ? run.who ? `${label(run.who)}: ${run.now || run.job || 'working'}` : run.summary : last?.kind === 'text' ? tr('Writing') : tr('Thinking'); }
 function drawNow() {
-  const box = $('now'), on = !!chat?.id && chatStatus() === 'working'; if (!on) { box.hidden = true; if (chat?.id) since.delete(chat.id); return; }
+  const box = $('now'), on = !!chat?.id && chatStatus() === 'working'; if (!on) { box.hidden = true; if (box.firstChild) act(box.firstChild, 'idle'); if (chat?.id) since.delete(chat.id); return; }
   if (!since.has(chat.id)) since.set(chat.id, Date.now()); const stick = box.hidden && atEnd();
   if (box.dataset.who !== `${chat.agent}` || !box.firstChild) { box.dataset.who = `${chat.agent}`; box.replaceChildren(seal(chat.agent), el('span', { className: 'what', dir: 'auto' }), el('span', { className: 'typing', ariaHidden: 'true' }, el('i'), el('i'), el('i')), el('time')); }
   const words = nowWords(), s = Math.floor((Date.now() - since.get(chat.id)) / 1000);
