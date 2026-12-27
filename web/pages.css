@@ -406,3 +406,26 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 @media (max-width:860px){#composer .perm .choice{padding:6px 5px}}
 .freebox{padding:12px 14px;border-radius:var(--r2);background:var(--column)}.freebox p{margin:0}.freebox p+p{margin-top:4px}
 .kinds button>svg{margin-top:3px}
+/* ---------- from one page to the next (web/flow.js) ---------- */
+:root{view-transition-name:none}:root[data-flow=page] #desk{view-transition-name:desk}:root[data-flow=page] #toast:not([hidden]){view-transition-name:toast}:root[data-flow=theme]{view-transition-name:root}
+::view-transition{pointer-events:none}::view-transition-group(*){animation-duration:.42s;animation-timing-function:cubic-bezier(.16,1,.3,1)}
+::view-transition-group(desk){animation:none;background:var(--desk);border-radius:var(--r3);overflow:clip}::view-transition-new(toast),::view-transition-old(root){animation:none}::view-transition-image-pair(root){isolation:auto}
+/* first the old page goes, then the new one is there: never two texts over each other */
+::view-transition-old(desk){mix-blend-mode:normal;animation:goesoff .11s cubic-bezier(.4,0,1,1) both}::view-transition-new(desk){mix-blend-mode:normal;animation:comeson .2s .08s cubic-bezier(0,0,.2,1) both}@keyframes goesoff{to{opacity:0;transform:translate3d(calc(var(--way,1)*-14px),0,0)}}@keyframes comeson{from{opacity:0}}
+::view-transition-group(subject){z-index:2}::view-transition-old(subject),::view-transition-new(subject){height:100%;width:auto;object-fit:none;object-position:left center;overflow:clip}::view-transition-old(subject){animation-duration:.16s}::view-transition-new(subject){animation-duration:.24s}
+::view-transition-new(root){z-index:1;mix-blend-mode:normal;animation:opensup .52s cubic-bezier(.3,.7,.2,1) both}@keyframes opensup{from{clip-path:circle(0 at var(--fx) var(--fy))}to{clip-path:circle(var(--fr) at var(--fx) var(--fy))}}
+@media (max-width:860px){:root[data-flow=page] #railtop{view-transition-name:places}::view-transition-group(places){z-index:3}::view-transition-new(places){animation:none}}
+/* what comes up from below while the owner scrolls */
+@supports (animation-timeline:view()){#board :is(.tiles>*,.papers>*,.kinds>*,.setbox){animation:risein linear both;animation-timeline:view();animation-range:entry 0% entry 55%}@keyframes risein{from{opacity:.35;transform:translate3d(0,18px,0) scale(.985)}}}
+/* the mark of the filters is a layer of its own, so it can slide */
+.filters button{position:relative;isolation:isolate}.filters [aria-pressed=true]{background:none}.filters [aria-pressed=true]::before{content:"";position:absolute;inset:-1px;z-index:-1;border-radius:inherit;background:var(--go);transform-origin:0 50%}
+/* a soft light under the pointer */
+:is(.tile,.kinds button,.experts button){background-image:radial-gradient(180px circle at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--c,var(--link)) 13%,transparent),transparent);background-size:0 0;background-repeat:no-repeat}@media (hover:hover){:is(.tile,.kinds button,.experts button):hover{background-size:100% 100%}}
+/* the signs of the places answer the pointer, each in its own way */
+@media (hover:hover){#railtop [data-k=studio]:hover .ico{animation:wand .6s ease-in-out}#railtop [data-k=market]:hover .ico{animation:nudgeup .45s var(--spring)}#railtop [data-k=all]:hover .ico{animation:nudgeup .45s var(--spring)}#railtop [data-k=dashboard]:hover .ico{animation:squeeze .45s ease-in-out}#railtop [data-k=models]:hover .ico{animation:twinkle .6s ease-in-out}#railend [data-k="s:settings"]:hover .ico{animation:tune .5s ease-in-out}}
+@keyframes wand{25%{transform:rotate(-16deg)}60%{transform:rotate(12deg)}}@keyframes nudgeup{40%{transform:translateY(-3px)}}@keyframes squeeze{40%{transform:scale(.84)}}@keyframes twinkle{50%{transform:rotate(90deg) scale(.8)}to{transform:rotate(180deg)}}@keyframes tune{40%{transform:scaleX(-1)}}
+/* ---------- chat: one band under the title instead of two ---------- */
+#band{flex:none;container-type:inline-size;border-bottom:1px solid var(--line)}#band:not(:has(>div>:not([hidden]))){display:none}#band #process,#band #taskbar{border-bottom:0}#chead:has(+#band>div>:not([hidden])){border-bottom-color:transparent;padding-bottom:4px}
+@container (min-width:900px){#band>div:not(:has(#process[hidden],#taskbar[hidden],#taskbar button:nth-of-type(4))){display:flex;align-items:center;gap:12px}#band>div:not(:has(#process[hidden],#taskbar[hidden],#taskbar button:nth-of-type(4))) #process{flex:1 1 0;min-width:0}#band>div:not(:has(#process[hidden],#taskbar[hidden],#taskbar button:nth-of-type(4))) #taskbar{flex:0 1 auto;max-width:46%}#band #process.rest li{min-width:62px}}
+/* ---------- the finished task: the proof is large, everything to press stands in one row ---------- */
+.job.best .next{align-items:center}.job.best .next .cost{margin-left:auto}.job.best .proof figure:only-child{flex:0 1 480px}.job.best .sub .of{color:var(--soft)}.job.best .proof figure:only-child img{width:100%;height:auto;max-height:340px;object-fit:cover;object-position:top}

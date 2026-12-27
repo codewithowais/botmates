@@ -1,4 +1,12 @@
 
+### New in 0.15
+
+- **Pages flow into each other.** The old page leaves, the new one is already there, and the title of a task travels from the list into its chat and back.
+- **Dark and light open in a circle** from where you pressed. The mark of a filter slides to your choice, tiles light up under the pointer, and lists come up softly while you scroll. With calm movement all of this stays still.
+- **More room for the chat.** Team and task share one row above it instead of two.
+- **A finished task is easier to read:** a larger screenshot, no second row of the team, and everything to press in one line.
+- **Every agent starts with about 30 % fewer tokens** (35,800 before, 25,200 now, measured on a computer with many skills). Tools that BotMates never uses are left out, and long lists and outputs are shortened.
+
 ### New in 0.14
 
 - **Free models from more services.** Models has a new part "Free models": Google Gemini, OpenRouter, Z.ai Flash, NVIDIA, Cloudflare and SambaNova, beside Ollama and LM Studio. Each says what is free, where you make your key, and whether they learn from what you send. You use your own key, and the limits are theirs.

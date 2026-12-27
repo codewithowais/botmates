@@ -1,4 +1,5 @@
 import { welcome } from '/welcome.js';
+import { flow } from '/flow.js';
 import { marked } from '/lib/marked.js';
 import DOMPurify from '/lib/purify.js';
 import { isCard, drawCard } from '/cards.js';
@@ -189,7 +190,7 @@ const crewFace = p => { const some = p.agents.filter(a => a.name).slice(0, 2); r
 function paintRail() {
   const total = state.projects.reduce((n, p) => n + waits(p), 0), here = id => !all && !PAGES.has(board) && id === projectId;
   const item = (words, fn, on, extra, sign, about) => { const b = el('button', { type: 'button', onclick: fn }, sign, el('span', { className: 'name' }, words, about && el('small', { dir: 'auto' }, about)), extra); if (on) b.setAttribute('aria-current', 'true'); return b; }, count = (n, where) => n > 0 && el('span', { className: 'mark', role: 'img', title: `${n} waiting for you${where}`, ariaLabel: `${n} waiting for you${where}` }, String(n));
-  const tab = p => { const busy = p.tasks.some(t => t.state === 'working') || p.agents.some(a => a.chat?.status === 'working'); const b = item(seat(p), () => pickProject(p.id), here(p.id) && !(chat?.id && !p.personal), count(waits(p), '') || (busy ? el('span', { className: 'busy', role: 'img', title: 'Working now', ariaLabel: 'Working now' }) : null), p.personal ? seal(p.agents[0]?.name || 'assistant') : crewFace(p), p.missing ? tr('Folder not found') : p.personal ? '' : pulse(p)); b.classList.toggle('busyrow', !!busy); b.classList.toggle('asks', waits(p) > 0 || !!p.missing); b.title = p.linked ? tr('Linked projects') : p.path; b.dataset.k = 'p:' + p.id; return b; };
+  const tab = p => { /* its page, or its chat */ const busy = p.tasks.some(t => t.state === 'working') || p.agents.some(a => a.chat?.status === 'working'); const b = item(seat(p), () => p.personal ? pickProject(p.id) : flow(() => pickProject(p.id)), here(p.id) && !(chat?.id && !p.personal), count(waits(p), '') || (busy ? el('span', { className: 'busy', role: 'img', title: 'Working now', ariaLabel: 'Working now' }) : null), p.personal ? seal(p.agents[0]?.name || 'assistant') : crewFace(p), p.missing ? tr('Folder not found') : p.personal ? '' : pulse(p)); b.classList.toggle('busyrow', !!busy); b.classList.toggle('asks', waits(p) > 0 || !!p.missing); b.title = p.linked ? tr('Linked projects') : p.path; b.dataset.k = 'p:' + p.id; return b; };
   /* beside an open chat: everyone else on the team, one press away */
   const mates = p => !chat?.id || p.personal || !here(p.id) ? [] : p.agents.map(a => { const d = doing(p, a), b = item(label(a.name), guard(() => d.open ? d.open() : openAgent(a.name)), (chat.agent || null) === (a.name || null), null, seal(a.name, d.state, d.text), d.text); b.classList.add('mini', d.state); b.dataset.k = `a:${p.id}:${a.name}`; return b; });
   const head = words => { const h = el('h3', { ariaLevel: 2 }, words); h.dataset.k = 'h:' + words; return h; }, projects = state.projects.filter(p => !p.personal), names = groupNames(), block = p => [tab(p), ...mates(p)];
@@ -200,9 +201,9 @@ function paintRail() {
   const keep = $('railbody').scrollTop, soft = (words, sign, fn, on) => { const b = item(words, fn, on, null, icon(sign)); b.classList.add('soft'); b.dataset.k = 's:' + sign; return b; };
   const mine = pinned(), top = PLACES.filter(([id]) => mine.includes(id) || board === id), more = el('button', { id: 'railmore', className: 'soft', onclick: e => morePlaces(e.currentTarget) }, icon('dots'), el('span', { className: 'name' }, 'More')); more.setAttribute('aria-expanded', 'false');
   more.dataset.k = 'more'; if ($('places')) more.setAttribute('aria-expanded', 'true');
-  tend($('railtop'), [...top.map(([id, name, sign]) => { const b = item(name, () => showBoard(id), !all && board === id, id === 'all' && count(total, ''), icon(sign)); b.dataset.k = id; return b; }), more]);
+  tend($('railtop'), [...top.map(([id, name, sign]) => { const b = item(name, () => turnTo(id), !all && board === id, id === 'all' && count(total, ''), icon(sign)); b.dataset.k = id; return b; }), more]);
   tend($('railbody'), [...state.projects.filter(p => p.personal).map(tab), head('Projects'), ...rows, projects.length > few.length || everyProject ? soft(everyProject ? 'Show fewer' : `Show all ${projects.length}`, 'dots', () => { everyProject = !everyProject; drawRail(); }) : '', soft('Add project', 'plus', addProject), linked.many() ? soft('Link projects', 'layers', () => linked.edit()) : '']); $('railbody').scrollTop = keep;
-  const set = soft('Settings', 'settings', () => showBoard('settings'), board === 'settings'); if (!$('railend').firstChild) $('railend').append(set, upd.note, ring); else $('railend').firstChild.replaceWith(set);
+  const set = soft('Settings', 'settings', () => turnTo('settings'), board === 'settings'); if (!$('railend').firstChild) $('railend').append(set, upd.note, ring); else $('railend').firstChild.replaceWith(set);
   const now = $('rail').querySelector('[aria-current=true]'); if (now) { now.dataset.key = now.textContent; const d = from && from.key !== now.dataset.key ? from.y - now.getBoundingClientRect().top : 0; if (d && !still.matches) now.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.9,.2,1)', pseudoElement: '::before' }); }
 }
 function morePlaces(b) {
@@ -332,6 +333,8 @@ async function goIn(t, agent) {
   await post('/api/select', { projectId: t.projectId, chatId: t.id }); projectId = t.projectId; saved.set('project', projectId); all = false; await refresh(state.projects.some(p => p.id === projectId) ? [projectId] : null);
   if (agent && project().agents.some(a => a.name === agent)) await openAgent(agent); else await showChat({ id: t.id, projectId });
 }
+/* the same, for a press: with the way from here to there */
+const turnTo = id => { const c = chat?.id; return flow(() => showBoard(id), { from: () => c && $('ctitle'), to: () => jobs.get(c)?.title, way: chat || past ? -1 : 1 }); };
 function showBoard(id) {
   if (!$('paper').hidden) $('papershut').onclick();
   if (studioIs(id)) id = 'studio'; const order = b => !b ? 99 : PLACES.findIndex(p => p[0] === b), way = chat || past || board && order(id || 'all') < order(board) ? -1 : 1; mac.on = null;
@@ -432,6 +435,7 @@ function job(t, every) {
     /* the talk and what stops the work are in sight, the rest is one press away */
     j.more.replaceChildren(...[...main.slice(1), ['working', 'waiting'].includes(t.state) && act('Stop', () => post('/api/stop', { chatId: t.id })), ['queued', 'copying'].includes(t.state) && act('Cancel', () => post('/api/stop', { chatId: t.id })), !cloud && act('Open chat', () => openIn(t)), t.canTry && (t.files > 0 || t.state === 'added') && later && !t.app && !best && act('Try it', () => tryApp(t)), !t.direct && later && t.undo && act('Undo', () => undoWork(t)), cloud && t.link && el('a', { className: 'quiet', href: t.link, target: '_blank', rel: 'noreferrer' }, 'Open on claude.ai'),
       fold([!best && makeUp(t) && act(makeUp(t).words, () => leftOut(t)), later && ['ready', 'added', 'done'].includes(t.state) && act('Something was missed', () => missedIn(t)), t.canTry && ['ready', 'added'].includes(t.state) && act('Save a report', () => saveReport(t)), later && hub.button(t, act), t.goOnAt && act('Do not go on by itself', () => post('/api/goon', { chatId: t.id })), t.back && later && act('Undo going back', () => goBack.undo(t.id)), cloud && !t.fetching ? act('Take off the list', () => post('/api/task/remove', { id: t.id })) : later && !cloud && !t.direct && act('Remove', () => removeTask(t))], 'More for this task'), t.used?.output > 0 && el('span', { className: 'cost', title: 'Claude Code\u2019s own estimate. With a Claude plan you are not billed for each answer.' }, `${short(t.used.output)} tokens written${t.used.cost ? `, ${money(t.used.cost).replace(/^(?!less)/, 'about ')} at API prices` : ''}`)].filter(Boolean));
+    if (best) j.next.append(...j.more.childNodes);   /* everything to press in one row */
     const names = [null, ...new Set((t.steps || []).filter(Boolean).map(s => s.who))], was = j.who.value; j.who.replaceChildren(...names.map(n => el('option', { value: n || '' }, label(n)))); j.who.value = j.touched ? was : t.now?.who || ''; j.who.onchange = () => { j.touched = true; };
     /* a finished task: who did what and the proof are above, and the whole talk is in its chat */ j.feed.hidden = t.state === 'cloud' || best || t.state === 'added' || t.state === 'ready' && t.files > 0 && !!t.steps?.some(Boolean); j.form.hidden = ['cloud', 'queued', 'copying', 'failed'].includes(t.state); j.text.placeholder = tr('Write a message');
   }
@@ -441,7 +445,7 @@ function job(t, every) {
   const sub = [says(t, label), t.state, t.now?.text, t.error, every].join('|'); if (j.sub.is !== sub) j.sub.is = sub, j.sub.replaceChildren(...[every && el('span', { className: 'of' }, project2(t.projectId)), el('span', {}, says(t, label)), (t.state === 'failed' ? t.error : t.state === 'working' && t.now?.text) && el('span', { className: 'now', dir: 'auto' }, t.state === 'failed' ? t.error : t.now.text), t.direct && el('span', { className: 'now' }, 'Directly in the project')].filter(Boolean));
   j.sub.className = 'sub ' + t.state; const so = t.since && live(t) && ago(Date.now() - t.since); j.when2.textContent = so ? tr(so === 'just now' ? 'Just started' : `${so} so far`) : when(t.updatedAt);
   /* the team room: always open for one task at work, and for the ones you opened. It says the same as the line under the title, so that one goes */
-  const roomy = (open || mine) && !['cloud', 'queued', 'failed'].includes(t.state) && (live(t) || t.steps?.some(Boolean)), told = roomy && (live(t) || waitsForFiles(t)); if (told) { const a = tells(t, label), b = t.state === 'working' && t.now?.text || ''; if (!j.tell.firstChild) j.tell.append(seal(null), el('span', {}, el('b', { dir: 'auto' }), el('small', { dir: 'auto' }))); if (j.tell.is !== a + b) { j.tell.is = a + b; const [w, s] = j.tell.lastChild.children; w.textContent = tr(a); s.textContent = s.title = b; } act(j.tell.firstChild, t.state === 'copying' || t.state === 'working' && !t.now?.who ? 'working' : 'idle', t.state === 'copying' ? 'Write a copy' : b); j.line.hidden = !t.steps?.some(Boolean) && (state.projects.find(p => p.id === t.projectId)?.agents.length || 0) < 2; } else j.line.hidden = !live(t) && t.state === 'ready' && !t.steps?.some(Boolean);   /* a question that is answered needed no steps */
+  const roomy = (open || mine) && !best && !['cloud', 'queued', 'failed'].includes(t.state) && (live(t) || t.steps?.some(Boolean)), told = roomy && (live(t) || waitsForFiles(t)); if (told) { const a = tells(t, label), b = t.state === 'working' && t.now?.text || ''; if (!j.tell.firstChild) j.tell.append(seal(null), el('span', {}, el('b', { dir: 'auto' }), el('small', { dir: 'auto' }))); if (j.tell.is !== a + b) { j.tell.is = a + b; const [w, s] = j.tell.lastChild.children; w.textContent = tr(a); s.textContent = s.title = b; } act(j.tell.firstChild, t.state === 'copying' || t.state === 'working' && !t.now?.who ? 'working' : 'idle', t.state === 'copying' ? 'Write a copy' : b); j.line.hidden = !t.steps?.some(Boolean) && (state.projects.find(p => p.id === t.projectId)?.agents.length || 0) < 2; } else j.line.hidden = !live(t) && t.state === 'ready' && !t.steps?.some(Boolean);   /* a question that is answered needed no steps */
   const proof = best || open && pics.length > 0, form = [open, roomy, best, proof, told].join(); if (j.form2 !== form) {
     const any = open || roomy || proof, was = j.open; j.form2 = form; j.open = open; j.node.style.contentVisibility = 'visible';
     room(j.node, () => { j.marks = `${open ? ' open' : ''}${told ? ' told' : ''}${best ? ' best' : ''}`; j.node.className = `job ${t.state}${j.marks}`; j.inner.hidden = !any; if (!any) return; j.body.hidden = !open; j.scene.hidden = !roomy; j.tell.hidden = !told; j.win.hidden = !proof; j.win.classList.toggle('plain', !best); }, stop, !any ? j.inner : was && !open ? j.body : null);
@@ -559,8 +563,13 @@ function keepDraft() { if (chat?.id) drafts.set(chat.id, $('text').value); }
 async function showChat(c, whole) {
   const n = ++opening, full = await coming($('desk'), () => face(c.agent || null), () => api('GET', `/api/chat?id=${c.id}${whole ? '&all=1' : ''}`));
   if (n !== opening) return; if (chat?.id !== c.id) toastLeaves();
-  const from = chat?.id; keepDraft(); leavePast(); stopListening(); chat = full; board = null; all = false; $('cmore').hidden = false; $('board').hidden = true; $('scroll').hidden = false; projectId = c.projectId; $('readonly').hidden = true; $('newchat').hidden = false; document.body.dataset.view = 'chat';
-  if (!state.projects.some(p => p.agents.some(a => a.chat?.id === c.id))) await refresh(state.projects.some(p => p.id === projectId) ? [projectId] : null); else   /* only its own project changed */ { drawRail(); drawStaff(); }
+  const before = chat?.id, knows = state.projects.some(p => p.agents.some(a => a.chat?.id === c.id)); if (before === c.id) return putChat(c, whole, full, before);
+  if (!knows) { const id = c.projectId; await refresh(state.projects.some(p => p.id === id) ? [id] : null); if (n !== opening) return; }   /* only its own project changed */
+  await flow(() => { if (n === opening) putChat(c, whole, full, before); }, { from: () => jobs.get(c.id)?.title, to: () => $('ctitle') });
+}
+function putChat(c, whole, full, from) {
+  keepDraft(); leavePast(); stopListening(); chat = full; board = null; all = false; $('cmore').hidden = false; $('board').hidden = true; $('scroll').hidden = false; projectId = c.projectId; $('readonly').hidden = true; $('newchat').hidden = false; document.body.dataset.view = 'chat';
+  drawRail(); drawStaff();
   drawHead(); drawThread(!!whole); drawSlips(); $('composer').hidden = false; if (from !== c.id) { fly($('cseal').firstChild); if (!calm()) $('thread').animate([{ opacity: 0, transform: 'translate3d(16px,0,0)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: OUT }); }
   $('mode').value = chat.mode || saved.get('mode') || 'default'; models.fill($('model'), chat.model || ''); gauge.draw(); if (chatFiles.of !== c.id) { chatFiles.clear(); chatFiles.of = c.id; }
   $('text').value = drafts.get(c.id) || ''; grow();
@@ -873,9 +882,9 @@ $('newagent').onclick = guard(async () => {
 $('stop').onclick = guard(() => post('/api/stop', { chatId: chat.id }));
 $('newchat').onclick = guard(async () => { const c = await post('/api/new', { projectId: chat.projectId, agent: chat.agent }); await refresh(); await showChat(c); });
 $('latest').onclick = () => { const s = $('scroll'), far = s.scrollHeight - s.clientHeight * 2.5; if (!calm() && s.scrollTop < far) s.scrollTop = far; follow(); }; $('scroll').onscroll = () => { if (atEnd(24)) { if (!$('latest').hidden) $('latest').hidden = true; stay = true; } };
-$('back').onclick = () => { if (chat?.old) return guard(showAll)(); showBoard(projectId); }; $('bback').onclick = () => { toastLeaves(); document.body.dataset.view = 'staff'; };
+$('back').onclick = () => { if (chat?.old) return guard(showAll)(); turnTo(projectId); }; $('bback').onclick = () => { toastLeaves(); document.body.dataset.view = 'staff'; };
 $('board').addEventListener('scroll', () => $('board').classList.toggle('scrolled', $('board').scrollTop > 6), { passive: true });
-$('pback').onclick = () => showBoard(all ? null : projectId); $('tab-history').onclick = guard(loadHistory);
+$('pback').onclick = () => turnTo(all ? null : projectId); $('tab-history').onclick = guard(loadHistory);
 /* small menus */
 for (const [b, m] of [['pmore', 'pmenulist'], ['cmore', 'cmenulist']]) { const set = on => { $(m).hidden = !on; $(b).setAttribute('aria-expanded', on); }; $(b).onclick = () => { set($(m).hidden); $(m).querySelector('button:not([hidden])')?.focus(); }; $(m).addEventListener('click', () => set(false)); addEventListener('pointerdown', e => { if (!e.target.closest('.menu')) set(false); }); addEventListener('keydown', e => { if (e.key === 'Escape' && !$(m).hidden) { set(false); $(b).focus(); } }); }
 $('find').oninput = drawHistory;

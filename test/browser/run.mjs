@@ -86,7 +86,7 @@ await step('Which model, and how full', async () => {
 await step('Settings', async () => {
   await go('button', 'Settings'); const parts = await p.until('the parts of the settings', `(l => l.length > 4 && l)([...document.querySelectorAll('.sets nav button')].map(b => b.innerText.trim()))`);
   for (const [i, n] of parts.entries()) { await p.click('.sets nav button', n); await p.until(`the part ${n}`, `document.querySelectorAll('.sets nav button')[${i}].matches('.on, [aria-current], [aria-selected=true]') && !!document.querySelector('.pane').innerText.trim()`); await p.still(); const off = await p.fits(); if (off.length) bad(`Settings, ${n}`, off.join('\n')); if (/General|Appearance/.test(n)) await look(`settings-${n.toLowerCase()}`); }
-  await p.click('.sets nav button', 'Appearance'); await p.click('.seg button', 'Dark'); same('Dark at once', await p.run('document.documentElement.dataset.theme'), 'dark'); await go('button', 'shop'); await p.wait('#pname', 'shop'); await look('dark');
+  await p.click('.sets nav button', 'Appearance'); await p.click('.seg button', 'Dark'); await p.until('the dark page', `document.documentElement.dataset.theme === 'dark'`); await go('button', 'shop'); await p.wait('#pname', 'shop'); await look('dark');
 });
 const PAGES = [['all', '#pname'], ['market', '.tile'], ['studio', '.app'], ['models', '.kinds'], ['schedules', '.starters, .plans'], ['workflows', '#page'], ['dashboard', '#page'], ['library', '#page'], ['usage', '#page']];
 await step('Every page', async () => { for (const [id, sel] of PAGES) { await show({ page: id }, sel); await look(id); } });
@@ -105,6 +105,14 @@ await step('On a phone', async () => {
   await p.write('#text', 'HOLD on, one more thing'); await p.click('#send'); await p.wait('#thread', 'I am looking at it.'); await p.click('#stop'); await p.wait('#thread', 'You stopped this.');
   await p.choose('#mode', 'auto'); await look('phone-freely'); await p.choose('#mode', 'default'); await p.write('#text', 'MAY I do a few things'); await p.click('#send'); await p.wait('#slips .unsure'); await look('phone-ask'); await p.click('#stop'); await until('it to rest', () => o.runner.status(task().id) === 'idle');
   for (const [id, sel] of PAGES) { await show({ page: id }, sel); await p.still(); const off = await p.fits(); if (off.length) bad(`On a phone, ${id}`, off.join('\n')); }
+});
+/* from one page to the next: the browser is asked what moves; with calm movement nothing may */
+await step('From page to page', async () => {
+  await p.size(1280, 800); await show({ page: 'all' }, '.job'); await p.still();
+  const moves = f => p.run(`(async () => { const old = document.startViewTransition; let kinds = []; if (old) document.startViewTransition = function (f) { const t = old.call(document, f); kinds.push(document.documentElement.dataset.flow); return t; }; try { ${f} } finally { if (old) document.startViewTransition = old; } await new Promise(r => setTimeout(r, 700)); return JSON.stringify([kinds.length, document.documentElement.dataset.flow || '', [...document.querySelectorAll('[style*=view-transition-name]')].length]); })()`);
+  const calm = !!process.env.BROWSER_CALM; same('A press on a place', await moves(`document.querySelector('#railtop [data-k=market]').click()`), JSON.stringify([calm ? 0 : 1, '', 0])); await p.wait('.filters button');
+  await p.click('.filters button', 'Design'); await p.still(); same('One filter is chosen', await p.run(`document.querySelectorAll('.filters')[0].querySelectorAll('[aria-pressed=true]').length`), 1);
+  same('Many quick presses', await moves(`for (const k of ['studio', 'dashboard', 'market', 'all']) { document.querySelector('#railtop [data-k=' + k + ']').click(); await new Promise(r => setTimeout(r, 30)); }`), JSON.stringify([calm ? 0 : 4, '', 0])); await p.wait('.job'); await p.still();
 });
 await step('In another language', async () => {
   await p.size(1280, 800); await p.reload(); await show({ page: 'settings' }, '.sets nav'); await p.click('.sets nav button', 'General'); const box = `.pane select`; await p.run(`[...document.querySelectorAll('${box}')].find(s => [...s.options].some(o => o.value === 'ur-Latn')).id = 'tongue'`); await p.choose('#tongue', 'ur-Latn');

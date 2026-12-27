@@ -108,7 +108,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Backup** of what you made in one file, without keys and sign-ins. Restore only the parts you choose, and read each lesson of your agents before it comes back.
 - **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. Switch it off under Settings, General.
 - **The cost of each task**, in tokens and as Claude Code's own estimate.
-- **A light start for teams** (Settings, General) leaves your own plugins and skills out of team chats. On a computer with many of them each chat began with about 45,000 instead of 57,000 tokens. Your other settings and permission rules stay as they are.
+- **A light start for teams** (Settings, General) leaves your own plugins and skills out of team chats. On a computer with many of them each chat began with about 18,600 instead of 25,200 tokens. Your other settings and permission rules stay as they are.
 - **Review it now.** If the team left out the review or the test, or changed something after it, the task says so, with a button to make up for it.
 - **Long chats stay readable.** The steps between two answers stand behind one line that opens.
 - **Schedules you can see.** Each one shows a small clock that fills until its next run.
@@ -154,7 +154,7 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - **Easy to find your way**: areas on the left, your projects beside them with what happens right now; on a phone the areas are at the bottom.
 - **Design skills for teams**: before a new web page is built, the team shows you three looks. It uses design skills, looks at its own pages in light, dark and on a phone, and the task says which skills were used. Lists and dashboards are still being improved.
 - **Choose a model in one window**, with search and plain words about each. Free models work too: Gemini, OpenRouter, NVIDIA and others with your own key, or Ollama and LM Studio on your computer.
-- **Fewer tokens**: agents do not get the same rules twice, long chats are shortened in time and stay readable, and teams on small services start with only what they need.
+- **Fewer tokens**: tools that nobody needs and long outputs stay out, agents do not get the same rules twice, long chats are shortened in time and stay readable, and teams on small services start with only what they need.
 - **Good code by habit**: agents look at how the project does it first, reuse what is there, and read a short guide to good practice before a larger change.
 - **See how full a chat is**: a small ring shows how much of its memory is used and by what. You can shorten a long chat with one press, and everything in it stays readable.
 - **Several tasks at once**: each new task gets its own copy of the project, so tasks cannot disturb each other. Three work at the same time and more wait in line (`BOTMATES_TASKS` changes the number). Your project changes only with "Add to project", which can be undone. If two tasks changed the same lines, nothing is overwritten and the team can solve it.

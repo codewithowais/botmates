@@ -10,7 +10,7 @@ import { query as sdkQuery, getSubagentMessages } from '@anthropic-ai/claude-age
 import { keepNotice, withNotices } from './notices.js';
 import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED } from './messages.js';
 import { usedUp } from './resume.js';
-import { lightOptions } from './light.js';
+import { lightOptions, UNUSED, brief } from './light.js';
 import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
@@ -245,7 +245,7 @@ export class Runner {
         allowedTools: [...(project.personal ? [`Edit(/${project.path}/memory.md)`] : []), ...(computer ? ['mcp__computer__look', 'mcp__computer__act'] : []), ...(photo ? ['mcp__app__picture'] : [])],
         ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}),
         /* a studio app is one file: no commands, so nothing waits for a yes */
-        ...(project.studio ? { disallowedTools: ['Bash', 'Agent', 'Task'] } : {}),
+        disallowedTools: project.studio ? ['Bash', 'Agent', 'Task', ...UNUSED] : UNUSED, settings: brief(),
         /* the words stand behind the agent's own instructions; a hook at the start of a session is not called for it */
         ...(chat.agent ? { agent: chat.agent } : {}), systemPrompt: { type: 'preset', preset: 'claude_code', append: [chat.agent ? '' : project.studio ? STUDIO : managerPrompt(crew, this.store.hasSkill(project, 'build-feature')), linked?.prompt(chat), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, chat.agent && !project.personal && rulesBeside(crew.find(a => a.name === chat.agent), chat.agent, this.proofDir(project)), chat.agent ? [screens(chat.agent), !project.personal && how(chat.agent)].filter(Boolean).join('\n\n') : project.personal ? '' : crew.length ? screenPlan(crew) : linked ? '' : project.studio ? screens('engineer') : [screens('engineer'), how('engineer')].join('\n\n'), taught, note].filter(Boolean).join('\n\n') },
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
