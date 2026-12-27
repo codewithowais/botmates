@@ -50,6 +50,12 @@ test('a skill may be read without a question, and nothing else', async () => {
   if (process.platform !== 'win32') { const link = path.join(path.dirname(own), 'more.md'); fs.symlinkSync(secret, link); assert.equal(await ok(link), false, 'a link leads out'); }
 });
 
+test('QA can ask for a picture in dark', async () => {
+  const { Pictures } = await import('../server/pictures.js'), { placeOf } = await import('../server/platform.js'), root = temp(), dir = path.join(root, 'app'), got = []; put(path.join(dir, 'index.html'), 'x'); assert.ok(placeOf(dir));
+  const pics = new Pictures(path.join(root, 'room'), { browser: () => 'b', shoot: async o => { got.push(o.dark); return { png: Buffer.from('89504e470d0a1a0a', 'hex'), status: 200, at: '/', refused: [] }; } }), job = { id: 'a', dir, root, project: 'p' };
+  await pics.take(job, {}); await pics.take(job, { dark: true }); await pics.take(job, { dark: 'yes' }); assert.deepEqual(got, [false, true, false]);
+});
+
 test('the step and the task say which skill it was', async () => {
   assert.equal(skillIn('Read', { file_path: path.join(SHELF, 'clear-flows.md') }), 'Clear flows'); assert.equal(skillIn('Read', { file_path: path.join(SHELF, 'modern-interface', 'craft.md') }), 'Modern interface');
   assert.equal(skillIn('Read', { file_path: 'C:\\x\\.claude\\skills\\house-style\\SKILL.md' }), 'house-style'); assert.equal(skillIn('Skill', { skill: 'botmates:design-check' }), 'Design check');
@@ -64,4 +70,9 @@ test('the step and the task say which skill it was', async () => {
   /* An agent's own chat gets its words through the system prompt. Claude Code never calls a hook at the start of such a session, so they were lost before. */
   assert.equal(seen[0].agent, 'frontend'); assert.match(seen[0].systemPrompt.append, /ui-checks[\s\S]*proof folder[\s\S]*modern-interface\.md/); assert.equal(seen[0].hooks.SessionStart, undefined);
   const start = async agent_type => (await seen[0].hooks.SubagentStart[0].hooks[0]({ agent_type })).hookSpecificOutput?.additionalContext || ''; assert.match(await start('frontend'), /modern-interface\.md/); assert.doesNotMatch(await start('backend'), /modern-interface/);
+});
+
+test('a real browser shows the dark version', { skip: !(await import('../server/camera.js')).findBrowser() }, async t => {
+  const http = await import('node:http'), { findBrowser, snap } = await import('../server/camera.js'), s = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<!doctype html><style>body{background:#fff}@media (prefers-color-scheme:dark){body{background:#000}}</style>'); }); await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const shot = async dark => (await snap({ browser: findBrowser(), home: temp(), port: s.address().port, url: `http://localhost:${s.address().port}/`, width: 400, height: 320, dark })).png; try { let light; try { light = await shot(false); } catch (e) { return t.skip(`no browser can start here: ${e.message}`); } assert.notDeepEqual(await shot(true), light); } finally { s.close(); s.closeAllConnections(); }
 });

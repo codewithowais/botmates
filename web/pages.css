@@ -310,4 +310,4 @@ dialog .readme{font-size:16px;margin:16px 0 4px}dialog label.lesson.line2{align-
 /* on a phone the menus below the message are read in full: what does not fit goes to a second line */
 @media (max-width:480px){.bar{flex-wrap:wrap}.bar .perm{flex:none}.bar .perm select{max-width:210px}.bar #send{margin-left:auto}}
 /* the skills the agents opened for a task (web/learn.js) */
-.used{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 12px;font-size:14.5px;color:var(--ink)}.used b{font-weight:600;color:var(--soft)}.used small{font-size:14px;color:var(--soft)}
+.used{display:flex;flex-wrap:wrap;gap:4px 14px;margin:12px 0;font-size:14.5px;color:var(--ink)}.used b{font-weight:600;color:var(--soft)}.used small{font-size:14px;color:var(--soft)}

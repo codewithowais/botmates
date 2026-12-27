@@ -61,7 +61,7 @@ export const flags = (proxy, home) => ['--headless=new', '--remote-debugging-pip
   '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-breakpad', '--use-mock-keychain', '--password-store=basic', '--hide-scrollbars', '--mute-audio', 'about:blank'];
 
 /* url: the page, on http://localhost:port. first: an address of the same app that has to be opened before. home: an empty folder for the browser, where no agent can write. Gives back the picture, or throws the reason in plain words. */
-export async function snap({ browser, home, port, url, first = '', width, height, signal, patience = 30000, settle = 700, run = spawn }) {
+export async function snap({ browser, home, port, url, first = '', width, height, dark = false, signal, patience = 30000, settle = 700, run = spawn }) {
   const ours = u => ['http:', 'ws:'].includes(u.protocol) && ['localhost', '127.0.0.1'].includes(u.hostname) && Number(u.port || 80) === port, mine = u => { try { return new URL(u).protocol === 'http:' && ours(new URL(u)); } catch { return false; } };
   if (!mine(url) || (first && !mine(first))) throw new Error('That is not a page of this app.');
   const door = await gate(port); let child, late, cut = () => {};
@@ -82,6 +82,7 @@ export async function snap({ browser, home, port, url, first = '', width, height
       });
       await b.ask('Browser.setDownloadBehavior', { behavior: 'deny' }); await ask('Page.enable'); await ask('Network.enable');
       await ask('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+      if (dark) await ask('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
       const go = async to => { const done = new Promise(r => { loaded = r; }); const r = await ask('Page.navigate', { url: to }); if (r.errorText) throw new Error(`The page could not be opened (${r.errorText}).`); await done; };
       if (first) { await go(first); await rest(300); }
       await go(url); await rest(settle);

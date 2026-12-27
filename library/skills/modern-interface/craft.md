@@ -24,7 +24,9 @@ Read only the parts you need.
 - Rows 36 to 44 px high with a mouse, 48 with a finger. Text on the left, numbers on the right in tabular figures, one line between rows, no zebra and no box around every cell. The head stays when the list scrolls.
 - The name is the strongest thing in a row, the rest quieter. State is a word with a small mark, in few colours: only what needs somebody gets a strong one.
 - What can be done with a row stands in the row. Search and filters stand directly above the list they change.
-- On a phone a wide table becomes a list: name and state on top, two facts below. Never squeeze it, and do not make people scroll sideways for the main fact.
+- Toolbar, table and heading share the same left and right edge.
+- When people add something all day, the form stands open beside the list on a wide screen. Only on a phone it waits behind a button.
+- On a phone a wide table becomes a list with rows of two or three lines: time, name and state on the first, one or two facts on the second, without labels. Not a card with a label for each column: eight rows should fit on two screens. Never make people scroll sideways.
 
 ## Forms
 - One column, the label above the field, in reading size. Fields as wide as what goes in: a date is short.
@@ -40,3 +42,10 @@ Read only the parts you need.
 - `text-wrap: balance` for headings and `pretty` for text. Numbers with units do not break apart.
 - Nothing jumps when data comes: keep its place.
 - Check 390 px: no sideways scrolling, targets of 44 px, headings that still look chosen and not just smaller.
+
+## Faults nobody sees in the code
+- `hidden` loses against any `display` in a class: a drawer, dialog or message then stands open from the start. Put `[hidden] { display: none !important }` into the first lines of the styles, and go through every element that starts hidden.
+- A fixed bar covers the last lines of the page or an open panel: give the page room at the end.
+- A flex or grid child does not get narrower than its content: `min-width: 0` for the one with long text.
+- `width: max-content` or a maximum on a table while its toolbar has none.
+- A colour written directly into a rule stays light in dark: search the styles for values outside the variables. Native fieldsets, menus and radio buttons keep the system's look until you style them.
