@@ -31,7 +31,7 @@ function team({ proof }) {
         again(); const text = String(m.message.content), id = randomUUID().slice(0, 8); yield { type: 'system', subtype: 'init', session_id: randomUUID() };
         if (/HOLD/.test(text)) { yield says([{ type: 'text', text: 'I am looking at it.' }]); await stopped; yield { type: 'result', subtype: 'success' }; continue; }
         /* asks for a yes to a few commands: one that is understood, one that is not, one that deletes */
-        if (/MAY I/.test(text)) { const got = []; for (const [name, input, more] of ASKS) got.push((await options.canUseTool(name, input, { signal: new AbortController().signal, suggestions: [], ...more })).behavior); yield says([{ type: 'text', text: `Asked: ${got.join(', ')}` }]); yield { type: 'result', subtype: 'success' }; continue; }
+        if (/MAY I/.test(text)) { const got = []; for (const [i, [name, input]] of ASKS.entries()) { const toolUseID = `${id}-ask${i}`; await options.hooks.PreToolUse[0].hooks[0]({ tool_name: name, tool_input: input, tool_use_id: toolUseID, cwd: options.cwd }); got.push((await options.canUseTool(name, input, { signal: new AbortController().signal, suggestions: [], toolUseID })).behavior); } yield says([{ type: 'text', text: `Asked: ${got.join(', ')}` }]); yield { type: 'result', subtype: 'success' }; continue; }
         for (const [i, [who, job, step]] of WALK.entries()) {
           const a = `${id}-${i}`, inside = content => ({ ...says(content), parent_tool_use_id: a });
           if (i === 2) { const ctl = new AbortController(); stopped.then(() => ctl.abort()); yield says([{ type: 'text', text: 'The plan is ready. One question before we build.' }]);
@@ -59,7 +59,7 @@ function standIn(dir) {
 export async function office({ port = 0, ...more } = {}) {
   const dir = temp(), shop = path.join(dir, 'shop'), dataDir = path.join(dir, 'data'), put = (f, t) => { fs.mkdirSync(path.dirname(path.join(shop, f)), { recursive: true }); fs.writeFileSync(path.join(shop, f), t); };
   standIn(dir); process.env.BOTMATES_COPIES = path.join(dir, 'copies');   /* never the real folder in your home */
-  put('src/total.js', 'export const sum = items => items.reduce((a, b) => a + b, 0);\n'); put('README.md', '# Shop\n'); for (const who of new Set(WALK.map(w => w[0]))) put(`.claude/agents/${who}.md`, `---\nname: ${who}\ndescription: ${who} for the shop\n---\nWork.\n`);
+  put('src/total.js', 'export const sum = items => items.reduce((a, b) => a + b, 0);\n'); put('README.md', '# Shop\n'); put('old-pictures/one.txt', '1'); for (const who of new Set(WALK.map(w => w[0]))) put(`.claude/agents/${who}.md`, `---\nname: ${who}\ndescription: ${who} for the shop\n---\nWork.\n`);
   const git = (...a) => execFileSync('git', ['-C', shop, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...a]); git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'Start');
   const { createApp } = await import('../../server/index.js'), { ensurePersonal } = await import('../../server/personal.js');
   let proof = ''; const no = async () => { throw new Error('This office has no internet.'); };
