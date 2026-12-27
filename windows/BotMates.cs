@@ -206,6 +206,10 @@ sealed class App : Form {
     await Task.Delay(8000); async Task save(string n, CoreWebView2 w) { using (var m = new MemoryStream()) { await w.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, m); m.Position = 0; using (var i = new Bitmap(m)) Jpeg(n, i); } }
     await save("window", page.CoreWebView2); var state = await Ask(); if (state == null || !state.ContainsKey("projects")) throw new Exception("The page did not open."); var seen = await page.CoreWebView2.ExecuteScriptAsync("[typeof window.botmatesShell?.send, !!document.querySelector('#page'), !document.querySelector('#boot')?.offsetParent, typeof window.botmatesOpen].join()"); if (seen != "\"function,true,true,function\"") throw new Exception("The page is not complete: " + seen);
     Dock2(Js.Deserialize<Dictionary<string, object>>("{\"on\":true,\"island\":true,\"edge\":\"right\"}")); await Task.Delay(5000); foreach (var k in sides) await save(k.Key, k.Value.Web); PlaceAll();
+    /* the pointer is handed on by hand, so it is tried: a move and a press must arrive in the page of the dock, at the right place */
+    var dock = sides["edge"]; float z = Native.Zoom(Screen.FromControl(this).WorkingArea); await dock.Web.ExecuteScriptAsync("window.tried = []; for (const t of ['pointermove', 'pointerdown', 'pointerup']) addEventListener(t, e => { tried.push(t + ' ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY)); if (t !== 'pointermove') { e.stopPropagation(); e.preventDefault(); } }, true); addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); }, true)");
+    var at = new IntPtr((int)(12 * z) << 16 | (int)(16 * z)); foreach (var (what, held) in new[] { (0x0200, 0), (0x0201, 1), (0x0202, 0) }) { Native.PostMessage(dock.Handle, what, new IntPtr(held), at); await Task.Delay(300); }
+    var got = await dock.Web.ExecuteScriptAsync("tried.join()"); Console.WriteLine("pointer in the dock: " + got); if (!got.Contains("pointermove 16 12") || !got.Contains("pointerdown 16 12") || !got.Contains("pointerup")) throw new Exception("The pointer does not reach the dock.");
     var r = Screen.PrimaryScreen.Bounds; using (var b = new Bitmap(r.Width, r.Height)) { using (var g = Graphics.FromImage(b)) try { g.CopyFromScreen(r.Location, Point.Empty, r.Size); } catch (Exception e) { Console.WriteLine("no picture of the screen: " + e.Message); } Jpeg("screen", b); }
     long mine = Process.GetCurrentProcess().WorkingSet64, node = 0; try { server.Refresh(); node = server.WorkingSet64; } catch { } long views = env.GetProcessInfos().Sum(p => { try { using (var x = Process.GetProcessById(p.ProcessId)) return x.WorkingSet64; } catch { return 0; } });
     Console.WriteLine($"smoke: open, {sides.Count} side windows, WebView2 {env.BrowserVersionString}, memory in MB: app {mine / 1000000}, page {views / 1000000}, server {node / 1000000}"); if (sides.Count != 2) Code = 1; Out(false);
@@ -244,6 +248,7 @@ sealed class Side : Form {
 static class Native {
   [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
   [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int id);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, int what, IntPtr a, IntPtr b);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr w, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr w, int what, ref int v, int size);
