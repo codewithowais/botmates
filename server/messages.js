@@ -103,6 +103,11 @@ export const signedOut = text => /^\s*(not logged in|invalid api key)\W+please r
 /* A title from the owner's words. It ends with a whole word, and shows that there is more. */
 export function titleFrom(text, max = 80) { const t = String(text ?? '').replace(/\s+/g, ' ').trim(); if (t.length <= max) return t; const s = t.slice(0, max - 1), at = s.lastIndexOf(' '); return `${(t[max - 1] === ' ' || at < max / 2 ? s : s.slice(0, at)).replace(/[\s,.;:\ud800-\udbff-]+$/, '')}\u2026`; }
 export const wordsOf = text => String(text ?? '').split('\n\nAttached files:\n')[0];
+/* What was said in a chat, for a model that takes over and cannot read the notes of the one before. The end counts most, so the beginning gives way. */
+export function saidSoFar(items, most = 24000) {
+  const parts = items.map(i => i.kind === 'user' ? `Owner: ${wordsOf(i.text)}` : i.kind === 'text' ? `You: ${i.text}` : i.who && i.result ? `Report of ${i.who}: ${i.result.slice(0, 1500)}` : i.kind === 'tool' && !i.who && i.status === 'done' ? `(${i.summary})` : '').filter(Boolean).map(t => t.replace(/<\/?system-reminder\b[^>]*>/gi, '').slice(0, 6000));
+  const out = []; let size = 0; for (const t of parts.reverse()) { if (size + t.length > most) { out.push('(What came before is left out.)'); break; } out.push(t); size += t.length; } return out.reverse().join('\n\n');
+}
 /* A fact from BotMates that goes along with a message. The team reads it, the chat does not show it. A command must stay at the start of the text. */
 export const withNote = (text, note) => { const n = `<system-reminder>\nBotMates: ${note}\n</system-reminder>`; return text.startsWith('/') ? `${text}\n\n${n}` : `${n}\n\n${text}`; };
 export function cleanUserText(text) {
@@ -110,6 +115,7 @@ export function cleanUserText(text) {
   const relay = t.match(RELAY); if (relay) return `To ${relay[1]}: ${t.slice(relay[0].length)}`;
   const passed = t.match(/^The coordinator sent a message while you were working:\n([\s\S]*?)\n\nAddress this before completing your current task\.\s*$/); if (passed) t = passed[1];
   const cmd = t.match(/<command-name>\s*([^<]+?)\s*<\/command-name>/);
+  if (/^\/model$/.test(cmd?.[1] || '')) return null;   /* Claude Code notes a change of the model like this. The owner wrote nothing, and the name beside each answer tells it. */
   if (cmd) {
     const args = t.match(/<command-args>([\s\S]*?)<\/command-args>/);
     if (cmd[1] === '/compact') return 'Shorten this chat'; return `${cmd[1]} ${args ? args[1].trim() : ''}`.trim();
@@ -142,7 +148,7 @@ export function toItems(messages, helper = false) {
     } else if (m.type === 'assistant') {
       for (const b of Array.isArray(content) ? content : []) {
         if (b.type === 'text' && (signedOut(b.text) || m.message.model === '<synthetic>' && b.text.trim() === 'No response requested.')) continue;   /* written by the program after a stop, not by an agent */
-        if (b.type === 'text' && b.text.trim()) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.text, ...(m.message.model === '<synthetic>' ? { program: true } : {}) });
+        if (b.type === 'text' && b.text.trim()) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.text, ...(m.message.model === '<synthetic>' ? { program: true } : m.message.model ? { model: m.message.model } : {}) });
         else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { if (b.input?.message && !handback(items, b.input.message)) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.input.message }); }
         else if (b.type === 'tool_use') { const t = toolItem(b); tools.set(b.id, t); items.push(t); }
       }

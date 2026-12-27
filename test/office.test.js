@@ -82,10 +82,10 @@ test('keys stay on this computer, and each choice reaches only its own service',
   assert.deepEqual((await c.models({ id })).models, ['a/one', 'a/two']); assert.deepEqual((await c.models({ kind: 'ollama' })).models, ['qwen3.5:9b']); assert.equal(calls[1][1].Authorization, 'Bearer ollama'); assert.deepEqual(await c.test(id, 'a/one'), { ok: true });
   assert.equal(new Connections(dir).resolve(pick).model, 'a/one'); c.remove(id); assert.ok(!fs.readFileSync(c.file, 'utf8').includes('sk-secret'));
 });
-test('a chat stays with the service it began on, and new work takes the usual one', async () => {
+test('a chat can go on with another service, and new work takes the usual one', async () => {
   const { store, project } = setup(), seen = {}, r = new Runner(store, () => {}, { query: fake(seen) }), { id } = r.connections.add({ kind: 'ollama', models: ['m1', 'm2'] }), pick = `c:${id}:m1`; store.data.usual = pick;
   const c = store.newChat(project.id, null); await r.send(c, 'go', 'auto'); await until(() => r.status(c.id) === 'waiting'); assert.equal(c.model, pick); assert.equal(seen.options.model, 'm1'); assert.equal(seen.options.env.ANTHROPIC_BASE_URL, 'http://localhost:11434'); assert.equal(seen.options.permissionMode, 'acceptEdits');
-  await assert.rejects(r.setModel(c, `c:${id}:m2`), /Wait until/); await assert.rejects(r.setModel(c, 'opus'), /Start a new chat/); r.answer(c.id, r.requests(c.id)[0].id, { decision: 'allow' }); await until(() => r.status(c.id) === 'idle'); await r.setModel(c, `c:${id}:m2`); assert.ok(!r.live.has(c.id)); assert.equal(c.model, `c:${id}:m2`); await assert.rejects(r.setModel(c, 'codex'), /Codex/);
+  await r.setModel(c, `c:${id}:m2`); assert.equal(c.model, `c:${id}:m2`); await assert.rejects(r.setModel(c, 'opus'), /Wait until/); r.answer(c.id, r.requests(c.id)[0].id, { decision: 'allow' }); await until(() => r.status(c.id) === 'idle'); await r.setModel(c, `c:${id}:m2`); assert.ok(!r.live.has(c.id)); assert.equal(c.model, `c:${id}:m2`); assert.deepEqual(await r.setModel(c, 'codex'), { switched: true }); assert.equal(c.model, 'codex'); assert.equal(c.sessionId, null); assert.equal(c.before.length, 1);
   const old = store.newChat(project.id, null, { sessionId: 'session-9' }); await r.send(old, 'x'); assert.equal(old.model, undefined); assert.notEqual(seen.options.env.ANTHROPIC_BASE_URL, 'http://localhost:11434'); r.closeAll();
 });
 test('Codex works with its own login, keeps the chat, and only writes when it may', notHere, async () => {

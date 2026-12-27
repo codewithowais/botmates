@@ -11,6 +11,7 @@ import { pastWork } from './pastwork.js';
 import { pastChats } from './pastchats.js';
 import { Runner, childEnv, findClaude } from './runner.js';
 import { pathReady } from './shell.js';
+import { ClaudeModels, askClaude } from './claudemodels.js';
 import { cleanUserText, toItems, nameForModel, carried } from './messages.js';
 import { readProfile, saveProfile, skillsFor } from './profile.js';
 import { Schedules, Workflows, setLook, keepFile, usage } from './extras.js';
@@ -99,6 +100,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const runner = new Runner(store, emit, runnerOptions);
   desk = new Desk({ store, runner, dataDir, changed: projectId => send({ type: 'tasks', projectId }), news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
   desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); runner.linked = desk.linked; desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
+  const claude = new ClaudeModels(dataDir, () => askClaude(runner.query, { cwd: dataDir, env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }), () => send({ type: 'connections' }));
+  /* new models show up by themselves: at the start, and when somebody looks at the list. A press on the button asks at once. */
+  let looked = 0; const newModels = async (now = false) => { const soon = !now && Date.now() - looked < 10 * 60000; if (!soon) looked = Date.now(); const [a, b] = await Promise.allSettled([claude.refresh(now), soon ? false : runner.connections.refresh()]); if (b.value) send({ type: 'connections' }); if (a.reason) console.error('The list of Claude models could not be read:', a.reason.message); return { claude: a.status === 'fulfilled' }; };
   const budget = runner.budget = desk.budget = new Budget({ store, runner, changed: c => { if (c) return send({ type: 'tasks', projectId: c.projectId }); send({ type: 'budget' }); desk.next(); }, tell: (c, title) => send({ type: 'nudge', title, text: c.title || '', chatId: c.id, projectId: c.projectId }) });
   store.onTrouble = why => send({ type: 'trouble', why });
   const schedules = new Schedules(store, s => desk.create(s.projectId, s.text, s.mode), () => send({ type: 'schedules' }));
@@ -136,7 +140,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const chatView = c => c && { id: c.id, full: c.full || null, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
   /* only: the projects that changed. The page asks for them alone, so one small step does not send everything again. */
   const state = only => ({
-    trouble: store.trouble || '', repaired: store.repaired || null, looks: store.data.looks || {}, connections: runner.connections.list(), usual: runner.usual(),
+    trouble: store.trouble || '', repaired: store.repaired || null, looks: store.data.looks || {}, connections: runner.connections.list(), claude: claude.list, usual: runner.usual(),
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
     projects: store.data.projects.filter(p => !p.studio && (!only || only.has(p.id))).map(p => {
       const missing = !fs.existsSync(p.path);
@@ -156,6 +160,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     return [...seen.values()].filter(f => fs.existsSync(f.path)).sort((a, b) => b.last - a.last);
   };
   const mine = () => new Map(store.data.chats.filter(c => c.sessionId).map(c => [c.sessionId, c]));
+  /* what another model did in a chat before: that chat shows it, so it is no chat of its own */
+  const earlier = () => new Set(store.data.chats.flatMap(c => (c.before || []).map(b => b.sessionId)));
   const row = (s, c) => ({ sessionId: s.sessionId, title: c?.title || sessionTitle(s), updatedAt: s.lastModified, chatId: c?.id || null, agent: c?.agent || null });
   const newest = (a, b) => b.updatedAt - a.updatedAt;
   const sessionTitle = s => (s.customTitle || cleanUserText(s.summary) || cleanUserText(s.firstPrompt) || 'Untitled chat').slice(0, 160);
@@ -169,11 +175,11 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/state': q => state(q.get('projects') && new Set(q.get('projects').split(','))),
     'GET /api/folders': newFolders,
     'POST /api/projects/import': async () => { const f = await newFolders(); for (const x of f) store.addProject(x.path); return { added: f.length }; },
-    'GET /api/history': async q => { const p = store.project(q.get('project')), own = mine(); return (await everySession()).filter(s => s.folder === p.path || own.get(s.sessionId)?.projectId === p.id).map(s => row(s, own.get(s.sessionId))).concat(store.data.chats.filter(c => c.projectId === p.id && runner.codexChats.has(c.sessionId)).map(c => row({ sessionId: c.sessionId, lastModified: c.updatedAt }, c))).sort(newest); },
+    'GET /api/history': async q => { const p = store.project(q.get('project')), own = mine(), was = earlier(); return (await everySession()).filter(s => !was.has(s.sessionId)).filter(s => s.folder === p.path || own.get(s.sessionId)?.projectId === p.id).map(s => row(s, own.get(s.sessionId))).concat(store.data.chats.filter(c => c.projectId === p.id && runner.codexChats.has(c.sessionId)).map(c => row({ sessionId: c.sessionId, lastModified: c.updatedAt }, c))).sort(newest); },
     'GET /api/chats': async () => {
       const own = mine(), by = new Map(store.data.projects.map(p => [p.path, p]));
-      const home = s => by.get(s.folder) || store.data.projects.find(p => p.id === own.get(s.sessionId)?.projectId);
-      return (await everySession()).map(s => ({ ...row(s, own.get(s.sessionId)), projectId: home(s)?.id || null, place: home(s)?.name || (s.folder ? path.basename(s.folder) : 'No folder'), folder: s.folder })).sort(newest);
+      const home = s => by.get(s.folder) || store.data.projects.find(p => p.id === own.get(s.sessionId)?.projectId), was = earlier();
+      return (await everySession()).filter(s => !was.has(s.sessionId)).map(s => ({ ...row(s, own.get(s.sessionId)), projectId: home(s)?.id || null, place: home(s)?.name || (s.folder ? path.basename(s.folder) : 'No folder'), folder: s.folder })).sort(newest);
     },
     'GET /api/session': async q => {
       const id = q.get('id'); if (!/^[0-9a-f-]{36}$/i.test(id || '')) throw new UserError('That chat was not found.');
@@ -277,7 +283,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/lessons/fix': b => lessons.fix(b.projectId, b, { desk, line }),
     'GET /api/find': q => finder.find(q.get('q')),
     'POST /api/mode': async b => { await runner.setMode((await target(store.chat(b.chatId))).chat, b.mode); return {}; },
-    'POST /api/copy': b => { const c = store.chat(b.chatId); if (runner.connections.who(c.model) === 'codex') throw new UserError('A Codex chat cannot be copied. Start a new chat.'); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, title: c.title, ...carried(c), mode: c.mode, since: c.since, ...(c.model ? { model: c.model } : {}) })); },
+    'POST /api/copy': b => { const c = store.chat(b.chatId); if (runner.connections.who(c.model) === 'codex') throw new UserError('A Codex chat cannot be copied. Start a new chat.'); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, ...(c.before?.length ? { before: c.before, ...(c.handover ? { handover: true } : {}) } : {}), title: c.title, ...carried(c), mode: c.mode, since: c.since, ...(c.model ? { model: c.model } : {}) })); },
     /* Hands the chat back to Claude Code. The process here ends first, so only one side writes to it. */
     'POST /api/handover': async b => {
       const c = store.chat(b.chatId); if (c.work?.copies) desk.single(c); if (!c.sessionId) throw new UserError('Send a message first. An empty chat has nothing to continue.');
@@ -294,7 +300,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       runner.answer(b.chatId, b.requestId, b); return {};
     },
     'POST /api/task': async b => { runner.connections.resolve(b.model); return chatView(await desk.create(b.projectId, b.text, b.mode, b.model || '')); },
-    'POST /api/model': async b => { await runner.setModel((await target(store.chat(b.chatId))).chat, b.model || ''); return {}; },
+    'POST /api/model': async b => { return runner.setModel((await target(store.chat(b.chatId))).chat, b.model || ''); },
+    'POST /api/models/refresh': b => newModels(b.now === true),
     'POST /api/upload': b => { const p = store.project(b.projectId); return { path: keepFile(path.join(runner.proofDir(p), 'added'), b.name, b.data) }; },
     'GET /api/skills': q => skillsFor(store.project(q.get('project'))).map(({ name, about, where }) => ({ name, about: String(about || '').slice(0, 160), where })),
     'GET /api/workflows': () => workflows.list(),
@@ -478,16 +485,16 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}), ...(e.missing ? { missing: true } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup, line, issues, report, finder, lessons };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup, line, newModels, issues, report, finder, lessons };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
   await pathReady(path.join(dataDir, 'path'));
-  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line } = createApp({ dataDir });
+  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
   await runner.connections.across();
-  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
+  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); previews.closeAll(); setTimeout(() => process.exit(updates.leaving ? LEAVE : 0), 300); });
 }

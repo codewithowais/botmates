@@ -1,4 +1,12 @@
 
+### New in 0.17
+
+- **Change the model in the middle of a chat, also to another service.** From Claude to Ollama, OpenRouter or Codex and back: the chat stays, everything in it can still be read, and the new model is told what was said so far.
+- **Fixed:** a message sent right after its chat was closed or changed its model could be refused. It now waits the moment until the old program has ended.
+- **The list of models is always up to date.** BotMates asks your Claude Code which models your plan has, so new ones appear without an update of BotMates: today Opus 5.6, Fable 5.2, Sonnet 5.6 and Haiku 5.5, with older ones folded below. Services you connected are asked again too, models in Ollama and LM Studio appear when they are loaded, and what a service no longer offers is marked. "Look for new models" asks at once.
+- **Each answer says which model wrote it**, beside the name.
+- **More services:** Groq, Mistral, Cerebras, xAI Grok, Hugging Face, Together AI and Fireworks AI. They were not tested here with real keys.
+
 ### New in 0.16
 
 - **Dates and times everywhere.** Each message and answer in a chat says when it was, a line marks each new day, lists show the day and the time, and Updates says the date and the minute of the last check, and when your version came out. Hold the pointer over a time to see the full date.

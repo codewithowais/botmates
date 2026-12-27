@@ -845,8 +845,8 @@ $('mode').value = saved.get('mode') || 'default'; $('mode').onchange = guard(asy
 const gauge = memory({ now: () => chat?.full, busy: () => !!chat && chat.status !== 'idle', shorten: guard(async () => { asked.add(chat.id); await post('/api/shorten', { chatId: chat.id, mode: $('mode').value }); }), fresh: () => $('newchat').click() }); $('composer').querySelector('.bar .grow').after(gauge.b);
 $('model').onchange = guard(async () => {
   const v = $('model').value; if (v === '+') { $('model').value = chat?.model || ''; $('model').paint(); return showBoard('models'); } if (!chat?.id) return;
-  try { await post('/api/model', { chatId: chat.id, model: v }); chat.model = v; }
-  catch (e) { $('model').value = chat.model || ''; $('model').paint(); if (!/Start a new chat/.test(e.message) || chat.task && !chat.task.direct) throw e; const { projectId: p, agent } = chat; dialog('This needs a new chat', e.message, [], 'Start a new chat', async () => { const c = await post('/api/new', { projectId: p, agent }); await post('/api/model', { chatId: c.id, model: v }); await refresh(); await showChat(c); }); }
+  const c = chat; try { const r = await post('/api/model', { chatId: c.id, model: v }); c.model = v; if (v) toast(r.switched ? `${models.nameOf(v).split(', ')[0]} goes on here. It is told what was said so far.` : `${models.nameOf(v).split(', ')[0]} answers from now on.`); else toast('Your usual model answers from now on.'); }
+  catch (e) { if (chat === c) { $('model').value = c.model || ''; $('model').paint(); } throw e; }
 });
 $('copychat').onclick = guard(async () => { const c = await api('GET', `/api/chat?id=${chat.id}&all=1`); await navigator.clipboard.writeText(c.items.map(i => i.kind === 'user' ? `## You\n\n${i.text}` : i.kind === 'text' ? `## ${label(c.agent)}\n\n${i.text}` : i.who ? `## ${label(i.who)}\n\n${i.job}${i.result ? `\n\n${i.result}` : ''}` : '').filter(Boolean).join('\n\n')); toast('Copied. Paste it anywhere.'); });
 $('look').onclick = () => {
@@ -857,7 +857,7 @@ $('look').onclick = () => {
 const NEW = [['Bug hunter', 'bug-hunter', 'Finds the real cause of bugs and fixes them', 'Make the bug happen first. Find the cause before you change anything. Fix it with the smallest change and add a test that fails without the fix.', 'cat', 'orange', 'helmet'], ['Docs writer', 'docs-writer', 'Writes clear guides, README files and release notes', 'Read the code before you describe it. Write short sentences for people who are new here. Never describe something that does not exist.', 'bunny', 'mint', 'beret'], ['Release helper', 'release-helper', 'Prepares releases and checks nothing is missing', 'Look at everything that changed since the last release. Run the checks this project has. List risks first, then write short release notes. Never publish or deploy yourself.', 'bear', 'coral', 'crown']];
 $('newagent').onclick = guard(async () => {
   const id = projectId, have = new Set(project().agents.map(a => a.name)), start = await api('GET', '/api/agents/start?project=' + id); if (id !== projectId) return; const p = dressing(el, { shape: Object.keys(SHAPES)[Math.floor(Math.random() * 14)], color: Object.keys(COLORS)[Math.floor(Math.random() * 18)], wear: 'none' }), name = el('input', { placeholder: 'For example: Finance expert', autocomplete: 'off', maxLength: 40, required: true }), title = el('input', { placeholder: 'For example: checks calculations', required: true, maxLength: 200 }), how = el('textarea', { rows: 4, placeholder: 'What it should know, how it should work, and what it must not do' });
-  const model = el('select', {}, ...[['', 'Same as the chat'], ['opus', 'Opus, for hard thinking'], ['sonnet', 'Sonnet, for everyday work'], ['haiku', 'Haiku, quick and light on your plan']].map(([v, t]) => el('option', { value: v }, t)));
+  const model = el('select', {}, ...[['', 'Same as the chat'], ...(state.claude || []).filter(m => !m.old).map(m => [m.id, m.name])].map(([v, t]) => el('option', { value: v }, t)));
   /* a small idea that fits its look; one press takes it over */
   const idea = el('button', { type: 'button', className: 'thought', onclick: () => { const [n, t] = ideaFor(p.pick); name.value = n; title.value = `${t[0].toUpperCase()}${t.slice(1)}`; p.called(n); } }); p.on(k => { const [n, t] = ideaFor(k); idea.replaceChildren(el('b', {}, `${n}?`), ` It ${t}.`); }); p.show.append(idea); name.oninput = () => p.called(name.value.trim());
   /* the ready experts come first: one press fills in everything below, and all of it can still be changed */
@@ -965,7 +965,7 @@ $('profile').onclick = guard(async () => {
     } catch (e) { said.textContent = e.message; }
     busy.end(); said.hidden = false; hear(said.textContent); go.disabled = false;
   } }, 'Draft the change');
-  dialog(label(agent), p.model ? `Uses the ${p.model} model.` : 'Uses your usual Claude model.', [
+  dialog(label(agent), p.model ? `Uses the ${models.nameOf(p.model)} model.` : 'Uses your usual Claude model.', [
     el('div', { className: 'askbox' }, field('Ask for a change in your own words', ask), go, said), field('What it helps with', about), skills, el('section', { className: 'learnt' }, el('h3', {}, `What ${label(agent)} learned`), lessons.list(projectId, agent)), field('Instructions and expertise', how), ...notes.map(n => field(n.label, n.box))],
   'Save profile', async () => {
     await post('/api/agent/save', { projectId, name: agent, version: p.version, description: about.value, instructions: how.value, skills: [...p.skills.filter(s => boxes.some(b => b.checked && b.value === s)), ...boxes.filter(b => b.checked && !p.skills.includes(b.value)).map(b => b.value)],

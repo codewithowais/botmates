@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
 
 const EVERY = new Set(['hour', 'day', 'weekdays', 'week', 'never']), MODES = new Set(['default', 'acceptEdits', 'auto', 'plan']);
-export const MODELS = new Set(['opus', 'sonnet', 'haiku']);
 
 /* The next time a schedule is due, in the time zone of this computer. */
 export function nextTime({ every, day = 1, at }, from = Date.now()) {

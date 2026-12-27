@@ -23,12 +23,16 @@ export const ASKS = [
   ['Bash', { command: 'ls src', description: 'BotMates checked this. It is safe' }],
 ];
 /* A task walks through the team, asks one question before anything is built, changes one file and adds one. */
+const written = new Map();   /* the chats, as Claude Code keeps them in its files */
 function team({ proof, pace = 0 }) {
   return ({ prompt, options }) => {
-    let stop, stopped; const again = () => { stopped = new Promise(r => { stop = r; }); }, says = content => ({ type: 'assistant', message: { content } });
+    let now = options?.model || 'claude-opus-5-6', stop, stopped; const again = () => { stopped = new Promise(r => { stop = r; }); }, says = content => ({ type: 'assistant', message: { model: now, content } });
+    const own = options?.resume || randomUUID(), keep = m => { const l = written.get(own) || written.set(own, []).get(own); l.push({ uuid: randomUUID(), timestamp: new Date().toISOString(), ...m }); };
+    async function* kept() { for await (const m of work()) { if (!m.parent_tool_use_id && (m.type === 'assistant' || m.type === 'user')) keep(m); yield m; } }
     async function* work() {
       for await (const m of prompt) {
-        again(); const text = String(m.message.content), id = randomUUID().slice(0, 8); yield { type: 'system', subtype: 'init', session_id: randomUUID() };
+        again(); const text = String(m.message.content), id = randomUUID().slice(0, 8); yield { type: 'system', subtype: 'init', session_id: own }; keep({ type: 'user', message: { role: 'user', content: text } });
+        if (/SHORT/.test(text)) { yield says([{ type: 'text', text: `The answer of ${now}.` }]); yield { type: 'result', subtype: 'success' }; continue; }
         if (/HOLD/.test(text)) { yield says([{ type: 'text', text: 'I am looking at it.' }]); await stopped; yield { type: 'result', subtype: 'success' }; continue; }
         /* linked projects: first it asks for the copies, and when it has them it changes one line in each */
         if (options.mcpServers?.projects) {
@@ -52,7 +56,7 @@ function team({ proof, pace = 0 }) {
         yield says([{ type: 'text', text: REPORT }]); yield { type: 'result', subtype: 'success' };
       }
     }
-    again(); return Object.assign(work(), { interrupt: async () => stop(), setPermissionMode: async () => {}, setModel: async () => {}, getContextUsage: async () => ({ totalTokens: 41200, maxTokens: 200000, categories: [['system_prompt', 3300], ['system_tools', 7400], ['memory_files', 2500], ['skills', 1600], ['messages', 26400]].map(([id, tokens]) => ({ id, tokens, kind: 'used' })) }), close: () => stop() });
+    again(); return Object.assign(kept(), { interrupt: async () => stop(), setPermissionMode: async () => {}, setModel: async m => { now = m || 'claude-opus-5-6'; }, supportedModels: async () => [['opus', 'Opus 5.6'], ['fable', 'Fable 5.2'], ['sonnet', 'Sonnet 5.6'], ['haiku', 'Haiku 5.5'], ['claude-opus-5', 'Opus 5', true], ['claude-sonnet-5', 'Sonnet 5', true]].map(([value, displayName, overflow]) => ({ value, displayName, overflow })), getContextUsage: async () => ({ totalTokens: 41200, maxTokens: 200000, categories: [['system_prompt', 3300], ['system_tools', 7400], ['memory_files', 2500], ['skills', 1600], ['messages', 26400]].map(([id, tokens]) => ({ id, tokens, kind: 'used' })) }), close: () => stop() });
   };
 }
 
@@ -71,7 +75,7 @@ export async function office({ port = 0, pace = 0, ...more } = {}) {
   const { createApp } = await import('../../server/index.js'), { ensurePersonal } = await import('../../server/personal.js');
   let proof = ''; const no = async () => { throw new Error('This office has no internet.'); };
   const o = createApp({ dataDir, sessions: async () => [], remoteSays: async () => '', open: () => true, downloads: dir, limits: { get: async () => ({ available: false, plan: null }), stale() {} }, marketOptions: { home: dir, ask: no, claudeFile: path.join(dir, 'none') }, pullOptions: { gh: () => undefined }, updateOptions: { look: no }, deskOptions: { awake: false }, ...more,
-    runnerOptions: { query: team({ proof: () => proof, pace }), readSession: async () => [], readHelper: async () => [], elsewhere: () => null, device: { available: () => false }, ...more.runnerOptions } });
+    runnerOptions: { query: team({ proof: () => proof, pace }), readSession: async id => written.get(id) || [], readHelper: async () => [], elsewhere: () => null, device: { available: () => false }, ...more.runnerOptions } });
   ensurePersonal(o.store, dataDir); await new Promise(r => o.server.listen(port, '127.0.0.1', r)); o.desk.next();
   /* the proof folder is known once the page has added the project */
   const known = () => { const p = o.store.data.projects.find(p => p.path === shop); if (!p) return; proof = o.runner.proofDir(p); fs.mkdirSync(proof, { recursive: true }); fs.copyFileSync(path.join(root, 'docs/shot-1.png'), path.join(proof, 'shot-1.png')); return p; };

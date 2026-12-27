@@ -1,4 +1,5 @@
 /* A chat reads like a talk: the small steps between two words stand behind one line that opens, and each turn begins with the face of who speaks. The nodes of the chat stay where they are, only these lines are put between them. */
+import { called } from '/models.js';
 import { icon } from '/icons.js';
 import { calm, OUT } from '/motion.js';
 import { tr } from '/lang.js';
@@ -33,12 +34,12 @@ export function stepLines({ el, seal, name }) {
       } else if (run.length) run[0].hidden = false;
       run = [];
     };
-    const face = before => { const n = faces.find(f => !used.has(f) && f.to === before) || el('div', { className: 'by' }, seal(), el('b', {}, name()), el('time')); n.to = before; const at = before.item?.at, t = n.lastChild, say = when(at); if (t.textContent !== say) { t.textContent = say; t.title = full(at); } put(n, before); };
+    const face = (before, i) => { const n = faces.find(f => !used.has(f) && f.to === before) || el('div', { className: 'by' }, seal(), el('b', {}, name()), el('small'), el('time')); n.to = before; const at = before.item?.at, t = n.lastChild, say = when(at), who = n.children[2]; let m = ''; for (let k = i; k < kids.length && !m && !kids[k].classList.contains('mine'); k++) m = kids[k].item?.model || ''; m = called(m); if (who.textContent !== m) who.textContent = m; if (t.textContent !== say) { t.textContent = say; t.title = full(at); } put(n, before); };
     /* a line where another day begins */
     let last = 0; const newDay = n => { const at = n.item?.at; if (!at || last && daysAgo(last, at) === 0) return; last = at; const say = day(at), d = days.find(x => !used.has(x) && x.textContent === say) || el('div', { className: 'day1' }, el('span', {}, say)); d.to = n; put(d, n); };
     kids.forEach((n, i) => {
       const mine = n.classList.contains('mine') || n.classList.contains('asked'), said = n.classList.contains('reply'), tool = small(n), next = kids[i + 1];
-      if (!tool) close(); if (mine || !last) newDay(n); if (n.classList.contains('mine') && n.item?.at) { const say = when(n.item.at); if (n.dataset.at !== say) { n.dataset.at = say; n.title = full(n.item.at); } } if (begins && (said || tool || n.classList.contains('given'))) { begins = false; face(n); } if (mine) begins = true; if (tool) run.push(n);
+      if (!tool) close(); if (mine || !last) newDay(n); if (n.classList.contains('mine') && n.item?.at) { const say = when(n.item.at); if (n.dataset.at !== say) { n.dataset.at = say; n.title = full(n.item.at); } } if (begins && (said || tool || n.classList.contains('given'))) { begins = false; face(n, i); } if (mine) begins = true; if (tool) run.push(n);
       if (said) n.classList.toggle('mid', !!next && !next.classList.contains('mine') && !next.classList.contains('asked'));
     }); close();
     for (const n of [...lines, ...faces, ...days]) if (!used.has(n)) n.remove();

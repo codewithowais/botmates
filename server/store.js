@@ -1,4 +1,5 @@
 /* Projects, agents and the list of chats. Saved in data/state.json on this computer. */
+import { isClaude } from './claudemodels.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -142,7 +143,7 @@ export class Store {
     const dir = path.join(p.path, '.claude', 'agents');
     fs.mkdirSync(dir, { recursive: true });
     const body = String(instructions || '').trim() || `You help with: ${line(title)}`;
-    try { fs.writeFileSync(path.join(dir, id + '.md'), `---\nname: ${id}\ndescription: ${JSON.stringify(line(title).slice(0, 300))}\n${tools ? `tools: ${line(tools)}\n` : ''}${['opus', 'sonnet', 'haiku'].includes(model) ? `model: ${model}\n` : ''}${skills.length && skills.every(s => /^[\w:.-]+$/.test(s)) ? `skills: ${skills.join(', ')}\n` : ''}---\n${body}\n`, { flag: 'wx' }); }
+    try { fs.writeFileSync(path.join(dir, id + '.md'), `---\nname: ${id}\ndescription: ${JSON.stringify(line(title).slice(0, 300))}\n${tools ? `tools: ${line(tools)}\n` : ''}${isClaude(model) ? `model: ${model}\n` : ''}${skills.length && skills.every(s => /^[\w:.-]+$/.test(s)) ? `skills: ${skills.join(', ')}\n` : ''}---\n${body}\n`, { flag: 'wx' }); }
     catch (e) { if (e.code === 'EEXIST') throw new UserError(`A file for ${id} already exists. Choose another name.`); throw e; }
     return id;
   }

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { wholeSession } from './whole.js';
 import { query as sdkQuery, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
 import { keepNotice, withNotices } from './notices.js';
-import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED } from './messages.js';
+import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
 import { usedUp } from './resume.js';
 import { lightOptions, UNUSED, brief } from './light.js';
 import { cutOff } from './progress.js';
@@ -68,6 +68,7 @@ export class Runner {
   get claude() { return this.where || findClaude(); }
   set claude(f) { this.where = f; }
   constructor(store, emit, { query = sdkQuery, readSession = wholeSession, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = mac, connections, codex = codexQuery, pictures } = {}) {
+    this.running = new Map(); this.ending = new Map();   /* programs, and the promise that they have ended */
     const dataDir = path.dirname(store.file); this.connections = connections || new Connections(dataDir); this.codexChats = new CodexChats(dataDir); this.codex = codex;
     this.device = device; this.atMac = null; this.pictures = pictures || new Pictures(path.join(dataDir, 'pictures'));
     this.limits = { ...LIMITS, ...limits };
@@ -83,12 +84,15 @@ export class Runner {
   async items(chat) {
     const live = this.live.get(chat.id);
     if (live) return live.items;
-    const from = chat.sessionId || chat.copyOf;
-    if (!from) return withNotices(chat, []);
+    const from = chat.sessionId || chat.copyOf, before = []; for (const b of chat.before || []) before.push(...await this.told(b.sessionId));
+    if (!from) return withNotices(chat, before);
+    return withNotices(chat, [...before, ...await this.told(from)]);
+  }
+  async told(from) {
     const items = toItems(await this.readSession(from));
     /* A stopped review must not look like a finished one after a restart. */
     await Promise.all(items.filter(i => i.unsure).map(async i => { delete i.unsure; const end = endOf(await this.readHelper(from, i.agentId).catch(() => [])); if (end === null) i.status = 'failed'; else if (end) i.result = end.slice(0, 12000); }));
-    return withNotices(chat, items);
+    return items;
   }
   /* What each agent did for this manager chat: agent name -> items */
   async work(chat) {
@@ -97,9 +101,9 @@ export class Runner {
   }
   async savedWork(chat, items) {
     const work = new Map(), runs = new Map(items.filter(i => i.who && i.agentId).map(i => [i.agentId, i.who]));
-    if (chat.sessionId) await Promise.all([...runs].map(async ([id, who]) => {
+    const all = [chat.sessionId, ...(chat.before || []).map(b => b.sessionId)].filter(Boolean); if (all.length) await Promise.all([...runs].map(async ([id, who]) => {
       const relays = (chat.relays || []).filter(r => r.agentId === id);
-      const got = toItems(await this.readHelper(chat.sessionId, id).catch(() => []), true).map(i => i.kind === 'user' ? { ...i, kind: 'task' } : i).filter(i => i.kind !== 'task' || !relays.some(r => i.text.includes(r.text)));
+      const got = toItems((await Promise.all(all.map(s => this.readHelper(s, id).catch(() => [])))).find(m => m.length) || [], true).map(i => i.kind === 'user' ? { ...i, kind: 'task' } : i).filter(i => i.kind !== 'task' || !relays.some(r => i.text.includes(r.text)));
       work.set(who, [...(work.get(who) || []), ...got, ...relays.map(r => ({ kind: 'user', id: r.id, text: r.text, at: r.at }))].sort((a, b) => a.at - b.at));
     }));
     return work;
@@ -130,11 +134,14 @@ export class Runner {
 
   async setModel(chat, model) {
     const who = m => this.connections.who(m), was = who(chat.model), now = who(model), l = this.live.get(chat.id); this.connections.resolve(model);
-    /* A chat carries the notes of the service that wrote it, and another one cannot read those. */
-    if (was !== now && (chat.sessionId || chat.copyOf || l) && !(was !== 'codex' && now !== 'codex' && !this.connections.valid(chat.model))) throw new UserError(`This chat already runs on ${this.serviceName(chat.model)}. Start a new chat to use ${this.serviceName(model)}.`);
-    if (l && now === 'claude' && was === now) await l.query.setModel?.(model || undefined);
-    else if (l) { if (this.status(chat.id) !== 'idle') throw new UserError('Wait until this is finished, then change the model.'); this.close(chat.id); }
-    if (model) chat.model = model; else delete chat.model; this.store.save();
+    if (was !== now) {
+      /* A chat carries the notes of the service that wrote it, and another one cannot read those. So the new one begins with notes of its own, and is told what was said. */
+      if (this.status(chat.id) !== 'idle') throw new UserError('Wait until this is finished, then change the model.');
+      if (now === 'codex' && this.store.project(chat.projectId).linked) throw new UserError('Tasks for linked projects need Claude Code for now. Choose another model.');
+      this.close(chat.id); const from = chat.sessionId || chat.copyOf; if (from) { chat.before = [...(chat.before || []), { sessionId: from, model: chat.model || '' }].slice(-20); chat.sessionId = null; delete chat.copyOf; delete chat.thread; delete chat.full; } if (chat.before?.length) chat.handover = true;
+    } else if (l && now === 'claude') { await l.query.setModel?.(model || undefined); l.way = JSON.stringify(this.connections.resolve(model)); }
+    else if (l && this.status(chat.id) === 'idle') this.close(chat.id);   /* while it works, the next message takes the new one: see send() */
+    if (model) chat.model = model; else delete chat.model; this.store.save(); return { switched: was !== now && !!chat.before?.length };
   }
   serviceName(choice) { const w = this.connections.who(choice); return w === 'claude' ? 'your Claude plan' : w === 'codex' ? 'Codex' : this.connections.all.find(c => c.id === w)?.name || 'a connection that was removed'; }
   /* The owner's usual choice, for a chat that has none yet */
@@ -187,25 +194,27 @@ export class Runner {
     if (!text) throw new UserError('Write a message first.');
     if (!MODES.has(mode)) mode = 'default';
     this.budget?.gate(chat);
+    /* the program of this chat that was closed a moment ago still counts as open somewhere, until it has ended */
+    await Promise.race([this.ending.get(chat.id), new Promise(r => setTimeout(r, 6000).unref())]);
     const other = chat.sessionId && this.elsewhere(chat.sessionId, this.live.has(chat.id));
     if (other && (other.busy || !anyway)) return { elsewhere: other };
     const shown = text === SHORTEN ? 'Shorten this chat' : cleanUserText(text) || text, kept = await this.before?.(chat, shown);   /* a task's files, as they are before this message */
     try {
       await this.sync(chat);
       /* the key, the address or the models were changed under Models: the program that still knows the old ones ends, and the chat goes on with the new ones */
-      const old = this.live.get(chat.id); if (old && this.status(chat.id) === 'idle' && old.way !== JSON.stringify(this.connections.resolve(chat.model))) this.close(chat.id);
+      const old = this.live.get(chat.id); if (old && this.status(chat.id) === 'idle' && old.way !== JSON.stringify(this.connections.resolve(chat.model))) { this.close(chat.id); await Promise.race([this.ending.get(chat.id), new Promise(r => setTimeout(r, 6000).unref())]); }
       if (!this.live.has(chat.id)) await this.start(chat, mode);
       await this.setMode(chat, mode);
       /* it may have ended while this was waiting; a message to a closed chat would be lost */
       const l = this.live.get(chat.id) || await this.start(chat, mode);
       if (kept && !kept.wanted()) { this.close(chat.id); throw new UserError('This task was taken back.'); }   /* while the team was called */
       if (take && !take()) { if (this.status(chat.id) === 'idle') this.close(chat.id); return { off: true }; } if (take) this.store.save(true);   /* it left the line: also after a power cut it may not go out twice */
-      const notes = [kept?.note, broken && cutOff(l.items)].filter(Boolean).join('\n');
+      const notes = [kept?.note, chat.handover && `Another model did the work in this chat until now, and you take over. Files that were changed are as they were left. What was said so far:\n\n${saidSoFar(l.items)}`, broken && cutOff(l.items)].filter(Boolean).join('\n');
       this.add(l, { kind: 'user', id: randomUUID(), text: shown, ...(kept?.point ? { point: kept.point } : {}) }); kept?.sent();
       chat.title ||= wordsOf(shown).slice(0, 80);
       this.note(chat, 'You: ' + wordsOf(shown));
       l.count = { agents: 0, over: 0, steps: new Map() };
-      this.busy(l);
+      this.busy(l); if (chat.handover) { delete chat.handover; this.store.save(); }
       l.inbox.push(notes ? withNote(text, notes) : text);
     } finally { kept?.free(); }
   }
@@ -328,7 +337,7 @@ export class Runner {
   }
 
   async read(l) {
-    this.watch(l);
+    let over; this.running.set(l, new Promise(r => { over = r; })); this.watch(l);
     try { for await (const m of l.query) { if (l.closed) break; l.seen = Date.now(); l.told = false; try { this.handle(l, m); this.budget?.hear(l, m); } catch (e) { console.error('A message of an agent could not be handled:', e); } } }   /* one bad message must not cut the owner off from work that goes on */
     catch (e) { if (!l.stopping && !l.working) this.say(l, `Claude Code stopped: ${e.message}`); }
     /* It ended in the middle of work: say so, never look finished */
@@ -337,7 +346,7 @@ export class Runner {
       if (!l.chat.agent) l.chat.interrupted = 'crashed';
       this.say(l, 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.'); this.over?.(l.chat, 'crashed');
     }
-    this.end(l);
+    this.end(l); this.running.delete(l); over();
   }
   /* Claude cannot be reached: tell the owner why it takes so long. The same line is updated, so they do not pile up. */
   retry(l, m) {
@@ -345,7 +354,7 @@ export class Runner {
     const other = this.connections.all.find(c => c.id === this.connections.who(l.chat.model)), name = other?.name || 'Claude';
     /* a wrong key does not get better by asking ten times */
     if (other && [401, 403].includes(m.error_status)) { if (!l.stopping) { l.failed = true; this.stop(l.chat.id, this.connections.explain(l.chat.model, '', m.error_status)).catch(() => {}); } return; }
-    const text = at ? `Your Claude usage limit is reached. The work goes on by itself after ${new Date(at < 1e12 ? at * 1000 : at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, as long as BotMates stays open. To go on now, start a new chat with another model.` : `${m.error_status === null ? other ? this.connections.away(other) : 'No connection to Claude. Check the internet.' : m.error_status === 529 || m.error === 'overloaded' ? `${name} is very busy.` : m.error === 'rate_limit' ? `${name} asks to slow down.` : `${name} gave an error.`} Trying again by itself (${n} of ${m.max_retries})…`;
+    const text = at ? `Your Claude usage limit is reached. The work goes on by itself after ${new Date(at < 1e12 ? at * 1000 : at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}, as long as BotMates stays open. To go on now, choose another model below the message box.` : `${m.error_status === null ? other ? this.connections.away(other) : 'No connection to Claude. Check the internet.' : m.error_status === 529 || m.error === 'overloaded' ? `${name} is very busy.` : m.error === 'rate_limit' ? `${name} asks to slow down.` : `${name} gave an error.`} Trying again by itself (${n} of ${m.max_retries})…`;
     if (l.retrying) { l.retrying.text = text; this.emit({ type: 'item', chatId: l.chat.id, item: l.retrying }); } else this.add(l, l.retrying = { kind: 'notice', id: randomUUID(), text });
   }
   back(l) { if (!l.retrying) return; l.retrying.text = `The connection to ${this.connections.all.find(c => c.id === this.connections.who(l.chat.model))?.name || 'Claude'} was gone for a while and is back.`; this.emit({ type: 'item', chatId: l.chat.id, item: l.retrying }); l.retrying = null; }
@@ -387,7 +396,7 @@ export class Runner {
         if (b.type === 'text' && b.text.trim()) {
           if (signedOut(b.text) || m.error && this.connections.who(chat.model) !== 'claude') continue;   /* the message below says it in better words */
           const item = l.streaming || { kind: 'text', id: randomUUID(), text: '' };
-          item.text = b.text;
+          item.text = b.text; if (m.message.model && m.message.model !== '<synthetic>') item.model = m.message.model;
           if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
         } else if (b.type === 'tool_use') { const t = toolItem(b); l.tools.set(b.id, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
@@ -496,7 +505,7 @@ export class Runner {
   }
   /* An edited agent takes effect with its next message. A chat that is working keeps going with the old version. */
   reload(projectId) { for (const l of [...this.live.values()]) if (l.chat.projectId === projectId && this.status(l.chat.id) === 'idle') this.close(l.chat.id); }
-  close(chatId) { const l = this.live.get(chatId); if (!l) return; l.stopping = true; this.pictures.stop(chatId); this.live.delete(chatId); l.inbox.close(); l.query.close?.(); }
+  close(chatId) { const l = this.live.get(chatId); if (!l) return; l.stopping = true; this.pictures.stop(chatId); this.live.delete(chatId); const end = this.running.get(l); if (end) { this.ending.set(chatId, end); end.then(() => { if (this.ending.get(chatId) === end) this.ending.delete(chatId); }); } l.inbox.close(); l.query.close?.(); }
   closeAll() { for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); }
 
   /* Why it stopped or failed. It stays in the chat, also after BotMates was closed. Claude Code may have sent the same words as an answer just before: then that line becomes the notice. */

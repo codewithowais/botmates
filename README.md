@@ -61,7 +61,7 @@ One page for each project, with the work and the team:
 | ChatGPT plan | [Codex](https://github.com/openai/codex), signed in | Codex works alone on a chat or task, in its own sandbox. New. |
 | Models on your computer | Ollama or LM Studio | The whole team, free, and the code stays on the computer. Experimental. |
 | A free API key | Google Gemini, OpenRouter, Z.ai Flash, NVIDIA, Cloudflare or SambaNova | The whole team, free within the limits of each service, which the app shows. Some learn from what you send, so do not use them for private code. Experimental. |
-| API key | Anthropic, OpenRouter, DeepSeek, Z.ai, Kimi, or any service that speaks the Anthropic or the OpenAI format | The whole team, paid by use. Models other than Claude are experimental. |
+| API key | Anthropic, OpenRouter, DeepSeek, Z.ai, Kimi, Groq, Mistral, Cerebras, xAI, Hugging Face, Together AI, Fireworks AI, or any service that speaks the Anthropic or the OpenAI format | The whole team, paid by use. Models other than Claude are experimental. |
 
 Open **Models** on the left to connect one, then choose it for a chat, a task or a single agent. *Experimental* means that Claude Code runs the team while another model does the thinking. Anthropic does not support that, and small models can fail at long tasks. Keys stay in a private file on your computer.
 
@@ -153,7 +153,7 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - **Try it** runs one command, which you see and can change first, inside the task's copy. BotMates gives it a free port in `PORT`, waits for a page, and ends everything it started when you press Stop or close BotMates. Plain pages need no command. The app itself can still write to its usual database.
 - **Easy to find your way**: areas on the left, your projects beside them with what happens right now; on a phone the areas are at the bottom.
 - **Design skills for teams**: before a new web page is built, the team shows you three looks. It uses design skills, looks at its own pages in light, dark and on a phone, and the task says which skills were used. Lists and dashboards are still being improved.
-- **Choose a model in one window**, with search and plain words about each. Free models work too: Gemini, OpenRouter, NVIDIA and others with your own key, or Ollama and LM Studio on your computer.
+- **Choose a model in one window**, with search and plain words about each, and change it in the middle of a chat. Lists stay up to date by themselves, and each answer says which model wrote it. Free models work too: Gemini, OpenRouter, NVIDIA and others with your own key, or Ollama and LM Studio on your computer.
 - **Fewer tokens**: tools that nobody needs and long outputs stay out, agents do not get the same rules twice, long chats are shortened in time and stay readable, and teams on small services start with only what they need.
 - **Good code by habit**: agents look at how the project does it first, reuse what is there, and read a short guide to good practice before a larger change.
 - **See how full a chat is**: a small ring shows how much of its memory is used and by what. You can shorten a long chat with one press, and everything in it stays readable.
@@ -187,7 +187,7 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - **What it learned**, in an agent's menu, lists its lessons to edit or remove. A lesson is a reminder and never gives an agent more rights.
 - **Personal** is a private space in `data/personal/`. The assistant keeps its notes in `memory.md`.
 
-- **Models**: a chat stays with the service it began with, because its history belongs there. To change the service, BotMates offers a new chat.
+- **Models**: a chat can change its model at any time, also to another service. Services cannot read each other's notes, so the new model is told what was said (the newest 24,000 characters) and goes on in the same chat. The list of Claude models comes from Claude Code itself, so new ones appear by themselves.
 - **Codex** runs with `codex exec`. It changes files only when the chat may accept edits, and it does not use the agents of the team.
 
 - **Pages on the left**: "More" shows all of them, and the pin keeps one on the left side.

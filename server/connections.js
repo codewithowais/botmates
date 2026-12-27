@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
-import { MODELS } from './extras.js';
+import { isClaude } from './claudemodels.js';
 import { Bridge, ask as other } from './bridge.js';
 
 /* free: what a user without payment gets, as each service wrote on 27 December 2026. talk: it speaks OpenAI's language (see bridge.js). window: how much a model there can hold. */
@@ -22,9 +22,16 @@ export const KINDS = {
   deepseek: { name: 'DeepSeek', about: 'DeepSeek\u2019s own service, with an API key.', base: 'https://api.deepseek.com/anthropic', list: () => 'https://api.deepseek.com/models', models: ['deepseek-v4-pro', 'deepseek-flash'], site: 'https://platform.deepseek.com/api_keys' },
   zai: { name: 'Z.ai GLM', about: 'GLM models, with an API key or coding plan.', base: 'https://api.z.ai/api/anthropic', models: ['glm-5.4', 'glm-5.3-flash'], site: 'https://z.ai' },
   kimi: { name: 'Kimi', about: 'Moonshot\u2019s Kimi models, with an API key.', base: 'https://api.moonshot.ai/anthropic', list: () => 'https://api.moonshot.ai/v1/models', models: ['kimi-k3'], site: 'https://platform.kimi.ai' },
-  anthropic: { name: 'Anthropic API key', about: 'Claude, paid by use instead of a plan.', base: 'https://api.anthropic.com', fixed: true, models: ['opus', 'sonnet', 'haiku'], site: 'https://platform.claude.com' },
+  groq: { name: 'Groq', about: 'Open models, answered very fast.', talk: 'openai', base: 'https://api.groq.com/openai/v1', list: b => `${b}/models`, models: [], site: 'https://console.groq.com/keys' },
+  mistral: { name: 'Mistral', about: 'Mistral and Codestral models, with an API key.', talk: 'openai', base: 'https://api.mistral.ai/v1', list: b => `${b}/models`, models: [], site: 'https://console.mistral.ai/api-keys' },
+  cerebras: { name: 'Cerebras', about: 'Open models on very fast chips.', talk: 'openai', base: 'https://api.cerebras.ai/v1', list: b => `${b}/models`, models: [], site: 'https://cloud.cerebras.ai' },
+  xai: { name: 'xAI Grok', about: 'Grok models, with an API key.', talk: 'openai', base: 'https://api.x.ai/v1', list: b => `${b}/models`, models: [], site: 'https://console.x.ai' },
+  huggingface: { name: 'Hugging Face', about: 'Open models from many providers with one key.', talk: 'openai', base: 'https://router.huggingface.co/v1', list: b => `${b}/models`, models: [], site: 'https://huggingface.co/settings/tokens' },
+  together: { name: 'Together AI', about: 'Many open models with one API key.', talk: 'openai', base: 'https://api.together.xyz/v1', list: b => `${b}/models`, models: [], site: 'https://api.together.ai/settings/api-keys' },
+  fireworks: { name: 'Fireworks AI', about: 'Many open models with one API key.', talk: 'openai', base: 'https://api.fireworks.ai/inference/v1', list: b => `${b}/models`, models: [], site: 'https://app.fireworks.ai/settings/users/api-keys' },
+  anthropic: { name: 'Anthropic API key', about: 'Claude, paid by use instead of a plan.', base: 'https://api.anthropic.com', fixed: true, models: ['opus', 'fable', 'sonnet', 'haiku'], site: 'https://platform.claude.com' },
   custom: { name: 'Another service', about: 'Anything that speaks the Anthropic API.', base: '', own: true, models: [] },
-  openai: { name: 'Another service, OpenAI format', about: 'For example Groq, Mistral or Cerebras.', talk: 'openai', base: '', own: true, list: b => `${b}/models`, models: [] },
+  openai: { name: 'Another service, OpenAI format', about: 'Anything that speaks the OpenAI API.', talk: 'openai', base: '', own: true, list: b => `${b}/models`, models: [] },
 };
 const near = h => h === 'localhost' || h === '[::1]' || h.endsWith('.local') || /^(127|10)\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./.test(h);
 function address(text, whole) {
@@ -55,7 +62,7 @@ export class Connections {
   }
   add(b) {
     const c = this.draft(b), names = [...new Set((Array.isArray(b.models) ? b.models : []).map(m => String(m).trim()).filter(Boolean))].slice(0, 20); if (!names.length) throw new UserError('Choose at least one model.');
-    if (names.some(m => !NAME.test(m))) throw new UserError('One of the model names is not valid.'); if (c.kind === 'anthropic' && names.some(m => !MODELS.has(m))) throw new UserError('Choose Opus, Sonnet or Haiku.');
+    if (names.some(m => !NAME.test(m))) throw new UserError('One of the model names is not valid.'); if (c.kind === 'anthropic' && names.some(m => !isClaude(m))) throw new UserError('Choose one of the models.');
     c.models = names; const i = this.all.findIndex(x => x.id === c.id); if (i < 0) this.all.push(c); else this.all[i] = c; this.save(); this.across(); return { id: c.id };
   }
   remove(id) { this.one(id); this.all = this.all.filter(c => c.id !== id); this.save(); }
@@ -70,8 +77,19 @@ export class Connections {
   /* What can be chosen there. The names we know are the answer when the service has no list. */
   async models(b) {
     const c = this.draft(b), k = KINDS[c.kind]; if (!k.list) return { models: k.models };
-    const j = await this.call(c, k.list(c.base)), all = (j?.models || j?.data || []).filter(m => !m.supported_parameters || m.supported_parameters.includes('tools')).map(m => String(m.id || m.name || m.model || '').replace(/^models\//, '')).filter(m => NAME.test(m)).filter(m => c.kind !== 'gemini' || /^gemini/.test(m) && !/embed|image|tts|audio|live|robotics|veo|transcribe/.test(m)).sort((a, b) => /:free$/.test(b) - /:free$/.test(a));
-    return { models: [...new Set([...k.models.filter(m => all.includes(m)), ...all])].slice(0, 600) };
+    const names = await this.names(c); return { models: [...new Set([...k.models.filter(m => names.includes(m)), ...names])].slice(0, 600) };
+  }
+  /* every model of a service that can hold a talk, as it says now */
+  async names(c) {
+    const j = await this.call(c, KINDS[c.kind].list(c.base)); return [...new Set((Array.isArray(j) ? j : j?.models || j?.data || []).filter(m => !m.supported_parameters || m.supported_parameters.includes('tools')).map(m => String(m.id || m.name || m.model || '').replace(/^models\//, '')).filter(m => NAME.test(m)).filter(m => !/embed|whisper|tts|moderation|rerank|transcri|ocr|stable-diffusion|flux|imagine|image-gen|guard/i.test(m)).filter(m => c.kind !== 'gemini' || /^gemini/.test(m) && !/embed|image|tts|audio|live|robotics|veo|transcribe/.test(m)).sort((a, b) => /:free$/.test(b) - /:free$/.test(a)))];
+  }
+  /* Looks again at what every service has. On this computer everything that is loaded can be chosen; elsewhere the owner's choice stays, and what the service took away is marked. Says whether something is different. */
+  async refresh() {
+    let news = false; await Promise.all(this.all.map(async c => {
+      if (!KINDS[c.kind]?.list) return; let names; try { names = await this.names(c); } catch { return; }   /* it is away: what is known stays */
+      if (!names.length || !this.all.includes(c)) return; const was = JSON.stringify([c.models, c.gone]); if (KINDS[c.kind].local) { c.models = names.filter(m => NAME.test(m)).slice(0, 60); delete c.gone; } else { const gone = c.models.filter(m => !names.includes(m)); if (gone.length) c.gone = gone; else delete c.gone; }
+      if (was !== JSON.stringify([c.models, c.gone])) news = true;
+    })); if (news) this.save(); return news;
   }
   /* One tiny question, to see that key and model work */
   async test(id, model) {
@@ -96,7 +114,7 @@ export class Connections {
   who(choice = '') { return /^codex(:|$)/.test(choice || '') ? 'codex' : /^c:/.test(choice || '') ? choice.split(':')[1] : 'claude'; }
   /* asking: only whether it can be chosen, also while the way there is still being opened */
   resolve(choice, asking) {
-    choice = String(choice || ''); if (!choice || MODELS.has(choice)) return { model: choice, env: {}, claude: true };
+    choice = String(choice || ''); if (!choice || isClaude(choice)) return { model: choice, env: {}, claude: true };
     if (this.who(choice) === 'codex') { const model = choice.slice(6); if (model && !NAME.test(model)) throw new UserError('Choose one of the models.'); return { codex: true, model, env: {} }; }
     const [, id, model] = choice.match(/^c:([\w-]+):(.+)$/) || []; if (!id) throw new UserError('Choose one of the models.');
     const c = this.one(id); if (!c.models.includes(model)) throw new UserError('That model is not on this connection any more. Choose another one.');
