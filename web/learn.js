@@ -1,6 +1,6 @@
 /* "Something was missed": one sentence of the owner becomes a short lesson, which is read and changed before it is kept. And what each agent has learned so far. */
 import { tr } from '/lang.js';
-export function learning({ el, api, post, guard, toast, dialog, field, label, when, refresh, openIn }) {
+export function learning({ el, api, post, guard, toast, dialog, field, label, when, refresh, openIn, learnt = () => {} }) {
   const RIGHTS = 'The agents read it as a reminder. It never allows them anything.', box = () => document.getElementById('dlg'), last = fn => setTimeout(fn, 0);   /* the dialog before closes itself first */
 
   /* step 1: what was missed. from: { projectId, chatId, agent, title } */
@@ -23,9 +23,9 @@ export function learning({ el, api, post, guard, toast, dialog, field, label, wh
       const r = await post('/api/lessons/keep', { projectId: from.projectId, text: text.value, names: who.filter(([, i]) => i.checked).map(([n]) => n), all: all.checked, joins: join?.checked ? p.joins.id : '', ids: [...out, ...[...full.querySelectorAll('input:checked')].map(i => i.value)], sure, said });
       if (r.ask) { sure = true; throw new Error(r.ask); }
       if (r.full) { for (const i of full.querySelectorAll('input:checked')) out.add(i.value); full.hidden = false; full.replaceChildren(el('fieldset', { className: 'skills leave' }, el('legend', {}, `${label(r.full.name)} has ${r.full.most} lessons already. Which one can go?`), el('div', {}, ...r.full.list.map(l => el('label', {}, el('input', { type: 'radio', name: 'leave', value: l.id }), el('span', {}, el('span', { dir: 'auto' }, l.text), el('small', {}, l.idle ? 'Not needed so far' : `Followed ${l.used} ${l.used === 1 ? 'time' : 'times'}`))))))); throw new Error('Nothing is kept yet. Choose a lesson that can go, then press the button again.'); }
-      if (!mend) { toast('The lesson is kept. Your agents get it from their next work on.'); return refresh(); }
+      if (!mend) { toast('The lesson is kept. Your agents get it from their next work on.'); await refresh(); return void last(() => learnt(r.lesson.names)); }
       try { const f = await post('/api/lessons/fix', { projectId: from.projectId, chatId: from.chatId || '', agent: from.agent || '', text: said }); toast(f.here ? 'The lesson is kept, and the team repairs it in this task.' : 'The lesson is kept, and a new task repairs it.', { words: 'Open chat', go: () => openIn({ id: f.chatId, projectId: from.projectId }) }); }
-      catch (e) { toast(`${tr('The lesson is kept, but the repair did not start.')} ${tr(e.message)}`, null, true); } await refresh();
+      catch (e) { toast(`${tr('The lesson is kept, but the repair did not start.')} ${tr(e.message)}`, null, true); } await refresh(); last(() => learnt(r.lesson.names));
     }, true);
     const go = box().querySelector('.acts .main'); if (p.fix) go.after(el('button', { type: 'button', className: 'quiet', title: p.fix === 'here' ? 'The team goes on in this task, because its work is not in the project yet' : 'A new task starts with your sentence', onclick: () => { fix = true; box().querySelector('form').requestSubmit(go); } }, 'Keep and repair now'));
   }

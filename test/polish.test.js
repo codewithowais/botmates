@@ -71,3 +71,12 @@ test('a lesson of a strange backup is cleaned, counts nowhere by accident, and n
   /* a project that is not here: left out, not for everybody */
   const other = l('Elsewhere.', { projectId: id() }); a.store.data.lessons = []; assert.equal(a.backup.restore(file([other]), ['lessons'], [other.id]).left.lessons, 1); assert.deepEqual(a.store.data.lessons, []); a.previews.closeAll();
 });
+
+/* ---- the moments of the friends ---- */
+test('each moment answers a change, and only moves and fades', async () => {
+  const js = fs.readFileSync(new URL('../web/moments.js', import.meta.url), 'utf8'), css = fs.readFileSync(new URL('../web/pages.css', import.meta.url), 'utf8'), rule = /export const between = (.*);\n/.exec(js)[1], between = new Function(`return ${rule}`)();
+  assert.deepEqual([['running', 'done'], ['done', 'waiting'], ['running', 'waiting'], ['waiting', 'running'], ['waiting', 'done'], ['waiting', 'failed'], ['running', 'failed'], ['done', 'done'], ['todo', 'running'], ['todo', 'done']].map(x => between(...x)), ['ok', 'ask', 'ask', 'answer', 'answer', '', '', '', '', '']);
+  const ways = /WAYS = \{([\s\S]*?)\n\};/.exec(js)[1]; for (const [, k] of ways.matchAll(/[{,] ?([a-z]+):/gi)) assert.ok(['transform', 'opacity', 'offset', 'easing'].includes(k), k); for (const [, ms] of ways.matchAll(/\[(\d{3,4}), \[/g)) assert.ok(ms <= 1000);
+  /* the class belongs to the friends alone, or a window could take it on */
+  assert.match(js, /if \(calm\(\) \|\|/); for (const m of css.matchAll(/([^{}]*)\.gift\b/g)) assert.match(m[1], /\.seal>$/); assert.match(css, /\.seal>\.gift\{[^}]*pointer-events:none/);
+});

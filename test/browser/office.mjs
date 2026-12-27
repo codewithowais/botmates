@@ -18,7 +18,7 @@ const REPORT = `The coupon works in the cart.
 export const QUESTION = 'Which coupons should work?', CHOICE = 'One coupon for each order';
 
 /* A task walks through the team, asks one question before anything is built, changes one file and adds one. */
-function team({ proof }) {
+function team({ proof, pace = 0 }) {
   return ({ prompt, options }) => {
     let stop, stopped; const again = () => { stopped = new Promise(r => { stop = r; }); }, says = content => ({ type: 'assistant', message: { content } });
     async function* work() {
@@ -31,7 +31,7 @@ function team({ proof }) {
             const r = await options.canUseTool('AskUserQuestion', { questions: [{ question: QUESTION, header: 'Coupons', multiSelect: false, options: [{ label: CHOICE, description: 'Simple, and what most shops do' }, { label: 'Several together', description: 'Needs rules for the order' }] }] }, { signal: ctl.signal, suggestions: [] }); if (r.behavior !== 'allow') { yield { type: 'result', subtype: 'success' }; return; } }
           yield says([{ type: 'tool_use', id: a, name: 'Agent', input: { subagent_type: who, description: job, prompt: `Do this part: ${job}` } }]);
           yield { type: 'system', subtype: 'task_started', task_id: `${a}k`, tool_use_id: a };
-          yield inside([{ type: 'tool_use', id: `${a}t`, name: 'Bash', input: { command: 'true', description: step } }]);
+          yield inside([{ type: 'tool_use', id: `${a}t`, name: 'Bash', input: { command: 'true', description: step } }]); if (pace) await new Promise(r => setTimeout(r, pace));
           if (who === 'frontend') { const f = path.join(options.cwd, 'src/total.js'); fs.writeFileSync(f, `${fs.readFileSync(f, 'utf8')}export const applyCoupon = (total, code) => code === 'SAVE10' ? total * 0.9 : total;\n`); fs.writeFileSync(path.join(options.cwd, 'src/coupon.test.js'), '/* SAVE10 takes ten percent off */\n'); }
           yield { type: 'user', parent_tool_use_id: a, message: { content: [{ type: 'tool_result', tool_use_id: `${a}t`, content: 'ok' }] } };
           yield { type: 'system', subtype: 'task_notification', task_id: `${a}k`, tool_use_id: a, status: 'completed', summary: who === 'qa' ? `QA: PASS, 2 of 2 checks.\n![The coupon lowers the total](${path.join(proof(), 'shot-1.png')})` : `${who}: PASS` };
@@ -49,7 +49,8 @@ function standIn(dir) {
   if (process.platform === 'win32') return; const bin = path.join(dir, 'bin'); fs.mkdirSync(bin); for (const [n, says] of [['claude', '{"loggedIn":true}'], ['codex', 'codex-cli 1.0.0']]) fs.writeFileSync(path.join(bin, n), `#!/bin/sh\necho '${says}'\n`, { mode: 0o755 }); process.env.PATH = `${bin}:${process.env.PATH}`;
 }
 
-export async function office({ port = 0, ...more } = {}) {
+/* pace: how long each one of the team works, in ms */
+export async function office({ port = 0, pace = 0, ...more } = {}) {
   const dir = temp(), shop = path.join(dir, 'shop'), dataDir = path.join(dir, 'data'), put = (f, t) => { fs.mkdirSync(path.dirname(path.join(shop, f)), { recursive: true }); fs.writeFileSync(path.join(shop, f), t); };
   standIn(dir); process.env.BOTMATES_COPIES = path.join(dir, 'copies');   /* never the real folder in your home */
   put('src/total.js', 'export const sum = items => items.reduce((a, b) => a + b, 0);\n'); put('README.md', '# Shop\n'); for (const who of new Set(WALK.map(w => w[0]))) put(`.claude/agents/${who}.md`, `---\nname: ${who}\ndescription: ${who} for the shop\n---\nWork.\n`);
@@ -57,7 +58,7 @@ export async function office({ port = 0, ...more } = {}) {
   const { createApp } = await import('../../server/index.js'), { ensurePersonal } = await import('../../server/personal.js');
   let proof = ''; const no = async () => { throw new Error('This office has no internet.'); };
   const o = createApp({ dataDir, sessions: async () => [], remoteSays: async () => '', open: () => true, downloads: dir, limits: { get: async () => ({ available: false, plan: null }), stale() {} }, marketOptions: { home: dir, ask: no, claudeFile: path.join(dir, 'none') }, pullOptions: { gh: () => undefined }, updateOptions: { look: no }, deskOptions: { awake: false }, ...more,
-    runnerOptions: { query: team({ proof: () => proof }), readSession: async () => [], readHelper: async () => [], elsewhere: () => null, device: { available: () => false }, ...more.runnerOptions } });
+    runnerOptions: { query: team({ proof: () => proof, pace }), readSession: async () => [], readHelper: async () => [], elsewhere: () => null, device: { available: () => false }, ...more.runnerOptions } });
   ensurePersonal(o.store, dataDir); await new Promise(r => o.server.listen(port, '127.0.0.1', r)); o.desk.next();
   /* the proof folder is known once the page has added the project */
   const known = () => { const p = o.store.data.projects.find(p => p.path === shop); if (!p) return; proof = o.runner.proofDir(p); fs.mkdirSync(proof, { recursive: true }); fs.copyFileSync(path.join(root, 'docs/shot-1.png'), path.join(proof, 'shot-1.png')); return p; };

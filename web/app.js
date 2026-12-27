@@ -26,6 +26,7 @@ import { dressing, ideaFor } from '/dress.js';
 import { lineBox, lineShort } from '/line.js';
 import { stepLines } from '/steps.js';
 import { arrives, walkIn } from '/moves.js';
+import { moment, between, each } from '/moments.js';
 import { delivered } from '/joy.js';
 import { issues } from '/issues.js';
 import { learning } from '/learn.js';
@@ -419,9 +420,10 @@ const project2 = id => { const p = state.projects.find(p => p.id === id); return
 function drawLane(j, t) {
   const made = lane({ el, seal, label }, t, who => guard(() => openIn(t, who))()), old = j.line.firstChild, from = j.at, to = j.at = deskOf(t), sign = n => n.className.replace(' came', '') + n.textContent;
   const bar = t.state === 'cloud' ? null : dots(el, t), was = [...j.way.querySelectorAll('i')].map(n => n.className); j.way.replaceChildren(...(bar ? [bar] : [])); if (bar && was.length && !calm()) [...bar.children].forEach((n, i) => { if (n.className !== was[i] && n.className && !was[i]) n.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: 350, easing: OUT }); });
-  if (!old) return j.line.append(made); old.className = made.className;
+  if (!old) return j.line.append(made); old.className = made.className; const state = n => n.className.split(' ')[0], before = [...old.children].map(state);
   [...made.children].forEach((n, i) => { const o = old.children[i]; if (sign(o) === sign(n)) { o.firstChild.onclick = n.firstChild.onclick; return; } o.replaceWith(n); if (i === to && to > from) n.classList.add('came'); });
-  if (from >= 0 && to > from && live(t)) handOver(old.children[from].querySelector('.seal'), old.children[to].querySelector('.seal'));
+  const now = [...old.children], hand = () => handOver(now[from].querySelector('.seal'), now[to].querySelector('.seal')), what = now.map((n, i) => before[i] === state(n) ? '' : between(before[i], state(n))); now.forEach((n, i) => what[i] && (live(t) || what[i] === 'ok') && moment(n.querySelector('.seal'), what[i]));
+  if (from >= 0 && to > from && live(t)) if (what[from] === 'answer') setTimeout(hand, 440); else hand();   /* first it reads your answer, then the work goes on */
 }
 function toggle(j) { const open = !!j.open; if (open) { openJobs.delete(j.t.id); closedJobs.add(j.t.id); } else { openJobs.add(j.t.id); closedJobs.delete(j.t.id); } drawBoard(); }
 async function peek(j) {
@@ -431,7 +433,9 @@ async function peek(j) {
 }
 setInterval(() => { if (board && !document.hidden) drawBoard(); }, 30000);
 /* pull requests: web/pull.js */
-const lessons = learning({ el, api, post, guard, toast, label, when, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: () => refresh(), openIn: t => openIn(t) });
+/* where these agents are to be seen right now: in the team, in a task or above the chat */
+const standing = names => names.flatMap(n => board ? [seats.get(n)?.face || seats.get(n || null)?.face] : (chat?.agent || '') === n ? [$('cseal').firstChild] : []);
+const lessons = learning({ el, api, post, guard, toast, label, when, learnt: names => each(standing(names), 'lesson'), dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: () => refresh(), openIn: t => openIn(t) });
 const missedIn = t => lessons.missed({ projectId: t.projectId, chatId: t.id, title: t.title });
 const saveReport = reports({ el, post, guard, toast, dialog: (...a) => dialog(...a) });
 const hub = pulls({ el, api, post, guard, toast, live, dialog: (...a) => dialog(...a), field: (...a) => field(...a), close: () => $('dlg').close(), refresh: () => refresh(), openIn: t => openIn(t) });
@@ -738,10 +742,11 @@ function onNews(e) {
     return;
   }
   if (e.type === 'requests') {
+    const had = chat?.requests?.length || 0;
     if (inside) chat.requests = [...chat.requests.filter(r => (r.chatId || e.chatId) !== e.chatId), ...e.requests.filter(r => r.helper === chat.agent)];
     else if (chat?.id && chat.id === e.chatId) chat.requests = [...chat.requests.filter(r => (r.chatId || e.chatId) !== e.chatId), ...e.requests];
     else return;
-    drawSlips(); drawHead(); return;
+    drawSlips(); drawHead(); const n = chat.requests.length; if (n > had || n < had && stamping) moment($('cseal').firstChild, n > had ? 'ask' : 'answer'); return;   /* one that ended by itself was not answered */
   }
   for (const p of state.projects) for (const a of p.agents) if (a.chat?.id === e.chatId) {
     if (e.type === 'status') { if (e.status === 'waiting' && a.chat.status !== 'waiting' && document.hidden) document.title = bare(tr(`${label(a.name)} needs you`)); a.chat.status = e.status; a.chat.team = e.team; }

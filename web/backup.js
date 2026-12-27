@@ -32,7 +32,7 @@ export function backupSettings({ el, api, post, guard, toast, dialog, row, box, 
         ...(lost ? [el('p', { className: 'warn' }, `${lost} ${lost === 1 ? 'entry' : 'entries'} could not be read safely and will be left out.`)] : []),
         el('p', { className: 'fine' }, 'Nothing that is here now is deleted. The same thing in both places gets the version from the backup. You can undo it afterwards.')].filter(Boolean), 'Restore', async () => {
         const parts = boxes.filter(([, i]) => i.checked).map(([k]) => k), taught = read.filter(([, i]) => i.checked).map(([id]) => id); if (taught.length) parts.push('lessons'); if (!parts.length) throw new Error('Choose at least one part.');
-        const r = await post('/api/backup/restore', { text, parts, lessons: taught }); usePrefs(r.page); const left = Object.entries(r.left).map(([k, n]) => tr(say(k, n))); toast(tr('Restored.') + (left.length ? ` ${tr(`Left out, because they do not fit here: ${left.join(', ')}.`)}` : '')); await refresh(); if (b.isConnected) await fill(b);
+        const r = await post('/api/backup/restore', { text, parts, ids: taught }); usePrefs(r.page); const left = Object.entries(r.left).map(([k, n]) => tr(say(k, n))); toast(tr('Restored.') + (left.length ? ` ${tr(`Left out, because they do not fit here: ${left.join(', ')}.`)}` : '')); await refresh(); if (b.isConnected) await fill(b);
       }, true);
     }
     b.replaceChildren(box(row('Save a backup', 'One file with what you made in BotMates. Without keys and sign-ins.', button('Save a backup', save)), row('Restore', 'Shows what is inside first. You choose the parts.', el('span', {}, button('Choose a file', () => file.click()), file)),
