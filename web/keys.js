@@ -39,10 +39,10 @@ addEventListener('click', e => {
   if (early || held) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 /* draws something again and keeps the focus */
-export function holding(draw) { const f = document.activeElement; if (!f || f === document.body || !seen(f)) return draw(); const a = mark(f), r = draw(); if (lost()) back(a); return r; }
+export function holding(draw) { const f = document.activeElement; if (!f || f === document.body) return draw(); const a = mark(f), r = draw(); if (document.activeElement !== f && lost()) back(a); return r; }
 /* where the focus was before a dialog opened */
 let before = null; document.addEventListener('focusin', e => { if (e.target !== document.body && !e.target.closest('dialog')) before = mark(e.target); });
 document.addEventListener('close', () => setTimeout(() => { if (before && !document.querySelector('dialog[open]') && lost()) back(before); }), true);
 /* a new page is open and the button that led to it is gone */
-export const arrive = () => { if (lost()) ['pname', 'pastname', 'cname'].map(id => document.getElementById(id)).find(n => n && seen(n))?.focus({ preventScroll: true }); };
+export const arrive = () => setTimeout(() => { if (lost()) ['pname', 'pastname', 'cname'].map(id => document.getElementById(id)).find(n => n && seen(n))?.focus({ preventScroll: true }); });   /* later, so the page is measured only once */
 document.getElementById('skip')?.addEventListener('click', () => document.getElementById('desk').focus());
