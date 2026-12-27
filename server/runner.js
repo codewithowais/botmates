@@ -14,7 +14,7 @@ import { visible } from '../web/diff.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
 import { fence } from './fence.js';
-import { looking, taskNote } from './tasks.js';
+import { taskNote } from './tasks.js';
 import { computerServer, mac } from './computer.js';
 import { Pictures, pictureServer } from './pictures.js';
 import { ROLES } from './library.js';
@@ -225,7 +225,7 @@ export class Runner {
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
-        allowedTools: [...(project.personal ? [`Edit(/${project.path}/memory.md)`] : []), ...(computer ? ['mcp__computer__look', 'mcp__computer__act'] : []), ...(photo ? ['mcp__app__picture'] : []), ...(chat.work ? looking(dir).map(c => `Bash(${c})`) : [])],
+        allowedTools: [...(project.personal ? [`Edit(/${project.path}/memory.md)`] : []), ...(computer ? ['mcp__computer__look', 'mcp__computer__act'] : []), ...(photo ? ['mcp__app__picture'] : [])],
         ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}),
         /* a studio app is one file: no commands, so nothing waits for a yes */
         ...(project.studio ? { disallowedTools: ['Bash', 'Agent', 'Task'] } : {}),

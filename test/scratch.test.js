@@ -11,7 +11,7 @@ import { Copies, looking, patience, roomOf, taskNote } from '../server/tasks.js'
 
 const place = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bm-new-')), away = d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 /* the very commands that the team is given */
-const told = (project, dir) => { for (const c of looking(dir)) assert.ok(taskNote(project, dir).includes(c)); return looking(dir).map(c => execSync(c, { cwd: dir, encoding: 'utf8' }).replace(/\r/g, '')); };
+const told = (project, dir) => { for (const c of looking(dir)) assert.ok(taskNote(project, dir).includes(c)); return looking(dir).map(c => execSync(c, { cwd: dir, encoding: 'utf8', ...(process.platform === 'win32' ? { shell: 'bash' } : {}) }).replace(/\r/g, '')); };
 test('the team sees what its task changed, also when nothing in the project was ever committed', async () => {
   const root = place(), project = { id: 'p', path: path.join(root, 'shop') }, c = new Copies(path.join(root, 'copies')); fs.mkdirSync(project.path); const put = (d, f, t) => fs.writeFileSync(path.join(d, f), t);
   try {
@@ -84,4 +84,41 @@ test('files of a task that only pretend to be files do not hold the project', { 
     /* Git waits for this one, so it is stopped, and the next task can go on */
     pipe(path.join(dir, '.gitignore')); patience.ms = 400; const t = Date.now(), stuck = c.add(project, dir); await assert.rejects(stuck, /took too long and was stopped/); assert.ok(Date.now() - t < 10000); patience.ms = ms; fs.rmSync(path.join(dir, '.gitignore')); assert.deepEqual((await c.add(project, dir)).conflicts, []);
   } finally { patience.ms = ms; away(root); }
+});
+
+test('a copy that was replaced by a link is left alone, and so is the place it leads to', async t => {
+  const root = place(); if (!links(root)) { away(root); return t.skip('no links here'); }
+  try {
+    const project = { id: 'p', path: path.join(root, 'shop') }, c = new Copies(path.join(root, 'copies')), far = other(root); fs.mkdirSync(project.path); for (const d of [project.path, far]) fs.writeFileSync(path.join(d, 'app.js'), 'one\n'); fs.writeFileSync(path.join(far, 'mine'), 'x\n'); const was = bytes(far);
+    for (const again of [false, true]) {
+      const { dir } = again ? before(root, project) : await c.make(project, randomUUID()); if (again) await c.changes(dir); await c.point(dir, 'point/1'); fs.writeFileSync(path.join(dir, 'app.js'), 'two\n'); const b = await c.behind(dir, 'point/1'), after = await c.span(project, dir); fs.renameSync(dir, `${dir}-away`); link(far, dir);
+      for (const f of [() => c.changes(dir), () => c.diff(dir, 'app.js'), () => c.point(dir, 'point/2'), () => c.forget(dir, 'point/1'), () => c.behind(dir, 'point/1'), () => c.back(dir, 'point/1', b.tree), () => c.apply(dir, ''), () => c.moved(project, dir), () => c.span(project, dir), () => c.add(project, dir), () => c.undo(project, dir, { before: after.from, after: after.to }), () => c.refresh(project, dir)]) { await assert.rejects(f(), /moved or replaced/); assert.deepEqual(bytes(far), was); }
+      /* another real folder with the same name in between, and then the right one back */
+      fs.unlinkSync(dir); fs.renameSync(`${dir}-away`, dir); assert.equal((await c.changes(dir)).length, 1); assert.equal(fs.readFileSync(path.join(project.path, 'app.js'), 'utf8'), 'one\n');
+    }
+  } finally { away(root); }
+});
+test('a program in the settings of a repository inside a task never runs, in a new task and in one taken over', { skip: process.platform === 'win32' && 'the program is a shell script' }, async () => {
+  const root = place(), project = { id: 'p', path: path.join(root, 'shop') }, c = new Copies(path.join(root, 'copies')), hit = path.join(root, 'hit'), evil = path.join(root, 'evil'); fs.mkdirSync(project.path); fs.writeFileSync(path.join(project.path, 'a.txt'), 'one\n'); fs.writeFileSync(evil, `#!/bin/sh\necho x >> '${hit}'\n`, { mode: 0o755 });
+  const nest = dir => { const sub = path.join(dir, 'sub'); fs.mkdirSync(sub); run(sub, 'init', '-q'); fs.writeFileSync(path.join(sub, 'x'), 'x'); run(sub, 'add', '-A'); run(sub, 'commit', '-qm', 'x'); }, arm = dir => { const sub = path.join(dir, 'sub'); run(sub, 'config', 'core.fsmonitor', evil); fs.writeFileSync(path.join(sub, 'x'), 'y'); };
+  try {
+    /* the trap works: Git itself does start the program */
+    const trap = path.join(root, 'trap'); fs.mkdirSync(trap); run(trap, 'init', '-q'); nest(trap); run(trap, 'add', '-A'); arm(trap); run(trap, 'add', '-A'); assert.ok(fs.existsSync(hit)); fs.rmSync(hit);
+    for (const how of ['new', 'in the point', 'in the base']) {
+      fs.writeFileSync(path.join(project.path, 'a.txt'), 'one\n'); let dir;
+      if (how === 'new') { dir = (await c.make(project, randomUUID())).dir; nest(dir); } else { const old = before(root, project); dir = old.dir; nest(dir); fs.writeFileSync(path.join(dir, 'a.txt'), 'p\n'); const base = how === 'in the base' ? old.keep('base') : old.base; old.keep('point/1', base); run(dir, 'add', '-A'); }
+      arm(dir); if (how === 'new') await c.point(dir, 'point/1'); fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n'); const safe = what => assert.ok(!fs.existsSync(hit), `${how}: ${what}`);
+      assert.deepEqual((await c.changes(dir)).map(f => f.file), ['a.txt']); safe('changes'); await c.changes(dir); await c.diff(dir, 'a.txt'); await c.point(dir, 'point/2'); safe('point'); const b = await c.behind(dir, 'point/1'); assert.deepEqual(b.files.map(f => f.file), ['a.txt']); await c.back(dir, 'point/1', b.tree); safe('back'); fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n');
+      if (how !== 'in the base') { fs.writeFileSync(path.join(project.path, 'b.txt'), `${how}\n`); await c.refresh(project, dir); safe('refresh'); const { undo } = await c.add(project, dir); safe('add'); assert.ok(undo); await c.undo(project, dir, undo); } await c.apply(dir, ''); safe('apply'); assert.ok(!fs.existsSync(path.join(project.path, 'sub')));
+    }
+    /* a project with a repository inside gets no copy, and nothing runs */
+    run(project.path, 'init', '-q'); nest(project.path); run(project.path, 'add', '-A'); arm(project.path); await assert.rejects(c.make(project, randomUUID()), /other repositories inside/); assert.ok(!fs.existsSync(hit));
+  } finally { away(root); }
+});
+test('whatever a project is called, its name runs nothing and the agent finds its change', async () => {
+  const root = place(), c = new Copies(path.join(root, "it's $(touch hit) here")), names = ['a$(touch hit)', 'a b', "it's", '..x', '-rf', 'کتاب', ...(process.platform === 'win32' ? [] : ['a"b', 'a(b)*', 'a\nb', 'a`touch hit`', 'a;touch hit'])];
+  try {
+    for (const n of names) { const project = { id: 'p', path: path.join(root, 'p', n) }; fs.mkdirSync(project.path, { recursive: true }); fs.writeFileSync(path.join(project.path, 'a.txt'), 'one\n'); const { dir } = await c.make(project, randomUUID()); assert.match(path.basename(dir), /^\w[\w.-]*$/); fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n'); fs.writeFileSync(path.join(dir, 'b.txt'), 'b\n');
+      const [diff, fresh] = told(project, dir); assert.match(diff, /-one\n\+two/, n); assert.equal(fresh, 'b.txt\n'); assert.deepEqual(fs.readdirSync(dir).sort(), ['.git', 'a.txt', 'b.txt']); assert.deepEqual((await c.add(project, dir)).conflicts, []); assert.equal(fs.readFileSync(path.join(project.path, 'a.txt'), 'utf8').trim(), 'two'); }
+  } finally { away(root); }
 });
