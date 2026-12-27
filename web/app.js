@@ -629,7 +629,7 @@ function draw(item) {
     /* a new step of the same work changes one line, not the whole card */
     n.patch = x => { if (x.status !== 'running' || item.status !== 'running' || x.who !== item.who) return false; item = x; words.textContent = x.now || x.job; act(who, 'running', x.now || x.job); return true; };
   }
-  else if (item.kind === 'notice') { n = el('p', { className: 'notice', textContent: item.text }); if (/^Claude Code is signed out/.test(item.text)) n.append(el('br'), el('button', { type: 'button', className: 'main', onclick: guard(async () => { await post('/api/claude/login', {}); toast('Sign in in the window that opened, then send your message again.'); }) }, 'Sign in')); }
+  else if (item.kind === 'notice') { n = el('p', { className: 'notice' }, item.text); if (/^Claude Code is signed out/.test(item.text)) n.append(el('br'), el('button', { type: 'button', className: 'main', onclick: guard(async () => { await post('/api/claude/login', {}); toast('Sign in in the window that opened, then send your message again.'); }) }, 'Sign in')); }
   else {
     n = el('details', { className: 'tool ' + item.status }, el('summary', {}, el('span', { className: 'dot' }), el('span', { className: 'say', dir: 'auto' }, item.summary, item.status === 'failed' && ` (${tr('did not work')})`, item.now && el('span', { className: 'now', dir: 'auto' }, item.now))));
     /* long output is only added when opened */
@@ -826,7 +826,7 @@ function dialog(title, intro, fields, action, submit, wide = false) {
   $('dlg').className = wide ? 'wide' : ''; $('dlg').oncancel = null;
   const err = el('p', { className: 'err', role: 'alert', hidden: true }), go = el('button', { className: 'main' }, action);
   const form = el('form', { method: 'dialog' }, el('h2', { id: 'dlgname' }, title), intro && el('p', {}, intro), ...fields, err, el('div', { className: 'acts' + (wide ? ' stick' : '') }, action !== 'Done' && el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Cancel'), go));
-  form.onsubmit = async e => { e.preventDefault(); go.disabled = true; err.hidden = true; try { await submit(); $('dlg').close(); } catch (x) { err.textContent = tr(x.message); err.hidden = false; } finally { go.disabled = false; if ($('dlg').open && document.activeElement === document.body) go.focus(); } };
+  form.onsubmit = async e => { e.preventDefault(); go.disabled = true; err.hidden = true; try { await submit(); $('dlg').close(); } catch (x) { err.textContent = tr(x.message); err.hidden = false; err.scrollIntoView({ block: 'center' }); } finally { go.disabled = false; if ($('dlg').open && document.activeElement === document.body) go.focus(); } };
   $('dlg').removeAttribute('aria-label'); $('dlg').setAttribute('aria-labelledby', 'dlgname'); $('dlg').replaceChildren(form); origin($('dlg')); $('dlg').showModal(); form.querySelector('input:not([type=file]),textarea')?.focus();
 }
 const field = (text, input) => el('label', {}, text, input);

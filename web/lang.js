@@ -13,8 +13,10 @@ export function reader(strings) {
   for (const [en, to] of Object.entries(strings)) {
     if (!/\{[^{}]+\}/.test(en)) { exact.set(en, to); continue; }
     const names = [], re = en.split(PLACE).map((x, i) => i % 2 === 0 ? plain(x) : (names.push(x), /^n\d*$/.test(x) ? '(\\d[\\d.,]*)' : x.includes('|') ? `(${x.split('|').map(plain).join('|')})` : '([\\s\\S]+?)')).join('');
-    const k = first(en); if (!shapes.has(k)) shapes.set(k, []); shapes.get(k).push({ re: new RegExp(`^${re}$`), names, to });
+    const k = first(en); if (!shapes.has(k)) shapes.set(k, []); shapes.get(k).push({ re: new RegExp(`^${re}$`), names, to, own: en.replace(PLACE, '').length + (en.includes('{+') ? .5 : 0) });
   }
+  /* the one with the most words of its own is tried first: "Open {name}" may not take a whole sentence that begins with Open */
+  for (const l of shapes.values()) l.sort((a, b) => b.own - a.own);
   const match = s => {
     for (const k of new Set([first(s), ''])) for (const { re, names, to } of shapes.get(k) || []) {
       const m = re.exec(s); if (!m) continue; const got = {}; let whole = true;
