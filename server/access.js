@@ -78,7 +78,7 @@ function filesIn(roots, what, strict) {
     for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) {
       const f = path.join(real, e.name), n = `${name}/${e.name}`, link = e.isSymbolicLink(); let to = f, s; if (++count > 2000) large();
       try { if (link) to = fs.realpathSync.native(f); s = fs.statSync(to); }
-      catch (e) { if (link && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) files.push({ n, data: Buffer.from(`A link to nowhere right now: ${fs.readlinkSync(f)}`), via }); else dark(n, 'This file cannot be read'); continue; }
+      catch (e) { if (link && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) files.push({ n, data: Buffer.from(`A link to nowhere right now: ${fs.readlinkSync(f)}`), via: [...via, f] }); else dark(n, 'This file cannot be read'); continue; }
       const from = link ? `A link to ${to}\n` : '';
       if (s.isDirectory()) { if (link) files.push({ n, data: Buffer.from(from), via: [...via, to] }); walk(to, n, via); continue; }
       if (!s.isFile()) { dark(n, `${from}Not a normal file`); continue; }
@@ -123,14 +123,30 @@ function further(dir, most = MOST) {
   for (let i = 0, j = 0; ; ) { const next = i < queue.length ? queue[i++] : last[j++]; if (!next) break; if (count >= most) return { out: out.sort(), dark: dark.sort(), more: true }; visit(next); }
   return { out: out.sort(), dark: dark.sort(), more: false };
 }
-/* A skill folder can be a whole plugin, with programs that start by themselves. What starts them is shown whole. Which other files those run cannot be known, so the rest is named, and the fingerprint covers everything. */
+/* A skill folder can be a whole plugin, with programs that start by themselves. What starts them, by its name or because the manifest says so, is shown whole. Which other files those run cannot be known, so the rest is named, and the fingerprint covers everything. */
 const STARTS = ['.claude-plugin', 'hooks', 'monitors'], there = f => !!fs.lstatSync(f, { throwIfNoEntry: false });
+/* What the manifest of a plugin declares: every text in it that is a place in the plugin, in whichever field, so a new field is not missed. What cannot be followed is said at the top. */
+function declared(root) {
+  const places = [], odd = [], top = fs.realpathSync.native(root);
+  for (const n of ['.claude-plugin/plugin.json', '.claude-plugin/marketplace.json']) {
+    if (!there(path.join(root, n))) continue; const all = new Set();
+    try { JSON.parse(textOf(path.join(root, n)).replace(/^\uFEFF/, ''), (k, v) => { all.add(k); if (typeof v === 'string') all.add(v); return v; }); } catch { odd.push(`Look closely: ${n} is not valid JSON, so what it declares could not be followed.`); continue; }
+    for (const t of all) {
+      if (!t.trim() || t.includes('\0')) continue; const to = path.resolve(top, t.replace(/\$(\{CLAUDE_PLUGIN_ROOT\}|CLAUDE_PLUGIN_ROOT\b)/g, '.')), inside = p => p === top || p.startsWith(top + path.sep);
+      if (!inside(to)) { if (/(^|[\\/])\.\.([\\/]|$)/.test(t) || there(to)) odd.push(`Look closely: ${t} in ${n} leads out of the plugin.`); continue; }
+      if (/^~[\\/]/.test(t)) odd.push(`Look closely: ${t} in ${n} leads out of the plugin.`);
+      let real; try { real = fs.realpathSync.native(to); } catch { try { if (there(to)) places.push(path.join(fs.realpathSync.native(path.dirname(to)), path.basename(to))); } catch { /* not a place */ } continue; }
+      if (!inside(real)) odd.push(`Look closely: ${t} in ${n} leads out of the plugin.`); places.push(real);
+    }
+  }
+  return { places, odd };
+}
 function pluginText(root, d) {
-  const files = filesIn([[root, d]], d, true), short = f => f.n.slice(d.length + 1), places = new Set();
+  const files = filesIn([[root, d]], d, true), short = f => f.n.slice(d.length + 1), { places: said, odd } = declared(root), places = new Set(said);
   for (const n of [...STARTS, ...fs.readdirSync(root).filter(n => /\.json$/i.test(n.normalize('NFKC')))]) try { places.add(fs.realpathSync.native(path.join(root, n))); } catch { /* not there, or a link to nowhere: its name is in the list */ }
   const must = files.filter(f => f.via.some(p => places.has(p))), rest = files.filter(f => !must.includes(f)), role = f => STARTS.includes(short(f).split('/')[0]) ? 0 : 1;
   if (must.length > 60 || must.reduce((n, f) => n + f.data.length, 0) > 1e6) throw new UserError(`The plugin in ${d} has too many files that can start programs to show them all, so nothing was started.`);
-  return `Fingerprint of all ${files.length} files: ${print(JSON.stringify(files.map(f => [f.n, print(f.data)])))}\n${must.sort((a, b) => role(a) - role(b)).map(f => { const t = f.data.toString('utf8'); return `\n${short(f)}${t.includes('\ufffd') ? ' (not all of this is text)' : ''}\n${t}\n`; }).join('')}${rest.length ? `\n${rest.length} other files\nThese files were not checked. The plugin can run them.\n${rest.slice(0, 200).map(short).join('\n')}${rest.length > 200 ? `\nand ${rest.length - 200} more` : ''}` : ''}`;
+  return `${odd.map(o => o + '\n').join('')}Fingerprint of all ${files.length} files: ${print(JSON.stringify(files.map(f => [f.n, print(f.data)])))}\n${must.sort((a, b) => role(a) - role(b)).map(f => { const t = f.data.toString('utf8'); return `\n${short(f)}${t.includes('\ufffd') ? ' (not all of this is text)' : ''}\n${t}\n`; }).join('')}${rest.length ? `\n${rest.length} other files\nThese files were not checked. The plugin can run them.\n${rest.slice(0, 200).map(short).join('\n')}${rest.length > 200 ? `\nand ${rest.length - 200} more` : ''}` : ''}`;
 }
 export function ownCommands(dir, most) {
   const out = [], add = (file, what, text) => out.push({ file, what, text: typeof text === 'string' ? text : JSON.stringify(text, null, 1) }), above = upward(dir), up = i => '../'.repeat(i);
