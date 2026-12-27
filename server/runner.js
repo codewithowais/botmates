@@ -15,8 +15,8 @@ import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
-import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
-import { screenRules, screenPlan, mayRead, ownFolders, skillIn } from './skills.js';
+import { managerPrompt, rulesFor, rulesBeside, CARDS, COMPUTER } from './standards.js';
+import { codeRules, screenRules, screenPlan, mayRead, ownFolders, skillIn } from './skills.js';
 import { fence } from './fence.js';
 import { taskNote, isLooking } from './tasks.js';
 import { computerServer, mac } from './computer.js';
@@ -62,6 +62,8 @@ function inbox() {
 }
 
 const SHORTEN = '/compact';
+/* Some models hold a million tokens. Every step pays for all that was said before, so a chat is shortened long before that; nothing in it is lost for reading (see whole.js). The owner's own setting wins. */
+const ROOMY = '200000';
 export class Runner {
   get claude() { return this.where || findClaude(); }
   set claude(f) { this.where = f; }
@@ -227,13 +229,14 @@ export class Runner {
       if (way.codex) return this.startCodex(l, project, dir, way, note);
       const crew = linked ? linked.team(chat) : this.store.agents(project), looks = this.looksFile(chat, project), team = crew.map(a => a.was || a.name);
       /* an agent of linked projects may carry the name of its project in front ("web-backend-engineer"), so its own name counts */
+      const how = name => { if (!linked) return codeRules(name, dir); const a = crew.find(a => a.name === name); return a ? codeRules(a.was || name, linked.one(chat, a.from[0]).dir) : ''; };
       const screens = name => { if (!linked) return screenRules(project, name, { team, dir, looks }); const a = crew.find(a => a.name === name); if (!a) return ''; const dirs = a.from.map(k => linked.one(chat, k).dir);
         return screenRules(project, a.was || name, { team, dir: dirs[0], looks, list: dirs.flatMap(d => skillsFor({ path: d })).filter((x, i, all) => all.findIndex(y => y.name === x.name) === i) }); };
       const atFence = fence(), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
       const options = {
-        ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, env: { ...childEnv(), ...way.env },
+        ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
-        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), screens(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
+        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
           PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }, { matcher: 'Read', hooks: [mayRead(ownFolders(linked ? { path: dir } : project))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
@@ -244,11 +247,12 @@ export class Runner {
         /* a studio app is one file: no commands, so nothing waits for a yes */
         ...(project.studio ? { disallowedTools: ['Bash', 'Agent', 'Task'] } : {}),
         /* the words stand behind the agent's own instructions; a hook at the start of a session is not called for it */
-        ...(chat.agent ? { agent: chat.agent } : {}), systemPrompt: { type: 'preset', preset: 'claude_code', append: [chat.agent ? '' : project.studio ? STUDIO : managerPrompt(crew, this.store.hasSkill(project, 'build-feature')), linked?.prompt(chat), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, chat.agent ? screens(chat.agent) : project.personal ? '' : crew.length ? screenPlan(crew) : linked ? '' : screens('engineer'), taught, note].filter(Boolean).join('\n\n') },
+        ...(chat.agent ? { agent: chat.agent } : {}), systemPrompt: { type: 'preset', preset: 'claude_code', append: [chat.agent ? '' : project.studio ? STUDIO : managerPrompt(crew, this.store.hasSkill(project, 'build-feature')), linked?.prompt(chat), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, chat.agent && !project.personal && rulesBeside(crew.find(a => a.name === chat.agent), chat.agent, this.proofDir(project)), chat.agent ? [screens(chat.agent), !project.personal && how(chat.agent)].filter(Boolean).join('\n\n') : project.personal ? '' : crew.length ? screenPlan(crew) : linked ? '' : project.studio ? screens('engineer') : [screens('engineer'), how('engineer')].join('\n\n'), taught, note].filter(Boolean).join('\n\n') },
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
       };
       if (linked) linked.options(chat, project, options, !!this.store.data.light && !!way.claude);
-      else if (this.store.data.light && !project.personal && !project.studio && way.claude) Object.assign(options, lightOptions(dir, skillsFor(project).filter(s => s.where === 'project').map(s => s.name), path.join(path.dirname(this.store.file), 'light.json')));
+      /* another service has less room and often a small daily limit, so there a team always starts light. Skills that an agent of the team was given come along. */
+      else if ((this.store.data.light || !way.claude) && !project.personal && !project.studio) Object.assign(options, lightOptions(dir, skillsFor(project).filter(s => s.where === 'project' || crew.some(a => a.skills?.includes(s.name))).map(s => s.name), path.join(path.dirname(this.store.file), 'light.json')));
       l.priced = !!way.claude; l.resumed = !!options.resume; l.query = this.query({ prompt: l.inbox, options });
       this.live.set(chat.id, l);
       this.read(l);

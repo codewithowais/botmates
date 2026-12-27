@@ -1,4 +1,14 @@
 
+### New in 0.14
+
+- **Free models from more services.** Models has a new part "Free models": Google Gemini, OpenRouter, Z.ai Flash, NVIDIA, Cloudflare and SambaNova, beside Ollama and LM Studio. Each says what is free, where you make your key, and whether they learn from what you send. You use your own key, and the limits are theirs.
+- **Services that speak the OpenAI format work too,** for example Groq, Mistral or Cerebras. BotMates translates on your computer. Your key goes only to the service you saved it for.
+- **Fewer tokens.** Agents no longer get the same rules twice. Long chats are shortened at 200,000 tokens and stay readable for you. Teams on other services start with only what they need.
+- **Agents follow good practice.** Before a larger change they read a short guide: the project's own way first, reuse, checks on the server, clear errors, no database question inside a loop. The reviewer looks for the same things. It is also in the Marketplace as "Code well".
+- **The skills you gave an agent are always there,** also with the light start.
+
+Models other than Claude are experimental. The new services were tested here with stand-ins, not yet with real keys of each one.
+
 ### New in 0.13
 
 - **A new look.** The areas are a narrow strip on the left, with your projects beside them and what happens there right now. On a phone they are at the bottom. Letters, corners, gaps and shadows follow one system on every page.

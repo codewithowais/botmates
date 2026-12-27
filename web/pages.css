@@ -404,3 +404,5 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 /* on a phone the ring comes when half of it is full, so the buttons stay in one line */
 @media (max-width:860px){.memory:not(.half){display:none}}
 @media (max-width:860px){#composer .perm .choice{padding:6px 5px}}
+.freebox{padding:12px 14px;border-radius:var(--r2);background:var(--column)}.freebox p{margin:0}.freebox p+p{margin-top:4px}
+.kinds button>svg{margin-top:3px}

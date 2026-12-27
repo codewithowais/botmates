@@ -24,7 +24,10 @@ This replaces any older instruction to run every test each time. Report which te
 ${SANDBOX}`;
 
 export const RULES = {
-  builder: `- Before you change anything, read the files involved and search for everything that uses them: imports, calls, styles, tests and docs.
+  builder: `- Look at the names of the skills you have, and open the one that fits this task, at most two. Name in your report which one you used.
+- Inputs are checked at the edge, rights are checked on the server, errors are handled and never swallowed, no secret stands in code or logs, and nothing asks the database inside a loop.
+- Read with care for space: search first, then read only the part of a long file you need, and do not read a file again that has not changed.
+- Before you change anything, read the files involved and search for everything that uses them: imports, calls, styles, tests and docs.
 - Change only the lines the task needs. No reformatting, renaming, moving code or unrelated fixes; mention those in your report instead.
 - Use the patterns, helpers and libraries the project already has. If you are not sure how an API works in the installed version, look at its types or documentation first. Add a dependency only if the approved design names it.
 - Update every reference your change affects, and remove code it leaves unused.
@@ -35,7 +38,8 @@ export const RULES = {
 - Say at once if the change is larger or riskier than you were told: more parts, saved data, money, sign-in, security, or something others rely on.
 - Your report is what the reviewer and QA start from, so they need not search again: the changed files, the command for the new test with its result without and with the change, how to start the app, and what you did not check. Short.
 ${TESTS}`,
-  reviewer: `- Check the diff against the task: flag changes nobody asked for, references that were missed, code left unused, and existing helpers that were written again.
+  reviewer: `- Look for what hurts most first: wrong results, missing checks of rights or inputs, swallowed errors, lost data, the same job done twice, a database question inside a loop. Then style, only where it differs from the project's own.
+- Check the diff against the task: flag changes nobody asked for, references that were missed, code left unused, and existing helpers that were written again.
 - Follow each changed function to the places that use it.
 - Check that the tests chosen fit the size of the change, and would fail if the feature broke. A fixed bug without a test for it means CHANGES NEEDED, if the project has tests.
 - Do not run the full suite for a small change; QA does the testing. The builder's report shows the new test without and with the fix: read the test, and run it again only if you doubt it.
@@ -65,6 +69,9 @@ Proof:
 - Say whether the change is small or major, so QA knows how much to test.`,
 };
 export function rulesFor(name, proof) { const r = RULES[kindOf(name)]; return r ? `How this team works:\n${typeof r === 'function' ? r(proof) : r}` : ''; }
+
+/* The same rules stand in the file of an agent that BotMates made, sometimes in an older version. Only what is missing there is said again: it is paid for with every step. */
+export function rulesBeside(agent, name, proof) { const all = rulesFor(name, proof), have = String(agent?.body || agent?.instructions || ''); if (!all || !have) return all; const left = all.split('\n').filter((l, i) => i && l.trim() && !have.includes(l.trim())); return left.length ? `How this team works:\n${left.join('\n')}` : ''; }
 
 /* The owner gives one request to the manager. The manager runs everyone else. */
 export function managerPrompt(agents, hasBuildSkill) {

@@ -301,7 +301,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/workflows': b => workflows.save(b),
     'POST /api/workflows/run': b => workflows.run(b.id, b.note),
     'POST /api/workflows/remove': b => { workflows.remove(b.id); return {}; },
-    'GET /api/connections': async () => ({ kinds: Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, about: k.about, base: k.base, models: k.models, site: k.site || '', hint: k.hint || '', local: !!k.local, fixed: !!k.fixed })), list: runner.connections.list(), usual: runner.usual(), codex: await codexState() }),
+    'GET /api/connections': async () => ({ kinds: Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, about: k.about, base: k.base, models: k.models, site: k.site || '', free: k.free || '', note: k.note || '', own: !!k.own, hint: k.hint || '', local: !!k.local, fixed: !!k.fixed })), list: runner.connections.list(), usual: runner.usual(), codex: await codexState() }),
     'POST /api/connections/models': b => runner.connections.models(b),
     'POST /api/connections': b => { const r = runner.connections.add(b); send({ type: 'connections' }); return r; },
     'POST /api/connections/test': b => runner.connections.test(b.id, b.model),
@@ -487,6 +487,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
+  await runner.connections.across();
   server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); previews.closeAll(); setTimeout(() => process.exit(updates.leaving ? LEAVE : 0), 300); });
 }

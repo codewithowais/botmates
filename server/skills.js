@@ -37,6 +37,11 @@ export function screenRules(project, name, { team = [], dir = project.path, look
 ${copies.length ? `- This project has its own copy of ${copies.join(', ')} in .claude/skills: read that instead.\n` : ''}${own.length ? `- This project has design skills of its own: ${own.map(s => s.name).join(', ')} (in .claude/skills). Read the one that fits first. Where it says something else, it wins.\n` : mine.length ? `- The owner has design skills too: ${mine.join(', ')}. If one fits this work, read it as well, without its other files. Where it says something else, it wins.\n` : ''}- The look a project already has wins over every skill: matching it is the task, not a new style.
 ${eye === 'build' ? 'Before you report, look at the screen at 1280 and 390 and repair what you see, as step 6 of modern-interface says. ' : ''}In your report, one line says which of them you used.`;
 }
+/* Good practice for code, the same way: one line for who writes or reviews code, and the skill itself only when the change is worth it */
+export function codeRules(name, dir) {
+  const kind = kindOf(name); if (!['builder', 'reviewer'].includes(kind) || eyeOf(name) === 'design' || /writer|docs|copy/.test(name)) return ''; const own = path.join(dir, '.claude', 'skills', 'code-well', 'SKILL.md');
+  return `Code. ${kind === 'reviewer' ? 'When you review' : 'Before you write'} more than about ten lines of code, read ${fs.existsSync(own) ? own : path.join(SHELF, 'code-well.md')} once: the first part and the part that fits the change. The project's own way wins over it.`;
+}
 /* For the manager, only when somebody on the team makes screens */
 export function screenPlan(agents) {
   const by = k => agents.find(a => eyeOf(a.was || a.name) === k)?.name, maker = by('design') || by('build'); if (!maker) return '';
