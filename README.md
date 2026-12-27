@@ -141,7 +141,7 @@ Then open the link it shows. The link holds a private key, so nobody else on the
 
 For a Mac app, run `npm run app` (needs Apple's command line tools). It builds **BotMates Dev.app** and puts it in the Applications folder of your home folder, beside a downloaded BotMates, never in its place. Closing its window keeps the work going; quitting asks first when agents are working.
 
-The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `npm start`.
+The app for Linux is in `desktop/`: `cd desktop`, `npm install`, `npm start`; that window runs on Windows too. The Windows download is the small app in `windows/`, built with the .NET SDK: `node windows/build.mjs <a node.exe>`, then `npm run dist:windows` in `desktop/`.
 
 ## How it works
 
@@ -231,7 +231,7 @@ BotMates uses the Claude Code sign-in on this computer and is meant for your own
 
 ## Code
 
-`server/` is the web server, chat runner and storage. `web/` is the screen, with no build step. `native/` is the Mac app and the computer helper. `desktop/` is the app for Windows and Linux. `site/` is the website; `npm run site` writes it to `docs/`. Run `npm test` for the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+`server/` is the web server, chat runner and storage. `web/` is the screen, with no build step. `native/` is the Mac app and the computer helper. `windows/` is the Windows app, `desktop/` the one for Linux and the installers. `site/` is the website; `npm run site` writes it to `docs/`. Run `npm test` for the tests. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 `npm test` runs all tests. `npm run browser` checks the main ways through the page in Chrome or Edge, with a stand-in team and no account. `npm run bench` measures BotMates with a small and a very large office, without using your Claude plan.
 

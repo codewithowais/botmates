@@ -1,4 +1,9 @@
 
+### New in 0.19
+
+- **A new, light app for Windows.** The download is about 27 MB instead of 108 MB, and the app takes about 94 MB on the disk. It shows BotMates with WebView2, the browser engine that is part of Windows, instead of bringing a whole browser. Your chats, settings and window stay. BotMates updates itself to it like to any other version.
+- On the few Windows 10 computers without WebView2, BotMates offers Microsoft’s download, or opens in your browser.
+
 ### New in 0.18
 
 - **Much smaller.** The Mac download is 28 MB instead of 43 MB, and the app takes 100 MB on the disk instead of 130 MB. The Windows and Linux downloads leave out languages and parts that BotMates never uses.

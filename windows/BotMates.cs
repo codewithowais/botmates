@@ -210,7 +210,7 @@ sealed class App : Form {
     long mine = Process.GetCurrentProcess().WorkingSet64, node = 0; try { server.Refresh(); node = server.WorkingSet64; } catch { } long views = env.GetProcessInfos().Sum(p => { try { using (var x = Process.GetProcessById(p.ProcessId)) return x.WorkingSet64; } catch { return 0; } });
     Console.WriteLine($"smoke: open, {sides.Count} side windows, WebView2 {env.BrowserVersionString}, memory in MB: app {mine / 1000000}, page {views / 1000000}, server {node / 1000000}"); if (sides.Count != 2) Code = 1; Out(false);
   }
-  static void Jpeg(string n, Bitmap b) { float z = Math.Min(1, 1000f / b.Width); using (var s = new Bitmap(b, Math.Max(1, (int)(b.Width * z)), Math.Max(1, (int)(b.Height * z)))) using (var p = new EncoderParameters(1)) { p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 45L); s.Save(Path.Combine(Smoke, n + ".jpg"), ImageCodecInfo.GetImageEncoders().First(c => c.MimeType == "image/jpeg"), p); } }
+  static void Jpeg(string n, Bitmap b) { float z = Math.Min(1, 800f / b.Width); using (var s = new Bitmap(b, Math.Max(1, (int)(b.Width * z)), Math.Max(1, (int)(b.Height * z)))) using (var p = new EncoderParameters(1)) { p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 34L); s.Save(Path.Combine(Smoke, n + ".jpg"), ImageCodecInfo.GetImageEncoders().First(c => c.MimeType == "image/jpeg"), p); } }
 }
 
 /* A small window without a frame and with clear corners, which never takes the keyboard. Windows lays the page straight on the screen (DirectComposition), so the pointer has to be handed on. */
