@@ -107,7 +107,7 @@ export class Updates {
   /* the old and the new one lie side by side for a moment */
   need(n) { return (n.size || 0) * (this.place.kind === 'mac' || this.place.kind === 'windows' ? 6 : 2) + 50e6; }
   turn(on) { if (on) delete this.data.off; else this.data.off = true; this.next = Date.now() + 1000; this.save(); return this.view(); }
-  seen() { delete this.data.news; if (this.data.failed) this.data.failed.told = true; this.save(); return this.view(); }
+  seen() { if (this.data.news) this.data.shown = this.data.news.version; delete this.data.news; if (this.data.failed) this.data.failed.told = true; this.save(); return this.view(); }
   /* Asks for the newest version. Nothing about the owner goes along, only the name BotMates. */
   async ask() {
     const signal = AbortSignal.timeout(20000); let j; try { j = JSON.parse(await text(await get(NEWEST, API, { look: this.look, signal, accept: 'application/vnd.github+json' }), 3e6)); } catch (e) { if (e.status) { this.data.checkedAt = Date.now(); this.save(); } throw e; }

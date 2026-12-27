@@ -44,7 +44,10 @@ async function round(name, bad) {
   const t = Date.now(); let news = ''; await ask('POST', '/api/update/restart', {});
   const u = await until('BotMates opens again', async () => { const u = await ask('GET', '/api/update'); news ||= u.news?.notes || ''; /* the page shows it at once, and then it is over */ return ended && (bad ? u.failed : u.version === real) && u; }, 240); console.log(`     back after ${((Date.now() - t) / 1000).toFixed(1)} s`);
   if (bad) ok(`${name}: the old version came back and says so`, u.version === '0.0.1' && u.failed.version === real && versionIn(inside) === '0.0.1' && fs.statSync(app).ino === was);
-  else { ok(`${name}: the new version is open, with what is new`, news.includes('something new')); if (MAC || WIN) ok(`${name}: it lies in the old place`, versionIn(inside) === real); if (MAC) run('/usr/bin/codesign', '--verify', '--deep', '--strict', app); if (!MAC && !WIN) ok(`${name}: the file is the new one`, fs.readFileSync(app).equals(serving)); }
+  else {
+    /* on a quick day the page has shown what is new, and said so, before this look came round */
+    let shown = ''; try { shown = JSON.parse(fs.readFileSync(path.join(data, 'updates/state.json'), 'utf8')).shown; } catch { /* not written yet */ }
+    ok(`${name}: the new version is open, with what is new`, news.includes('something new') || shown === real); if (MAC || WIN) ok(`${name}: it lies in the old place`, versionIn(inside) === real); if (MAC) run('/usr/bin/codesign', '--verify', '--deep', '--strict', app); if (!MAC && !WIN) ok(`${name}: the file is the new one`, fs.readFileSync(app).equals(serving)); }
   await wait(2500); if (!WIN) ok(`${name}: nothing is left over`, !fs.readdirSync(path.dirname(app)).some(f => f.startsWith('.BotMates-')) && !fs.readdirSync(path.join(data, 'updates')).some(f => f.startsWith('get-')));
   console.log(fs.readFileSync(path.join(data, 'updates/log.txt'), 'utf8').replace(/\?key=\w+/g, '').trim().split('\n').slice(-12).map(l => `     ${l}`).join('\n'));
   /* only what runs from this folder is ended */

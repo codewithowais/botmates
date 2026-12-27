@@ -60,7 +60,7 @@ test('an update is found, downloaded, checked and laid beside the app; it restar
   f.busy = 0; f.u.tick(); assert.equal(f.u.state, 'starting'); assert.ok(f.u.leaving); await f.u.job; assert.equal(f.u.state, 'leaving'); assert.equal(f.swaps.length, 1); assert.equal(f.swaps[0].proof, sha(f.data)); f.u.tick(); assert.equal(f.swaps.length, 1);
   /* started again, but still the old version */
   const back = f.make(); assert.equal(back.view().failed.version, '99.0.0'); assert.equal(back.view().news, null); back.seen(); assert.ok(f.make().view().failed.told);
-  const s = path.join(f.dir, 'data/updates/state.json'), now = f.u.version; fs.writeFileSync(s, JSON.stringify({ going: { version: now, from: '0.0.1', notes: 'Better' } })); assert.deepEqual(f.make().view().news, { version: now, notes: 'Better' }); f.u.seen(); assert.equal(f.make().view().news, null);
+  const s = path.join(f.dir, 'data/updates/state.json'), now = f.u.version; fs.writeFileSync(s, JSON.stringify({ going: { version: now, from: '0.0.1', notes: 'Better' } })); assert.deepEqual(f.make().view().news, { version: now, notes: 'Better' }); const next = f.make(); next.seen(); assert.equal(f.make().view().news, null); assert.equal(JSON.parse(fs.readFileSync(s)).shown, now, 'the check on each system asks this');
 });
 test('the day this version came out is known after a check, and never that of another one', async t => {
   const f = await fakeRelease(t); await f.u.check(); assert.equal(f.u.view().released, 0); f.tag = `v${f.u.version}`; await f.u.check(); const v = f.u.view(); assert.equal(v.released, Date.parse('2026-12-27T15:36:00Z')); assert.ok(Date.now() - v.checkedAt < 60000); f.u.data.released.version = '0.0.1'; assert.equal(f.u.view().released, 0);

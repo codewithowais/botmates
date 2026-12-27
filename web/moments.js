@@ -22,7 +22,7 @@ export function moment(seal, kind, delay = 0) {
   seal.gift?.cancel(); const [duration, thing, friend] = WAYS[kind], n = document.createElement('i'), time = { duration, delay, easing: 'ease-out', fill: 'backwards' }; n.className = 'gift'; n.setAttribute('aria-hidden', 'true'); n.innerHTML = `<svg viewBox="0 0 24 24">${GIFTS[kind]}</svg>`; seal.append(n);
   const go = seal.gift = n.animate(thing, time), moves = seal.animate(friend, time); go.onfinish = () => { n.remove(); if (seal.gift === go) seal.gift = null; }; go.oncancel = () => { n.remove(); moves.cancel(); if (seal.gift === go) seal.gift = null; }; return true;
 }
-/* What changed on one place of a task, from the state it had to the one it has */
-export const between = (was, now) => was === now ? '' : now === 'waiting' ? 'ask' : was === 'waiting' && ['running', 'done'].includes(now) ? 'answer' : was === 'running' && now === 'done' ? 'ok' : '';
+/* What changed on one place of a task, from the state it had to the one it has. Quick work can be done before the page has seen it begin. */
+export const between = (was, now) => was === now ? '' : now === 'waiting' ? 'ask' : was === 'waiting' && ['running', 'done'].includes(now) ? 'answer' : ['running', 'todo'].includes(was) && now === 'done' ? 'ok' : '';
 /* a few friends one after the other */
 export const each = (seals, kind) => [...new Set(seals)].filter(Boolean).slice(0, 8).filter((s, i) => moment(s, kind, i * 80)).length;
