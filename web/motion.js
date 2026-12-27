@@ -43,12 +43,29 @@ addEventListener('click', e => {
   e.preventDefault(); const stop = n.closest('#scroll,#board,dialog'), mine = filling = { n, stop }; n.addEventListener('toggle', () => { mine.play?.(); if (filling === mine) filling = null; }, { once: true }); room(n, () => { n.open = !n.open; }, stop);
 });
 /* A list with keys: what did not change stays the same node, so nothing blinks, and the rest makes room. */
+const LEAVE = 280, end = b => b.at(-1).offsetTop + b.at(-1).offsetHeight;
+/* neighbours that come or go together are one block. The rows below close over a block that goes, at the same pace, so nothing blinks out and no hole stays; in a block that comes, each row appears when they have passed it */
+const blocks = (all, some) => { const out = []; let run = null; for (const n of all) if (some(n)) { if (!run) out.push(run = []); run.push(n); } else run = null; return out; };
 export function tend(box, fresh) {
+  for (const n of box.querySelectorAll(':scope>.leaves')) n.remove();
   const old = new Map([...box.children].map(n => [n.dataset.k, n])), sign = n => [n.className, n.textContent, n.title, n.getAttribute('aria-current')].join('|'); fresh = fresh.filter(Boolean);
   const next = fresh.map(n => { n.sign = sign(n); const o = old.get(n.dataset.k); if (o?.sign !== n.sign) return n; if (n.onclick) o.onclick = n.onclick; return o; }); if (next.length === box.children.length && next.every((n, i) => box.children[i] === n)) return next;
-  const moved = !calm() && old.size && fresh.map(n => n.dataset.k).join() !== [...old.keys()].join(), was = moved && new Map([...old].map(([k, n]) => [k, n.offsetTop])), stay = new Set(next); for (const n of old.values()) if (!stay.has(n)) n.remove();
+  /* on a phone the list is away while a page is open: nothing is measured then */
+  const moved = !calm() && old.size && box.offsetWidth && fresh.map(n => n.dataset.k).join() !== [...old.keys()].join(), was = moved && new Map([...old].map(([k, n]) => [k, n.offsetTop])), stay = new Set(next);
+  const keys = new Set(fresh.map(n => n.dataset.k)), go = moved && getComputedStyle(box).position !== 'static' ? blocks(old.values(), n => !keys.has(n.dataset.k)).map(b => ({ b, top: b[0].offsetTop, high: end(b) - b[0].offsetTop, at: b.map(n => [n.offsetLeft, n.offsetTop - b[0].offsetTop, n.offsetWidth, n.offsetHeight]) })) : [];
+  /* the button that was pressed may be a new one now: the keyboard stays on it */
+  const held = box.contains(document.activeElement) && document.activeElement.closest('[data-k]'); for (const n of old.values()) if (!stay.has(n)) n.remove();
   next.forEach((n, i) => { if (box.children[i] !== n) box.insertBefore(n, box.children[i] || null); });
-  if (moved) { const now = next.map(n => n.offsetTop); next.forEach((n, i) => { const a = was.get(n.dataset.k), d = a - now[i]; if (a === undefined) n.animate([{ opacity: 0, transform: 'translate3d(0,-8px,0)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: OUT }); else if (d) n.animate([{ transform: `translate3d(0,${d}px,0)` }, { transform: 'none' }], { duration: 280, easing: OUT }); }); }
+  if (held && !held.isConnected) { const n = next.find(n => n.dataset.k === held.dataset.k); (n?.matches('button') ? n : n?.querySelector('button'))?.focus({ preventScroll: true }); }
+  for (const { b, top, high, at } of go) {
+    /* the frame moves up and what is in it moves down as much: it stands still, and only its lower edge rises. Two movements keep step with the rows; a clip would come one picture late */
+    const inner = document.createElement('div'), n = document.createElement('div'), play = (x, to) => x.animate([{ transform: 'none' }, { transform: `translate3d(0,${to}px,0)` }], { duration: LEAVE, easing: OUT, fill: 'forwards' }); n.className = 'leaves'; n.inert = true; n.ariaHidden = 'true'; n.style.cssText = `position:absolute;left:0;right:0;top:${top}px;height:${high}px;overflow:hidden;pointer-events:none`;
+    b.forEach((x, i) => { const [l, t, w, h] = at[i]; delete x.dataset.k; x.removeAttribute('aria-current'); x.style.cssText += `;position:absolute;margin:0;left:${l}px;top:${t}px;width:${w}px;height:${h}px`; inner.append(x); }); n.append(inner); box.append(n); play(inner, high); const a = play(n, -high); a.onfinish = a.oncancel = () => n.remove();
+  }
+  if (moved) {
+    const after = new Map(blocks(next, n => !was.has(n.dataset.k)).flatMap(b => b.map(n => [n, Math.min(.97, (n.offsetTop + n.offsetHeight - b[0].offsetTop) / (end(b) - b[0].offsetTop))]))), now = next.map(n => n.offsetTop);
+    next.forEach((n, i) => { const a = was.get(n.dataset.k), d = a - now[i]; if (a === undefined) n.animate([{ opacity: 0, transform: 'translate3d(0,-8px,0)' }, { opacity: 1, transform: 'none' }], { duration: 180, delay: after.size > 1 ? -Math.log2(1 - after.get(n)) * LEAVE / 10 : 0, easing: OUT, fill: 'backwards' }); else if (d) n.animate([{ transform: `translate3d(0,${d}px,0)` }, { transform: 'none' }], { duration: LEAVE, easing: OUT }); });
+  }
   return next;
 }
 /* things that change place glide there, in every direction */

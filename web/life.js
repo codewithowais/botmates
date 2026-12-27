@@ -73,6 +73,9 @@ let beats = 0; setInterval(() => { if (document.hidden) return; if (performance.
 /* a press tickles */
 addEventListener('pointerdown', e => { if (calm()) return; const s = e.target.closest?.('.seal') || e.target.closest?.('.mate,.mini,.peek button,.lane button')?.querySelector('.seal'); if (!s || s.classList.contains('you') || s.classList.contains('tickled')) return; s.classList.add('tickled'); setTimeout(() => s.classList.remove('tickled'), 620); }, { passive: true, capture: true });
 
+/* the one you are about to choose is glad about every answer: in a window that shows a friend, a choice makes it hop */
+addEventListener('change', e => { const s = !calm() && e.target.closest?.('dialog')?.querySelector('.looks>.seal'); if (!s || s.classList.contains('tickled')) return; s.classList.add('tickled'); setTimeout(() => s.classList.remove('tickled'), 620); }, { passive: true });
+
 /* the work goes from one to the next: a sheet of paper flies over, and the next one catches it */
 export function handOver(from, to) {
   if (calm() || !from?.isConnected || !to?.isConnected) return; const z = document.body.currentCSSZoom || 1, a = from.getBoundingClientRect(), b = to.getBoundingClientRect(); if (!a.width || !b.width || b.top > innerHeight || b.bottom < 0) return;
