@@ -3,7 +3,7 @@ import { CMD, onMac } from '/shell.js';
 import { icon } from '/icons.js';
 import { chime } from '/people.js';
 import { pref, setPref, saved, ACCENTS, FONTS, SIZES, SCENES } from '/prefs.js';
-import { seg, deal } from '/motion.js';
+import { seg, calm, OUT } from '/motion.js';
 import { LANGS, voices, read, where, canListen } from '/voice.js';
 import { see } from '/net.js';
 import { updatesPart } from '/updates.js';
@@ -63,8 +63,12 @@ export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, sta
   addEventListener('botmates-settings', e => { open = e.detail; });
   return function settings(page) {
     const nav = el('nav', { ariaLabel: 'Settings' }), pane = el('div', { className: 'pane' }), find = el('input', { type: 'search', placeholder: 'Search settings', ariaLabel: 'Search settings' });
-    const show = id => { open = id; mac.on = null; const p = PARTS.find(p => p[0] === id); find.value = ''; for (const b of nav.children) b.setAttribute('aria-current', b.id === `set-${id}`); pane.replaceChildren(el('h2', {}, p[1]), ...p[3]()); deal(pane.children, 24); };
-    nav.append(...PARTS.map(([id, name, sign]) => el('button', { type: 'button', id: `set-${id}`, onclick: () => show(id) }, icon(sign), name)));
+    const show = (id, from) => { const old = nav.querySelector('[aria-current=true]'), a = old?.getBoundingClientRect(), order = x => PARTS.findIndex(p => p[0] === x), way = Math.sign(order(id) - order(open)); open = id; mac.on = null; const p = PARTS.find(p => p[0] === id); find.value = ''; for (const b of nav.children) b.setAttribute('aria-current', b.id === `set-${id}`); pane.replaceChildren(el('h2', {}, p[1]), ...p[3]());
+      const b = nav.querySelector(`#set-${id}`), r = b.getBoundingClientRect(), z = document.body.currentCSSZoom || 1; if (nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2, behavior: calm() || !from ? 'auto' : 'smooth' }); if (!from || calm() || !way) return;
+      /* the new part comes from the side where it stands in the list, and the marker goes there */
+      const flat = a && Math.abs(a.top - r.top) < 4; pane.animate([{ opacity: 0, transform: flat ? `translate3d(${way * 26}px,0,0)` : `translate3d(0,${way * 26}px,0)` }, { opacity: 1, transform: 'none' }], { duration: 280, easing: OUT });
+      if (a && old !== b) b.animate([{ transform: `translate3d(${(a.left - r.left) / z}px,${(a.top - r.top) / z}px,0) scaleX(${a.width / r.width})` }, { transform: 'none' }], { duration: 280, easing: OUT, pseudoElement: '::before' }); };
+    nav.append(...PARTS.map(([id, name, sign]) => el('button', { type: 'button', id: `set-${id}`, onclick: () => show(id, true) }, icon(sign), name)));
     find.oninput = () => { const words = find.value.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return show(open); for (const b of nav.children) b.removeAttribute('aria-current');
       const hits = PARTS.flatMap(([id, name, , make]) => { const name2 = name.toLowerCase(), all = ['ahead', 'mac', 'updates', 'backup'].includes(id) ? [] : make().flatMap(n => [n, ...n.querySelectorAll('*')]).filter(n => n.words !== undefined), some = all.filter(n => words.every(w => `${name2} ${n.words}`.includes(w))); return some.length ? [title(name), box(...some)] : words.every(w => name2.includes(w)) ? [title(name), button(`Open ${name}`, () => show(id))] : []; });
       pane.replaceChildren(...(hits.length ? hits : [el('p', { className: 'empty' }, 'No setting has those words.')])); };

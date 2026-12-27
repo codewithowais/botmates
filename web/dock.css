@@ -28,3 +28,5 @@ html:has(.docked){background:none;color-scheme:dark}.docked{--night:#060607;disp
 .feet{display:flex;gap:8px;padding:8px 6px 0}.feet button{flex:1;min-height:38px;border-radius:14px;background:#1d1e23;font-weight:600}.feet button:is(.at,:hover){background:#2b2d34}.feet button:first-child{background:#3557e0;color:#fff}.feet button:first-child:is(.at,:hover){background:#4668f0}
 .rest1{padding:8px 12px 4px;color:#a9abb3}
 :is([data-motion=calm],[data-still]) .docked *{transition:none!important;animation:none!important}@media (prefers-reduced-motion:reduce){.docked *{transition:none!important;animation:none!important}}
+/* the island opens like one body: what is inside grows with it, out of the same place */
+.view{transform:translate3d(0,-16px,0) scale(.9);transform-origin:50% 0;transition:opacity .16s,transform .42s cubic-bezier(.22,1.15,.36,1)}#island:is(.open,.said) .view{transform:none;transition-delay:.05s,0s}
