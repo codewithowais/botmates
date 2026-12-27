@@ -11,7 +11,7 @@
 .leaf{transform-origin:24px 40px;transform:scaleX(1)}[data-beat=turn] .leaf{transform:scaleX(-1);transition:transform .34s ease-in-out}
 .seal[data-does=test] .prop:not(.new){animation:sweep1 3s var(--soft24,ease-in-out) infinite;animation-delay:var(--at)}.seal[data-does=test] .prop.new{animation:take .32s var(--spring,ease-out),sweep1 3s .32s var(--soft24,ease-in-out) infinite}
 @keyframes sweep1{0%,18%,100%{transform:none}50%,68%{transform:translateX(-24%) rotate(-6deg)}}
-.seal[data-does=phone] .look{translate:1.900px 1.600px}.s2{opacity:0}[data-beat=ok] .s2{opacity:1}[data-beat="0"] .s1{opacity:.45}
+.seal[data-does=phone] .look{translate:1.900px 1.600px}.tickd{opacity:0}[data-beat=ok] .tickd{opacity:1}[data-beat="0"] .lines{opacity:.45}
 .seal[data-does=think] .look{translate:1.500px -1.700px}.cloud1{fill:var(--soft)}.docked .cloud1{fill:#a9abb3}.cloud1 circle{opacity:.22}:is([data-beat="1"],[data-beat="2"],[data-beat="3"]) .cloud1 :nth-child(1),:is([data-beat="2"],[data-beat="3"]) .cloud1 :nth-child(2),[data-beat="3"] .cloud1 :nth-child(3){opacity:1}
 /* a question for you: the hand stays up and waves now and then; the eyes follow the pointer */
 .seal[data-does=wait] .look{translate:var(--ex,0) var(--ey,-1.500px);transition:translate .12s ease-out}.seal[data-does=wait] .prop{transform-origin:82% 60%}.seal[data-does=wait][data-beat=hey] .prop{animation:hey .46s ease-in-out 3}.seal[data-does=wait][data-beat=hey] .bot{animation:tip 1.380s ease-in-out;transform-origin:50% 90%}
@@ -25,7 +25,7 @@
 .seal[data-does=peep] .look{animation:peep 2.200s ease-in-out}@keyframes peep{0%,100%{transform:none}14%,34%{transform:translate(-3px,-.6px)}46%,68%{transform:translate(3px,-.6px)}80%{transform:translate(0,-2px)}}.seal[data-does=peep] .bot{animation:lean1 2.200s ease-in-out}@keyframes lean1{0%,100%{transform:none}14%,34%{transform:rotate(-4deg)}46%,68%{transform:rotate(4deg)}}
 .seal[data-does=ball] .arm,.seal[data-does=yawn] .arm.right,.seal[data-does=yawn] .mouth{opacity:0}.seal[data-does=ball] .ball{animation:toss 1.150s .200s cubic-bezier(.3,0,.7,1) 2}.seal[data-does=ball] .look{animation:watch1 1.150s .200s ease-in-out 2}
 @keyframes toss{0%,100%{transform:none;animation-timing-function:cubic-bezier(.2,.7,.4,1)}48%{transform:translateY(-40px);animation-timing-function:cubic-bezier(.6,0,.8,.3)}}@keyframes watch1{0%,100%{transform:translateY(1.500px)}48%{transform:translateY(-3px)}}
-.seal[data-does=yawn] .bot{animation:yawn1 2.400s ease-in-out}@keyframes yawn1{0%,100%{transform:none}40%,62%{transform:translateY(-3%) scale(.97,1.05)}}.seal[data-does=yawn] .eyes{animation:sleepy 2.400s ease-in-out}@keyframes sleepy{0%,100%{transform:none}30%,70%{transform:scaleY(.18)}}.wide{transform-box:fill-box;transform-origin:50% 40%;animation:wide 2.400s ease-in-out both}@keyframes wide{0%,100%{transform:scale(.2)}38%,64%{transform:none}}
+.seal[data-does=yawn] .bot{animation:yawn1 2.400s ease-in-out}@keyframes yawn1{0%,100%{transform:none}40%,62%{transform:translateY(-3%) scale(.97,1.05)}}.seal[data-does=yawn] .eyes{animation:sleepy 2.400s ease-in-out}@keyframes sleepy{0%,100%{transform:none}30%,70%{transform:scaleY(.18)}}.gape{transform-box:fill-box;transform-origin:50% 40%;animation:wide 2.400s ease-in-out both}@keyframes wide{0%,100%{transform:scale(.2)}38%,64%{transform:none}}
 /* over the edge of the question box only the head is seen */
 .peek .prop{display:none}.peek :is([data-does=wait],[data-does=think],[data-does=yawn]) .prop{display:block}
 /* asleep: still, with closed eyes */
