@@ -20,6 +20,12 @@ export function parseAgent(source, fallbackName) {
   return { name: head.name || fallbackName, title: head.title || description.split(/\.\s|\.$/)[0], description, model: head.model || null, instructions: (m ? m[2] : source).trim() };
 }
 
+/* The agents of several linked projects as one team. all: [{ key, agents }]. The same agent in two projects is one; two different ones of the same name say where they are from. from: the projects, was: the name there */
+export function unite(all) {
+  const by = new Map(), same = a => JSON.stringify([a.title, a.description, a.model, a.instructions]); for (const { key, agents } of all) for (const a of agents) { const l = by.get(a.name) || by.set(a.name, new Map()).get(a.name), k = same(a); if (l.has(k)) { if (!l.get(k).from.includes(key)) l.get(k).from.push(key); } else l.set(k, { ...a, was: a.name, from: [key] }); }
+  return [...by.values()].flatMap(l => l.size < 2 ? [...l.values()] : [...l.values()].map(a => ({ ...a, name: `${a.name}-of-${a.from[0]}` }))).sort((a, b) => a.name < b.name ? -1 : 1);
+}
+
 export const slug = s => String(s || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
 /* nothing in it yet: what somebody new begins with */
@@ -106,7 +112,7 @@ export class Store {
   }
   /* The folder was moved, or the project came from another computer. What it may run is asked again there. */
   moveProject(id, input) {
-    const p = this.project(id), dir = this.folder(input); if (p.personal || p.studio) throw new UserError('This folder belongs to BotMates.');
+    const p = this.project(id), dir = this.folder(input); if (p.personal || p.studio || p.linked) throw new UserError('This folder belongs to BotMates.');
     if (this.data.projects.some(o => o !== p && o.path === dir)) throw new UserError('That folder is already another project here.');
     p.path = dir; delete p.trust; delete p.tryWith; delete p.tryUsual; this.save(); return p;
   }
@@ -114,6 +120,7 @@ export class Store {
   removeProject(id) { const { path, name, group } = this.project(id); this.data.gone = [...(this.data.gone || []).filter(p => p.path !== path), { id, path, name, ...(group ? { group } : {}) }].slice(-200); this.data.projects = this.data.projects.filter(p => p.id !== id); this.save(); }
 
   agents(project) {
+    if (project.linked) return unite(project.linked.map(m => this.data.projects.find(p => p.id === m.id && !p.linked)).filter(Boolean).map(p => ({ key: slug(p.name) || slug(path.basename(p.path)) || 'project', agents: this.agents(p) })));
     const dir = path.join(project.path, '.claude', 'agents');
     /* one file that cannot be read leaves out one agent, not the whole office */
     return namesIn(dir).filter(f => f.endsWith('.md')).flatMap(f => {
@@ -125,7 +132,7 @@ export class Store {
   }
   hasSkill(project, name) { return fs.existsSync(path.join(project.path, '.claude', 'skills', name, 'SKILL.md')); }
   createAgent(projectId, { name, title, instructions, tools, model }) {
-    const p = this.project(projectId), id = slug(name);
+    const p = this.project(projectId), id = slug(name); if (p.linked) throw new UserError('Linked projects have no agents of their own. Add the agent to one of the projects.');
     const line = s => String(s || '').replace(/\s+/g, ' ').trim();
     if (!id) throw new UserError('Give the agent a name using English letters or numbers.');
     if (!line(title)) throw new UserError('Say what this agent helps with.');

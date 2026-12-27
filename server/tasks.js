@@ -36,9 +36,9 @@ function there(copy) {
   throw new UserError('The folder of this task was moved or replaced, so BotMates does not touch it. Your project is as it was.');
 }
 const PLACE = 'place', IGNORE = '--ignore-submodules=all';
-async function git(copy, tree, args, { index, ok, input, same } = {}) {
+async function git(copy, tree, args, { index, ok, input, same, raw } = {}) {
   await settle(copy); const env = around(copy, tree); there(copy); if (index) env.GIT_INDEX_FILE = index; if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', IGNORE, ...args.slice(1)];
-  return run(program(), [...CALM, ...(same ? SAME : []), ...args], { cwd: tree, env, ok, input });
+  return run(program(), [...CALM, ...(same ? SAME : []), ...args], { cwd: tree, env, ok, input, ...(raw ? { encoding: 'buffer' } : {}) });
 }
 /* Only folders and normal files, never a link or a pipe. Git never changes an object, so a second name for the same file is enough, except where the agent can write to it. */
 async function gather(from, to, link, skip = []) {
@@ -352,3 +352,5 @@ Work only inside this copy. Never read or change ${project.path}; other tasks ma
   That Git folder belongs to BotMates. Only look at it with these two commands, from the top folder of the copy.
 - If you start a server, use a free port instead of the usual one, and stop it when you are done.
 - Do not commit, push or switch branches. The owner adds the finished work to the project with a button in BotMates.`;
+/* the parts that server/together.js puts together for several projects at once */
+export { snapshot, merge, show, open as clear, setBase, commit, git, rev, BASE };

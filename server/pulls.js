@@ -97,6 +97,7 @@ export class Pulls {
   /* ---- the project: only read ---- */
   async own(project, ...args) { const r = await start(gitProgram(), ['-C', project.path, '-c', 'core.fsmonitor=false', ...args], { env: alone() }); return r.code ? '' : r.out.replace(/\n$/, ''); }
   async lookUp(project) {
+    if (project.linked) return { repo: '', error: '' };   /* its folder is empty, and may lie inside a repository that has nothing to do with it */
     const names = (await this.own(project, 'remote')).split('\n').filter(Boolean), remote = names.includes('origin') ? 'origin' : names.length === 1 ? names[0] : ''; if (!remote) return { repo: '' };
     /* the address after all rewriting rules, so what is shown is where Git itself would go */
     try { const [to, inside] = await Promise.all([this.own(project, 'remote', 'get-url', remote), this.own(project, 'rev-parse', '--show-prefix')]), repo = repoOf(to); if (!repo) return { repo: '' }; if (inside) throw new UserError('This project is a folder inside a larger repository. Add the top folder of the repository as a project to open pull requests.'); return { repo, remote }; }
@@ -110,7 +111,7 @@ export class Pulls {
   async sure(project) { const r = await this.lookUp(project); this.places.set(project.id, { at: Date.now(), was: r }); if (!r.repo) throw new UserError(r.error || 'This project has no remote on GitHub.'); return r; }
 
   view(c) {
-    if (!c.work?.dir) return null; const p = c.work.pr, at = this.place(this.store.project(c.projectId)), some = !!(c.work.files || this.parts(c).length); if (!at?.repo && !at?.error && !p?.number) return null;
+    if (!c.work?.dir || c.work.copies) return null; const p = c.work.pr, at = this.place(this.store.project(c.projectId)), some = !!(c.work.files || this.parts(c).length); if (!at?.repo && !at?.error && !p?.number) return null;
     return { able: some && !!(at?.repo || at?.error), busy: this.busy.get(c.id) || '', pr: p?.number ? { number: p.number, url: p.url, repo: p.repo, title: p.title, base: p.base, branch: p.branch, state: p.state || 'open', checks: p.checks || { state: 'none', list: [] }, soon: this.young(p), review: p.review || '', comments: p.comments || 0, clash: !!p.clash, changed: !!p.changed, error: p.error || '', at: p.at || 0 } : null };
   }
   young(p) { return !!p.pushedAt && Date.now() - p.pushedAt < 180000; }

@@ -32,7 +32,7 @@ export class Backup {
     const apps = []; let size = 0;
     for (const c of this.studio.chats()) { const html = read(path.join(c.dir, 'app.html'), APP), saved = read(path.join(c.dir, 'saved.json'), SAVED); if (html === null || (size += html.length) > ALL / 2) { if (html !== null || fs.existsSync(path.join(c.dir, 'app.html'))) left.push(c.title || 'An app'); continue; } apps.push({ id: c.id, title: c.title || '', html, ...(saved !== null ? { saved } : {}) }); }
     const parts = {
-      projects: d.projects.filter(p => !p.personal && !p.studio).map(p => pick(p, ['id', 'name', 'path', 'group'])), looks: d.looks || {},
+      projects: d.projects.filter(p => !p.personal && !p.studio && !p.linked).map(p => pick(p, ['id', 'name', 'path', 'group'])), looks: d.looks || {},
       workflows: (d.workflows || []).map(w => pick(w, ['id', 'projectId', 'name', 'steps', 'mode'])), schedules: (d.schedules || []).map(s => pick(s, ['id', 'projectId', 'text', 'every', 'day', 'at', 'mode'])),
       cards: (d.pins || []).map(p => ({ ...pick(p, ['id', 'kind', 'text', 'key', 'ask', 'at']), projectId: place(p.projectId) })),
       settings: { ...pick(d, ['usual', 'goOn']), ...(d.checkin ? { checkin: pick(d.checkin, ['every', 'at', 'topics', 'reminders']) } : {}), ...(d.budget ? { budget: pick(d.budget, ['task', 'day']) } : {}), page: this.page(page) },
