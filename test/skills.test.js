@@ -79,3 +79,9 @@ test('a real browser shows the dark version', { skip: !(await import('../server/
   const http = await import('node:http'), { findBrowser, snap } = await import('../server/camera.js'), s = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<!doctype html><style>body{background:#fff}@media (prefers-color-scheme:dark){body{background:#000}}body,p{margin:0}p{height:900px}b{display:block;height:320px;background:red}</style><p></p><b></b>'); }); await new Promise(r => s.listen(0, '127.0.0.1', r));
   const shot = async (dark, from) => (await snap({ browser: findBrowser(), home: temp(), port: s.address().port, url: `http://localhost:${s.address().port}/`, width: 400, height: 320, dark, from })).png; try { let light; try { light = await shot(false); } catch (e) { return t.skip(`no browser can start here: ${e.message}`); } assert.notDeepEqual(await shot(true), light); const low = await shot(false, 900); assert.notDeepEqual(low, light); assert.equal(low.readUInt32BE(20), 320); assert.deepEqual(await shot(false, 5000), low, 'the end of the page'); assert.deepEqual(await shot(false, 0), light); } finally { s.close(); s.closeAllConnections(); }
 });
+test('the camera lets go of its browser, also when a part of that lives on', async () => {
+  const { snap } = await import('../server/camera.js'), { spawn } = await import('node:child_process'); let child;
+  /* a stand-in that hands its lines to a helper and ends */
+  const run = (b, f, o) => { child = spawn(process.execPath, ['-e', `const p = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 4000)'], { stdio: ['ignore', 'ignore', 'ignore', 3, 4], detached: true, windowsHide: true }); p.unref(); process.exit(0)`], o); return child; };
+  await assert.rejects(snap({ browser: 'x', home: temp(), port: 1, url: 'http://localhost:1/', width: 10, height: 10, patience: 1500, run })); assert.ok(child.stdio[3].destroyed && child.stdio[4].destroyed);
+});

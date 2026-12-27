@@ -99,5 +99,6 @@ export async function snap({ browser, home, port, url, first = '', width, height
   } finally {
     clearTimeout(late); signal?.removeEventListener('abort', cut); door.end();
     if (child?.pid && child.exitCode === null) { const over = new Promise(r => child.once('close', r)); child.kill('SIGKILL'); await Promise.race([over, rest(3000)]); }
+    for (const x of child?.stdio || []) x?.destroy();   /* a helper of the browser that ends later must not keep our side open */
   }
 }

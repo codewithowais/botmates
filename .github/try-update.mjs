@@ -48,7 +48,8 @@ async function round(name, bad, from = file) {
     /* on a quick day the page has shown what is new, and said so, before this look came round */
     let shown = ''; try { shown = JSON.parse(fs.readFileSync(path.join(data, 'updates/state.json'), 'utf8')).shown; } catch { /* not written yet */ }
     ok(`${name}: the new version is open, with what is new`, news.includes('something new') || shown === real); if (MAC || WIN) ok(`${name}: it lies in the old place`, versionIn(inside) === real); if (MAC) run('/usr/bin/codesign', '--verify', '--deep', '--strict', app); if (!MAC && !WIN) ok(`${name}: the file is the new one`, fs.readFileSync(app).equals(serving)); }
-  await wait(2500); if (!WIN) ok(`${name}: nothing is left over`, !fs.readdirSync(path.dirname(app)).some(f => f.startsWith('.BotMates-')) && !fs.readdirSync(path.join(data, 'updates')).some(f => f.startsWith('get-')));
+  /* the old version goes only once the new one is open, and a slow computer needs a moment for that; in the end nothing may be there */
+  const left = () => [...fs.readdirSync(path.dirname(app)).filter(f => f.startsWith('.BotMates-')), ...fs.readdirSync(path.join(data, 'updates')).filter(f => f.startsWith('get-'))]; await wait(2500); if (!WIN) { for (let i = 0; i < 60 && left().length; i++) await wait(500); ok(`${name}: nothing is left over ${left().join(' ')}`, !left().length); }
   console.log(fs.readFileSync(path.join(data, 'updates/log.txt'), 'utf8').replace(/\?key=\w+/g, '').trim().split('\n').slice(-12).map(l => `     ${l}`).join('\n'));
   /* only what runs from this folder is ended */
   if (WIN) try { run('taskkill', '/F', '/T', '/IM', 'BotMates.exe'); await wait(3000); } catch { /* ended */ }
