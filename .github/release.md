@@ -2,7 +2,7 @@
 
 **Please update.** This version fixes a fault in which adding a task could replace your files, see the first point.
 
-- **Files your project ignores are safe.** If a task changed `.gitignore`, "Add to project" could replace or delete an ignored file of yours, such as `.env`, without a word. Now BotMates tells you about the clash and leaves your file alone.
+- **Files your project ignores are safe.** If a task changed `.gitignore`, "Add to project" could replace or delete an ignored file of yours, such as `.env`, without a word. Now BotMates tells you about the clash and leaves your file alone. It does not show the text of such a file to the team either.
 - **Changes no longer stay hidden.** Changes to files that Git was told to skip are now shown and added like all others.
 - **Link projects that belong together,** such as a web page, its API and a shared library. One request can change all of them, each in its own copy, and you add the result to all of them or to none. This is new: "Try it", pull requests and the cloud do not work for linked projects yet.
 - **Big projects open their changes sooner.** The first count of changes took 0.17 instead of 5.3 seconds in our test with 20,000 files.
