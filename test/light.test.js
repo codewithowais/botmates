@@ -20,6 +20,5 @@ test('the runner uses the light start only when the owner switched it on', async
   const { Store } = await import('../server/store.js'), { Runner } = await import('../server/runner.js'), d = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')); fs.mkdirSync(path.join(d, 'app/.claude/skills/own'), { recursive: true }); fs.writeFileSync(path.join(d, 'app/.claude/skills/own/SKILL.md'), '---\nname: own\ndescription: x\n---\n');
   const store = new Store(path.join(d, 'data')), p = store.addProject(path.join(d, 'app')), seen = []; const q = ({ options }) => { seen.push(options); return Object.assign((async function* () {})(), { interrupt: async () => {}, setPermissionMode: async () => {}, close() {} }); };
   const { versionOf, ownCommands } = await import('../server/access.js'); p.trust = [versionOf(ownCommands(p.path))];
-  for (const light of [false, true]) { store.data.light = light; const r = new Runner(store, () => {}, { query: q, elsewhere: () => null }), c = store.newChat(p.id, null); await r.send(c, 'hi', 'default'); r.closeAll?.(); }
-  assert.equal(seen[0].skills, undefined); assert.deepEqual(seen[1].skills, ['own']);
+  for (const light of [false, true]) { seen.length = 0; store.data.light = light; const r = new Runner(store, () => {}, { query: q, elsewhere: () => null }), c = store.newChat(p.id, null); await r.send(c, 'hi', 'default'); r.closeAll?.(); assert.ok(seen.length); for (const o of seen) assert.deepEqual(o.skills, light ? ['own'] : undefined); }
 });
