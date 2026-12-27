@@ -64,7 +64,9 @@ function build(base, z) {
   for (let i = 0; i < z.tasks; i++) add(projects[0], { title: i ? `Task ${i}: ${LOREM.slice(0, 60)}` : 'The long chat', ...(i ? {} : { sessionId: long }), mode: 'auto', steps, proof: [], used: { cost: .4, input: 90000, output: 12000 }, work: { state: i % 3 ? 'added' : 'ready', files: i % 3 ? 0 : 3 } });
   while (chats.length < z.chats) { const i = chats.length, p = projects[i % z.projects], agent = [null, ...TEAM][Math.floor(i / z.projects) % 9]; add(p, { agent, title: `Chat ${i}`, ...(agent ? {} : { steps }) }); current[`${p.id}/${agent || ''}`] = chats.at(-1).id; }
   const data = { projects, chats, current }; for (let i = 0; JSON.stringify(data).length < z.state && i < 99; i++) for (const c of chats) (c.relays ||= []).push({ id: randomUUID(), agentId: 'a1', text: LOREM.repeat(8), at: now });
-  write(`${base}/data/state.json`, JSON.stringify(data, null, 2)); write(`${base}/data/updates/state.json`, '{"off":true}'); fs.mkdirSync(`${base}/home`, { recursive: true });
+  write(`${base}/data/state.json`, JSON.stringify(data, null, 2)); write(`${base}/data/updates/state.json`, '{"off":true}');
+  /* a Terminal set-up that takes half a second, as many do */
+  write(`${base}/home/shell`, '#!/bin/sh\nsleep .5\nexec /bin/sh "$@"\n'); fs.chmodSync(`${base}/home/shell`, 0o755);
 }
 
 /* ---------- a page in Chromium, over its own debugging line ---------- */
@@ -92,8 +94,8 @@ async function measure(size, port) {
   const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'botmates-bench-')), out = {}, stops = []; let clear = true;
   try {
     let t = performance.now(); build(base, SIZES[size]); console.error(`${size}: office made in ${Math.round(performance.now() - t)} ms`);
-    const tool = (process.env.PATH || '').split(path.delimiter).find(d => fs.existsSync(path.join(d, 'git'))) || '/usr/bin', env = { PATH: `${tool}:/usr/bin:/bin:/usr/sbin:/sbin`, ...(process.platform === 'win32' ? process.env : {}), TMPDIR: os.tmpdir(), HOME: `${base}/home`, SHELL: '/bin/sh', CLAUDE_CONFIG_DIR: `${base}/claude`, BOTMATES_DATA: `${base}/data`, BOTMATES_COPIES: `${base}/copies`, PORT: String(port) }, url = `http://127.0.0.1:${port}`;
-    const starts = []; for (let i = 0; i < 3; i++) { t = performance.now(); const p = spawn(process.execPath, [`${root}/server/index.js`], { env, stdio: ['ignore', 'ignore', 'inherit'] }); for (;;) { try { await fetch(url); break; } catch { await wait(4); } } starts.push(performance.now() - t); const end = new Promise(r => p.on('exit', r)); p.kill(); await end; } out['Server start until the first answer, ms'] = mid(starts);
+    const tool = (process.env.PATH || '').split(path.delimiter).find(d => fs.existsSync(path.join(d, 'git'))) || '/usr/bin', env = { PATH: `${tool}:/usr/bin:/bin:/usr/sbin:/sbin`, ...(process.platform === 'win32' ? process.env : {}), TMPDIR: os.tmpdir(), HOME: `${base}/home`, SHELL: `${base}/home/shell`, CLAUDE_CONFIG_DIR: `${base}/claude`, BOTMATES_DATA: `${base}/data`, BOTMATES_COPIES: `${base}/copies`, PORT: String(port) }, url = `http://127.0.0.1:${port}`;
+    const starts = []; for (let i = 0; i < 3; i++) { t = performance.now(); const p = spawn(process.execPath, [`${root}/server/index.js`], { env, stdio: ['ignore', 'ignore', 'inherit'] }); for (;;) { try { await fetch(url); break; } catch { await wait(4); } } starts.push(performance.now() - t); const end = new Promise(r => p.on('exit', r)); p.kill(); await end; } out['Server start until it answers: first time, ms'] = starts[0]; out['Server start until it answers: next times, ms'] = Math.min(...starts.slice(1));
 
     const kid = fork(me, ['office', base, String(port)], { env, execArgv: ['--expose-gc', ...(opt('prof') ? ['--cpu-prof', `--cpu-prof-dir=${opt('prof')}`] : [])] }), asks = new Map(); let n = 0; stops.push(() => new Promise(r => { kid.on('exit', r); if (kid.connected) kid.disconnect(); else r(); }));
     const info = await new Promise((ok, no) => { kid.on('message', m => { if (m.ready) ok(m); else { const a = asks.get(m.id); if (m.error) a.no(new Error(m.error)); else a.ok(m.answer); } }); kid.on('exit', c => no(new Error(`The office ended with ${c}`))); }), ask = (job, more) => new Promise((ok, no) => { asks.set(++n, { ok, no }); kid.send({ id: n, job, ...more }); });

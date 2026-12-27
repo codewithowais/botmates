@@ -46,6 +46,13 @@ export function terminalPath(now = process.env.PATH || '', shell = process.env.S
   return new Promise(done => { const p = execFile(shell, ['-ilc', 'printf "\\n@@%s@@\\n" "$PATH"'], { timeout: 6000, encoding: 'utf8', env: childEnv() }, (e, out) => { const more = out?.match(/@@(.+?)@@/)?.[1].split(':') || []; done([...new Set([...more, ...now.split(':')])].filter(d => path.isAbsolute(d)).join(':')); }); p.stdin.end(); });
 }
 
+/* Asking the Terminal's shell takes as long as opening a Terminal window, often most of a second. The answer of the last start is used at once, and put right when the new one comes. */
+export async function knownPath(file, ask = terminalPath) {
+  if (WIN) return; const now = process.env.PATH || ''; let known = ''; try { known = fs.readFileSync(file, 'utf8').trim(); } catch { /* the first start */ }
+  const asked = ask(now).then(p => { if (known && p === now) return; process.env.PATH = p; if (p !== known) try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, p, { mode: 0o600 }); } catch { /* it is asked again next time */ } });
+  if (known) process.env.PATH = [...new Set([...known.split(path.delimiter), ...now.split(path.delimiter)])].join(path.delimiter); else await asked;
+}
+
 /* A message queue the SDK reads from, so one process can serve a whole conversation. */
 function inbox() {
   const waiting = []; let wake = null, closed = false;

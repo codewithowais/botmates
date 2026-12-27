@@ -9,7 +9,7 @@ import { Store, UserError } from './store.js';
 import { cloudNote } from './cloud.js';
 import { pastWork } from './pastwork.js';
 import { pastChats } from './pastchats.js';
-import { Runner, childEnv, findClaude, terminalPath } from './runner.js';
+import { Runner, childEnv, findClaude, knownPath } from './runner.js';
 import { cleanUserText, toItems } from './messages.js';
 import { readProfile, saveProfile, skillsFor } from './profile.js';
 import { Schedules, Workflows, setLook, keepFile, usage } from './extras.js';
@@ -71,6 +71,8 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
   req.on('error', reject);
 });
 
+/* Every script the page will ask for. Named in its first lines they all come at once, instead of one after the other as each is read. */
+const needs = (files, first, all = []) => { all.push(first); for (const [, u] of String(files.get(first)).matchAll(/^import\s[^'"]*['"](\/[\w./-]+)['"]/gm)) if (files.has(u) && !all.includes(u)) needs(files, u, all); return all; };
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
 export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {} } = {}) {
@@ -110,6 +112,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const mac = c => ({ ...c, ...(c.file && PAPERS[path.extname(c.file).toLowerCase()] ? { url: paper(c.file) } : {}) });
   /* The page is read once, at the start. An update on the disk can then never pair a new page with this older server. */
   const files = new Map(Object.entries(FILES).map(([url, f]) => [url, fs.readFileSync(f)]));
+  { const page = String(files.get('/')); files.set('/', Buffer.from(page.replace('<script src="/early.js">', needs(files, '/app.js').map(u => `<link rel="modulepreload" href="${u}">`).join('') + '$&'))); }
   const hash = createHash('sha256'); for (const b of files.values()) hash.update(b);
   const version = hash.digest('hex').slice(0, 16);
 
@@ -395,7 +398,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       }
       if (req.method === 'GET' && Object.hasOwn(FILES, url.pathname)) {
         const f = FILES[url.pathname];
-        res.writeHead(200, { ...HEADERS, 'Content-Type': TYPES[path.extname(f)] || TYPES['.js'] });
+        /* kept by the browser, but asked about each time: the answer is a word when nothing changed, and the browser also keeps the scripts ready to run */
+        const kept = { ...HEADERS, 'Cache-Control': 'no-cache', ETag: `"${version}"` }; if (req.headers['if-none-match'] === kept.ETag) { res.writeHead(304, kept); return res.end(); }
+        res.writeHead(200, { ...kept, 'Content-Type': TYPES[path.extname(f)] || TYPES['.js'] });
         return res.end(files.get(url.pathname));
       }
       if (req.method === 'GET' && url.pathname === '/api/hello') { const n = url.searchParams.get('nonce') || ''; return /^[0-9a-f]{32,128}$/.test(n) ? send(200, { proof: proves(key, n, port) }) : send(400, { error: 'Not found.' }); }
@@ -429,7 +434,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
-  process.env.PATH = await terminalPath();
+  await knownPath(path.join(dataDir, 'path'));
   const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
