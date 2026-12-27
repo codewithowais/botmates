@@ -159,6 +159,11 @@ await step('Linked projects', async () => {
   await p.run(`document.querySelector('#dlg').close(); localStorage.setItem('botmates-page-lang', '')`);
 });
 /* last, because a new lesson closes the chats that rest, and this team has no saved chats to open again */
+await step('One expert joins several projects', async () => {
+  const has = () => o.store.data.projects.filter(q => !q.personal && fs.existsSync(path.join(q.path, '.claude/agents/performance-engineer.md'))).length, all = o.store.data.projects.filter(q => !q.personal && !q.linked && fs.existsSync(q.path)).length;
+  await show({ page: 'market' }, '.tile'); await p.click('.shelf button, .seg button', 'Agents'); await p.wait('.tile', 'Performance Engineer'); await p.click('.tile', 'Performance Engineer'); await p.wait('#dlg .pick'); await look('join-projects'); await p.click('#dlg .pickhead button'); await p.wait('#dlg .main', `${all} projects`); await p.click('#dlg .main');
+  await p.until('all have it', `!document.querySelector('#dlg').open`); same('Projects with the agent', has(), all);
+});
 await step('Lessons in a backup', async () => {
   for (const id of [...o.runner.live.keys()]) o.runner.close(id);   /* a question of the steps before is still open, and nothing may work while a restore is undone */
   await p.size(1280, 800); await p.run(`localStorage.setItem('botmates-page-lang', '')`); await p.reload(); await openBackup(); same('Each one in full', await p.run(`document.querySelectorAll('#dlg .lesson').length`), 3); same('What sounds like a permission is off', await p.run(`[...document.querySelectorAll('#dlg .lesson input')].map(i => i.checked).join()`), 'true,true,false'); await look('backup-lessons');

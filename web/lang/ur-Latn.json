@@ -1208,8 +1208,6 @@
       "Search, or paste a GitHub link": "Search karein, ya GitHub link paste karein",
       "Search skills, or paste a GitHub link": "Skills search karein, ya GitHub link paste karein",
       "No skill has those words. You can also paste a link to a skill on GitHub.": "In alfaaz wali koi skill nahi. Aap GitHub par kisi skill ka link bhi paste kar sakte hain.",
-      "Join which project?": "Kis project mein shamil ho?",
-      "You can change what it knows later, in its profile.": "Yeh kya janta hai, aap baad mein us ki profile mein badal sakte hain.",
       "Choose its colour, body and hat, and tell it what it knows.": "Is ka colour, body aur hat chunein, aur batayein ke yeh kya janta hai.",
       "You sign in on its own page, in your browser. BotMates never sees the password.": "Aap apne browser mein usi ke page par sign in karte hain. BotMates password kabhi nahi dekhta.",
       "It needs no account.": "Is ke liye account ki zaroorat nahi.",
@@ -1236,7 +1234,15 @@
       "Design and web": "Design aur web",
       "Money and shops": "Paisa aur shops",
       "Customers and growth": "Customers aur growth",
-      "Knowledge": "Maloomat"
+      "Knowledge": "Maloomat",
+      "Join which projects?": "Kin projects mein shamil ho?",
+      "You can change what it knows later, in its profile. Each project has its own copy.": "Yeh kya janta hai, aap baad mein us ki profile mein badal sakte hain. Har project ki apni copy hai.",
+      "Choose all": "Sab chunein",
+      "Choose none": "Koi nahi",
+      "Add to {n} projects": "{n} projects mein shamil karein",
+      "Choose at least one project.": "Kam se kam aik project chunein.",
+      "{name} is now in {n} projects.": "{name} ab {n} projects mein hai.",
+      "In {n} {project|projects}": "{n} projects mein"
     },
     "Marketplace: skills": {
       "Meeting to tasks": "Meeting se tasks",
