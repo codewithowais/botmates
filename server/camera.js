@@ -61,7 +61,7 @@ export const flags = (proxy, home) => ['--headless=new', '--remote-debugging-pip
   '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-breakpad', '--use-mock-keychain', '--password-store=basic', '--hide-scrollbars', '--mute-audio', 'about:blank'];
 
 /* url: the page, on http://localhost:port. first: an address of the same app that has to be opened before. home: an empty folder for the browser, where no agent can write. Gives back the picture, or throws the reason in plain words. */
-export async function snap({ browser, home, port, url, first = '', width, height, dark = false, signal, patience = 30000, settle = 700, run = spawn }) {
+export async function snap({ browser, home, port, url, first = '', width, height, dark = false, from = 0, signal, patience = 30000, settle = 700, run = spawn }) {
   const ours = u => ['http:', 'ws:'].includes(u.protocol) && ['localhost', '127.0.0.1'].includes(u.hostname) && Number(u.port || 80) === port, mine = u => { try { return new URL(u).protocol === 'http:' && ours(new URL(u)); } catch { return false; } };
   if (!mine(url) || (first && !mine(first))) throw new Error('That is not a page of this app.');
   const door = await gate(port); let child, late, cut = () => {};
@@ -89,7 +89,9 @@ export async function snap({ browser, home, port, url, first = '', width, height
       /* The browser says itself whose page it shows. That is compared letter by letter, not an address that was read a second time here. */
       const where = async () => { const { frame } = (await ask('Page.getFrameTree')).frameTree; if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(frame.securityOrigin) || !mine(frame.url)) throw new Error('The page went on to an address outside this app. That was refused.'); return frame.url + (frame.urlFragment || ''); };
       const at = await where();
-      const { data } = await ask('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+      /* the part of a long page that begins so far down, or its end */
+      const tall = from && (await ask('Page.getLayoutMetrics')).cssContentSize.height, y = Math.max(0, Math.min(from, tall - height));
+      const { data } = await ask('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!y, ...(y ? { clip: { x: 0, y, width, height, scale: 1 } } : {}) });
       await where();
       const now = new URL(at); return { png: Buffer.from(data, 'base64'), status, at: now.pathname + now.search + now.hash, refused: wanted.list() };   /* what the page asked for; the gate also turns away what the browser wants for itself */
     };

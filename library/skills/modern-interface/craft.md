@@ -1,51 +1,34 @@
-# Craft: fonts, pictures, tables, forms and charts
+# Craft
 
 Read only the parts you need.
 
 ## Fonts
-- The project's own font first. For a new look choose one that fits the subject, not the one every page has (Inter, Roboto, Poppins, Montserrat, Playfair).
-- A font must reach the reader. System fonts differ between a Mac and an Android phone, so a page with character needs a font file: one the project may ship, or an open one by a link from a font service with `display=swap`. Say in the report that it is loaded from there. One family with two or three weights is enough.
-- Always name a fallback of similar width, and look at the page once with it: without internet it must still hold.
-- Urdu, Arabic and Hebrew need a font of their own, more line height (Nastaliq about 2) and no letter spacing.
+- The project's own font first. Otherwise an open one from Google Fonts by a link with `display=swap` (say so in the report), or from the project's packages if it has them. Good today, for a page: Bricolage Grotesque, Schibsted Grotesk, Familjen Grotesk, Onest. For a tool: Geist, Instrument Sans, Hanken Grotesk, Figtree. Weights 400 to 700.
+- The picture tool shows no fonts from the internet. So name a fallback of similar width (`system-ui, sans-serif`), and leave room: headings may get 5% wider.
+- Urdu and Arabic need their own font (Noto Nastaliq Urdu, Noto Naskh Arabic), more line height, and no letter spacing.
 
-## Pictures
-- Real photos of the owner first. Without any: do not draw food, people or buildings with shapes, and use no emoji; it looks like a toy. Let large letters, the prices, a field of colour or a simple pattern from the subject carry the page.
-- Do not leave grey boxes that wait for a photo. Make the page whole without one, and say in the report where a photo would help most and in what size.
-- Icons only where they are faster than the word, all from one set, one line width. In a list of texts they are noise.
+## Without photos
+- Do not draw food, people or buildings, use no emoji, and leave no grey boxes. Real content takes the place: a panel with today's things and prices, a week with its hours, a large word on a tinted field.
+- Say in the report where a photo would help most and in what size.
 
 ## A page that sells or informs
-- The first screen answers: what is it, for whom, where or when, and what can I do now. The next section already looks in at the bottom.
-- One main action, with the same words everywhere ("Order on WhatsApp"). On a phone it stays within reach of the thumb.
-- Change the rhythm: a tight part after an airy one, a full-width part after a narrow one. Two or three kinds of layout, not one repeated and not six.
-- For a local business the useful things are the design: opening hours, today's things with prices, the way there, how to order.
+- First screen at 1280: on the left the promise in 56 to 80 px, one sentence, one main action and the useful facts; on the right, in the same height, real content to use at once, such as four things with prices and "Add". The next part already looks in at the bottom. On a phone: promise, action, then that content.
+- Then what people look for, in this order: all things with prices, how it works, hours and the way there. Change the layout between parts: a full tinted band, a two-column part, a list. Items in rows or cards of 17 px and more, not tiny text in boxes.
+- One main action with the same words everywhere, on a phone within reach of the thumb.
 
 ## Tools, lists and dashboards
-- The first thing on the screen is the work itself: today's list, not four large number cards. Numbers that nobody acts on go away or become one quiet line.
-- Rows 36 to 44 px high with a mouse, 48 with a finger. Text on the left, numbers on the right in tabular figures, one line between rows, no zebra and no box around every cell. The head stays when the list scrolls.
-- The name is the strongest thing in a row, the rest quieter. State is a word with a small mark, in few colours: only what needs somebody gets a strong one.
-- What can be done with a row stands in the row. Search and filters stand directly above the list they change.
-- Toolbar, table and heading share the same left and right edge.
-- When people add something all day, the form stands open beside the list on a wide screen. Only on a phone it waits behind a button.
-- On a phone a wide table becomes a list with rows of two or three lines: time, name and state on the first, one or two facts on the second, without labels. Not a card with a label for each column: eight rows should fit on two screens. Never make people scroll sideways.
+- First what needs somebody now, in one strip across the full width: who is next, how many wait, what is late. Each of them leads to its rows. Below it the list, which fills the width.
+- When people add something all day, the form stands open beside the list on a wide screen. On a phone it waits behind the main button, which stands at the top or in a bar of its own, never floating over rows.
+- Rows 48 to 56 px, letters 15 to 16. The name is the strongest thing. State is a word in a soft tint; the strong colour only for what needs somebody. What can be done stands in the row.
+- Search and filters stand on the same edges as the list.
+- On a phone each row is two lines: time, name and state, then one or two facts, all starting at the same left edge. No label for each fact, no card for each row, eight rows on two screens. Never sideways scrolling.
 
 ## Forms
-- One column, the label above the field, in reading size. Fields as wide as what goes in: a date is short.
-- Group by what people think about, with a heading only when there are several groups. Mark what may stay empty, not every star.
-- The button says what happens ("Book appointment"), stands in line with the fields and is as wide as its words need; on a phone full width.
-- Give fields, menus, checkboxes and buttons one height, one corner and one focus ring. A native menu beside styled fields must match them.
-
-## Charts
-- Say the finding in the title. One colour for the thing that matters, grey for the others. Write names at the lines instead of a legend. Few grid lines, a zero line for bars.
-
-## States and small things
-- Buttons and links: usual, hover, pressed, focus from the keyboard, off, busy. A ring of 2 px with a gap that is seen on every background.
-- `text-wrap: balance` for headings and `pretty` for text. Numbers with units do not break apart.
-- Nothing jumps when data comes: keep its place.
-- Check 390 px: no sideways scrolling, targets of 44 px, headings that still look chosen and not just smaller.
+- The label above the field, fields as wide as what goes in, two short ones side by side on a wide screen. Mark what may stay empty.
+- The button says what happens. On a phone full width. Native menus, radio buttons and fieldsets look like the rest.
 
 ## Faults nobody sees in the code
-- `hidden` loses against any `display` in a class: a drawer, dialog or message then stands open from the start. Put `[hidden] { display: none !important }` into the first lines of the styles, and go through every element that starts hidden.
-- A fixed bar covers the last lines of the page or an open panel: give the page room at the end.
-- A flex or grid child does not get narrower than its content: `min-width: 0` for the one with long text.
-- `width: max-content` or a maximum on a table while its toolbar has none.
-- A colour written directly into a rule stays light in dark: search the styles for values outside the variables. Native fieldsets, menus and radio buttons keep the system's look until you style them.
+- `hidden` loses against any `display` in a class: a drawer or message then stands open from the start. Put `[hidden] { display: none !important }` into the first lines of the styles.
+- A fixed bar covers the end of the page: give it room.
+- A flex or grid child is not narrower than its content without `min-width: 0`.
+- A colour written into a rule stays light in dark: search for values outside the variables.

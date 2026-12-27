@@ -53,7 +53,7 @@ test('a skill may be read without a question, and nothing else', async () => {
 test('QA can ask for a picture in dark', async () => {
   const { Pictures } = await import('../server/pictures.js'), { placeOf } = await import('../server/platform.js'), root = temp(), dir = path.join(root, 'app'), got = []; put(path.join(dir, 'index.html'), 'x'); assert.ok(placeOf(dir));
   const pics = new Pictures(path.join(root, 'room'), { browser: () => 'b', shoot: async o => { got.push(o.dark); return { png: Buffer.from('89504e470d0a1a0a', 'hex'), status: 200, at: '/', refused: [] }; } }), job = { id: 'a', dir, root, project: 'p' };
-  await pics.take(job, {}); await pics.take(job, { dark: true }); await pics.take(job, { dark: 'yes' }); assert.deepEqual(got, [false, true, false]);
+  await pics.take(job, {}); await pics.take(job, { dark: true }); await pics.take(job, { dark: 'yes' }); for (const from of [-1, 1.5, '3', 1e9]) await assert.rejects(pics.take(job, { from }), /place to begin/); assert.deepEqual(got, [false, true, false]);
 });
 
 test('the step and the task say which skill it was', async () => {
@@ -73,6 +73,6 @@ test('the step and the task say which skill it was', async () => {
 });
 
 test('a real browser shows the dark version', { skip: !(await import('../server/camera.js')).findBrowser() }, async t => {
-  const http = await import('node:http'), { findBrowser, snap } = await import('../server/camera.js'), s = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<!doctype html><style>body{background:#fff}@media (prefers-color-scheme:dark){body{background:#000}}</style>'); }); await new Promise(r => s.listen(0, '127.0.0.1', r));
-  const shot = async dark => (await snap({ browser: findBrowser(), home: temp(), port: s.address().port, url: `http://localhost:${s.address().port}/`, width: 400, height: 320, dark })).png; try { let light; try { light = await shot(false); } catch (e) { return t.skip(`no browser can start here: ${e.message}`); } assert.notDeepEqual(await shot(true), light); } finally { s.close(); s.closeAllConnections(); }
+  const http = await import('node:http'), { findBrowser, snap } = await import('../server/camera.js'), s = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<!doctype html><style>body{background:#fff}@media (prefers-color-scheme:dark){body{background:#000}}body,p{margin:0}p{height:900px}b{display:block;height:320px;background:red}</style><p></p><b></b>'); }); await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const shot = async (dark, from) => (await snap({ browser: findBrowser(), home: temp(), port: s.address().port, url: `http://localhost:${s.address().port}/`, width: 400, height: 320, dark, from })).png; try { let light; try { light = await shot(false); } catch (e) { return t.skip(`no browser can start here: ${e.message}`); } assert.notDeepEqual(await shot(true), light); const low = await shot(false, 900); assert.notDeepEqual(low, light); assert.equal(low.readUInt32BE(20), 320); assert.deepEqual(await shot(false, 5000), low, 'the end of the page'); assert.deepEqual(await shot(false, 0), light); } finally { s.close(); s.closeAllConnections(); }
 });
