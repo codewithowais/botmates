@@ -8,6 +8,8 @@ const BODY = 20000, SAID = 6000, MOST = 10, FRESH = 1800000, near = a => ['OWNER
 const cut = (t, max) => { t = String(t || ''); return t.length > max ? `${t.slice(0, max)}\n[the rest is left out]` : t; };
 /* the text as the owner sees it and as the team gets it, without the marks */
 const plain = (t, max) => outside(cut(t, max), max * 3).replace(/^> ?/gm, '');
+/* A title goes to more places than the marked text: into lists, a pull request, the name of a chat. Nothing in it is invisible, calls a file or a person, or looks like a note of the program. */
+const titleOf = t => line(plain(line(t, 1000), 1000), 1000).replace(/@(?=\S)/g, '@ ').slice(0, 250) || 'Without a title', nameOf = x => `Issue #${x.number} of ${x.repo}`;
 const mark = t => t.split('\n').map(l => `> ${l}`).join('\n');
 
 export class Issues {
@@ -20,7 +22,7 @@ export class Issues {
   async list(projectId) {
     const { repo } = await this.pulls.sure(this.project(projectId)); let got;
     try { got = JSON.parse(await this.pulls.gh(['issue', 'list', `--repo=github.com/${repo}`, '--state=open', '--limit=100', '--json', 'number,title,author,labels,updatedAt'])); } catch (e) { return this.signed(e, repo); }
-    const rows = (Array.isArray(got) ? got : []).filter(i => Number.isInteger(i?.number) && i.number > 0).map(i => ({ number: i.number, title: line(i.title, 250) || 'Without a title', who: line(i.author?.login, 60) || 'Unknown', labels: (Array.isArray(i.labels) ? i.labels : []).slice(0, 6).map(l => line(l?.name, 40)).filter(Boolean), at: Date.parse(i.updatedAt) || 0, task: this.task(projectId, repo, i.number)?.id || '' }));
+    const rows = (Array.isArray(got) ? got : []).filter(i => Number.isInteger(i?.number) && i.number > 0).map(i => ({ number: i.number, title: titleOf(i.title), who: line(i.author?.login, 60) || 'Unknown', labels: (Array.isArray(i.labels) ? i.labels : []).slice(0, 6).map(l => line(l?.name, 40)).filter(Boolean), at: Date.parse(i.updatedAt) || 0, task: this.task(projectId, repo, i.number)?.id || '' }));
     return { gh: 'ready', repo, rows, more: rows.length === 100 };
   }
   /* One issue with everything it says. The word stands for exactly this text, so nothing else can be given to the team. */
@@ -28,7 +30,7 @@ export class Issues {
     const { repo } = await this.pulls.sure(this.project(projectId)); number = Number(number); if (!Number.isInteger(number) || number < 1) throw new UserError('That issue was not found.'); let d;
     try { d = JSON.parse(await this.pulls.gh(['issue', 'view', String(number), `--repo=github.com/${repo}`, '--json', 'number,title,author,body,comments,url,state'])); } catch (e) { return this.signed(e, repo); }
     const all = Array.isArray(d.comments) ? d.comments : [], said = all.filter(x => x?.body?.trim()).slice(-20).map(x => ({ who: line(x.author?.login, 60) || 'Unknown', known: near(x.authorAssociation), text: plain(x.body, SAID) }));
-    const x = { projectId, repo, number, title: line(d.title, 250) || 'Without a title', who: line(d.author?.login, 60) || 'Unknown', url: web(d.url), closed: d.state === 'CLOSED', body: plain(d.body, BODY), comments: said, left: Math.max(0, all.length - said.length) }, word = randomBytes(16).toString('hex');
+    const x = { projectId, repo, number, title: titleOf(d.title), who: line(d.author?.login, 60) || 'Unknown', url: web(d.url), closed: d.state === 'CLOSED', body: plain(d.body, BODY), comments: said, left: Math.max(0, all.length - said.length) }, word = randomBytes(16).toString('hex');
     for (const [k, v] of this.read) if (Date.now() - v.seen > FRESH) this.read.delete(k); while (this.read.size > 200) this.read.delete(this.read.keys().next().value); this.read.set(word, { ...x, seen: Date.now() }); return { gh: 'ready', word, ...x };
   }
   text(x, comments, flow) {
@@ -40,7 +42,7 @@ export class Issues {
     this.project(projectId); const list = (Array.isArray(picks) ? picks : []).map(p => ({ x: this.read.get(String(p?.word || '')), word: String(p?.word || ''), comments: !!p?.comments })); if (!list.length) throw new UserError('Mark at least one issue.'); if (list.length > MOST) throw new UserError(`Start up to ${MOST} issues at once.`);
     if (list.some(({ x }) => !x || x.projectId !== projectId || Date.now() - x.seen > FRESH) || new Set(list.map(l => l.x?.number)).size !== list.length) throw new UserError('This list is not the newest any more. Open it again to see what the team would get.');
     const w = flow ? this.flows.one(String(flow)) : null; if (w && w.projectId !== projectId) throw new UserError('That workflow belongs to another project.'); const out = [];
-    for (const { x, word, comments } of list) { const c = this.create(projectId, this.text(x, comments, w), w ? w.mode : mode, model); c.title = `#${x.number} ${x.title}`.slice(0, 80); c.work.issue = { repo: x.repo, number: x.number, title: x.title, url: x.url }; this.read.delete(word); out.push(c.id); }
+    for (const { x, word, comments } of list) { const c = this.create(projectId, this.text(x, comments, w), w ? w.mode : mode, model); c.title = `#${x.number} ${x.title}`.slice(0, 80); c.outside = nameOf(x); c.work.issue = { repo: x.repo, number: x.number, title: x.title, url: x.url }; this.read.delete(word); out.push(c.id); }
     this.store.save(); return { tasks: out };
   }
 }

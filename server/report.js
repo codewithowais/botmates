@@ -20,6 +20,9 @@ const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, short
 const lasted = ms => { const m = Math.round(ms / 60000); return m < 1 ? 'less than a minute' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const when = (ms, o = { dateStyle: 'long', timeStyle: 'short' }) => new Date(ms).toLocaleString('en-GB', o);
 
+const TAIL = /(^|[^A-Za-z0-9])(?:(?:gh[pousr]_|github_pat_|sk-|[sr]k_live_|A(?:KI|SI)A|AIza|xox[abeoprs]-)[\w-]*|[a-z][a-z0-9+]{2,20}:\/\/[^\s:/@"'<>]*:(?!\d{1,5}\u2026?\s*$)[^\s@/"'<>]+)(\u2026?\s*)$/i;
+/* First clean, then cut: a key that lies across a cut would only be half known, and half of it would stay. */
+const shorten = (t, max) => t.length > max ? `${t.slice(0, max)}\u2026` : t;
 /* Takes the places of this computer and everything that looks like a key out of a text. */
 export function cleaner(places, home = os.homedir()) {
   /* a path can stand there with either kind of slash, doubled in JSON, or as an address */
@@ -29,7 +32,9 @@ export function cleaner(places, home = os.homedir()) {
   return text => {
     let t = String(text ?? ''); for (const r of own) t = t.replace(r, ''); for (const r of homes) t = t.replace(r, '[a folder on this computer]'); if (homes.length) t = t.replace(dashed, '[a folder on this computer]'); for (const r of others) t = t.replace(r, '$1[a folder on this computer]');
     if (user.length > 3) t = t.replace(new RegExp(`([\\\\/](?:Users|home)[\\\\/])${re(user)}(?![\\w-])`, 'gi'), '$1[name]');
-    t = t.replace(/-----BEGIN [A-Z ]{0,40}PRIVATE KEY[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g, '[a key was left out]'); for (const k of keysIn(t).keys()) t = t.replaceAll(k, '[a key was left out]'); return t;
+    t = t.replace(/-----BEGIN [A-Z ]{0,40}PRIVATE KEY[\s\S]*?(?:-----END [A-Z ]{0,40}PRIVATE KEY-----|$)/g, '[a key was left out]'); for (const k of keysIn(t).keys()) t = t.replaceAll(k, '[a key was left out]');
+    /* The text may have been cut before it came here (a title, a long report). Then its end can be the first half of a key, or of the way to the home folder. */
+    t = t.replace(TAIL, '$1[a key was left out]$2'); const bare = t.trimEnd().replace(/\u2026$/, ''), end = t.slice(bare.length), rest = bare.toLowerCase(); for (const h of homes.length ? real(home) : []) for (let n = h.length - 1; n > path.dirname(h).length + 1; n--) if (rest.endsWith(h.slice(0, n).toLowerCase())) return `${t.slice(0, rest.length - n)}[a folder on this computer]${end}`; return t;
   };
 }
 
@@ -48,7 +53,7 @@ export function prose(text) {
 }
 /* The checks QA wrote down in a card */
 export function checksIn(...texts) {
-  const out = new Map(); for (const t of texts) for (const m of String(t || '').matchAll(/```ui-checks\s*\n([\s\S]*?)```/g)) try { for (const i of JSON.parse(m[1]).items || []) if (i?.text) out.set(String(i.text), { text: String(i.text).slice(0, 300), note: String(i.note || '').slice(0, 300), state: ['pass', 'fail'].includes(i.state) ? i.state : 'other' }); } catch { /* not a card */ } return [...out.values()].slice(0, 60);
+  const out = new Map(); for (const t of texts) for (const m of String(t || '').matchAll(/```ui-checks\s*\n([\s\S]*?)```/g)) try { for (const i of JSON.parse(m[1]).items || []) if (i?.text) out.set(String(i.text), { text: String(i.text), note: String(i.note || ''), state: ['pass', 'fail'].includes(i.state) ? i.state : 'other' }); } catch { /* not a card */ } return [...out.values()].slice(0, 60);
 }
 /* messages BotMates wrote by itself or with a button */
 const BUTTON = /^(The owner stopped this work and now wants|Claude Code stopped in the middle of this\.|The limit in dollars was reached|The usage limit of the plan was reached|BotMates was closed while you were working|The project has changed since this task started|There are comments on pull request|The automatic checks of pull request|I looked at your changes\. Please solve these notes)/;
@@ -60,7 +65,7 @@ export class Report {
   constructor({ desk, within, dataDir }) { Object.assign(this, { desk, within, dataDir }); this.made = new Map(); }
   async make(id, { money = true, lines = true, pictures = true } = {}) {
     const c = this.desk.settled(id), p = this.desk.store.project(c.projectId), items = await this.desk.runner.items(c), left = []; if (!items.length) throw new UserError('The chat of this task cannot be read, so there is nothing to report.');
-    const clean = cleaner([c.work.dir, path.dirname(c.work.dir), this.desk.runner.proofDir(p), this.desk.copies.root, this.dataDir, p.path]), show = t => prose(clean(t));
+    const clean = cleaner([c.work.dir, path.dirname(c.work.dir), this.desk.runner.proofDir(p), this.desk.copies.root, this.dataDir, p.path]), words = (t, max) => shorten(visible(clean(t)), max), show = (t, max = 20000) => prose(shorten(clean(t), max));
     /* ---- the words ---- */
     const asks = items.filter(i => i.kind === 'user' && !BUTTON.test(i.text)), say = t => wordsOf(t).split('\n\nThis is a saved workflow.')[0].trim(), from = c.work.issue, asked = from ? [`Issue #${from.number}: ${from.title}`, ...asks.slice(1).map(i => say(i.text))] : asks.map(i => say(i.text)), helpers = items.filter(i => i.who), last = items.findLast(i => i.kind === 'text' && i.text.trim())?.text || '', qa = helpers.findLast(i => stageOf(i.who) === 4 && i.status === 'done')?.result || '', checks = checksIn(qa, last);
     const title = visible(clean(from ? from.title : c.title || asked[0] || 'Task')).replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -74,10 +79,10 @@ export class Report {
     const page = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(title)}</title><style>${CSS}</style></head><body><main>
 <header><h1 dir="auto">${esc(title)}</h1><p class="soft" dir="auto">${esc(visible(clean(p.name)))}</p><div class="numbers">${numbers.map(([k, v]) => `<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}</div></header>
-<section><h2>What was asked</h2>${asked.slice(0, 20).map(t => `<div class="quote" dir="auto">${esc(visible(clean(t)).slice(0, 6000))}</div>`).join('\n') || '<p>It is not written down.</p>'}</section>
-${last ? `<section><h2>Result</h2>${show(last.slice(0, 20000))}</section>` : ''}
+<section><h2>What was asked</h2>${asked.slice(0, 20).map(t => `<div class="quote" dir="auto">${esc(words(t, 6000))}</div>`).join('\n') || '<p>It is not written down.</p>'}</section>
+${last ? `<section><h2>Result</h2>${show(last, 20000)}</section>` : ''}
 ${helpers.length ? `<section><h2>Steps</h2><ol class="steps">${helpers.slice(-60).map(i => `<li><div class="top"><b>${esc(label(i.who))}</b><small>${esc(`${i.who.startsWith('product') && helpers.indexOf(i) > 0 && helpers.slice(0, helpers.indexOf(i)).some(o => stageOf(o.who) === 4) ? STAGES[5] : STAGES[stageOf(i.who)]}, ${i.status === 'done' ? 'done' : 'did not finish'}${i.at ? `, ${when(i.at, { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`)}</small></div><div dir="auto">${esc(visible(clean(i.job)))}</div>${i.result ? `<details><summary>What it reported</summary>${show(i.result)}</details>` : ''}</li>`).join('')}</ol></section>` : ''}
-<section><h2>Tests</h2>${checks.length ? `<ul class="checks">${checks.map(k => `<li class="${k.state}" dir="auto"><b>${{ pass: 'Passed', fail: 'Failed', other: 'Not decided' }[k.state]}</b> ${esc(visible(clean(k.text)))}${k.note ? ` <small>${esc(visible(clean(k.note)))}</small>` : ''}</li>`).join('')}</ul>` : ''}${qa ? show(qa.slice(0, 8000)) : checks.length ? '' : '<p>No tester took part in this task, and no list of checks was written.</p>'}</section>
+<section><h2>Tests</h2>${checks.length ? `<ul class="checks">${checks.map(k => `<li class="${k.state}" dir="auto"><b>${{ pass: 'Passed', fail: 'Failed', other: 'Not decided' }[k.state]}</b> ${esc(words(k.text, 300))}${k.note ? ` <small>${esc(words(k.note, 300))}</small>` : ''}</li>`).join('')}</ul>` : ''}${qa ? show(qa, 8000) : checks.length ? '' : '<p>No tester took part in this task, and no list of checks was written.</p>'}</section>
 <!--pictures-->
 <section><h2>Changed files</h2>${files.length ? `<p class="soft">${some(files.length, 'file')}, <ins>+${add}</ins> <del>\u2212${del}</del> lines</p><div class="files">${files.map(f => { const n = `<code dir="ltr">${esc(f.name)}</code><small class="n"><ins>+${f.add}</ins> <del>\u2212${f.del}</del></small>`; return f.diff ? `<details><summary>${n}</summary>${f.notes.map(x => `<p class="soft">${esc(x)}</p>`).join('')}<pre dir="ltr">${f.diff}</pre></details>` : `<div class="plain">${n}</div>`; }).join('\n')}</div>` : '<p>No files were changed.</p>'}</section>
 <footer>Made with BotMates on ${esc(when(Date.now()))}.${money && used ? ' The cost is an estimate at API prices. With a Claude plan each answer is not billed.' : ''}${sum > 0 ? ' The time includes waiting for answers.' : ''}</footer></main></body></html>`;
@@ -94,8 +99,8 @@ ${helpers.length ? `<section><h2>Steps</h2><ol class="steps">${helpers.slice(-60
         /* a deleted file has no new text, but its old text would be in the change */
         if (f.risk || riskIn(f.file)) { left.push(f.file); continue; } const x = { name: visible(clean(f.file)), add: f.add, del: f.del, diff: '', notes: [] }; out.push(x); if (!lines || ++n > DIFFS) continue;
         let got = ''; for (const s of all) got += await room.must(['diff', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv', s.from, s.to, '--', `:(top,literal)${f.file}`]).then(t => t && `${t}\n`);
-        const d = explain(got, DIFF); if (keysIn(got).size) { left.push(`the lines of ${f.file}`); continue; } x.notes = [...d.notes.map(clean), ...(d.cut ? ['This change is too long to show in full.'] : [])];
-        x.diff = visible(clean(d.diff)).replace(/\n+$/, '').split('\n').map(l => l[0] === '+' ? `<span class="plus">${esc(l)}</span>` : l[0] === '-' ? `<span class="minus">${esc(l)}</span>` : esc(l)).join('\n');
+        const d = explain(got, Infinity), whole = visible(clean(d.diff)); if (keysIn(got).size) { left.push(`the lines of ${f.file}`); continue; } x.notes = [...d.notes.map(clean), ...(whole.length > DIFF ? ['This change is too long to show in full.'] : [])];
+        x.diff = whole.slice(0, DIFF).replace(/\n+$/, '').split('\n').map(l => l[0] === '+' ? `<span class="plus">${esc(l)}</span>` : l[0] === '-' ? `<span class="minus">${esc(l)}</span>` : esc(l)).join('\n');
       } if (n > DIFFS) left.push(`the lines of ${n - DIFFS} more files`); return out;
     });
   }

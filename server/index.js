@@ -9,7 +9,7 @@ import { Store, UserError } from './store.js';
 import { cloudNote } from './cloud.js';
 import { pastWork } from './pastwork.js';
 import { Runner, childEnv, findClaude, terminalPath } from './runner.js';
-import { cleanUserText, toItems } from './messages.js';
+import { cleanUserText, toItems, nameForModel, carried } from './messages.js';
 import { readProfile, saveProfile, skillsFor } from './profile.js';
 import { Schedules, Workflows, setLook, keepFile, usage } from './extras.js';
 import { KINDS } from './connections.js';
@@ -108,7 +108,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     send: async text => { const c = assistant(); if (runner.status(c.id) !== 'idle') throw new UserError('Your assistant was busy at that time.'); checkin.wait = c.id; const r = await runner.send(c, text, 'default'); if (r?.elsewhere) { checkin.wait = null; throw new UserError(`The assistant\u2019s chat is open in ${r.elsewhere.app}.`); } },
     facts: () => {
       const by = new Map(store.data.projects.filter(p => !p.studio).map(p => [p.id, p.name])), out = { waiting: [], ready: [], stuck: [], last: '' }, used = store.data.chats.filter(c => by.has(c.projectId) && !store.project(c.projectId).personal).sort((a, b) => b.updatedAt - a.updatedAt); out.last = by.get(used[0]?.projectId) || '';
-      for (const c of store.data.chats) { if (!by.has(c.projectId)) continue; const s = runner.status(c.id), x = { id: c.id, projectId: c.projectId, project: by.get(c.projectId), title: c.title || 'Untitled', since: c.updatedAt }; if (s === 'waiting') out.waiting.push(x); else if (s === 'idle' && c.work && !['removed', 'added', 'queued', 'copying', 'cloud'].includes(c.work.state)) { if (c.work.state === 'failed' || c.interrupted) out.stuck.push({ ...x, note: c.work.error || '' }); else if (c.work.files) out.ready.push({ ...x, note: `${c.work.files} changed files` }); } }
+      for (const c of store.data.chats) { if (!by.has(c.projectId)) continue; const s = runner.status(c.id), x = { id: c.id, projectId: c.projectId, project: by.get(c.projectId), title: c.title || 'Untitled', said: nameForModel(c), since: c.updatedAt }; if (s === 'waiting') out.waiting.push(x); else if (s === 'idle' && c.work && !['removed', 'added', 'queued', 'copying', 'cloud'].includes(c.work.state)) { if (c.work.state === 'failed' || c.interrupted) out.stuck.push({ ...x, note: c.work.error || '' }); else if (c.work.files) out.ready.push({ ...x, note: `${c.work.files} changed files` }); } }
       return out;
     } });
   const updates = new Updates({ root, dataDir, send: v => send({ type: 'update', ...v }), busy: () => store.data.chats.filter(c => runner.status(c.id) !== 'idle').length + desk.jobs.size, leave: on => { desk.closing = on; if (!on) desk.next(); }, ...updateOptions });
@@ -224,7 +224,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       /* The same chat goes on, so Claude Code sees what is added here. A copy leaves the original alone. */
       const title = String(b.title || '').slice(0, 160), c = !b.copy && mine().get(b.sessionId);
       if (c) { store.makeCurrent(c); return chatView(c); }
-      return chatView(store.newChat(p.id, null, b.copy ? { copyOf: b.sessionId, title } : { sessionId: b.sessionId, title }));
+      return chatView(store.newChat(p.id, null, { ...(b.copy ? { copyOf: b.sessionId } : { sessionId: b.sessionId }), title, ...carried(mine().get(b.sessionId)) }));
     },
     'POST /api/send': async b => {
       const c = store.chat(b.chatId), { chat, run } = b.agent && !c.agent ? { chat: c, run: await runner.runFor(c, b.agent) } : await target(c);
@@ -246,7 +246,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/task/report/keep': b => report.keep(b.word, downloads),
     'GET /api/find': q => finder.find(q.get('q')),
     'POST /api/mode': async b => { await runner.setMode((await target(store.chat(b.chatId))).chat, b.mode); return {}; },
-    'POST /api/copy': b => { const c = store.chat(b.chatId); if (runner.connections.who(c.model) === 'codex') throw new UserError('A Codex chat cannot be copied. Start a new chat.'); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, title: c.title, mode: c.mode, since: c.since, ...(c.model ? { model: c.model } : {}) })); },
+    'POST /api/copy': b => { const c = store.chat(b.chatId); if (runner.connections.who(c.model) === 'codex') throw new UserError('A Codex chat cannot be copied. Start a new chat.'); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, title: c.title, ...carried(c), mode: c.mode, since: c.since, ...(c.model ? { model: c.model } : {}) })); },
     /* Hands the chat back to Claude Code. The process here ends first, so only one side writes to it. */
     'POST /api/handover': async b => {
       const c = store.chat(b.chatId); if (!c.sessionId) throw new UserError('Send a message first. An empty chat has nothing to continue.');
