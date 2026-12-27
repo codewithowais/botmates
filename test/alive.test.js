@@ -30,6 +30,9 @@ test('a screenshot in the library has the words QA wrote under it', () => {
     for (const f of ['shot-1.png', 'shot-2.png']) fs.writeFileSync(path.join(dir, f), 'x');
     const store = { data: { projects: [{ id: 'p' }], made: [], chats: [{ id: 'a' }, { id: 'c', proof: [{ alt: 'The coupon lowers the total', path: path.join(dir, 'shot-1.png') }, { alt: '', path: path.join(dir, 'shot-2.png') }] }] } };
     const list = new Shelf(store, { proofDir: () => dir }).list((p, f) => f), of = n => list.find(f => f.name === n).title; assert.equal(of('shot-1.png'), 'The coupon lowers the total'); assert.equal(of('shot-2.png'), undefined);
+    /* a second task with a picture of the same name keeps its own words, or none */
+    fs.mkdirSync(path.join(dir, 'other')); fs.writeFileSync(path.join(dir, 'other', 'shot-1.png'), 'y');
+    assert.deepEqual(new Shelf(store, { proofDir: () => dir }).list((p, f) => f).filter(f => f.name === 'shot-1.png').map(f => [path.basename(path.dirname(f.file)) === 'other', f.title]).sort(), [[false, 'The coupon lowers the total'], [true, undefined]]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

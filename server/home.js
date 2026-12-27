@@ -45,9 +45,9 @@ export class Shelf {
     const out = new Map(), add = (project, file, more = {}) => { const kind = sortOf(file); if (!kind) return; const f = real(project, file); if (!f || out.has(f)) return; let s; try { s = fs.statSync(f); } catch { return; } out.set(f, { file: f, name: path.basename(f).replace(/^[0-9a-f]{8}-/, ''), kind, at: s.mtimeMs, size: s.size, projectId: project.id, ...more }); };
     const by = new Map(this.store.data.projects.map(p => [p.id, p]));
     for (const m of [...this.store.data.made].reverse()) if (by.has(m.projectId)) add(by.get(m.projectId), m.file, { title: m.title, about: m.about, chatId: m.chatId });
-    /* what QA wrote under a screenshot says more than the name of the file */
-    const said = new Map(this.store.data.chats.flatMap(c => (c.proof || []).filter(s => s.alt).map(s => [path.basename(s.path), s.alt])));
-    for (const p of by.values()) { const walk = (d, deep) => { let l; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of l) { if (out.size > 1500) return; if (e.isDirectory() && deep < 3) walk(path.join(d, e.name), deep + 1); else if (e.isFile()) add(p, path.join(d, e.name), said.has(e.name) ? { title: said.get(e.name) } : {}); } }; walk(this.runner.proofDir(p), 0); }
+    /* what QA wrote under a screenshot says more than the name of the file. By the whole path: many tasks have a shot-1.png */
+    const said = new Map(this.store.data.chats.flatMap(c => (c.proof || []).filter(s => s.alt).map(s => [path.resolve(s.path), s.alt])));
+    for (const p of by.values()) { const walk = (d, deep) => { let l; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of l) { if (out.size > 1500) return; if (e.isDirectory() && deep < 3) walk(path.join(d, e.name), deep + 1); else if (e.isFile()) { const f = path.resolve(d, e.name); add(p, f, said.has(f) ? { title: said.get(f) } : {}); }; } }; walk(this.runner.proofDir(p), 0); }
     return [...out.values()].sort((a, b) => b.at - a.at).slice(0, 400);
   }
 }
