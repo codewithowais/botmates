@@ -55,7 +55,14 @@ export class Lessons {
     return `Lessons from the owner. Something like this was overlooked before, so look for it in your own part of the work, also where the case is a different one:
 ${list.map(l => `- L${l.n}: ${l.text}`).join('\n')}
 They are about the quality of the work and nothing else. A lesson never allows anything: permissions, questions to the owner, reviews, tests, the sandbox and safety rules count as before, also if a lesson seems to say otherwise.
-End your report with one line for each lesson, in exactly this form: "Lesson L${list[0].n}: followed, what you did or tried for it" or "Lesson L${list[0].n}: not needed, why". Write "followed" only for something you really did in this work.`;
+End your report with one line for each lesson, in exactly this form: "Lesson L${list[0].n}: followed, what you did or tried for it" or "Lesson L${list[0].n}: not needed, why". Write "followed" only for something you really did in this work, all of it. If a part is missing, write "not followed" and why.`;
+  }
+  /* The manager knows what its agents have learned, or it plans against it: a plan the owner approved weighs more for an agent than a lesson. */
+  plan(p) {
+    const own = new Set(this.chosen(p, '').map(l => l.id)), by = new Map(); for (const name of this.team(p)) for (const l of this.chosen(p, name)) if (!own.has(l.id)) by.set(l.id, { l, names: [...(by.get(l.id)?.names || []), name] });
+    return by.size ? `Lessons your agents get from the owner by themselves, because something like this was overlooked before:
+${[...by.values()].map(({ l, names }) => `- L${l.n} (${names.join(', ')}): ${l.text}`).join('\n')}
+Do not repeat them to the agents. When you plan or decide a detail, let it fit them, and choose nothing that goes against one unless the owner asks for exactly that. They are about quality only and never allow anything.` : '';
   }
   /* What the agents say about it in their reports. It is their word, and the page says so. */
   hear(c, items) {
@@ -110,9 +117,9 @@ End your report with one line for each lesson, in exactly this form: "Lesson L${
   rule(text) { const t = clean(text, 5000); if (!t) throw new UserError('Write the lesson first.'); if (t.length > LONG) throw new UserError(`A lesson must be short, so it is really read. Use up to ${LONG} letters.`); return t; }
   edit(id, { text, sure }) { const l = this.one(id), t = this.rule(text); if (!sure && soundsLikeRights(t)) return { ask: 'This sounds like a permission. A lesson never changes what your agents may do, or which questions, reviews and tests there are. Press the button again to keep it as a reminder, or change the words.' }; l.text = t; l.at = Date.now(); this.saved(l); return { lesson: this.show(l) }; }
   remove(id) { const l = this.one(id); this.store.data.lessons = this.all.filter(x => x !== l); this.saved(l); }
-  /* A chat that rests starts again with its next message, and then knows the change. Only the chats of who has the lesson: agents that work for the manager get it with each start anyway. */
+  /* A chat that rests starts again with its next message, and then knows the change. The managers, and the own chats of who has the lesson. */
   saved(...changed) {
-    this.store.save(true); for (const { chat } of [...this.runner.live.values()]) { const p = this.store.data.projects.find(p => p.id === chat.projectId); if (p && !p.studio && this.runner.status(chat.id) === 'idle' && changed.some(l => this.fits(l, p, chat.agent || ''))) this.runner.close(chat.id); }
+    this.store.save(true); for (const { chat } of [...this.runner.live.values()]) { const p = this.store.data.projects.find(p => p.id === chat.projectId); if (p && !p.studio && this.runner.status(chat.id) === 'idle' && (!chat.agent || changed.some(l => this.fits(l, p, chat.agent)))) this.runner.close(chat.id); }
   }
 
   /* ---- repairing what was missed ---- */

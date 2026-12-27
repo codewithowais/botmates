@@ -212,7 +212,7 @@ export class Runner {
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
       if (way.codex) return this.startCodex(l, project, dir, way, note);
-      const atFence = fence(), taught = project.studio ? '' : this.lessons?.give(chat, project, chat.agent || '');
+      const atFence = fence(), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
       const options = {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, env: { ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
