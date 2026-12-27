@@ -42,5 +42,11 @@ test('for any tool and any input, the slip holds all of what will be used', () =
   for (const name of names) for (const i of inputs) for (const input of [i, { ...i, ...extra }]) { const q = ask(name, input, 'A title'), shown = [q.title, q.words, q.detail, JSON.stringify(q.questions || '')].join('\n'); for (const v of leaves(input)) assert.ok(shown.includes(String(v)), `${name} ${JSON.stringify(input).slice(0, 200)} hides ${v}`);
     /* what only the data of a question holds must stand in the detail: the page draws nothing else of it */
     if (name === 'AskUserQuestion' && input.questions) for (const v of ['v-1', 'n-9']) assert.ok(q.detail.includes(v)); }
-  assert.equal(ask('Bash', { command: 'ls \u202e b\r' }).detail, 'ls \\u202e b\\u000d');
+  /* signs nobody can see stand there by their number in what is run or changed, and an agent's own prose keeps its joiners */
+  for (const n of [0x200e, 0x200f, 0x61c, 0x200d, 0xad, 0x3164, 0xe0041, 0x202e, 0x2028, 0x0d, 0x1b, 0x7f, 0xfeff]) {
+    const c = String.fromCodePoint(n), sign = `\u2039U+${n.toString(16).toUpperCase().padStart(4, '0')}\u203a`;
+    for (const q of [ask('Bash', { command: `ls ${c}b` }), ask('Write', { file_path: `/a${c}`, content: 'x' }), ask('WebFetch', { url: `https://a${c}.example` }), ask('mcp__a__b', { x: c })]) { assert.ok(!q.detail.includes(c)); assert.ok(q.detail.includes(sign) || /\\u|\\r/.test(q.detail)); }
+    assert.ok(!ask(`mcp__a${c}__b`, {}).title.includes(c));
+  }
+  assert.equal(ask('Bash', { command: 'a\tb\nc' }).detail, 'a\tb\nc'); assert.equal(ask('Bash', { command: 'ls', description: '\u0645\u06cc\u200c\u062e\u0648\u0627\u0646\u0645' }).words, '\u0645\u06cc\u200c\u062e\u0648\u0627\u0646\u0645');
 });

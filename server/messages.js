@@ -45,8 +45,6 @@ export function askTitle(name, input = {}) {
 }
 /* What the agent says about its own command, only when all of it can be shown beside the command. Otherwise it stays in the detail. */
 export const ownWords = (name, input = {}) => SHELL.has(name) && typeof input.command === 'string' && typeof input.description === 'string' && input.description.length <= 400 ? input.description : '';
-/* characters nobody can see, or that turn the order of the text round, are written out */
-export const visible = t => String(t).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u202a-\u202e\u2060-\u2069\ufeff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 /* what a question holds besides the words the page draws */
 export function restOfQuestion(input = {}) {
   const { questions, ...more } = input, odd = (Array.isArray(questions) ? questions : []).map(({ question, header, multiSelect, options, ...q }) => { const o = (options || []).map(({ label, description, ...o }) => Object.keys(o).length ? { label, ...o } : null).filter(Boolean); return Object.keys(q).length || o.length ? { question, ...q, ...(o.length ? { options: o } : {}) } : null; }).filter(Boolean);
