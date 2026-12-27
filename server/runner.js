@@ -8,6 +8,7 @@ import path from 'node:path';
 import { query as sdkQuery, getSessionMessages, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
 import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
 import { usedUp } from './resume.js';
+import { lightOptions } from './light.js';
 import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
 import { openElsewhere } from './elsewhere.js';
@@ -19,7 +20,7 @@ import { STUDIO } from './home.js';
 import { countAside, countUse } from './extras.js';
 import { Connections } from './connections.js';
 import { CodexChats, codexQuery } from './codex.js';
-import { readProfile } from './profile.js';
+import { readProfile, skillsFor } from './profile.js';
 import { UserError, isFresh } from './store.js';
 import { childEnv } from './shell.js';
 export { childEnv, terminalPath } from './shell.js';
@@ -222,6 +223,7 @@ export class Runner {
         ...(chat.agent ? { agent: chat.agent } : { systemPrompt: { type: 'preset', preset: 'claude_code', append: [project.studio ? STUDIO : managerPrompt(this.store.agents(project), this.store.hasSkill(project, 'build-feature')), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, note].filter(Boolean).join('\n\n') } }),
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
       };
+      if (this.store.data.light && !project.personal && !project.studio && way.claude) Object.assign(options, lightOptions(dir, skillsFor(project).filter(s => s.where === 'project').map(s => s.name), path.join(path.dirname(this.store.file), 'light.json')));
       l.priced = !!way.claude; l.resumed = !!options.resume; l.query = this.query({ prompt: l.inbox, options });
       this.live.set(chat.id, l);
       this.read(l);
