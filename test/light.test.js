@@ -5,15 +5,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { lightOptions } from '../server/light.js';
 
-test('a light start leaves out plugins, never the rules of the owner', () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')), put = t => fs.writeFileSync(path.join(d, 'settings.json'), t);
-  const look = () => { const o = lightOptions(d, d); return o.settings ? JSON.parse(fs.readFileSync(o.settings, 'utf8')) : o; }; assert.deepEqual(look(), {}); assert.deepEqual(lightOptions(d, d).settingSources, ['project', 'local']);
-  if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(d, 'light.json')).mode & 0o777, 0o600);
-  put(JSON.stringify({ permissions: { deny: ['Bash(rm:*)'] }, env: { A: '1' }, hooks: { x: [] }, enabledPlugins: { big: true }, extraKnownMarketplaces: { m: {} } })); assert.deepEqual(look(), { permissions: { deny: ['Bash(rm:*)'] }, env: { A: '1' }, hooks: { x: [] } });
-  for (const bad of ['{ broken', '[]', 'null']) { put(bad); assert.deepEqual(lightOptions(d, d), {}); }
+test('a light start switches off plugins and nothing else', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')), home = path.join(d, 'home'), dir = path.join(d, 'p'), file = path.join(d, 'light.json'), put = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); }, go = () => { const o = lightOptions(dir, ['own'], file, home); return { ...o, settings: o.settings && JSON.parse(fs.readFileSync(o.settings, 'utf8')) }; };
+  assert.deepEqual(go(), { skills: ['own'], settings: undefined }); put(path.join(home, 'settings.json'), { permissions: { deny: ['Read(/x)'] }, env: { KEY: 'secret' }, enabledPlugins: { big: true, off: false, both: true } }); put(path.join(dir, '.claude/settings.json'), { enabledPlugins: { both: true } });
+  assert.deepEqual(go(), { skills: ['own'], settings: { enabledPlugins: { big: false } } }); if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600); for (const bad of ['{ broken', '[]', 'null']) { put(path.join(home, 'settings.json'), bad); assert.equal(go().settings, undefined); }
 });
 
 test('what was left out can be made up for with one press', async () => {
   const { makeUp } = await import('../web/board.js'), s = (r, q) => ({ state: 'ready', files: 2, steps: [null, null, { state: 'done' }, r && { state: 'done' }, q && { state: 'done' }] });
   assert.equal(makeUp(s(true, true)), null); assert.equal(makeUp(s(false, true)).words, 'Review it now'); assert.equal(makeUp(s(true, false)).words, 'Test it now'); assert.match(makeUp(s(false, false)).text, /did not write them.*Then have QA/s); assert.equal(makeUp({ ...s(false, true), files: 0 }), null); assert.equal(makeUp({ ...s(false, true), state: 'working' }), null);
+});
+
+test('the runner uses the light start only when the owner switched it on', async () => {
+  const { Store } = await import('../server/store.js'), { Runner } = await import('../server/runner.js'), d = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')); fs.mkdirSync(path.join(d, 'app/.claude/skills/own'), { recursive: true }); fs.writeFileSync(path.join(d, 'app/.claude/skills/own/SKILL.md'), '---\nname: own\ndescription: x\n---\n');
+  const store = new Store(path.join(d, 'data')), p = store.addProject(path.join(d, 'app')), seen = []; const q = ({ options }) => { seen.push(options); return Object.assign((async function* () {})(), { interrupt: async () => {}, setPermissionMode: async () => {}, close() {} }); };
+  const { versionOf, ownCommands } = await import('../server/access.js'); p.trust = [versionOf(ownCommands(p.path))];
+  for (const light of [false, true]) { store.data.light = light; const r = new Runner(store, () => {}, { query: q, elsewhere: () => null }), c = store.newChat(p.id, null); await r.send(c, 'hi', 'default'); r.closeAll?.(); }
+  assert.equal(seen[0].skills, undefined); assert.deepEqual(seen[1].skills, ['own']);
 });

@@ -106,7 +106,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Backup** of what you made in one file, without keys and sign-ins. Restore only the parts you choose.
 - **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. Switch it off under Settings, General.
 - **The cost of each task**, in tokens and as Claude Code's own estimate.
-- **A light start for teams** (Settings, General) leaves your own plugins and skills out of team chats. On a computer with many of them each chat began with about 39,000 instead of 57,000 tokens. Your permission rules stay.
+- **A light start for teams** (Settings, General) leaves your own plugins and skills out of team chats. On a computer with many of them each chat began with about 45,000 instead of 57,000 tokens. Your other settings and permission rules stay as they are.
 - **Review it now.** If the team left out the review or the test, the task says so, with a button to make up for it.
 - **Tidy up** removes finished tasks and their copies in one step.
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
