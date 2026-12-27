@@ -44,13 +44,13 @@ async function pages(copy) {
 
 export class Previews {
   constructor({ env = () => process.env, changed = () => {}, patience = 120000 } = {}) { Object.assign(this, { env, changed, patience }); this.all = new Map(); }
-  view(id) { const p = this.all.get(id); return p ? { state: p.state, url: p.url, error: p.error, own: !!p.own } : null; }
+  view(id) { const p = this.all.get(id); return p ? { state: p.state, url: p.url, error: p.error, own: p.own } : null; }
   /* own: a folder of the task where the app gets an empty home of its own. Without it the app uses what it always uses. */
   async start(id, dir, command, own = '') {
     command = String(command || '').trim(); if (command.length > 500 || /[\r\n\0]/.test(command)) throw new UserError('Write the command in one line.');
     if (!command && !pageIn(dir)) throw new UserError('Write the command that starts this app.');
     await this.stop(id); if ([...this.all.values()].filter(p => ['starting', 'open'].includes(p.state)).length >= 3) throw new UserError('Three apps are open already. Stop one first.');
-    const p = { state: 'starting', url: '', error: '', said: '', end: () => {} }; this.all.set(id, p);
+    const p = { state: 'starting', url: '', error: '', said: '', own: command ? false : null, end: () => {} }; this.all.set(id, p);
     if (!command) { try { const s = await pages(dir); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: s.url, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
     const port = await freePort(); if (this.all.get(id) !== p) return;
     let env = this.env(), place = null; if (own) try { place = makePlace(own); env = ownEnv(env, place.root, place.tmp); p.own = true; } catch (e) { Object.assign(p, { state: 'failed', error: `Its own empty data could not be prepared, so it was not started. ${e.message}` }); return this.changed(id); }

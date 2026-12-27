@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ownEnv, makePlace, whereTo, shared } from '../server/owndata.js';
+import { execFileSync } from 'node:child_process';
+import { ownEnv, makePlace, whereTo, shared, readStart } from '../server/owndata.js';
 import { Previews } from '../server/preview.js';
+import { Store } from '../server/store.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-trial-'))), WIN = process.platform === 'win32';
 const until = async f => { for (let i = 0; i < 200 && !f(); i++) await new Promise(r => setTimeout(r, 50)); assert.ok(f()); };
@@ -44,4 +46,22 @@ test('an app that is tried writes into its own place, begins empty each time, an
   await p.stop('a'); await until(() => !fs.existsSync(seen.tmp)); assert.equal(fs.readdirSync(area).length, 1);
   await p.start('b', dir, `${node} -e "console.error(require('os').homedir());process.exit(1)"`); await until(() => p.view('b').state === 'failed'); assert.equal(p.view('b').own, false); assert.match(p.view('b').error, new RegExp(os.homedir().replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))); p.closeAll();
   const place = makePlace(area); assert.deepEqual(fs.readdirSync(area), [path.basename(place.root)]); place.clean();
+});
+
+test('a value whose name sounds like a password is never shown', () => {
+  const to = (n, v) => whereTo(n, v, '/copy', { platform: 'linux' });
+  for (const n of ['DB_PASSWORD', 'S3_SECRET_KEY', 'DB_PASS', 'DB_PASSWD', 'MYSQL_PWD', 'DATA_TOKEN', 'STORAGE_CREDENTIALS', 'DB_AUTH', 'db_password', 'DATABASE_KEY']) for (const v of ['/abc', 'file:/abc', 'https://abc.example.com', 'abc']) assert.equal(to(n, v), '', `${n}=${v}`);
+  assert.equal(to('SECRET_DATABASE_URL', 'postgres://u:abc@abc.example.com/abc'), 'PostgreSQL, address not shown'); assert.equal(to('AUTH_DB_PATH', '/abc/auth.db'), 'a folder or file, address not shown');
+  for (const v of ['postgres://abc:abc@db.example.com/x', 'postgres://abc@db.example.com', 'postgres://abc:abc', 'postgres://abc:a/bc@db/x', 'mysql://abc:a%40bc@db:3306/x?password=abc']) assert.doesNotMatch(to('DATABASE_URL', v), /abc|bc\b/, v);
+});
+
+test('only the beginning of a normal file is read, and a pipe does not stop BotMates', () => {
+  const dir = temp(), big = path.join(dir, 'big'); fs.writeFileSync(big, 'x'.repeat(300000)); assert.equal(readStart(big).length, 200000); assert.equal(readStart(path.join(dir, 'none')), '');
+  fs.mkdirSync(path.join(dir, '.env')); assert.deepEqual(shared(dir), []);
+  if (WIN) return; execFileSync('mkfifo', [path.join(dir, '.env.local')]); assert.equal(readStart(path.join(dir, '.env.local')), ''); assert.deepEqual(shared(dir), []);
+  fs.writeFileSync(path.join(dir, 'settings'), 'DB_HOST=db.example.com'); fs.symlinkSync('settings', path.join(dir, '.env.development')); assert.deepEqual(shared(dir), [{ from: '.env.development', name: 'DB_HOST', to: 'a server on db.example.com' }]);
+});
+
+test('a project that moves to another folder does not take the choice "usual data" along', () => {
+  const s = new Store(path.join(temp(), 'data')), p = s.addProject(temp()); p.tryUsual = true; p.tryWith = 'x'; s.moveProject(p.id, temp()); assert.equal(s.project(p.id).tryUsual, undefined); assert.equal(s.project(p.id).tryWith, undefined);
 });

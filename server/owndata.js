@@ -27,24 +27,34 @@ export function makePlace(area) {
 const FILES = ['.env', '.env.local', '.env.development', '.env.development.local', '.env.production', '.env.production.local'];
 const KIND = { postgres: 'PostgreSQL', postgresql: 'PostgreSQL', mysql: 'MySQL', mysql2: 'MySQL', mariadb: 'MariaDB', mongodb: 'MongoDB', 'mongodb+srv': 'MongoDB', redis: 'Redis', rediss: 'Redis', amqp: 'a message queue', amqps: 'a message queue', sqlserver: 'SQL Server', mssql: 'SQL Server', libsql: 'libSQL' };
 const DATA = /(^|_)(DATABASE|DB|SQLITE|MYSQL|POSTGRES|PG|MONGO|MONGODB|REDIS|SUPABASE|FIREBASE|STORAGE|S3|BUCKET|QUEUE|DATA)(_|[A-Z]*$)/, PLACE = /(PATH|FILE|DIR|FOLDER|DIRECTORY)$/;
+const SECRET = /PASS|PWD|SECRET|TOKEN|KEY|CREDENTIAL|AUTH/, HOST = /^(?:[\w.-]+|\[[\da-f:.]+\])(?::\d+)?(?:,(?:[\w.-]+|\[[\da-f:.]+\])(?::\d+)?)*$/i;
 /* Says where a value leads, without names of users, passwords or keys. Empty: nothing the owner has to know. */
 export function whereTo(name, value, dir, { platform = process.platform } = {}) {
-  const p = platform === 'win32' ? path.win32 : path.posix, v = String(value || '').trim(), scheme = v.match(/^(?:jdbc:)?([a-z][a-z0-9+]*):\/\//i)?.[1].toLowerCase();
+  name = name.toUpperCase(); const p = platform === 'win32' ? path.win32 : path.posix, v = String(value || '').trim(), scheme = v.match(/^(?:jdbc:)?([a-z][a-z0-9+]*):\/\//i)?.[1].toLowerCase();
+  /* A name that sounds like a password: nothing of its value is ever shown, only what kind of place it is, when that is certain. */
+  if (SECRET.test(name)) return KIND[scheme] ? `${KIND[scheme]}, address not shown` : p.isAbsolute(v) && PLACE.test(name) ? 'a folder or file, address not shown' : '';
   if (scheme && scheme !== 'file') {
     if (!KIND[scheme] && !(/^(https?|wss?)$/.test(scheme) && DATA.test(name))) return '';
     /* An address is shown only when it is certain that it is one. With a second @ it could be a part of a password. */
-    const m = v.replace(/^(?:jdbc:)?[a-z][a-z0-9+]*:\/\//i, '').match(/^(?:[^@/?#\s]*@)?([\w.,:[\]-]+)(?:[/?#;](.*))?$/s); return `${KIND[scheme] || 'a server'}${m && !m[2]?.includes('@') ? ` on ${m[1]}` : ''}`;
+    const m = v.replace(/^(?:jdbc:)?[a-z][a-z0-9+]*:\/\//i, '').match(/^(?:[^@/?#\s]*@)?([^@/?#;\s]+)(?:[/?#;](.*))?$/s); return `${KIND[scheme] || 'a server'}${m && HOST.test(m[1]) && !m[2]?.includes('@') ? ` on ${m[1]}` : ''}`;
   }
   const file = v.replace(/^(file|sqlite3?):(\/\/)?/i, '').split('?')[0];
   if (p.isAbsolute(file) && file.length > 1 && (scheme === 'file' || /^(file|sqlite)/i.test(v) || PLACE.test(name) || DATA.test(name))) return file === dir || file.startsWith(dir + p.sep) ? '' : `the folder or file ${file}`;
-  if (DATA.test(name) && /(HOST|HOSTNAME|SERVER|ADDRESS|ENDPOINT|BUCKET)$/.test(name) && /^[\w.:-]{1,200}$/.test(v)) return /BUCKET$/.test(name) ? `the storage ${v}` : `a server on ${v}`;
+  if (DATA.test(name) && /(HOST|HOSTNAME|SERVER|ADDRESS|ENDPOINT|BUCKET)$/.test(name) && v.length < 200 && HOST.test(v)) return /BUCKET$/.test(name) ? `the storage ${v}` : `a server on ${v}`;
   return '';
+}
+/* The beginning of a normal file. A pipe or a device with this name would never end, and a very large file is not needed whole. */
+export function readStart(file, max = 200000) {
+  let fd; try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0)); if (!fs.fstatSync(fd).isFile()) return '';
+    const b = Buffer.alloc(max); let n = 0, got; while (n < max && (got = fs.readSync(fd, b, n, max - n, n)) > 0) n += got; return b.toString('utf8', 0, n);
+  } catch { return ''; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 const lines = text => [...text.matchAll(/^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*=[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\r\n]*))/gm)].map(m => [m[1], m[2] ?? m[3] ?? m[4].replace(/(^|\s)#.*$/, '').trim()]);
 /* What a tried app would still share with the real one */
 export function shared(dir, env = {}, opt = {}) {
-  const out = [], add = (from, name, value) => { const to = whereTo(name.toUpperCase(), value, dir, opt); if (to && !out.some(x => x.name === name && x.to === to)) out.push({ from, name, to }); };
-  for (const f of FILES) { let t; try { t = fs.readFileSync(path.join(dir, f), 'utf8').slice(0, 200000); } catch { continue; } for (const [k, v] of lines(t)) add(f, k, v); }
+  const out = [], add = (from, name, value) => { const to = whereTo(name, value, dir, opt); if (to && !out.some(x => x.name === name && x.to === to)) out.push({ from, name, to }); };
+  for (const f of FILES) for (const [k, v] of lines(readStart(path.join(dir, f)))) add(f, k, v);
   for (const [k, v] of Object.entries(env)) if (DATA.test(k.toUpperCase()) || KIND[String(v).split(':')[0]]) add('', k, v);
   /* a link in the copy still leads to the real folder */
   const look = (at, deep) => { let all; try { all = fs.readdirSync(at, { withFileTypes: true }); } catch { return; } for (const d of all.slice(0, 500)) { if (['node_modules', '.git', '.venv', 'venv', 'vendor'].includes(d.name)) continue; const f = path.join(at, d.name); if (d.isSymbolicLink()) try { const to = fs.realpathSync.native(f), root = fs.realpathSync.native(dir); if (to !== root && !to.startsWith(root + path.sep)) out.push({ from: '', name: path.relative(dir, f), to: `a link to ${to}` }); } catch { /* it leads nowhere */ } else if (deep && d.isDirectory()) look(f, deep - 1); } };

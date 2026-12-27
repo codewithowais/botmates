@@ -102,7 +102,7 @@ export class Store {
   moveProject(id, input) {
     const p = this.project(id), dir = this.folder(input); if (p.personal || p.studio) throw new UserError('This folder belongs to BotMates.');
     if (this.data.projects.some(o => o !== p && o.path === dir)) throw new UserError('That folder is already another project here.');
-    p.path = dir; delete p.trust; delete p.tryWith; this.save(); return p;
+    p.path = dir; delete p.trust; delete p.tryWith; delete p.tryUsual; this.save(); return p;
   }
   /* Only takes it off the list. The folder and its chats stay. */
   removeProject(id) { const { path, name, group } = this.project(id); this.data.gone = [...(this.data.gone || []).filter(p => p.path !== path), { id, path, name, ...(group ? { group } : {}) }].slice(-200); this.data.projects = this.data.projects.filter(p => p.id !== id); this.save(); }

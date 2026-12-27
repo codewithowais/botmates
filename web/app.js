@@ -432,7 +432,7 @@ function bringBack(t) {
 /* The app of a finished task, running from the task's own copy. */
 function drawTrial(j, t, act) {
   const a = t.app; j.trial.hidden = !a; if (!a) return j.trial.replaceChildren(); j.trial.className = `trial ${a.state}`;
-  const words = { starting: ['Starting the app', 'This can take a minute.'], open: ['The app of this task is running', a.own ? 'It uses the copy and its own empty data.' : 'It uses the copy, not your project.'], ended: ['The app has stopped', a.error], failed: ['The app did not start', a.error] }[a.state], stop = w => act(w, () => post('/api/task/try/stop', { id: t.id }));
+  const words = { starting: ['Starting the app', 'This can take a minute.'], open: ['The app of this task is running', a.own === false ? 'It uses the copy of your project, with your usual data.' : a.own ? 'It uses the copy of your project, with its own empty data.' : 'It uses the copy, not your project.'], ended: ['The app has stopped', a.error], failed: ['The app did not start', a.error] }[a.state], stop = w => act(w, () => post('/api/task/try/stop', { id: t.id }));
   j.trial.replaceChildren(el('div', { className: 'grow' }, el('b', {}, words[0]), el(a.error ? 'pre' : 'small', {}, words[1])), ...(a.state === 'open' ? [el('a', { className: 'main', href: a.url, target: '_blank', rel: 'noreferrer' }, 'Open the app'), stop('Stop')] : a.state === 'starting' ? [stop('Stop')] : [act('Try again', () => tryApp(t), true), stop('Close')]));
 }
 async function tryApp(t) {
