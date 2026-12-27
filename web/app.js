@@ -250,7 +250,7 @@ function drawPastWork() {
   const hello = $('thread').querySelector('.hello'); if (hello) hello.after(box); else $('thread').prepend(box);
 }
 const pastPage = on => { past = on; $('past').hidden = !on; if (on) { closeChat(); board = null; $('board').hidden = $('scroll').hidden = true; document.body.dataset.view = 'chat'; } };
-function drawStaff() { if (past) { $('pastname').textContent = tr(all ? 'All past chats' : `Past chats in ${seat(project())}`); drawHistory(); } else if (board && !PAGES.has(board)) drawTeam(); }
+function drawStaff() { if (past) { $('pastname').textContent = tr(all ? 'All past chats' : `Past chats in ${seat(project())}`); arrive(); drawHistory(); } else if (board && !PAGES.has(board)) drawTeam(); }
 let nearEnd = null; const ROWS = 120;
 function drawHistory() {
   const source = all ? allChats : history;
@@ -374,7 +374,7 @@ function job(t, every) {
   let j = jobs.get(t.id);
   if (!j) {
     const way = el('span', { className: 'way' }), title = el('b', { dir: 'auto' }), sub = el('span', { className: 'sub', dir: 'auto' }), when2 = el('time'), top = el('button', { type: 'button', className: 'top', onclick: () => toggle(j) }, el('span', { className: 'fold' }), el('span', { className: 'words' }, title, sub), way, when2);
-    const acts = el('div', { className: 'acts' }), line = el('div', { className: 'line' }), queue = el('div', { hidden: true }), feed = el('div', { className: 'feed' }), trial = el('div', { className: 'trial', hidden: true }), pull = el('div', { className: 'pull', hidden: true }), slips = el('div', { className: 'inslips' }), more = el('div', { className: 'acts more2' });
+    const acts = el('div', { className: 'acts' }), line = el('div', { className: 'line' }), queue = el('div', { hidden: true }), feed = el('div', { className: 'feed' }), trial = el('div', { className: 'trial', hidden: true }), pull = el('div', { className: 'pull', hidden: true }), slips = el('div', { className: 'inslips', tabIndex: -1 }), more = el('div', { className: 'acts more2' });
     let shots; const text = el('textarea', { rows: 1, dir: 'auto', ariaLabel: 'Write a message' }), who = el('select'), send2 = el('button', { className: 'main' }, 'Send'), after2 = el('button', { type: 'button', className: 'quiet', title: 'Waits in line and goes out when the team has finished', onclick: guard(async () => { const v = text.value.trim(); if (!v) return text.focus(); await post('/api/line/add', { chatId: j.t.id, text: v }); text.value = ''; toast('It waits in line for the manager.'); }) }, 'After this'); who.setAttribute('aria-label', tr('Who gets this message'));
     const form = el('form', { className: 'write', onsubmit: guard(async e => { e.preventDefault(); const v = text.value.trim(); if (!v) return; const r = await post('/api/send', { chatId: j.t.id, agent: who.value || null, text: v, mode: j.t.mode }); if (r.elsewhere) return openIn(j.t); text.value = ''; toast(`Sent to ${label(who.value || null)}.`); peek(j); }) }, who, text, after2, send2);
     text.onkeydown = e => { if (sends(e)) { e.preventDefault(); form.requestSubmit(); } };
@@ -422,7 +422,7 @@ function toggle(j) { const open = !!j.open; if (open) { openJobs.delete(j.t.id);
 async function peek(j) {
   const d = await api('GET', `/api/peek?id=${j.t.id}`), id = d.lines.map(l => l.id + l.status + l.text.length).join(); if (!j.node.isConnected) return;
   if (j.feedKey !== id) { j.feedKey = id; const pid = j.t.projectId, keep = projectId; projectId = drawnFor = pid; room(j.node, () => j.feed.replaceChildren(...(d.lines.length ? d.lines.map(l => l.kind === 'text' ? say(el('div', { className: 'reply', dir: 'auto' }), l.text.replace(/```ui-[\s\S]*?(```|$)/g, '').trim() || '…') : el('p', { className: 'step ' + (l.kind === 'tool' ? l.status : l.kind), dir: 'auto' }, l.kind === 'tool' && el('span', { className: 'dot' }), l.kind === 'user' ? `${tr('You')}: ${l.text}` : l.text)) : [el('p', { className: 'step' }, 'Nothing to show yet.')])), $('page').querySelector('.work2')); projectId = keep; drawnFor = null; }
-  const [r, ...rest] = d.requests; if (j.slips.dataset.id !== (r?.id || '') && !j.slips.querySelector('.done')) { j.slips.dataset.id = r?.id || ''; holding(() => room(j.node, () => j.slips.replaceChildren(...(r ? [slip(r, () => { j.slips.dataset.id = 'gone'; j.slips.replaceChildren(); peek(j).catch(() => {}); }), rest.length ? el('p', { className: 'more' }, `${rest.length} more after this one`) : ''] : [])), $('page').querySelector('.work2'))); }
+  const [r, ...rest] = d.requests; if (j.slips.dataset.id !== (r?.id || '') && !j.slips.querySelector('.done')) { j.slips.dataset.id = r?.id || ''; holding(() => room(j.node, () => j.slips.replaceChildren(...(r ? [slip(r, () => { j.slips.dataset.id = 'gone'; j.slips.replaceChildren(); peek(j).catch(() => {}); }), rest.length ? el('p', { className: 'more' }, `${rest.length} more after this one`) : ''] : [])), $('page').querySelector('.work2'))); if (document.activeElement === j.slips) (j.slips.querySelector('.slip h3') || j.top).focus(); }
 }
 setInterval(() => { if (board && !document.hidden) drawBoard(); }, 30000);
 /* pull requests: web/pull.js */

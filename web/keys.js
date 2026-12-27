@@ -23,8 +23,9 @@ const same = (box, a) => { if (a.row === '?') return; const all = [...box.queryS
 const mark = n => { const up = []; for (let q = n.parentElement; q && q !== document.body; q = q.parentElement) up.push(q); return { n, up, tag: n.tagName, id: n.id, k: n.dataset?.k, text: n.textContent, title: n.title, row: rowOf(n), slip: !!n.closest('.slip') }; };
 /* Back to where it was, or to the same button of the same thing. If that is gone: to words that say what is there now (the next question, the task, the name of the page) or to the message box, never to a button that does something */
 function back(a) {
-  if (seen(a.n)) return a.n.focus(); const up = a.up.filter(q => q.isConnected), task = up.find(q => q.matches('.job')), next = a.slip && [task, document.getElementById('slips')].map(q => q && seen(q) && q.querySelector('.slip h3')).find(Boolean);
-  const n = up.map(q => same(q, a)).find(Boolean) || [next, task?.querySelector('.top'), document.getElementById('text'), document.getElementById('pname'), document.getElementById('cname')].find(n => n && seen(n)); n?.focus({ preventScroll: n !== next });
+  if (seen(a.n)) return a.n.focus(); const menu = a.n.isConnected && a.n.closest('.menu')?.querySelector('button'); if (menu && seen(menu)) return menu.focus();   /* it was in a small menu, which is closed now */
+  const up = a.up.filter(q => q.isConnected), task = up.find(q => q.matches('.job')), next = a.slip && [task, document.getElementById('slips')].map(q => q && seen(q) && q.querySelector('.slip h3')).find(Boolean);
+  const n = up.map(q => same(q, a)).find(Boolean) || [next, a.slip && task?.querySelector('.inslips'), task?.querySelector('.top'), document.getElementById('text'), document.getElementById('pname'), document.getElementById('cname')].find(n => n && seen(n)); n?.focus({ preventScroll: n !== next });
 }
 /* A key counts only for the button that had the focus when it went down: a key that is still held does nothing to what appears meanwhile.
    A question that has just appeared cannot be answered in its first half second, by a key or by the mouse */
@@ -43,5 +44,5 @@ export function holding(draw) { const f = document.activeElement; if (!f || f ==
 let before = null; document.addEventListener('focusin', e => { if (e.target !== document.body && !e.target.closest('dialog')) before = mark(e.target); });
 document.addEventListener('close', () => setTimeout(() => { if (before && !document.querySelector('dialog[open]') && lost()) back(before); }), true);
 /* a new page is open and the button that led to it is gone */
-export const arrive = () => { if (lost()) document.getElementById('pname')?.focus({ preventScroll: true }); };
+export const arrive = () => { if (lost()) ['pname', 'pastname', 'cname'].map(id => document.getElementById(id)).find(n => n && seen(n))?.focus({ preventScroll: true }); };
 document.getElementById('skip')?.addEventListener('click', () => document.getElementById('desk').focus());
