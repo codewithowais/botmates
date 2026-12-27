@@ -36,6 +36,7 @@ await step('The first page', async () => {
   await p.open(o.url); await p.wait('.welcome h2', 'Meet your team'); await p.wait('.welcome li', WIN ? 'Install Claude Code' : 'Claude is ready');
   same('The keys for search', await p.text('#search kbd'), MAC ? '\u2318K' : 'Ctrl+K'); same('The address keeps no key', await p.run('location.href'), `http://localhost:${o.server.address().port}/`); await look('first-page');
   await p.click('.tongue button', 'Stay with English');
+  await show({ page: 'market' }, '.tile'); same('A page has its title before the first project', await p.run(`document.querySelector('#pname').getBoundingClientRect().width > 40`), true); await show({ page: 'all' }, '.welcome h2');
 });
 await step('Add a project', async () => {
   await p.click('.welcome button', 'Add project'); await p.wait('#dlg', 'No other folders found.'); await p.write('#dlg label input', path.join(o.dir, 'not-there')); await p.click('#dlg .acts .main'); await p.wait('#dlg .err', 'There is no folder at that path yet'); await look('no-such-folder'); p.wrong = p.wrong.filter(w => !/400/.test(w));   /* the server said no, as it should */

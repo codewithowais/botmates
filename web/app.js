@@ -348,7 +348,7 @@ const bones = what => el('div', { className: 'bones', ariaLabel: 'Loading' }, ..
 const drawPage = guard(async first => { const name = board, box = el('div', { className: name }), wait = !$('page').firstChild && setTimeout(() => { if (board === name && !$('page').firstChild) { $('page').append(bones(name)); $('page').line = line($('desk')); } }, SOON); try { await extra[name](box, first === true); } finally { clearTimeout(wait); $('page').line?.(); $('page').line = null; } dress(box, name); if (board === name && box.firstChild) { holding(() => $('page').replaceChildren(box)); if (first === true) come(box, $('page').way); } });
 function drawBoard() { return holding(paintBoard); }
 function paintBoard() {
-  if (ABOUT[board]) { [$('pname').textContent, $('psub').textContent] = ABOUT[board].map(tr); $('pmore').hidden = true; return; }
+  if (ABOUT[board]) { $('board').classList.remove('first'); [$('pname').textContent, $('psub').textContent] = ABOUT[board].map(tr); $('pmore').hidden = true; return; }
   const every = board === 'all', p = project(), box = $('page'), list = (every ? state.projects.flatMap(q => q.tasks) : p?.tasks || []).slice().sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
   /* asked before anything changes, or the browser would have to lay out the half-built page for the answer */
   const down = !!box.querySelector('.jobs')?.firstChild && $('board').scrollTop > 60;
