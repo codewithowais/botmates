@@ -77,7 +77,7 @@ export class Runner {
     const dataDir = path.dirname(store.file); this.connections = connections || new Connections(dataDir); this.codexChats = new CodexChats(dataDir); this.codex = codex;
     this.device = device; this.atMac = null; this.pictures = pictures || new Pictures(path.join(dataDir, 'pictures'));
     this.limits = { ...LIMITS, ...limits };
-    this.store = store; this.emit = emit; this.warm = warm(); this.query = query; this.readSession = async id => this.codexChats.has(id) ? this.codexChats.read(id) : readSession(id); this.readHelper = readHelper; this.elsewhere = elsewhere;
+    this.store = store; this.emit = emit; this.warm = Number(process.env.BOTMATES_OPEN) || warm(); this.query = query; this.readSession = async id => this.codexChats.has(id) ? this.codexChats.read(id) : readSession(id); this.readHelper = readHelper; this.elsewhere = elsewhere;
     this.proofRoot = path.join(path.dirname(store.file), 'proof');   /* screenshots, outside the project's own files */
     this.live = new Map();
   }

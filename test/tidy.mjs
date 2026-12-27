@@ -5,6 +5,9 @@ import { after } from 'node:test';
 import { ChildProcess, spawnSync } from 'node:child_process';
 import { Server } from 'node:net';
 
+/* how much runs side by side depends on the memory of a computer; the tests are the same everywhere */
+process.env.BOTMATES_TASKS ||= '3'; process.env.BOTMATES_OPEN ||= '4';
+
 const close = () => { for (const h of process._getActiveHandles()) {
   if (h instanceof Server) { h.closeAllConnections?.(); h.close(); }
   /* on Windows the end of a program does not end what it started, so the whole tree goes; and the helper that is just ending one is left to do it */
