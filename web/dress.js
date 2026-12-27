@@ -1,4 +1,5 @@
 /* Choosing a look. The bot turns when it gets a new colour, stretches into a new body and tries on what you give it. */
+import { tr } from '/lang.js';
 import { bot, SHAPES, COLORS, WEAR } from '/people.js';
 import { calm, OUT, SPRING } from '/motion.js';
 
@@ -9,9 +10,9 @@ export const ideaFor = ({ shape, wear }) => BY[wear] || BODY[shape] || ['All rou
 
 export function dressing(el, start) {
   const pick = { wear: 'none', ...start }, stage = el('div', { className: 'stage' }), tag = el('b', { className: 'nametag', dir: 'auto' }), show = el('div', { className: 'looks' });
-  const draws = [], group = (title, all, key, draw) => { const g = el('div', { className: `swatches ${key}s`, role: 'group' }, ...all.map(v => { const b = el('button', { type: 'button', title: v, onclick: () => { if (pick[key] === v) return; pick[key] = v; paint(key); } }, draw(v)); b.dataset.v = v; b.setAttribute('aria-label', v); return b; })); g.setAttribute('aria-label', title); g.key = key; return g; };
+  const draws = [], group = (title, all, key, draw) => { const g = el('div', { className: `swatches ${key}s`, role: 'group' }, ...all.map(v => { const b = el('button', { type: 'button', title: v, onclick: () => { if (pick[key] === v) return; pick[key] = v; paint(key); } }, draw(v)); b.dataset.v = v; b.setAttribute('aria-label', tr(v)); return b; })); g.setAttribute('aria-label', tr(title)); g.key = key; return g; };
   const colors = group('Colour', Object.keys(COLORS), 'color', v => { const i = el('i'); i.style.background = COLORS[v]; return i; }), shapes = group('Body', Object.keys(SHAPES), 'shape', v => bot({ shape: v, color: pick.color })), wears = group('Wears', Object.keys(WEAR), 'wear', v => bot({ shape: 'round', color: pick.color, wear: v }));
-  const own = el('input', { type: 'color', title: 'Any colour', oninput: () => { pick.color = own.value; paint(); } }); own.setAttribute('aria-label', 'Any colour'); colors.append(own);
+  const own = el('input', { type: 'color', title: 'Any colour', oninput: () => { pick.color = own.value; paint(); } }); own.setAttribute('aria-label', tr('Any colour')); colors.append(own);
   const any = o => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; }, luck = el('button', { type: 'button', className: 'quiet', onclick: () => { Object.assign(pick, { shape: any(SHAPES), color: any(COLORS), wear: any(WEAR) }); paint('all'); } }, 'Surprise me');
   show.append(stage, tag, luck); let moves = [], timer = 0;
   const move = (n, frames, duration, easing = OUT) => { if (n) moves.push(n.animate(frames, { duration, easing })); };

@@ -187,3 +187,25 @@ kbd{font-size:13px}.c-artifact .sheet{font-size:13px}
 @media (prefers-reduced-motion:reduce){:is(*,#_),:is(*,#_)::before,:is(*,#_)::after{animation:none!important;transition:none!important}}
 /* slips on the board: the word above a question and the buttons stand at the edge */
 .slip legend small{padding:0;font-weight:500}.job .slip .acts{padding:0}
+
+/* ---------- for everybody: a screen reader, the keyboard, large text, few colours, and text from right to left ---------- */
+.aloud{position:fixed;left:0;top:0;width:1px;height:1px;margin:0!important;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#skip{position:fixed;left:12px;top:12px;z-index:31;padding:9px 16px;border:1px solid var(--line);border-radius:10px;background:var(--go);color:var(--go-text);font-weight:600;transform:translateY(-80px)}#skip:focus{transform:none}
+:is(#desk,#pname):focus{outline:none}.crew>.place{display:contents}
+.tongue{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;margin:0 0 18px;font-size:15px}.tongue .quiet{margin-left:6px}
+/* text that begins with Urdu or Arabic runs from the right, part by part, and code never does */
+.reply :is(p,li,h1,h2,h3,h4,td,th,blockquote),.mine{unicode-bidi:plaintext;text-align:start}.reply :is(ul,ol){padding-left:0;padding-inline-start:1.35em}.reply blockquote{border-left:0;border-inline-start:3px solid var(--line);padding-left:0;padding-inline-start:12px}
+:is(code,kbd){unicode-bidi:isolate;direction:ltr}pre{direction:ltr;text-align:left}pre:is([dir=auto]){direction:inherit;text-align:start;unicode-bidi:plaintext}
+:is(.reply,.mine):lang(ur){font-family:"Noto Nastaliq Urdu","Jameel Noori Nastaleeq","Urdu Typesetting",var(--font,Familjen),system-ui,serif;line-height:2.15}:is(.reply,.mine):lang(ur) :is(.card,.code,button){line-height:1.5}
+/* the focus is seen on everything that can have it */
+pre .line:focus-visible{outline:2px solid var(--link);outline-offset:-2px}:is(img,summary,.bar select,.perm select):focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:8px}
+/* very large text or a narrow window: things go below each other instead of out of sight */
+.tools{flex-wrap:wrap;gap:8px}#paper header{flex-wrap:wrap}:is(.quiet,.main):not(.icon){white-space:normal}
+/* Windows with its own few colours: backgrounds and shadows are gone, so states get a line */
+@media (forced-colors:active){
+  .box:focus-within,.start:focus-within,.find:focus-within{outline:2px solid Highlight;outline-offset:2px}
+  :is([aria-pressed=true],[aria-selected=true],.sets nav [aria-current=true],#rail [aria-current=true]){outline:2px solid Highlight;outline-offset:-2px}
+  .switch{border:1px solid ButtonText}.switch::before{background:ButtonText;top:2px;left:2px}.switch:checked{forced-color-adjust:none;background:Highlight;border-color:Highlight}.switch:checked::before{background:HighlightText}
+  :is(.dot,.busy,.mark,.dots i,.track i,.bars i,.legend i,.seal::after,.lane li+li.past::after,#process li+li::after,.accents button,.swatches i,.c-compare i){forced-color-adjust:none}
+  :is(.main,.pop,dialog,#toast,.job,.slip,.mine,.asked,#paper){border:1px solid CanvasText}
+}

@@ -6,8 +6,9 @@ import { calm, slide } from '/motion.js';
 import { act, wake } from '/life.js';
 import { icon } from '/icons.js';
 import { tell } from '/shell.js';
-const top = location.search === '?island', el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null && k !== false)); return n; };
-const label = n => n ? n.split('-').map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ') : 'Manager';
+import { el, tr, own, bare } from '/lang.js';
+const top = location.search === '?island';
+const label = n => n ? own(n.split('-').map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ')) : tr('Manager');
 const place = { edge: pref('dock-edge'), notch: 0, bar: 32, idle: pref('dock-idle') === 'on' }; let list = [], over = false, note = null, timer = 0, was = new Map(), first = true;
 const open = r => () => { point(null); tell({ show: r?.home ? (r.projectId ? { page: r.projectId } : {}) : r ? { id: r.id, projectId: r.projectId } : {} }); }, task = () => { point(null); tell({ show: { do: 'task' } }); };
 
@@ -22,7 +23,7 @@ function rows(s) {
   for (const l of last) if (out.length < 4 && !seen.has(l.who)) { seen.add(l.who); out.push(l); }
   return out.slice(0, 6);
 }
-const says = r => r.state === 'waiting' ? 'Needs your answer' : r.state === 'idle' ? r.home ? 'Ready for your first task' : `Last: ${r.title || 'a chat'}` : r.title || 'Working', busy = () => list.filter(r => r.state !== 'idle');
+const says = r => r.state === 'waiting' ? tr('Needs your answer') : r.state === 'idle' ? r.home ? tr('Ready for your first task') : `${tr('Last')}: ${own(r.title) || tr('a chat')}` : own(r.title) || tr('Working'), busy = () => list.filter(r => r.state !== 'idle');
 
 /* The app makes the window as large as needed. It grows before something opens, and shrinks when that is closed. */
 let size = {}, shrink = 0;
@@ -34,7 +35,7 @@ function fit(width, height, empty = false) {
 /* ---------- at the side ---------- */
 const have = new Map(), CAP = 26; let edge, tag, plus;
 function side() {
-  edge = el('div', { id: 'edge', role: 'toolbar', ariaLabel: 'Your agents' }); tag = el('div', { className: 'tag' }); plus = el('button', { type: 'button', className: 'plus', ariaLabel: 'New task', onclick: task }, icon('plus')); plus.say = ['New task', 'Tell your team what to do']; edge.append(plus); document.body.append(edge, tag);
+  edge = el('div', { id: 'edge', role: 'toolbar', ariaLabel: 'Your agents' }); tag = el('div', { className: 'tag' }); plus = el('button', { type: 'button', className: 'plus', ariaLabel: 'New task', onclick: task }, icon('plus')); plus.say = [tr('New task'), tr('Tell your team what to do')]; edge.append(plus); document.body.append(edge, tag);
 }
 function drawSide() {
   const nodes = list.map(r => { const key = `${r.who}|${r.state}`; let h = have.get(r.id); if (h?.key !== key) { h = { key, node: el('button', { type: 'button' }, face(r.who)) }; have.set(r.id, h); } const n = h.node; act(n.firstChild, r.state, r.doing); n.onclick = open(r); n.className = `mate ${r.state}`; n.say = [`${label(r.who)}, ${r.place}`, says(r), r.state]; n.setAttribute('aria-label', `${n.say[0]}: ${n.say[1]}`); return n; });
@@ -80,11 +81,12 @@ async function draw() {
   const s = await api('GET', '/api/state'); if (rows(s).some(r => r.state !== 'idle')) wake(); if (setLooks(s.looks)) { have.clear(); earKey = ''; } list = rows(s);
   /* finished work says so once */
   const now = new Map(s.projects.flatMap(p => p.tasks.map(t => [t.id, { state: t.state, title: t.title, files: t.files, projectId: p.id, place: p.name }])));
-  if (!first && top) for (const [id, t] of now) if (['ready', 'done'].includes(t.state) && ['working', 'waiting'].includes(was.get(id)?.state)) { note = { id, who: null, state: 'done', title: t.title, place: t.place, projectId: t.projectId, text: `Finished: ${t.title}` }; setTimeout(() => { note = null; drawTop(); }, 6000); }
+  if (!first && top) for (const [id, t] of now) if (['ready', 'done'].includes(t.state) && ['working', 'waiting'].includes(was.get(id)?.state)) { note = { id, who: null, state: 'done', title: t.title, place: t.place, projectId: t.projectId, text: `${tr('Finished')}: ${own(t.title)}` }; setTimeout(() => { note = null; drawTop(); }, 6000); }
   was = now; first = false; (top ? drawTop : drawSide)();
 }
 /* a hidden window does not move, so there everything is in its place at once */
 const still = () => { if (document.hidden) document.documentElement.dataset.still = ''; else requestAnimationFrame(() => { delete document.documentElement.dataset.still; }); }; still(); document.addEventListener('visibilitychange', still);
 document.documentElement.dataset.edge = place.edge; (top ? crown : side)();
 const soon = () => { clearTimeout(timer); timer = setTimeout(() => draw().catch(() => {}), 200); };
+addEventListener('storage', e => { if (e.key === 'botmates-page-lang') location.reload(); });
 news({ open: soon, message: e => { if (['status', 'tasks', 'task', 'requests', 'projects'].includes(e.type)) soon(); } });
