@@ -911,7 +911,7 @@ function dialog(title, intro, fields, action, submit, wide = false) {
   const err = el('p', { className: 'err', role: 'alert', hidden: true }), go = el('button', { className: 'main' }, action);
   const form = el('form', { method: 'dialog' }, el('h2', { id: 'dlgname' }, title), intro && el('p', {}, intro), ...fields, err, el('div', { className: 'acts' + (wide ? ' stick' : '') }, action !== 'Done' && el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Cancel'), go));
   form.onsubmit = async e => { e.preventDefault(); go.disabled = true; err.hidden = true; try { await busyOn(go, (async () => submit())()); $('dlg').close(); } catch (x) { err.textContent = tr(x.message); err.hidden = false; err.scrollIntoView({ block: 'center' }); } finally { go.disabled = false; if ($('dlg').open && document.activeElement === document.body) go.focus(); } };
-  $('dlg').removeAttribute('aria-label'); $('dlg').setAttribute('aria-labelledby', 'dlgname'); $('dlg').replaceChildren(form); origin($('dlg')); $('dlg').showModal(); form.querySelector('input:not([type=file]),textarea')?.focus();
+  $('dlg').removeAttribute('aria-label'); $('dlg').setAttribute('aria-labelledby', 'dlgname'); $('dlg').replaceChildren(form); origin($('dlg')); $('dlg').showModal(); $('dlg').scrollTop = 0; form.querySelector('input:not([type=file]),textarea')?.focus();
 }
 const field = (text, input) => el('label', {}, text, input);
 function addProject() {
