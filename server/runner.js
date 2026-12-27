@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { query as sdkQuery, getSessionMessages, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
-import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
+import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
 import { usedUp } from './resume.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
@@ -83,7 +83,10 @@ export class Runner {
     if (live) return live.items;
     const from = chat.sessionId || chat.copyOf;
     if (!from) return [];
-    return toItems(await this.readSession(from));
+    const items = toItems(await this.readSession(from));
+    /* A stopped review must not look like a finished one after a restart. */
+    await Promise.all(items.filter(i => i.unsure).map(async i => { delete i.unsure; const end = endOf(await this.readHelper(from, i.agentId).catch(() => [])); if (end === null) i.status = 'failed'; else if (end) i.result = end.slice(0, 12000); }));
+    return items;
   }
   /* What each agent did for this manager chat: agent name -> items */
   async work(chat) {

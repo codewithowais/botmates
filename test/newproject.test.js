@@ -52,3 +52,10 @@ test('a task that stopped at its limit says so on the board', async () => {
   const desk = new Desk({ store, runner: { live: new Map(), status: () => 'idle', requests: () => [], items: async () => [{ id: 'a', kind: 'text', text: 'Testing follows.' }] }, dataDir: dir, changed: () => {}, awake: false }); c.interrupted = 'budget'; desk.budget = new Budget({ store, runner: desk.runner }); desk.budget.data.task = 2;
   assert.match((await desk.peek(c.id)).lines.at(-1).text, /used about \$2\.01\. Its limit is \$2\.00/);
 });
+test('after a restart, an agent that was cut off is not shown as done, and one that finished keeps its report', async () => {
+  const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true), c = store.newChat(p.id, null, { sessionId: 's' });
+  const gave = (id, who, agentId) => [{ type: 'assistant', uuid: id, message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { subagent_type: who } }] } }, { type: 'user', uuid: id + 'r', message: { content: [{ type: 'tool_result', tool_use_id: id, content: `Async agent launched successfully.\nagentId: ${agentId} (internal)` }] } }];
+  const step = (name, input = {}) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'x', name, input }] } }), helpers = { cut: [step('Bash')], full: [step('Bash'), step('SubagentHandback', { message: 'All built.' }), { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'x', content: 'ok' }] } }], said: [{ type: 'assistant', message: { content: [{ type: 'text', text: 'Looks good.' }] } }], none: [] };
+  const r = new Runner(store, () => {}, { elsewhere: () => null, readSession: async () => [...gave('1', 'reviewer', 'cut'), ...gave('2', 'engineer', 'full'), ...gave('3', 'qa', 'said'), ...gave('4', 'product', 'none')], readHelper: async (_, id) => helpers[id] });
+  assert.deepEqual((await r.items(c)).map(i => [i.who, i.status, i.result]), [['reviewer', 'failed', undefined], ['engineer', 'done', 'All built.'], ['qa', 'done', 'Looks good.'], ['product', 'done', undefined]]);
+});

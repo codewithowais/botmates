@@ -124,10 +124,17 @@ export function toItems(messages, helper = false) {
     for (const i of items.slice(from)) i.at = at;
   }
   /* A saved chat is not running, so nothing in it is still in progress. */
-  for (const t of tools.values()) if (t.status === 'running') t.status = 'done';
+  for (const t of tools.values()) if (t.status === 'running') { t.status = 'done'; if (t.who && t.agentId) t.unsure = true; }   /* sent off, and nothing says how it ended: Runner.items looks in its own chat */
   return items;
 }
 
+/* Whether an agent came to an end by itself, from its own saved chat: its report, or null when it was cut off. Undefined when there is nothing to read. */
+export function endOf(messages) {
+  const last = messages.findLast(m => m.type === 'assistant' && Array.isArray(m.message?.content)); if (!last) return undefined;
+  const hand = last.message.content.find(b => b.type === 'tool_use' && b.name === 'SubagentHandback'); if (hand) return String(hand.input?.message || '');
+  const at = messages.lastIndexOf(last); if (last.message.content.some(b => b.type === 'tool_use') || messages.slice(at + 1).some(m => m.type === 'user')) return null;
+  return last.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n') || null;
+}
 /* A saved notice that an agent working in the background has finished */
 function noticed(text, tools) {
   const get = tag => text.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1], t = tools.get(get('tool-use-id'));
