@@ -1,4 +1,5 @@
 /* The friendly side: what the bots do when nobody has work, the titles in the library, and a marketplace that speaks the language of the page. */
+import './tidy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

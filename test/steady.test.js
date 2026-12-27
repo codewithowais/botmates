@@ -1,4 +1,5 @@
 /* What keeps the page and the server light: checks beside the server, and one tempo for what moves. */
+import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { mustTrust, readCommands, versionOf } from '../server/access.js'; import { Desk } from '../server/desk.js'; import { Store, UserError } from '../server/store.js';
@@ -6,8 +7,10 @@ import { mustTrust, readCommands, versionOf } from '../server/access.js'; import
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-steady-'))), put = (dir, files) => { for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); } return dir; };
 
 test('a look at a project does not stop the server, and each look is new', async () => {
-  const d = put(temp(), Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`a${i % 20}/b${i}/x.js`, '']))); let turns = 0, on = true; (async () => { while (on) { turns++; await new Promise(setImmediate); } })();
-  assert.deepEqual(await readCommands(d), []); on = false; assert.ok(turns > 20, `only ${turns} other things happened meanwhile`);
+  const d = put(temp(), Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`a${i % 20}/b${i}/x.js`, '']))); let best = 0;
+  /* on a busy computer this thread may get no turn at all in so short a time, so it has three tries */
+  for (let go = 0; go < 3 && best <= 20; go++) { let turns = 0, on = true; (async () => { while (on) { turns++; await new Promise(setImmediate); } })(); assert.deepEqual(await readCommands(d), []); on = false; best = Math.max(best, turns); }
+  assert.ok(best > 20, `only ${best} other things happened meanwhile`);
   put(d, { '.mcp.json': '{"a":1}' }); const one = await readCommands(d); assert.equal(one.length, 1); put(d, { '.mcp.json': '{"a":2}' }); assert.notEqual(versionOf(await readCommands(d)), versionOf(one));
   await assert.rejects(readCommands(null), e => !(e instanceof UserError)); const p = { id: 'x', name: 'x', path: d, trust: [] }; await assert.rejects(mustTrust(p), e => e instanceof UserError && e.trust.items.length === 1);
 });

@@ -1,4 +1,5 @@
 /* What an owner of an older, larger project found */
+import './tidy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

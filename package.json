@@ -28,7 +28,7 @@
   ],
   "scripts": {
     "start": "node server/index.js",
-    "test": "node --test",
+    "test": "node --test \"test/*.test.js\"",
     "bench": "node test/bench.mjs",
     "app": "node native/build.js",
     "site": "node site/build.js",
