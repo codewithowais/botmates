@@ -455,3 +455,11 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 .choose .models summary{list-style:none;justify-content:flex-start;gap:8px}.choose .models summary::-webkit-details-marker{display:none}.choose .models summary::after{content:"";width:7px;height:7px;margin:0 6px 3px auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;rotate:45deg;transition:rotate var(--quick)}.choose .models details[open]>summary::after{rotate:225deg;margin-bottom:-3px}
 .models .modelhead{display:flex;align-items:center;justify-content:space-between;width:100%;margin:22px 0 10px}.models .modelhead h2{margin:0}
 .models .modelhead button{width:auto;flex:none}
+/* Storage */
+.spacehead{display:flex;align-items:center;gap:16px;padding:16px 16px 8px}.spacehead>div{flex:1;min-width:0}.spacehead small{display:block;color:var(--soft)}.spacesum{font-size:var(--t7);font-variant-numeric:tabular-nums}
+.spacebar{display:flex;gap:2px;height:10px;border-radius:99px;overflow:hidden;margin:4px 16px 14px;transform-origin:left}.spacebar i{flex:1 1 0;min-width:3px}
+.spacedot{flex:none;width:10px;height:10px;border-radius:99px}.spacesize{font-variant-numeric:tabular-nums;color:var(--soft);white-space:nowrap}
+.space .done{background:var(--busy)}.space .open{background:color-mix(in srgb,var(--busy) 45%,transparent)}.space .pics{background:var(--late)}.space .data{background:var(--good)}.space .kit{background:color-mix(in srgb,var(--soft) 45%,transparent)}
+#composer.over{display:none}
+/* another model in the button */
+.choice{position:relative;overflow:clip}.choice .rolls{position:absolute;inset-inline-start:8px;pointer-events:none}

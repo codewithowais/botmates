@@ -37,6 +37,7 @@ import { Resume } from './resume.js';
 import { ROLES, instructionsFor } from './library.js';
 import { Budget } from './budget.js';
 import { Backup } from './backup.js';
+import { Space } from './space.js';
 import { Line } from './line.js';
 import { Issues } from './issues.js';
 import { Report } from './report.js';
@@ -53,7 +54,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'choose', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'choose', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -117,6 +118,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const issues = new Issues({ pulls, store, flows: workflows, create: (projectId, text, mode, model) => { runner.connections.resolve(model); return desk.create(projectId, text, mode, model || ''); } });
   const lessons = runner.lessons = desk.lessons = new Lessons({ store, runner });
   const report = new Report({ desk, dataDir, within: (p, f) => within(p, f) }), finder = new Finder({ rows: () => api['GET /api/chats'](), read: r => runner.codexChats.has(r.sessionId) ? runner.codexChats.read(r.sessionId) : null, ...findOptions });
+  const space = new Space({ store, desk, dataDir, kit: process.env.BOTMATES_KIT || path.join(os.homedir(), '.botmates', 'kit') });
   const backup = new Backup({ store, studio, connections: runner.connections, dataDir, version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, busy: c => runner.status(c.id) !== 'idle', changed: () => { for (const type of ['schedules', 'workflows', 'pins', 'connections', 'budget']) send({ type }); }, taught: list => lessons.saved(...list) });
   const assistant = () => { const p = store.data.projects.find(p => p.personal && !p.studio), a = p && fs.existsSync(p.path) && store.agents(p)[0]; if (!a) throw new UserError('Your assistant is not there any more.'); return store.chatFor(p.id, a.name) || store.newChat(p.id, a.name); };
   checkin = new CheckIn({ store, say: n => send({ type: 'nudge', ...n }),
@@ -391,6 +393,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/budget/more': async b => { const c = store.chat(b.chatId), on = c.interrupted === 'budget'; budget.allow(c); return b.go && on ? await api['POST /api/continue']({ chatId: c.id }) : {}; },
     'POST /api/budget/leave': b => { budget.leave(store.chat(b.chatId)); return {}; },
     'POST /api/backup': b => { const r = backup.make(b.page); return b.keep ? { path: backup.keep(r.file, downloads), left: r.left } : r; },
+    'GET /api/space': () => space.view(),
+    'POST /api/space/free': b => space.free({ tasks: b.ids, pictures: b.pictures }),
     'GET /api/backup/last': () => backup.last() || {},
     'POST /api/backup/look': b => backup.look(b.text),
     'POST /api/backup/restore': b => backup.restore(b.text, b.parts, b.ids),

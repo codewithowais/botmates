@@ -16,9 +16,15 @@ const swift = (...a) => new Promise((ok, no) => spawn('swiftc', ['-module-cache-
 const from = createHash('sha256').update(['BotMates.swift', 'icon.swift', 'build.js', 'loading.html', '../web/icon.svg'].map(f => fs.readFileSync(path.join(here, f), 'utf8')).join('\0') + root + process.execPath).digest('hex');
 if (!pack && fs.existsSync(app) && fs.readFileSync(path.join(app, 'Contents/Info.plist'), 'utf8').includes(from)) { await swift('-O', '-o', path.join(here, 'helper'), path.join(here, 'helper.swift')); fs.rmSync(work, { recursive: true, force: true }); console.log(`${name}.app is up to date: ${app}`); process.exit(0); }
 fs.mkdirSync(path.join(made, 'Contents/MacOS'), { recursive: true }); fs.mkdirSync(path.join(made, 'Contents/Resources'));
+/* A fifth of Node are names that only somebody who searches for faults in Node itself needs. Without them the seal of its makers no longer fits, so it gets a new one, with the same rights. */
+async function slim(node) {
+  const rights = path.join(work, 'rights.plist'), given = run('codesign', ['-d', '--entitlements', '-', '--xml', node], { stdio: ['ignore', 'pipe', 'ignore'] }); if (!given.includes('allow-jit')) throw new Error('This Node does not name its rights.'); fs.writeFileSync(rights, given);
+  const was = fs.statSync(node).size; run('strip', ['-x', node], { stdio: ['ignore', 'ignore', 'ignore'] }); sh('codesign', '--force', '--sign', '-', '--options', 'runtime', '--entitlements', rights, node);
+  if (!pack.arch.startsWith(process.arch)) return; const v = run(node, ['-p', "process.version + typeof fetch + [...Array(1e6).keys()].reduce((a, b) => a + b, 0)"]).toString(); if (!v.includes('function499999500000')) throw new Error('Node does not work after it was made smaller.'); console.log(`Node: ${Math.round(was / 1e6)} MB, now ${Math.round(fs.statSync(node).size / 1e6)} MB`);
+}
 /* the three small programs are compiled side by side */
 const icon = path.join(work, 'icon'), res = path.join(made, 'Contents/Resources'), cpu = pack ? ['-target', `${pack.arch === 'x64' ? 'x86_64' : 'arm64'}-apple-macos13.0`] : [], tool = pack ? path.join(res, 'app/native/helper') : path.join(here, 'helper');
-if (pack) { (await import('../desktop/pack.mjs')).pack(path.join(res, 'app')); fs.copyFileSync(pack.node, path.join(res, 'node')); fs.chmodSync(path.join(res, 'node'), 0o755); }
+if (pack) { (await import('../desktop/pack.mjs')).pack(path.join(res, 'app')); fs.copyFileSync(pack.node, path.join(res, 'node')); fs.chmodSync(path.join(res, 'node'), 0o755); await slim(path.join(res, 'node')); }
 await Promise.all([swift('-O', ...cpu, '-o', tool, path.join(here, 'helper.swift')), swift('-O', ...cpu, '-o', path.join(made, 'Contents/MacOS/BotMates'), path.join(here, 'BotMates.swift')), swift('-o', icon, path.join(here, 'icon.swift'))]);
 sh(icon, work, path.join(root, 'web/icon.svg'));
 /* an .icns file is only a list of pictures with their names and lengths */
@@ -35,7 +41,7 @@ if (pack) {
   /* a disk image with the app and a way to Applications */
   const disk = path.join(to, 'disk'), image = path.join(to, `BotMates-mac-${pack.arch === 'x64' ? 'intel' : 'apple-silicon'}.dmg`); fs.rmSync(disk, { recursive: true, force: true }); fs.mkdirSync(disk); run('cp', ['-R', app, disk]); fs.symlinkSync('/Applications', path.join(disk, 'Applications'));
   /* the disk tool is busy for a moment now and then */
-  for (let n = 1; ; n++) try { sh('hdiutil', 'create', '-volname', 'BotMates', '-srcfolder', disk, '-fs', 'HFS+', '-format', 'ULFO', '-ov', image); break; } catch (e) { if (n > 5) throw e; await new Promise(r => setTimeout(r, n * 2000)); }
+  for (let n = 1; ; n++) try { sh('hdiutil', 'create', '-volname', 'BotMates', '-srcfolder', disk, '-fs', 'HFS+', '-format', 'ULMO', '-ov', image); break; } catch (e) { if (n > 5) throw e; await new Promise(r => setTimeout(r, n * 2000)); }
   fs.rmSync(disk, { recursive: true, force: true }); console.log(`${image}: ${Math.round(fs.statSync(image).size / 1e6)} MB`);
 }
 console.log(`${name}.app is ready: ${app}`);

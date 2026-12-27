@@ -2079,6 +2079,30 @@
       "These agents do not take part, because their files set rights or limits that BotMates cannot take over exactly: {names}.": "Yeh agents hissa nahi lete, kyunke unki files aisay ikhtiyar ya hadein rakhti hain jo BotMates bilkul waisi nahi le sakta: {names}.",
       "This task now has its own {copy|copies} of {names}.": "Is kaam ke paas ab in projects ki apni copies hain: {names}.",
       "Change": "Badlein"
+    },
+    "Storage": {
+      "Storage": "Jagah",
+      "Copies of finished tasks": "Khatam kaamon ki copies",
+      "Their work is in your project already.": "In ka kaam aap ke project mein aa chuka hai.",
+      "Copies of tasks you still need": "Un kaamon ki copies jo abhi chahiye",
+      "Each task works in its own copy, so your project stays as it is. A copy goes when you remove its task.": "Har kaam apni copy mein hota hai, is liye aap ka project waisa hi rehta hai. Kaam hatane par us ki copy bhi hat jati hai.",
+      "Test pictures older than 30 days": "30 din se purani test ki tasveerein",
+      "Newer ones always stay.": "Nayi wali hamesha rehti hain.",
+      "Chats, settings and newer pictures": "Chats, settings aur nayi tasveerein",
+      "Always stay.": "Hamesha rehti hain.",
+      "Claude’s agent kit": "Claude ka agent kit",
+      "BotMates needs it to work.": "BotMates ko kaam ke liye chahiye.",
+      "Free up space": "Jagah khali karein",
+      "This cannot be undone. Your projects are not touched.": "Yeh wapas nahi ho sakta. Aap ke projects ko kuch nahi hota.",
+      "The chats of these tasks stay. Their work can no longer be taken back with Undo, and a new message needs a new task.": "In kaamon ki chats rehti hain. In ka kaam phir Undo se wapas nahi liya ja sakta, aur naye message ke liye naya kaam banana hoga.",
+      "Choose something first.": "Pehle kuch chunein.",
+      "Up to {size} is free again.": "{size} tak jagah khali ho gayi.",
+      "Nothing could be removed. A task may be at work.": "Kuch hataya nahi ja saka. Shayad koi kaam chal raha hai.",
+      "BotMates on this computer, without the app itself": "Is computer par BotMates, app ke baghair",
+      "less than 1 MB": "1 MB se kam",
+      "On a Mac a copy shares its unchanged files with your project, so it often takes less than it says here.": "Mac par copy apni na badli hui files project ke sath share karti hai, is liye aksar yahan likhi jagah se kam leti hai.",
+      "There is nothing to clear. BotMates is tidy.": "Hatane ko kuch nahi. BotMates saaf hai.",
+      "The copy of this task was removed to make room. Its chat can still be read. Start a new task to go on.": "Jagah banane ke liye is kaam ki copy hata di gayi. Chat parhi ja sakti hai. Aage barhne ke liye naya kaam shuru karein."
     }
   }
 }

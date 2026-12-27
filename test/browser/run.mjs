@@ -154,6 +154,16 @@ await step('Why it stopped is still there later', async () => {
   const id = o.store.data.projects.find(p => p.path === o.shop).id, c = o.store.newChat(id, 'qa'); await o.runner.send(c, 'HOLD on'); await until('its first words', async () => (await o.runner.items(c)).some(i => i.kind === 'text')); await o.runner.stop(c.id); await until('it to rest', () => o.runner.status(c.id) === 'idle' && c.notices?.length); o.runner.close(c.id);
   await show({ id: c.id, projectId: id }, '#thread .notice', 'You stopped this.'); await p.reload(); await show({ id: c.id, projectId: id }, '#thread .notice', 'You stopped this.'); same('Once', await p.run(`document.querySelectorAll('#thread .notice').length`), 1);
 });
+await step('Room on the disk', async () => {
+  const ask = (way, at, body) => p.run(`import('/net.js').then(m => m.${way}('/api/${at}'${body ? `, ${JSON.stringify(body)}` : ''}))`), list = async () => (await (await fetch(new URL(`/api/space`, o.url), { headers: { 'x-botmates-key': o.key } })).json()).done;
+  if (!(await list()).length) await ask('post', 'task/add', { id: o.store.data.chats.find(c => c.work?.dir && !c.work.copies && c.work.state === 'ready' && !c.work.pr).id });
+  const done = (await list()).map(d => o.store.chat(d.id)), dirs = done.map(c => c.work.dir), t = done[0], old = path.join(path.dirname(o.store.file), 'proof', t.projectId, 'long-ago.png'), kept = o.store.data.chats.filter(c => c.work?.dir && !done.includes(c)).map(c => c.work.dir).filter(d => fs.existsSync(d));
+  fs.mkdirSync(path.dirname(old), { recursive: true }); fs.writeFileSync(old, Buffer.alloc(3e6, 7)); fs.utimesSync(old, new Date(1e12), new Date(1e12));
+  await go('button', 'Settings'); await p.click('.sets nav button', 'Storage'); await p.wait('.space .set', 'Copies of finished tasks'); await p.still(); await look('storage');
+  await p.click('.spacehead .main', 'Free up space'); await p.wait('#dlg', t.title); await p.still(); await look('free-space'); await p.click('#dlg .main', 'Free up space'); await p.wait('#toast', 'is free again');
+  same('The copies and the old picture are gone', [...dirs, old].filter(f => fs.existsSync(f)).join(), ''); same('Copies that are still needed stay', kept.filter(d => !fs.existsSync(d)).join(), '');
+  await show({ id: t.id, projectId: t.projectId }, '#thread', 'coupon'); await p.wait('#taskbar', 'removed to make room'); same('Nothing to write in', await p.run(`document.querySelector('#composer').offsetHeight`), 0); await look('chat-without-copy');
+});
 await step('A new agent from a ready expert', async () => {
   const pr = o.store.data.projects.find(x => x.name === 'shop') || o.store.data.projects[0]; /* the last step: with a new agent the project is loaded again, and this office keeps no files of old chats */ await p.size(1280, 800); await p.run(`localStorage.setItem('botmates-page-lang', 'en')`); await p.reload(); await show({ page: pr.id }, '.team2'); await p.run(`document.getElementById('newagent').click()`);
   await p.wait('#dlg .experts button', 'Backend engineer'); await look('new-agent'); for (const w of ['Queue engineer', 'Security reviewer', 'QA engineer', 'CTO and architect', 'Database engineer']) if (!await p.run(`document.querySelector('#dlg').textContent.includes(${JSON.stringify(w)})`)) throw new Error(`${w} is not offered for a new agent`);

@@ -2,6 +2,7 @@
    A list of models stays a real select, so everything that reads or sets it works as before; the button only shows it. */
 import { el, tr } from '/lang.js';
 import { icon } from '/icons.js';
+import { calm, OUT } from '/motion.js';
 
 const zoom = () => document.body.currentCSSZoom || 1;
 /* It lies above everything, also above an open dialog, so it has to stand inside that dialog. Escape and a press beside it close it. */
@@ -14,6 +15,12 @@ function grow(b, name, kids, wide) {
 
 const ABOUT = { opus: 'For hard thinking', fable: 'For the hardest problems', sonnet: 'For everyday work', haiku: 'Quick and light on your plan', codex: 'Works alone, without the team' }, SIGN = o => /^codex/.test(o.value) ? 'terminal' : 'spark';
 /* foot: what is said below the list; more: where another model can be added */
+/* Another name rolls in from below while the old one leaves at the top, as on a counter. Nothing around it moves before the name is there. */
+export function roll(n, text) {
+  const was = n.textContent; if (was === text) return; const wide = n.getBoundingClientRect().width; n.textContent = text; if (!was || !n.isConnected || calm()) return;
+  const old = el('span', { className: 'rolls', ariaHidden: 'true' }, was), time = { duration: 340, easing: OUT }; n.after(old); old.style.width = `${wide}px`;
+  old.animate([{ transform: 'none', opacity: 1 }, { transform: 'translate3d(0,-110%,0)', opacity: 0 }], { ...time, duration: 220, fill: 'forwards' }).finished.catch(() => {}).then(() => old.remove()); n.animate([{ transform: 'translate3d(0,110%,0)', opacity: 0 }, { transform: 'none', opacity: 1 }], time);
+}
 export function choice(select, { name = 'Model', foot, more, opened } = {}) {
   if (select.shown) return select.shown; const words = el('span', {}), b = el('button', { type: 'button', className: 'choice' }, words), nameOf = o => ABOUT[o.value] ? o.text.split(', ')[0] : o.text; b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-expanded', 'false');
   let box = null, rows = [], parts = [];
@@ -25,7 +32,7 @@ export function choice(select, { name = 'Model', foot, more, opened } = {}) {
     for (const g of select.querySelectorAll('optgroup')) if (g.children.length) { const kids = [...g.children].map(row); parts.push(g.fold ? el('details', { open: [...g.children].some(o => o.value === select.value) }, el('summary', {}, g.label, el('span', {}, String(kids.length))), ...kids) : el('div', {}, el('h4', {}, g.label), ...kids)); }
     list.sign = sign(); list.replaceChildren(...parts, none); sift(); find.hidden = rows.length <= 7; };
   /* new models may arrive while the list is open: they appear in it, and the place and the focus stay */
-  const paint = () => { const o = select.selectedOptions[0]; words.textContent = o ? nameOf(o) : ''; b.title = o?.text || ''; b.setAttribute('aria-label', `${tr(name)}: ${o?.text || ''}`); b.disabled = select.disabled; if (box?.isConnected && list.sign !== sign()) { const top = list.scrollTop, on = list.contains(document.activeElement) && document.activeElement.value, open = list.querySelector('details')?.open; draw(); if (open) list.querySelector('details')?.setAttribute('open', ''); list.scrollTop = top; if (on !== false) rows.find(r => r.value === on)?.focus({ preventScroll: true }); } };
+  const paint = () => { const o = select.selectedOptions[0]; roll(words, o ? nameOf(o) : ''); b.title = o?.text || ''; b.setAttribute('aria-label', `${tr(name)}: ${o?.text || ''}`); b.disabled = select.disabled; if (box?.isConnected && list.sign !== sign()) { const top = list.scrollTop, on = list.contains(document.activeElement) && document.activeElement.value, open = list.querySelector('details')?.open; draw(); if (open) list.querySelector('details')?.setAttribute('open', ''); list.scrollTop = top; if (on !== false) rows.find(r => r.value === on)?.focus({ preventScroll: true }); } };
   b.onclick = e => { e.preventDefault(); find.value = ''; draw();
     const end = (foot || more) && el('footer', {}, foot && el('p', {}, foot), more && el('button', { type: 'button', className: 'quiet', onclick: () => { box.hidePopover(); more(); } }, icon('plus'), el('span', {}, 'Add a model')));
     box = grow(b, name, [find, list, end || ''], 'choose');

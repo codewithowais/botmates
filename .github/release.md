@@ -1,4 +1,12 @@
 
+### New in 0.18
+
+- **Much smaller.** The Mac download is 28 MB instead of 43 MB, and the app takes 100 MB on the disk instead of 130 MB. The Windows and Linux downloads leave out languages and parts that BotMates never uses.
+- **Settings has a new page, Storage.** It shows what BotMates keeps on your computer, and one button makes room: copies of finished tasks whose work is in your project already, and test pictures older than 30 days. You choose each one. Chats stay, and work that is nowhere else is never offered.
+- **Less memory.** A chat at rest closes its Claude Code after 8 minutes instead of 30. Your next message opens it again, with everything it knew.
+- **Smoother.** Large screenshots are opened beside the page, so they do not hold it up, and a new model rolls into its button.
+- **Fixed:** work that was done very quickly gets its tick on the way of the task too.
+
 ### New in 0.17
 
 - **Change the model in the middle of a chat, also to another service.** From Claude to Ollama, OpenRouter or Codex and back: the chat stays, everything in it can still be read, and the new model is told what was said so far.

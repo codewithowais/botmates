@@ -38,7 +38,7 @@ export class Desk {
   proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items, this.runner.status(c.id) !== 'idle') : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
-    return { ...(w.copies ? { linked: w.copies.map(k => ({ id: k.id, key: k.key, name: k.name, files: k.files || 0 })) } : {}), state: s !== 'idle' ? s : w.wanted?.length && !c.interrupted && w.state !== 'removed' ? 'copying' : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget', 'error'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), canTry: !!c.work?.dir && !w.copies, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), learned: this.lessons?.view(c) || [], skills: c.skills || [], since: s !== 'idle' ? l?.since || 0 : 0,
+    return { ...(w.copies ? { linked: w.copies.map(k => ({ id: k.id, key: k.key, name: k.name, files: k.files || 0 })) } : {}), state: s !== 'idle' ? s : w.wanted?.length && !c.interrupted && w.state !== 'removed' ? 'copying' : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget', 'error'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), light: !!w.light, canTry: !!c.work?.dir && !w.copies && !w.light, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), learned: this.lessons?.view(c) || [], skills: c.skills || [], since: s !== 'idle' ? l?.since || 0 : 0,
       now: s === 'idle' ? null : { who: t?.who || null, text: l?.retrying ? l.retrying.text : s === 'waiting' ? '' : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
   }
   /* A turn can take half an hour, and its real price comes at the end: until then the estimate is shown, in whole cents. */
@@ -243,6 +243,16 @@ export class Desk {
     const c = this.settled(id), r = await this.alone(id, () => { this.settled(id); return c.work.copies ? this.linked.refresh(c) : this.copies.refresh(this.free(c), c.work.dir); });
     await this.runner.send(c, `The project has changed since this task started, and those changes are now in this copy. ${r.conflicts.length ? `These files were changed on both sides and have conflict marks: ${r.conflicts.join(', ')}. Give them to the right expert, who keeps what both sides wanted. ` : ''}Then have the reviewer and QA check this task together with the new changes, with only the tests that fit, and finish with the product check.`, c.mode || 'default');
     return r;
+  }
+  /* The work is in the project and nobody needs the copy: its folder can go to make room. The chat, the report and the pictures stay. */
+  canSpare(c) { const w = c.work; return w?.state === 'added' && !!w.dir && !w.light && !w.copies && !w.files && this.runner.status(c.id) === 'idle' && !this.fetching.has(c.id) && !(w.pr?.number && !['merged', 'closed'].includes(w.pr.state)) && !this.line?.short(c) && !this.previews?.view(c.id) && fs.existsSync(w.dir); }
+  spareCopy(id) {
+    return this.alone(id, async () => {
+      const c = this.store.chat(id); if (!this.canSpare(c)) return false;
+      /* asked directly: when Git cannot say what is in the copy, it stays */
+      let left; try { left = await this.copies.changes(c.work.dir); } catch { return false; } if (left.length || !this.canSpare(c)) return false;
+      this.runner.close(id); this.copies.remove(id); for (const k of ['undo', 'points', 'back', 'parts']) delete c.work[k]; c.work.light = true; this.store.save(true); this.changed(c.projectId); return true;
+    });
   }
   async remove(id) {
     const c = this.task(id); if (this.cancel(id)) return; if (this.fetching.has(id)) throw new UserError('This task is on its way back. Wait a moment.');

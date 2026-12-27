@@ -106,6 +106,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **A limit in dollars** for one task or one day. The team finishes its step, stops and asks you. The price is an estimate, so it can go a little over.
 - **Updates inside the app.** The downloaded app looks for a new version once a day and tells you. You decide when to install it, and it never restarts while an agent works. On a Mac and with the AppImage the old version comes back by itself if the new one does not start. Version 0.5.0 and older cannot do this yet: download the next version once.
 - **Backup** of what you made in one file, without keys and sign-ins. Restore only the parts you choose, and read each lesson of your agents before it comes back.
+- **Storage** shows what BotMates keeps on your computer and makes room with one button. Chats stay, and work that is nowhere else is never offered.
 - **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. Switch it off under Settings, General.
 - **The cost of each task**, in tokens and as Claude Code's own estimate.
 - **A light start for teams** (Settings, General) leaves your own plugins and skills out of team chats. On a computer with many of them each chat began with about 18,600 instead of 25,200 tokens. Your other settings and permission rules stay as they are.

@@ -10,6 +10,7 @@ import { see } from '/net.js';
 import { updatesPart } from '/updates.js';
 import { budgetSettings } from '/budget.js';
 import { backupSettings } from '/backup.js';
+import { spaceSettings } from '/space.js';
 import { tr, LANGUAGES, language, setLanguage } from '/lang.js';
 
 export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, state, rich, restart, label }) {
@@ -44,7 +45,7 @@ export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, sta
   }
   async function goOn(b) { const r = await api('GET', '/api/goon'); b.replaceChildren(box(row('Go on when the plan is full again', 'If your Claude plan is used up in the middle of a task, it continues by itself at the reset time, up to three times. BotMates must be open.', el('input', { type: 'checkbox', className: 'switch', checked: r.on, onchange: guard(e => post('/api/goon', { on: e.target.checked })) })), row('Light start for teams', 'Your own plugins and skills stay out of team chats, so each chat begins shorter and your plan lasts longer. The project\u2019s own ones, your instructions and your permission rules stay. It counts from the next start of a chat.', el('input', { type: 'checkbox', className: 'switch', checked: r.light, onchange: guard(e => post('/api/light', { on: e.target.checked })) })))); }
   const wait = fill => { const b = el('div', { className: 'later' }, el('div', { className: 'bones' }, el('i'), el('i'))); fill(b).catch(e => b.replaceChildren(el('p', { className: 'err' }, e.message))); return b; };
-  const budget = budgetSettings({ el, api, post, guard, toast, row, box }), backup = backupSettings({ el, api, post, guard, toast, dialog, row, box, button, refresh: go.refresh, label });
+  const budget = budgetSettings({ el, api, post, guard, toast, row, box }), backup = backupSettings({ el, api, post, guard, toast, dialog, row, box, button, refresh: go.refresh, label }), space = spaceSettings({ el, api, post, toast, dialog, row, box, button });
   const tellDock = () => mac.dock(), starts = [['', 'The project I used last'], ['all', 'All work'], ['dashboard', 'Dashboard'], ['studio', 'App Studio']];
   const PARTS = [
     ['general', 'General', 'settings', () => [box(row('Language', 'Of the buttons and texts of BotMates. What you and the agents write stays as it is.', pick([['', 'English'], ...LANGUAGES], language(), v => { setLanguage(v); restart(); }, 'Language'))), box(row('Send messages with', 'The other one makes a new line.', seg(el, [['enter', 'Enter'], ['cmd', `${CMD}Enter`]], pref('send'), v => setPref('send', v), 'Send messages with')), row('Start with', 'What you see when BotMates opens.', pick(starts, pref('start'), v => setPref('start', v), 'Start with')), turn('Show each step in chats', 'Which files an agent reads and which commands it runs. Reports and answers always stay.', 'steps')),
@@ -59,6 +60,7 @@ export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, sta
     ['dock', 'Dock and island', 'dock', () => mac.canDock ? [box(turn('Dock at the side', 'Your agents at the edge of the screen, also while you use other apps. Press one to open its chat, or the plus for a new task.', 'dock', tellDock), row('Edge', '', seg(el, [['left', 'Left'], ['right', 'Right']], pref('dock-edge'), v => { setPref('dock-edge', v); tellDock(); }, 'Edge'))), box(turn('Island at the top', 'Shows who works, who needs you and what was finished. On a Mac with a camera notch it grows out of the notch.', 'island', tellDock)), box(turn('Hide both when nobody works', 'They come back when somebody starts or needs you.', 'dock-idle', tellDock), turn('Stay above other apps', '', 'dock-top', tellDock))] : [el('p', { className: 'fine' }, mac.here ? 'This needs the newest BotMates app. Update BotMates, then quit it and open it again.' : 'The dock and the island are part of the BotMates desktop app. Get it from the BotMates website.')]],
     ['updates', 'Updates', 'down', () => [wait(updates)]],
     ['backup', 'Backup', 'layers', () => [wait(backup)]],
+    ['space', 'Storage', 'disk', () => [wait(space)]],
     ['safe', 'Privacy', 'shield', () => [box(row('Where your work is', 'Projects, chats and settings stay on this computer. Text goes to the model you chose, and to nobody else.', null), row('Browsers that were signed in', 'Every browser needs the link from npm start again. The desktop app signs in by itself.', button('Sign all out', () => dialog('Sign out every browser?', 'This page is signed out too. Agents go on working.', [], 'Sign out', async () => { await post('/api/signout'); location.reload(); }))))]],
   ];
   /* another place may ask for one section */
@@ -72,7 +74,7 @@ export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, sta
       if (a && old !== b) b.animate([{ transform: `translate3d(${(a.left - r.left) / z}px,${(a.top - r.top) / z}px,0) scaleX(${a.width / r.width})` }, { transform: 'none' }], { duration: 280, easing: OUT, pseudoElement: '::before' }); };
     nav.append(...PARTS.map(([id, name, sign]) => el('button', { type: 'button', id: `set-${id}`, onclick: () => show(id, true) }, icon(sign), name)));
     find.oninput = () => { const words = find.value.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return show(open); for (const b of nav.children) b.removeAttribute('aria-current');
-      const hits = PARTS.flatMap(([id, name, , make]) => { const name2 = `${name} ${tr(name)}`.toLowerCase(), all = ['ahead', 'mac', 'updates', 'backup'].includes(id) ? [] : make().flatMap(n => [n, ...n.querySelectorAll('*')]).filter(n => n.words !== undefined), some = all.filter(n => words.every(w => `${name2} ${n.words}`.includes(w))); return some.length ? [title(name), box(...some)] : words.every(w => name2.includes(w)) ? [title(name), button(`Open ${tr(name)}`, () => show(id))] : []; });
+      const hits = PARTS.flatMap(([id, name, , make]) => { const name2 = `${name} ${tr(name)}`.toLowerCase(), all = ['ahead', 'mac', 'updates', 'backup', 'space'].includes(id) ? [] : make().flatMap(n => [n, ...n.querySelectorAll('*')]).filter(n => n.words !== undefined), some = all.filter(n => words.every(w => `${name2} ${n.words}`.includes(w))); return some.length ? [title(name), box(...some)] : words.every(w => name2.includes(w)) ? [title(name), button(`Open ${tr(name)}`, () => show(id))] : []; });
       pane.replaceChildren(...(hits.length ? hits : [el('p', { className: 'empty' }, 'No setting has those words.')])); };
     page.append(el('div', { className: 'sets' }, find, nav), pane); show(open);
   };
