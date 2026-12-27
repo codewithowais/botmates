@@ -19,7 +19,7 @@ const step = async (name, f) => {
 /* what was going on when something was missing: the pictures of a run need a sign-in, these words do not */
 const about = async () => {
   const c = o.store.data.chats.find(c => c.work), l = c && o.runner.live.get(c.id), words = await p.run(`[...document.querySelectorAll('dialog[open], .job, #thread, .toast')].filter(n => n.offsetParent || n.open).map(n => n.innerText).join(' / ')`);
-  return JSON.stringify({ task: c && { state: o.runner.status(c.id), work: c.work.state, error: c.work.error, interrupted: c.interrupted }, last: (l?.items || []).slice(-4).map(i => [i.kind, i.who, i.status, String(i.text || i.job || i.result || '').slice(0, 160)]), asks: c && o.runner.requests(c.id).length, page: String(words).replace(/\s+/g, ' ').slice(0, 900) });
+  return JSON.stringify({ task: c && { state: o.runner.status(c.id), work: c.work.state, error: c.work.error, interrupted: c.interrupted }, last: (l?.items || []).slice(-4).map(i => [i.kind, i.who, i.status, String(i.text || i.job || i.result || '').slice(0, 160)]), asks: c && o.runner.requests(c.id).length, presses: p.presses, toast: await p.text('#toast'), chosen: await p.run(`[...document.querySelectorAll('.slip :checked')].map(n => n.value).join()`), page: String(words).replace(/\s+/g, ' ').slice(0, 900) });
 };
 const go = (sel, words) => p.click(`#rail ${sel}`, words), work = 'export const applyCoupon', ask = 'Coupon codes in the cart', task = () => o.store.data.chats.find(c => c.work);
 /* any page by its name, also where the list on the left is hidden */
