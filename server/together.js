@@ -28,7 +28,7 @@ export async function planAdd({ id, path: folder, dir }) {
   const mine = await snapshot(dir, dir); let there;
   try {
     const base = await rev(dir, `${BASE}^{commit}`); if (!(await changed(dir, base, mine.commit)).length) { mine.done(); return null; }
-    there = await snapshot(dir, folder); await reveal(dir, folder, there, mine.commit); const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { id, conflicts: m.conflicts, done() { mine.done(); there.done(); } };
+    there = await snapshot(dir, folder); const own = await reveal(dir, folder, there, [mine.commit]); if (own.length) return { id, conflicts: own, done() { mine.done(); there.done(); } }; const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { id, conflicts: m.conflicts, done() { mine.done(); there.done(); } };
     await clear(dir, folder, there.tree, m.tree); await clear(dir, dir, mine.tree, m.tree); const after = await commit(dir, m.tree);
     return { id, conflicts: [], move: { id, path: folder, dir, before: there.commit, after, mine: mine.commit, baseBefore: base, baseAfter: after }, files: there, copy: mine, done() { mine.done(); there.done(); } };
   } catch (e) { mine.done(); there?.done(); throw e; }
@@ -36,7 +36,7 @@ export async function planAdd({ id, path: folder, dir }) {
 export async function planUndo({ id, path: folder, dir, before, after }) {
   const there = await snapshot(dir, folder);
   try {
-    await reveal(dir, folder, there, before); const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { id, conflicts: m.conflicts, done: there.done };
+    const own = await reveal(dir, folder, there, [before], [before, after]); if (own.length) return { id, conflicts: own, done: there.done }; const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { id, conflicts: m.conflicts, done: there.done };
     await clear(dir, folder, there.tree, m.tree); const to = await commit(dir, m.tree);
     return { id, conflicts: [], move: { id, path: folder, dir, before: there.commit, after: to, mine: '', baseBefore: await rev(dir, `${BASE}^{commit}`), baseAfter: to }, files: there, done: there.done };
   } catch (e) { there.done(); throw e; }
@@ -46,7 +46,7 @@ export async function planUndo({ id, path: folder, dir, before, after }) {
 export async function takeBack(dir, folder, before, after) {
   await ended(dir); const now = await snapshot(dir, folder), index = now.index;
   try {
-    const files = await changed(dir, before, after); if (!files.length) return []; await reveal(dir, folder, now, before, after); const [was, will, is] = await Promise.all([before, after, now.commit].map(s => entries(dir, s, files)));
+    const files = await changed(dir, before, after); if (!files.length) return []; await reveal(dir, folder, now, [before, after], null); const [was, will, is] = await Promise.all([before, after, now.commit].map(s => entries(dir, s, files)));
     /* Git takes the old file away and writes the new one in its place. So a file that was being written is missing, or is only the beginning of one of the two.
        What this step wrote or deleted goes back by its name, never by a merge: a file that got a new name and was cut off between the two would look as if the owner had deleted it. */
     const half = []; for (const f of files) {

@@ -140,12 +140,24 @@ async function snapshot(copy, folder, from) {
   } catch (e) { done(); throw e; }
 }
 /* Files that Git ignores belong to no state. But where a step is about to write or delete one (a task may have changed the rules), what lies there is the owner's: an .env with passwords, for example.
-   So it is taken into the state that was just looked at. Then a difference is a clash like any other, nothing is replaced unseen, and taking the step out brings it back. to: the states whose files may be written. */
-async function reveal(copy, folder, now, ...to) {
+   lying: which of them are in the way of these states. reveal: where one differs, it is a clash, and its text stays out of the folder of the task, which agents can read. One that is the same in a known state gives
+   nothing away: it is taken into the state that was just looked at, and taking the step out brings it back. known null: after a step that was cut off everything counts, or something could be written over. */
+async function lying(copy, folder, now, to) {
   const at = new Set(); for (const t of to) for (const f of await only(copy, t, now.commit)) { const p = f.split('/'); for (let i = 1; i <= p.length; i++) { const n = p.slice(0, i).join('/'), s = fs.lstatSync(path.join(folder, n), { throwIfNoEntry: false }); if (!s) break; if (i < p.length && s.isDirectory()) { if (isRepo(path.join(folder, n))) break; continue; } if (s.isDirectory() && holdsRepo(path.join(folder, n))) break;   /* open() refuses both before a file is written */
     if ((s.isDirectory() || s.isFile() || s.isSymbolicLink()) && !(WIN && holdsLink(path.join(folder, n)))) at.add(n); break; } }
-  if (!at.size) return []; await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index: now.index, input: [...at].join('\0') });
-  await strip(copy, folder, now.index); now.tree = (await git(copy, folder, ['write-tree'], { index: now.index })).out.trim(); now.commit = await commit(copy, now.tree); return [...at];
+  return [...at];
+}
+async function differing(copy, folder, at, known) {
+  if (!at.length) return []; const has = new Map(at.map(f => [f, new Set()])), files = [], is = new Map();
+  for (const t of known) for (const l of (await git(copy, copy, ['ls-tree', '-r', '-z', '--full-tree', t])).out.split('\0')) { const m = /^(\d+) blob ([0-9a-f]+)\t([\s\S]+)$/.exec(l); if (m) has.get(m[3])?.add(`${m[1] === '120000' ? 'link' : 'file'} ${m[2]}`); }
+  for (const f of at) { const p = path.join(folder, f), s = fs.lstatSync(p, { throwIfNoEntry: false }); if (!has.get(f).size || !s) continue; if (s.isSymbolicLink()) is.set(f, `link ${(await git(copy, folder, ['hash-object', '--no-filters', '--stdin'], { input: fs.readlinkSync(p) })).out.trim()}`); else if (s.isFile() && !/[\r\n"]/.test(f)) files.push(f); }
+  if (files.length) { const ids = (await git(copy, folder, ['hash-object', '--stdin-paths'], { input: files.join('\n') + '\n' })).out.trim().split('\n'); files.forEach((f, i) => is.set(f, `file ${ids[i]}`)); }
+  return at.filter(f => !has.get(f).has(is.get(f)));
+}
+async function reveal(copy, folder, now, to, known = to) {
+  const at = await lying(copy, folder, now, to), other = known ? await differing(copy, folder, at, known) : []; if (!at.length || other.length) return other;
+  await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index: now.index, input: at.join('\0') });
+  await strip(copy, folder, now.index); now.tree = (await git(copy, folder, ['write-tree'], { index: now.index })).out.trim(); now.commit = await commit(copy, now.tree); return [];
 }
 const commit = async (copy, tree, parent) => (await git(copy, copy, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', 'BotMates'])).out.trim();
 const rev = async (copy, name) => (await git(copy, copy, ['rev-parse', '--verify', name])).out.trim(), point = name => `refs/botmates/${name}`;
@@ -318,7 +330,7 @@ export class Copies {
     return this.lock(project.id, async () => {
       const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path);
       try {
-        await reveal(dir, project.path, there, mine.commit); const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { conflicts: m.conflicts };
+        const own = await reveal(dir, project.path, there, [mine.commit]); if (own.length) return { conflicts: own }; const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { conflicts: m.conflicts };
         await open(dir, dir, mine.tree, m.tree);   /* both are looked at before one is written */
         await show(dir, project.path, there.tree, m.tree, there);
         await show(dir, dir, mine.tree, m.tree, mine);   /* the copy now equals the project, so the task can go on from here */
@@ -332,7 +344,7 @@ export class Copies {
     return this.lock(project.id, async () => {
       const there = await snapshot(dir, project.path);
       try {
-        await reveal(dir, project.path, there, before); const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { conflicts: m.conflicts };
+        const own = await reveal(dir, project.path, there, [before], [before, after]); if (own.length) return { conflicts: own }; const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { conflicts: m.conflicts };
         await show(dir, project.path, there.tree, m.tree, there);
         await setBase(dir, await commit(dir, m.tree));   /* the work stays in the copy and can be added again */
         return { conflicts: [] };
@@ -345,9 +357,8 @@ export class Copies {
       const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path);
       try {
         /* What the project ignores may be a secret, so its text never goes into a copy that agents read. The owner hears which file it is; one that is the same in the copy already gives nothing away. */
-        const own = await reveal(dir, project.path, there, mine.commit);
-        if (own.length) { const other = (await git(dir, dir, ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', '-z', mine.commit, there.commit, '--', ...own])).out.split('\0').filter(Boolean);
-          if (other.length) throw new UserError(`Your project ignores ${other.slice(0, 3).map(f => `"${f}"`).join(', ')}${other.length > 3 ? ` and ${other.length - 3} more` : ''}, but this task has its own version. BotMates does not show yours to the team, because such files can hold passwords. Ask the team to take it out of the task and to ignore it again.`); }
+        const other = await differing(dir, project.path, await lying(dir, project.path, there, [mine.commit]), [mine.commit]);
+        if (other.length) throw new UserError(`Your project ignores ${other.slice(0, 3).map(f => `"${f}"`).join(', ')}${other.length > 3 ? ` and ${other.length - 3} more` : ''}, but this task has its own version. BotMates does not show yours to the team, because such files can hold passwords. Ask the team to take it out of the task and to ignore it again.`);
         const m = await merge(dir, BASE, mine.commit, there.commit);
         await show(dir, dir, mine.tree, m.tree, mine); await setBase(dir, there.commit);
         return { conflicts: m.conflicts };
