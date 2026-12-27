@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { ownEnv, makePlace, whereTo, shared, readStart } from '../server/owndata.js';
-import { Previews } from '../server/preview.js';
+import { Previews, portWords } from '../server/preview.js';
 import { Store } from '../server/store.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-trial-'))), WIN = process.platform === 'win32';
@@ -64,4 +65,11 @@ test('only the beginning of a normal file is read, and a pipe does not stop BotM
 
 test('a project that moves to another folder does not take the choice "usual data" along', () => {
   const s = new Store(path.join(temp(), 'data')), p = s.addProject(temp()); p.tryUsual = true; p.tryWith = 'x'; s.moveProject(p.id, temp()); assert.equal(s.project(p.id).tryUsual, undefined); assert.equal(s.project(p.id).tryWith, undefined);
+});
+
+test('an app whose port is taken is never mixed up with the program that has the port', async () => {
+  const other = http.createServer((q, r) => r.end('the real one')); await new Promise(r => other.listen(0, '127.0.0.1', r)); const at = other.address().port, dir = temp(), p = new Previews(), states = [];
+  p.changed = id => states.push(p.view(id)?.state); fs.writeFileSync(path.join(dir, 'app.mjs'), `import http from 'node:http'; console.log('Serving on http://127.0.0.1:${at}'); setTimeout(() => http.createServer().listen(${at}, '127.0.0.1'), 900);`);
+  await p.start('a', dir, `"${process.execPath}" app.mjs`); await until(() => p.view('a').state !== 'starting'); assert.equal(p.view('a').state, 'failed'); assert.ok(!states.includes('open')); assert.match(p.view('a').error, new RegExp(`^Port ${at} is used by another program`)); p.closeAll(); other.close();
+  assert.match(portWords('Error: listen EADDRINUSE: address already in use :::3000'), /^Port 3000 /); assert.match(portWords('Port 5173 is in use, trying another one...'), /^Port 5173 /); assert.match(portWords('OSError: [Errno 48] Address already in use'), /^The port of this app/); assert.equal(portWords('Cannot find module x'), '');
 });

@@ -25,6 +25,8 @@ const answers = port => new Promise(ok => { const s = net.connect({ port, host: 
 /* the address an app prints when it is ready */
 export const addressIn = text => { const all = [...text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').matchAll(/https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})/g)]; return all.length ? { port: Number(all[0][1]), secure: all[0][0].startsWith('https') } : null; };
 
+/* An app that has a port of its own does not start while the owner's own copy of it is open. The technical text stays below. */
+export const portWords = text => { if (!/EADDRINUSE|address already in use|port \d+ is (already )?(in use|being used|allocated)|only one usage of each socket address/i.test(text)) return ''; const n = text.match(/(?:EADDRINUSE|already in use|bind)[^\n]*:(\d{2,5})\b(?![.:])/i)?.[1] || text.match(/\bport:? (\d{2,5})/i)?.[1]; return `${n ? `Port ${n}` : 'The port of this app'} is used by another program, perhaps your own copy of this app. Close that one, or write another port into the command.\n\n`; };
 const inside = (root, f) => f === root || f.startsWith(root + path.sep), hidden = (root, f) => path.relative(root, f).split(path.sep).some(x => x.startsWith('.') || x === 'node_modules'), same = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 /* Plain pages need no command: a small server that only knows this folder, and only answers the browser that came with its link. */
 async function pages(copy) {
@@ -61,9 +63,11 @@ export class Previews {
     /* the command starts others; all of them end together */
     p.end = async () => { if (!child.pid || gone) return; const hit = s => { try { if (WIN) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {}); else process.kill(-child.pid, s); } catch { /* it has ended */ } }; hit('SIGTERM'); let t; await Promise.race([p.over, new Promise(ok => { t = setTimeout(ok, 2500); })]); clearTimeout(t); if (!gone) hit('SIGKILL'); };
     p.kill = () => { try { if (!gone && !WIN) process.kill(-child.pid, 'SIGKILL'); else if (!gone) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref(); } catch { /* it has ended */ } };
-    this.changed(id); p.over.then(() => { if (this.all.get(id) !== p || p.stopped) return; const was = p.state; Object.assign(p, { state: was === 'open' ? 'ended' : 'failed', url: '', error: p.said.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n').filter(l => l.trim() && !/^\s+at |^\s*\^+\s*$|^Node\.js v/.test(l)).slice(-10).join('\n').slice(-900) || 'It ended without a word.' }); this.changed(id); });
+    this.changed(id); p.over.then(() => { if (this.all.get(id) !== p || p.stopped) return; const was = p.state; Object.assign(p, { state: was === 'open' ? 'ended' : 'failed', url: '', error: portWords(p.said) + (p.said.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n').filter(l => l.trim() && !/^\s+at |^\s*\^+\s*$|^Node\.js v/.test(l)).slice(-10).join('\n').slice(-900) || 'It ended without a word.') }); this.changed(id); });
     const until = Date.now() + this.patience, look = async () => {
       if (gone || p.stopped || this.all.get(id) !== p) return; const said = addressIn(p.said), at = said && await answers(said.port) ? said : await answers(port) ? { port } : null; if (gone || p.stopped) return;
+      /* Not the port it was given: another program may be answering there, while this app is about to end because of that. */
+      if (at && at.port !== port && !p.sure) { p.sure = true; return void setTimeout(look, 1200).unref(); }
       if (at) { Object.assign(p, { state: 'open', url: `http${at.secure ? 's' : ''}://localhost:${at.port}/` }); return this.changed(id); }
       if (Date.now() > until) { p.stopped = true; await p.end(); Object.assign(p, { state: 'failed', error: 'It did not open a page within two minutes.' }); return this.changed(id); }
       setTimeout(look, 400).unref();

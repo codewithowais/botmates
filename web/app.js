@@ -437,7 +437,7 @@ function drawTrial(j, t, act) {
 }
 async function tryApp(t) {
   const d = await api('GET', `/api/task/try?id=${t.id}`), cmd = el('input', { value: d.command, placeholder: 'For example: npm run dev', autocomplete: 'off', spellcheck: false, maxLength: 500 }), data = dataChoice(el, d, cmd);
-  dialog('Try it before you add it', 'This starts the app from the task\u2019s own copy, on a free port. The files of your project are not touched.', [field(d.page ? 'Command that starts the app. Empty shows its page directly' : 'Command that starts the app', cmd), data.box], 'Start the app', async () => { await post('/api/task/try', { id: t.id, command: cmd.value, own: data.own() }); if (board) openJobs.add(t.id), closedJobs.delete(t.id), await refresh(); else { showBoard(t.projectId); openJobs.add(t.id); closedJobs.delete(t.id); await refresh(); } });
+  dialog('Try it before you add it', 'This starts the app from the task\u2019s own copy. The files of your project are not touched. What the app writes into its own project folder becomes part of this task\u2019s change.', [field(d.page ? 'Command that starts the app. Empty shows its page directly' : 'Command that starts the app', cmd), data.box], 'Start the app', async () => { await post('/api/task/try', { id: t.id, command: cmd.value, own: data.own() }); if (board) openJobs.add(t.id), closedJobs.delete(t.id), await refresh(); else { showBoard(t.projectId); openJobs.add(t.id); closedJobs.delete(t.id); await refresh(); } });
 }
 /* Notes on changed lines, sent to the team together. */
 function lineNotes(t, onChange) {
