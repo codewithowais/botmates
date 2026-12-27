@@ -663,10 +663,11 @@ function write(item, node) {
   if (pen?.id !== item.id) { closePen(); const n = node || el('div', { className: 'reply', dir: 'auto' }); n.replaceChildren(); n.classList.add('writing'); const p = pen = writer(n, { lex: t => marked.lexer(t, { gfm: true, breaks: true }), draw: raw => [...say(el('div'), raw, p.item).childNodes], grown: () => { if (stay) follow(); else $('latest').hidden = atEnd(); }, calm, soon: together, drop: without }); p.id = item.id; p.item = item; nodes.set(item.id, n); script(n, item.text); p.write(item.text, !!node); return n; }
   pen.item = item; if (!pen.node.lang) script(pen.node, item.text); pen.write(item.text); return pen.node;
 }
-const dirty = new Map(); let frame = 0;
-function putItem(item) { dirty.set(item.id, item); frame ||= together(flush); }
+/* what came for a chat is only for that chat: another one may be open, or none, when it is drawn a moment later */
+const dirty = new Map(); let frame = 0, dirtyOf = '';
+function putItem(item) { if (dirtyOf !== chat.id) { dirty.clear(); dirtyOf = chat.id; } dirty.set(item.id, item); frame ||= together(flush); }
 function flush() {
-  let order = false; frame = 0; const stick = stay || atEnd(), busy = chat.status === 'working', lastId = [...dirty.keys()].findLast(id => !chat.items.some(x => x.id === id)) || chat.items.at(-1)?.id;
+  frame = 0; if (chat?.id !== dirtyOf) return dirty.clear(); let order = false; const stick = stay || atEnd(), busy = chat.status === 'working', lastId = [...dirty.keys()].findLast(id => !chat.items.some(x => x.id === id)) || chat.items.at(-1)?.id;
   for (const item of dirty.values()) {
     const i = chat.items.findIndex(x => x.id === item.id), old = nodes.get(item.id), mine = busy && item.kind === 'text' && item.id === lastId;
     if (i < 0) { if (!chat.items.length) $('thread').querySelector('.hello')?.remove(); chat.items.push(item); const n = mine ? write(item) : draw(item); n.classList.add('new'); $('thread').append(n); order = true; }

@@ -1949,7 +1949,7 @@
       "For a system made of several projects, for example a web page, its API and an app. One request can then change all of them, and you add the result to all of them together.": "Aisay system ke liye jo kai projects se bana ho, jaise web page, uski API aur app. Phir ek hi request sab mein tabdeeli kar sakti hai, aur aap nateeja sab mein ek sath add karte hain.",
       "For example: Web shop": "Misaal: Web shop",
       "Which projects belong together?": "Kaun se projects aapas mein jure hue hain?",
-      "What it is, in a few words": "Yeh kya hai, chand lafzon mein",
+      "What it is, in a few words": "Yeh kya hai?",
       "What {name} is": "{name} kya hai",
       "Uses {names}": "Yeh istemal karta hai: {names}",
       "BotMates proposes what each one is from its files. Correct it where it is wrong: the manager decides from these words which projects a request needs.": "BotMates files dekh kar batata hai ke har project kya hai. Jahan ghalat ho theek kar dein: manager inhi lafzon se tay karta hai ke request ke liye kaun se projects chahiye.",
