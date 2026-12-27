@@ -144,8 +144,8 @@ async function snapshot(copy, folder, from) {
 async function reveal(copy, folder, now, ...to) {
   const at = new Set(); for (const t of to) for (const f of await only(copy, t, now.commit)) { const p = f.split('/'); for (let i = 1; i <= p.length; i++) { const n = p.slice(0, i).join('/'), s = fs.lstatSync(path.join(folder, n), { throwIfNoEntry: false }); if (!s) break; if (i < p.length && s.isDirectory()) { if (isRepo(path.join(folder, n))) break; continue; } if (s.isDirectory() && holdsRepo(path.join(folder, n))) break;   /* open() refuses both before a file is written */
     if ((s.isDirectory() || s.isFile() || s.isSymbolicLink()) && !(WIN && holdsLink(path.join(folder, n)))) at.add(n); break; } }
-  if (!at.size) return; await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index: now.index, input: [...at].join('\0') });
-  await strip(copy, folder, now.index); now.tree = (await git(copy, folder, ['write-tree'], { index: now.index })).out.trim(); now.commit = await commit(copy, now.tree);
+  if (!at.size) return []; await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index: now.index, input: [...at].join('\0') });
+  await strip(copy, folder, now.index); now.tree = (await git(copy, folder, ['write-tree'], { index: now.index })).out.trim(); now.commit = await commit(copy, now.tree); return [...at];
 }
 const commit = async (copy, tree, parent) => (await git(copy, copy, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', 'BotMates'])).out.trim();
 const rev = async (copy, name) => (await git(copy, copy, ['rev-parse', '--verify', name])).out.trim(), point = name => `refs/botmates/${name}`;
@@ -344,7 +344,10 @@ export class Copies {
     return this.lock(project.id, async () => {
       const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path);
       try {
-        await reveal(dir, project.path, there, mine.commit);   /* as adding sees them, or a clash there would never be solved here */
+        /* What the project ignores may be a secret, so its text never goes into a copy that agents read. The owner hears which file it is; one that is the same in the copy already gives nothing away. */
+        const own = await reveal(dir, project.path, there, mine.commit);
+        if (own.length) { const other = (await git(dir, dir, ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', '-z', mine.commit, there.commit, '--', ...own])).out.split('\0').filter(Boolean);
+          if (other.length) throw new UserError(`Your project ignores ${other.slice(0, 3).map(f => `"${f}"`).join(', ')}${other.length > 3 ? ` and ${other.length - 3} more` : ''}, but this task has its own version. BotMates does not show yours to the team, because such files can hold passwords. Ask the team to take it out of the task and to ignore it again.`); }
         const m = await merge(dir, BASE, mine.commit, there.commit);
         await show(dir, dir, mine.tree, m.tree, mine); await setBase(dir, there.commit);
         return { conflicts: m.conflicts };

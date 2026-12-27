@@ -218,8 +218,9 @@ test('what the project ignores is never replaced or deleted, also when the task 
   s = await pair(files, same); const n = await carryOut('add', [await planAdd({ id: 'p', path: s.folder, dir: s.dir })], s.note); await carryOut('undo', [await planUndo({ ...n.moves[0], path: s.folder })], s.note); all(s);
   /* a file of the task that the project began to ignore meanwhile goes away again */
   s = await pair({ 'a.txt': 'a' }, d => put(d, { 'x.log': 'agent' }), p => put(p, { '.gitignore': '*.log\n' })); assert.equal((await cut(s)).message, 'cut'); assert.ok(!fs.existsSync(path.join(s.folder, 'x.log')));
-  /* a clash can be solved: the newest state brings the owner's file into the copy */
-  s = await pair(files, d => put(d, { '.gitignore': '# none\n', '.env': 'KEY=agent\n' })); assert.deepEqual((await s.copies.refresh(s.project, s.dir)).conflicts, ['.env']); put(s.dir, { '.env': 'KEY=both\n' }); assert.deepEqual((await s.copies.add(s.project, s.dir)).conflicts, []); assert.equal(read(s.folder, '.env'), 'KEY=both\n');
+  /* the owner's ignored file is never brought into the copy, where agents read it; taking it out of the task solves the clash */
+  s = await pair(files, d => put(d, { '.gitignore': '# none\n', '.env': 'KEY=agent\n' })); await assert.rejects(s.copies.refresh(s.project, s.dir), /ignores "\.env"/); assert.equal(read(s.dir, '.env'), 'KEY=agent\n'); assert.equal(read(s.dir, '.gitignore'), '# none\n');
+  fs.rmSync(path.join(s.dir, '.env')); put(s.dir, { '.gitignore': files['.gitignore'], 'a.txt': 'new\n' }); assert.deepEqual((await s.copies.refresh(s.project, s.dir)).conflicts, []); assert.ok(!fs.existsSync(path.join(s.dir, '.env'))); assert.deepEqual((await s.copies.add(s.project, s.dir)).conflicts, []); assert.equal(read(s.folder, '.env'), 'KEY=owner\n');
 });
 test('a file Git was told not to look at still shows the work of a task', async () => {
   for (const flag of ['--assume-unchanged', '--skip-worktree']) {
