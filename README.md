@@ -164,7 +164,7 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - **Manager** is the main Claude Code session of a project. It can give work to the other agents and run project skills.
 - **Team process**: give the manager one request. It passes the work through the team, asks you to approve the plan, and shows who is working at the top of the chat.
 - **Each agent's own chat** also shows what it does for the manager. Write there at any time: the manager passes it to that agent, so its memory and its work stay in one place.
-- **Auto: keep working** lets Claude Code's auto mode check each step, so agents stop only for real decisions such as approving the plan.
+- **Work without asking** lets Claude Code's auto mode check each step. You are only asked when something looks risky, or for real decisions such as approving the plan.
 - **One chat, two places**: past Claude Code chats go on here in the same chat. "Continue in Claude Code" takes a chat back to Terminal. A chat that is open in both places is not written to until you choose what to do.
 - **New agent** makes one of your own, with a look, a job and a model. **Add experts** has 17 experts, such as backend, database, queue, AI, DevOps and security. "Suggest a team" reads the project and picks the right ones with knowledge of its field.
 - **How teams work** is in `server/standards.js` and applies to every project: engineers check every use of what they change and touch only what is needed, QA runs the tests that fit the change and adds screenshots, and product checks the result and QA's proof at the end.
