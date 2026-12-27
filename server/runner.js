@@ -171,7 +171,8 @@ export class Runner {
     throw new UserError('The change could not be drafted. Try again.');
   }
 
-  async send(chat, text, mode = 'default', anyway = false) {
+  /* take: asked in the last moment, for a message that waited in line (server/line.js) */
+  async send(chat, text, mode = 'default', anyway = false, take = null) {
     text = String(text || '').trim();
     if (!text) throw new UserError('Write a message first.');
     if (!MODES.has(mode)) mode = 'default';
@@ -186,6 +187,7 @@ export class Runner {
       /* it may have ended while this was waiting; a message to a closed chat would be lost */
       const l = this.live.get(chat.id) || await this.start(chat, mode);
       if (kept && !kept.wanted()) { this.close(chat.id); throw new UserError('This task was taken back.'); }   /* while the team was called */
+      if (take && !take()) { if (this.status(chat.id) === 'idle') this.close(chat.id); return { off: true }; }
       this.add(l, { kind: 'user', id: randomUUID(), text: shown, ...(kept?.point ? { point: kept.point } : {}) }); kept?.sent();
       chat.title ||= wordsOf(shown).slice(0, 80);
       this.note(chat, 'You: ' + wordsOf(shown));
@@ -304,7 +306,7 @@ export class Runner {
     if (l.working && !l.stopping && !l.closed) {
       for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId: l.chat.id, item: t }); }
       if (!l.chat.agent) l.chat.interrupted = 'crashed';
-      this.add(l, { kind: 'notice', id: randomUUID(), text: 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.' }); this.store.save();
+      this.add(l, { kind: 'notice', id: randomUUID(), text: 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.' }); this.store.save(); this.over?.(l.chat, 'crashed');
     }
     this.end(l);
   }
@@ -365,13 +367,14 @@ export class Runner {
       for (const b of m.message.content) if (b.type === 'tool_result') { const t = finishTool(l.tools.get(b.tool_use_id), b); if (t) { if (t.status !== 'running') delete t.now; this.emit({ type: 'item', chatId: chat.id, item: t }); if (t.who) this.changed(l); } }
     } else if (m.type === 'result') {
       countUse(this.store, chat, { ...m, guess: l.bill?.sum || 0, resumed: l.resumed, ...(l.priced ? {} : { total_cost_usd: 0 }) });
+      const ended = l.stopping ? !l.why || l.why === 'You stopped this.' ? 'stopped' : 'circle' : m.is_error ? 'error' : '';
       l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
       for (const t of l.tools.values()) if (t.status === 'running' && l.stopping) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
       if (l.stopping) this.add(l, { kind: 'notice', id: randomUUID(), text: l.why || 'You stopped this.' });
       else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? m.result || (m.errors || []).join('\n') || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
       const full = m.is_error && !l.stopping && this.connections.who(chat.model) === 'claude' && usedUp(m.result || (m.errors || []).join(' ')); if (!m.is_error) this.finished?.(chat);
       l.stopping = false;
-      this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' '));
+      this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' ')); if (!l.working) this.over?.(chat, ended);
       clearTimeout(l.idle);
       if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); }
     }
@@ -433,7 +436,7 @@ export class Runner {
     /* Agents in the background would carry on, or wake the manager again. End them all; the next message picks the saved chat up. */
     for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId, item: t }); }
     this.add(l, { kind: 'notice', id: randomUUID(), text: why });
-    await l.query.interrupt().catch(() => {}); this.close(chatId); this.end(l);
+    await l.query.interrupt().catch(() => {}); this.close(chatId); this.end(l); this.over?.(l.chat, why === 'You stopped this.' ? 'stopped' : 'circle');
   }
   /* An edited agent takes effect with its next message. A chat that is working keeps going with the old version. */
   reload(projectId) { for (const l of [...this.live.values()]) if (l.chat.projectId === projectId && this.status(l.chat.id) === 'idle') this.close(l.chat.id); }

@@ -21,6 +21,9 @@ import { pulls } from '/pull.js';
 import { points } from '/points.js';
 import { budgetActions, askBudget } from '/budget.js';
 import { diffView } from '/diff.js';
+import { lineBox, lineShort } from '/line.js';
+import { issues } from '/issues.js';
+import { reports } from '/report.js';
 import { mic, read, stopListening, wasSpoken } from '/voice.js';
 
 const $ = id => document.getElementById(id);
@@ -101,6 +104,11 @@ $('papershut').onclick = () => { $('paper').hidden = true; $('paper').className 
 $('paperagain').onclick = () => openPaper(paper.file, paper.name, paper.projectId); $('paperfile').onclick = guard(() => post('/api/reveal', { projectId: paper.projectId, path: paper.file }));
 $('paperbig').onclick = () => { const big = $('paper').classList.toggle('big'); $('paperbig').textContent = big ? 'Smaller' : 'Larger'; };
 $('desk').addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.replaceWith(el('small', { className: 'gone' }, `Picture not found: ${e.target.alt}`)); }, true);
+/* a place in a chat, found by the search */
+function toSpot(s) {
+  const same = t => String(t || '').normalize('NFC').startsWith(s.begins.slice(0, 80)), items = chat?.items || [], item = items.find(i => i.id.startsWith(`${s.id}:`) && same(i.text)) || items.find(i => i.id === s.id || i.id.startsWith(`${s.id}:`)) || items.find(i => same(i.text) || same(i.result)), n = item && nodes.get(item.id);
+  if (!n) return toast('This place is not in the chat any more.'); stay = false; if (n.tagName === 'DETAILS') n.open = true; setTimeout(() => { stay = false; n.scrollIntoView({ block: n.offsetHeight > innerHeight / 2 ? 'start' : 'center' }); n.classList.add('found'); setTimeout(() => n.classList.remove('found'), 2700); }, 60);
+}
 /* a picture that loads late must not push the end of the chat out of view */
 $('desk').addEventListener('load', e => { if (e.target.tagName === 'IMG' && stay) toEnd(); }, true);
 let stay = true; for (const t of ['wheel', 'touchmove', 'keydown', 'pointerdown']) $('scroll').addEventListener(t, () => { stay = false; }, { passive: true });
@@ -111,7 +119,8 @@ function showPicture(src, alt) { $('dlg').className = 'picture'; $('dlg').oncanc
 let chatFiles = { any: () => false, take: t => t, clear() {} };
 const extra = more({ el, api, post, guard, toast, label, seal, dialog: (...a) => dialog(...a), field: (...a) => field(...a), seat, when, state: () => state, project: () => project(), go: {
   actions: () => [...PLACES.map(([id, name, sign]) => [name, sign, () => showBoard(id)]), ['Add project', 'plus', addProject], ['All past chats', 'chat', showAll], ['Settings', 'settings', () => showBoard('settings')]],
-  page: async name => showBoard(name), project: id => pickProject(id), task: t => openIn(t), agent: async (id, name) => { projectId = id; saved.set('project', id); await openAgent(name); }, chat: async h => h.projectId ? showChat(await post('/api/history/open', { ...h, projectId: h.projectId })) : showSaved(h) } });
+  page: async name => showBoard(name), project: id => pickProject(id), task: t => openIn(t), agent: async (id, name) => { projectId = id; saved.set('project', id); await openAgent(name); }, chat: async h => h.projectId ? showChat(await post('/api/history/open', { ...h, projectId: h.projectId })) : showSaved(h),
+  place: async h => { const own = { projectId: h.projectId, sessionId: h.sessionId, chatId: h.chatId, title: h.title, folder: h.folder }; if (h.projectId) await showChat(await post('/api/history/open', own), true); else await showSaved(own, true); toSpot(h.spot); } } });
 const models = modelPicker({ el, api, post, guard, toast, dialog: (...a) => dialog(...a), field: (...a) => field(...a), state: () => state }); extra.models = models.page;
 const ways = { page: async name => showBoard(name), open: async c => { projectId = c.projectId; await showChat(c); }, agent: async (id, name) => { projectId = id; saved.set('project', id); await openAgent(name); }, refresh: () => refresh(), chats: () => showAll(), groups: () => organize(), paper: (f, name, id) => openPaper(f, name, id), picture: showPicture, models: select => models.fill(select, ''),
   hint: (text, ideas = []) => { const t = $('text'), box = $('thread').querySelector('.starters'); if (text) t.value = text; if (box) box.replaceChildren(...ideas.map(x => el('button', { type: 'button', className: 'quiet', onclick: () => { t.value = x; grow(); t.focus(); } }, x))); t.focus(); grow(); }, hatch: id => { projectId = id; $('newagent').click(); }, tryIt: (id, text) => { showBoard(id); const t = $('ask'); if (!t) return; t.value = text; t.oninput(); t.focus(); t.closest('.start').animate(calm() ? [] : [{ transform: 'scale(.98)' }, { transform: 'none' }], { duration: 380, easing: OUT }); } };
@@ -309,27 +318,27 @@ function ask(p) {
   const ready = () => t.value.trim() || files?.any(); t.oninput = () => { go.disabled = !ready(); for (const b of form.querySelectorAll('.peek button')) b.classList.toggle('called', !!b.dataset.name && t.value.includes('@' + b.dataset.name)); }; t.addEventListener('keydown', e => { if (sends(e)) { e.preventDefault(); if (ready()) e.currentTarget.form.requestSubmit(); } });
   const form = el('form', { className: 'start', onsubmit: guard(async e => { e.preventDefault(); if (!ready()) return; stopListening(); go.disabled = true; form.querySelector('.peek')?.classList.add('go'); const v = files.take(t.value); try { await startTask(v); t.value = ''; } catch (x) { t.value = v; throw x; } finally { go.disabled = !ready(); setTimeout(() => form.querySelector('.peek')?.classList.remove('go'), 900); } }) }, el('div', { className: 'peek' }), el('label', { htmlFor: 'ask' }, 'What should the team do?'), t, el('div', { className: 'acts' }, clip, mic({ el, toast }, t), p.agents.length < 2 && el('small', {}, 'No agents yet. Claude does it alone.'), el('span', { className: 'grow' }), el('button', { type: 'button', className: 'quiet', id: 'newtask', onclick: () => newTask(t.value, files) }, 'More options'), go));
   extra.hints(t, form, () => p.id); files = extra.attach(t, form, clip, () => p.id);
-  return el('section', { className: 'askwrap' }, form, el('div', { className: 'starters' }, ...IDEAS.map(([name, text]) => el('button', { type: 'button', className: 'quiet', onclick: () => { t.value = text; t.oninput(); t.focus(); } }, name))));
+  return el('section', { className: 'askwrap' }, form, el('div', { className: 'starters' }, ...IDEAS.map(([name, text]) => el('button', { type: 'button', className: 'quiet', onclick: () => { t.value = text; t.oninput(); t.focus(); } }, name)), fromGitHub.button(p)));
 }
 function job(t, every) {
   let j = jobs.get(t.id);
   if (!j) {
     const way = el('span', { className: 'way' }), title = el('b', { dir: 'auto' }), sub = el('span', { className: 'sub', dir: 'auto' }), when2 = el('time'), top = el('button', { type: 'button', className: 'top', onclick: () => toggle(j) }, el('span', { className: 'fold' }), el('span', { className: 'words' }, title, sub), way, when2);
-    const acts = el('div', { className: 'acts' }), line = el('div', { className: 'line' }), feed = el('div', { className: 'feed' }), trial = el('div', { className: 'trial', hidden: true }), pull = el('div', { className: 'pull', hidden: true }), slips = el('div', { className: 'inslips' }), more = el('div', { className: 'acts more2' });
-    let shots; const text = el('textarea', { rows: 1, dir: 'auto' }), who = el('select'), send2 = el('button', { className: 'main' }, 'Send'); who.setAttribute('aria-label', 'Who gets this message');
-    const form = el('form', { className: 'write', onsubmit: guard(async e => { e.preventDefault(); const v = text.value.trim(); if (!v) return; const r = await post('/api/send', { chatId: j.t.id, agent: who.value || null, text: v, mode: j.t.mode }); if (r.elsewhere) return openIn(j.t); text.value = ''; toast(`Sent to ${label(who.value || null)}.`); peek(j); }) }, who, text, send2);
+    const acts = el('div', { className: 'acts' }), line = el('div', { className: 'line' }), next = el('div', { hidden: true }), feed = el('div', { className: 'feed' }), trial = el('div', { className: 'trial', hidden: true }), pull = el('div', { className: 'pull', hidden: true }), slips = el('div', { className: 'inslips' }), more = el('div', { className: 'acts more2' });
+    let shots; const text = el('textarea', { rows: 1, dir: 'auto' }), who = el('select'), send2 = el('button', { className: 'main' }, 'Send'), after2 = el('button', { type: 'button', className: 'quiet', title: 'Waits in line and goes out when the team has finished', onclick: guard(async () => { const v = text.value.trim(); if (!v) return text.focus(); await post('/api/line/add', { chatId: j.t.id, text: v }); text.value = ''; toast('It waits in line for the manager.'); }) }, 'After this'); who.setAttribute('aria-label', 'Who gets this message');
+    const form = el('form', { className: 'write', onsubmit: guard(async e => { e.preventDefault(); const v = text.value.trim(); if (!v) return; const r = await post('/api/send', { chatId: j.t.id, agent: who.value || null, text: v, mode: j.t.mode }); if (r.elsewhere) return openIn(j.t); text.value = ''; toast(`Sent to ${label(who.value || null)}.`); peek(j); }) }, who, text, after2, send2);
     text.onkeydown = e => { if (sends(e)) { e.preventDefault(); form.requestSubmit(); } };
-    j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), shots = el('div', { className: 'proof', hidden: true }), el('div', { className: 'body', hidden: true }, slips, line, pull, trial, feed, form, more)), title, sub, when2, top, acts, more, line, way, shots, trial, pull, feed, slips, text, who, form, key: '' }; j.body = j.node.lastChild; jobs.set(t.id, j);
+    j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), shots = el('div', { className: 'proof', hidden: true }), el('div', { className: 'body', hidden: true }, slips, line, pull, trial, feed, next, form, more)), next, after2, title, sub, when2, top, acts, more, line, way, shots, trial, pull, feed, slips, text, who, form, key: '' }; j.body = j.node.lastChild; jobs.set(t.id, j);
   }
-  j.t = t; const key = JSON.stringify([t.fetching, t.title, t.state, t.link, t.files, t.undo, t.steps, t.now?.who, t.error, t.asks, t.goOnAt, t.budget, t.retry, t.back, t.app, t.pull, t.used, t.canTry]);
+  j.t = t; const key = JSON.stringify([t.fetching, t.title, t.state, t.link, t.files, t.undo, t.steps, t.now?.who, t.error, t.asks, t.goOnAt, t.budget, t.retry, t.back, t.app, t.pull, t.used, t.canTry, t.line]);
   const open = !closedJobs.has(t.id) && (openJobs.has(t.id) || t.state === 'waiting'), stop = $('page').querySelector('.work2');
   if (j.key !== key) {
     j.key = key; j.node.className = 'job ' + t.state;
     j.title.textContent = t.title || 'Untitled'; drawLane(j, t);
     const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words), later = !live(t);
     const cloud = t.state === 'cloud', main = [...(t.budget && t.state === 'interrupted' ? budgetActions({ act, post, info: t.budget, id: t.id, refresh }) : t.budget && t.state === 'queued' ? [act(`Allow ${t.budget.more}`, () => post('/api/budget/more', { chatId: t.id }), true)] : []), t.retry && act('Try again', () => post('/api/task/retry', { id: t.id }), true), t.state === 'interrupted' && !t.budget && act('Continue', () => post('/api/continue', { chatId: t.id }), true), t.files > 0 && later && act('Add to project', () => addWork(t), t.state !== 'interrupted'), cloud && t.link && !t.fetching && act('Bring it back', () => bringBack(t), true)].filter(Boolean);
-    j.acts.replaceChildren(...main.slice(0, 1)); drawTrial(j, t, act); hub.draw(j, t, act);
-    j.more.replaceChildren(...[...main.slice(1), !cloud && act('Open chat', () => openIn(t)), t.canTry && later && !t.app && act('Try it', () => tryApp(t)), later && hub.button(t, act), t.goOnAt && act('Do not go on by itself', () => post('/api/goon', { chatId: t.id })), cloud && t.link && el('a', { className: 'quiet', href: t.link, target: '_blank', rel: 'noreferrer' }, 'Open on claude.ai'), !t.direct && later && t.undo && act('Undo', () => undoWork(t)), t.back && later && act('Undo going back', () => goBack.undo(t.id)), ['queued', 'copying'].includes(t.state) && act('Cancel', () => post('/api/stop', { chatId: t.id })), ['working', 'waiting'].includes(t.state) && act('Stop', () => post('/api/stop', { chatId: t.id })), cloud && !t.fetching ? act('Take off the list', () => post('/api/task/remove', { id: t.id })) : later && !cloud && !t.direct && act('Remove', () => removeTask(t)), t.used?.output > 0 && el('span', { className: 'cost', title: 'Claude Code\u2019s own estimate. With a Claude plan you are not billed for each answer.' }, `${short(t.used.output)} tokens written${t.used.cost ? `, about ${money(t.used.cost)} at API prices` : ''}`)].filter(Boolean));
+    j.acts.replaceChildren(...main.slice(0, 1)); drawTrial(j, t, act); hub.draw(j, t, act); j.next.hidden = !t.line; j.next.replaceChildren(lineShort(el, t.line) || ''); j.after2.hidden = !['working', 'waiting'].includes(t.state);
+    j.more.replaceChildren(...[...main.slice(1), !cloud && act('Open chat', () => openIn(t)), t.canTry && later && !t.app && act('Try it', () => tryApp(t)), later && hub.button(t, act), t.canTry && ['ready', 'added'].includes(t.state) && act('Save a report', () => saveReport(t)), t.goOnAt && act('Do not go on by itself', () => post('/api/goon', { chatId: t.id })), cloud && t.link && el('a', { className: 'quiet', href: t.link, target: '_blank', rel: 'noreferrer' }, 'Open on claude.ai'), !t.direct && later && t.undo && act('Undo', () => undoWork(t)), t.back && later && act('Undo going back', () => goBack.undo(t.id)), ['queued', 'copying'].includes(t.state) && act('Cancel', () => post('/api/stop', { chatId: t.id })), ['working', 'waiting'].includes(t.state) && act('Stop', () => post('/api/stop', { chatId: t.id })), cloud && !t.fetching ? act('Take off the list', () => post('/api/task/remove', { id: t.id })) : later && !cloud && !t.direct && act('Remove', () => removeTask(t)), t.used?.output > 0 && el('span', { className: 'cost', title: 'Claude Code\u2019s own estimate. With a Claude plan you are not billed for each answer.' }, `${short(t.used.output)} tokens written${t.used.cost ? `, about ${money(t.used.cost)} at API prices` : ''}`)].filter(Boolean));
     const names = [null, ...new Set((t.steps || []).filter(Boolean).map(s => s.who))], was = j.who.value; j.who.replaceChildren(...names.map(n => el('option', { value: n || '' }, label(n)))); j.who.value = j.touched ? was : t.now?.who || ''; j.who.onchange = () => { j.touched = true; };
     j.line.hidden = j.feed.hidden = t.state === 'cloud'; j.form.hidden = ['cloud', 'queued', 'copying', 'failed'].includes(t.state); j.text.placeholder = 'Write a message';
   }
@@ -359,7 +368,9 @@ async function peek(j) {
 }
 setInterval(() => { if (board && !document.hidden) drawBoard(); }, 30000);
 /* pull requests: web/pull.js */
+const saveReport = reports({ el, post, guard, toast, dialog: (...a) => dialog(...a) });
 const hub = pulls({ el, api, post, guard, toast, live, dialog: (...a) => dialog(...a), field: (...a) => field(...a), close: () => $('dlg').close(), refresh: () => refresh(), openIn: t => openIn(t) });
+const fromGitHub = issues({ el, api, post, guard, toast, when, hub, models, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: () => refresh() });
 
 /* ---------- tasks ---------- */
 async function startTask(text, mode, model) { await post('/api/task', { projectId, text, model, mode: mode || saved.get('mode') || 'default' }); if (board !== projectId) showBoard(projectId); await refresh(); }
@@ -417,7 +428,7 @@ function drawTask() {
 function removeTask(t) { dialog('Remove this task?', t.files ? `Its ${t.files} changed ${t.files === 1 ? 'file is' : 'files are'} not in the project and will be deleted with its copy.` : 'Its copy of the project is deleted. What was added to the project stays, and the chat stays under Past chats.', [], 'Remove task', async () => { await post('/api/task/remove', { id: t.id }); showBoard(t.projectId); await refresh(); }); }
 /* Tell the owner when a task needs them or is finished. */
 function news(a, b) {
-  if (!a || a.state === b.state) return; const need = b.state === 'waiting', done = live(a) && !live(b) && b.state !== 'removed'; if (!need && !done) return; const kind = need ? 'ask' : ['failed', 'interrupted'].includes(b.state) ? 'stop' : 'done';
+  if (!a || a.state === b.state || b.state === 'ready' && b.line && !b.line.held) return;   /* the next message in line goes out in a moment */ const need = b.state === 'waiting', done = live(a) && !live(b) && b.state !== 'removed'; if (!need && !done) return; const kind = need ? 'ask' : ['failed', 'interrupted'].includes(b.state) ? 'stop' : 'done';
   if (done && b.state === 'ready') setTimeout(() => celebrate(jobs.get(b.id)?.node.querySelector('.way') || (chat?.id === b.id ? $('cseal') : null)), 160);
   notify(kind, need ? 'Needs your answer' : says(b, label), b.title, { quiet: chat?.id === b.id || !!board && !document.hidden, open: { words: 'Open', to: { id: b.id, projectId: b.projectId }, go: () => ways.open(b) } });
 }
@@ -450,11 +461,11 @@ function drawHead() {
   if ($('cseal').dataset.who !== `${chat.agent}`) { $('cseal').replaceChildren(seal(chat.agent)); $('cseal').dataset.who = `${chat.agent}`; } $('cseal').className = s; act($('cseal').firstChild, s, s === 'working' ? nowWords() : '');
   $('cname').textContent = whose(chat.agent); drawTask();
   $('ctitle').textContent = chat.copyOf ? `Copy of: ${chat.title}` : (chat.task || studioIs(chat.projectId)) && !chat.agent && chat.status === 'idle' ? chat.title : chat.taskTitle ? `${s === 'waiting' ? 'Needs your answer' : s === 'working' ? 'Working' : 'Worked'} on: ${chat.taskTitle}` : s === 'waiting' ? 'Needs your answer' : s === 'working' ? chat.status === 'idle' ? 'Working for the manager…' : 'Working…' : a?.title || '';
-  drawNow();
+  drawNow(); queue.draw();
   $('handover').hidden = !chat.saved || chat.via || s !== 'idle';
   $('profile').hidden = !chat.agent;
   $('feedback').hidden = !(chat.agent && project()?.feedback);
-  $('stop').hidden = chat.status === 'idle'; $('apart').hidden = !!chat.agent || chat.status === 'idle' || !$('text').value.trim() || !!project()?.personal || studioIs(chat.projectId); $('text').placeholder = `Message ${whose(chat.agent)}`;
+  $('stop').hidden = chat.status === 'idle'; $('apart').hidden = !!chat.agent || chat.status === 'idle' || !$('text').value.trim() || !!project()?.personal || studioIs(chat.projectId); mayWait(); $('text').placeholder = `Message ${whose(chat.agent)}`;
 }
 /* At the end of the chat: who is at work, on what, and for how long. */
 const since = new Map();
@@ -627,6 +638,7 @@ function onNews(e) {
     version ||= e.version; return;
   }
   if (e.type === 'task') { const p = state.projects.find(p => p.id === e.projectId), i = p?.tasks.findIndex(t => t.id === e.task.id) ?? -1; if (i < 0) return soon(); const old = p.tasks[i]; p.tasks[i] = { ...old, ...e.task }; news(old, p.tasks[i]); if (chat?.id === e.task.id && chat.task) { chat.task = p.tasks[i]; drawTask(); } laterDraw(); return; }
+  if (e.type === 'line') { if (chat?.id && chat.id === e.chatId) { chat.line = e.line; queue.draw(); } return; }
   if (e.type === 'tasks') return soon(); if (e.type === 'update') return upd.on(e);
   if (e.type === 'connections') return refresh().then(() => { if (board === 'models') drawPage(); if (chat?.id) models.fill($('model'), chat.model || ''); });
   if (e.type === 'trouble') { state.trouble = e.why; return tellTrouble(); } if (e.type === 'budget') return soon();
@@ -663,7 +675,10 @@ const showMade = guard(async id => { const a = (await api('GET', '/api/studio'))
 addEventListener('visibilitychange', () => { if (!document.hidden) document.title = 'BotMates'; });
 
 /* ---------- writing ---------- */
-function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; $('send').disabled = !t.value.trim() && !chatFiles.any(); if (chat?.id) $('apart').hidden = !!chat.agent || chat.status === 'idle' || !t.value.trim() || !!project()?.personal || studioIs(chat.projectId); }
+function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; $('send').disabled = !t.value.trim() && !chatFiles.any(); if (chat?.id) $('apart').hidden = !!chat.agent || chat.status === 'idle' || !t.value.trim() || !!project()?.personal || studioIs(chat.projectId); mayWait(); }
+/* messages in line: web/line.js */
+const mayWait = () => { $('after').hidden = !chat?.id || !!chat.agent || chat.status === 'idle' || !$('text').value.trim() && !chatFiles.any(); }, queue = lineBox({ el, post, guard, toast, chat: () => chat, after: $('composer').querySelector('.box'), area: $('text'), grow });
+$('after').onclick = guard(async () => { const id = chat.id, text = chatFiles.take($('text').value); stopListening(); $('text').value = ''; grow(); asked.add(id); try { await queue.add(text); } catch (e) { if (chat?.id === id && !$('text').value) { $('text').value = text; grow(); } throw e; } });
 $('text').oninput = grow;
 extra.hints($('text'), $('composer').querySelector('.box'), () => chat?.projectId); chatFiles = extra.attach($('text'), $('composer').querySelector('.box'), $('attach'), () => chat?.projectId); $('attach').after(mic({ el, toast }, $('text')));
 $('text').addEventListener('keydown', e => { if (sends(e)) { e.preventDefault(); $('composer').requestSubmit(); } });

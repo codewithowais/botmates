@@ -15,10 +15,10 @@ export function pulls({ el, api, post, guard, toast, live, dialog, field, close,
   const box = (input, title, small) => { input.type = 'checkbox'; return el('label', { className: 'line2' }, el('span', {}, title, small && el('small', {}, small)), input); };
   const wait = (b, words, fn) => async () => { const was = b.textContent; b.disabled = true; b.textContent = words; try { await fn(); } finally { b.disabled = false; b.textContent = was; } };
 
-  function signIn(t, d) {
+  function signIn(d, again) {
     const missing = d.gh === 'missing', offline = d.gh === 'offline'; if (offline) throw new Error(d.error);
-    dialog(missing ? 'Install the GitHub CLI first' : 'Sign in to GitHub first', missing ? 'BotMates opens pull requests with gh, the command line program of GitHub. It was not found on this computer. Install it, then sign in. Your sign-in stays with gh; BotMates never sees it.' : 'The GitHub CLI is on this computer, but nobody is signed in. The button opens a terminal where you sign in. Your sign-in stays with gh; BotMates never sees it.',
-      [el('div', { className: 'acts left' }, missing && out(INSTALL, 'Open the install page'), el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { await post('/api/github/login', {}); toast('Sign in there, then press Try again.'); }) }, 'Sign in with a terminal'))], 'Try again', () => { setTimeout(guard(() => open(t))); });
+    dialog(missing ? 'Install the GitHub CLI first' : 'Sign in to GitHub first', missing ? 'BotMates talks to GitHub through gh, the command line program of GitHub. It was not found on this computer. Install it, then sign in. Your sign-in stays with gh; BotMates never sees it.' : 'The GitHub CLI is on this computer, but nobody is signed in. The button opens a terminal where you sign in. Your sign-in stays with gh; BotMates never sees it.',
+      [el('div', { className: 'acts left' }, missing && out(INSTALL, 'Open the install page'), el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { await post('/api/github/login', {}); toast('Sign in there, then press Try again.'); }) }, 'Sign in with a terminal'))], 'Try again', () => { setTimeout(guard(again)); });
   }
   function fileList(t, d) {
     const ticks = new Map(), list = el('div', { className: 'changes sent' }, ...d.files.map(f => {
@@ -31,7 +31,7 @@ export function pulls({ el, api, post, guard, toast, live, dialog, field, close,
     return { list, past, allow: () => [...ticks].filter(([, i]) => i.checked).map(([f]) => f) };
   }
   async function open(t) {
-    const d = await api('GET', `/api/task/pull?id=${t.id}`); if (d.gh !== 'ready') return signIn(t, d);
+    const d = await api('GET', `/api/task/pull?id=${t.id}`); if (d.gh !== 'ready') return signIn(d, () => open(t));
     const title = el('input', { value: d.update ? t.pull?.pr?.checks.state === 'failed' ? 'Fix the failed checks' : 'More changes' : d.title, dir: 'auto', maxLength: 250, required: true, autocomplete: 'off' }), body = el('textarea', { rows: 7, dir: 'auto', value: d.body }), branch = el('input', { value: d.branch, spellcheck: false, autocomplete: 'off', maxLength: 100, required: true }), base = el('input', { value: d.base, spellcheck: false, autocomplete: 'off', maxLength: 100, required: true }), draft = el('input', { className: 'switch' }), files = fileList(t, d);
     const stays = [d.stays.files && some(d.stays.files, 'file with changes you have not committed', 'files with changes you have not committed'), d.stays.commits && some(d.stays.commits, 'commit you have not pushed', 'commits you have not pushed')].filter(Boolean);
     const what = el('div', { className: 'askbox goes' }, el('b', {}, `This goes to github.com/${d.repo}`), el('p', {}, d.public ? 'This repository is public. Everyone on the internet can read what you send.' : 'This repository is private. People with access to it can read what you send.'),
@@ -51,6 +51,7 @@ export function pulls({ el, api, post, guard, toast, live, dialog, field, close,
   }
 
   return {
+    signIn,
     button(t, act) { const p = t.pull; if (!p?.able || p.busy || t.state === 'cloud' || p.pr && !over(p.pr)) return false; const b = act(p.pr ? 'Open a new pull request' : 'Open pull request', () => wait(b, 'Asking GitHub…', () => open(t))()); return b; },
     link: t => t.pull?.pr && out(t.pull.pr.url, `Pull request #${t.pull.pr.number}`),
     /* somebody opened this task: how is it now? Once each time, the server asks GitHub only when its news is old. */

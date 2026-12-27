@@ -9,7 +9,7 @@ import { Store, UserError } from './store.js';
 import { cloudNote } from './cloud.js';
 import { pastWork } from './pastwork.js';
 import { Runner, childEnv, findClaude, terminalPath } from './runner.js';
-import { cleanUserText, toItems } from './messages.js';
+import { cleanUserText, toItems, nameForModel, carried } from './messages.js';
 import { readProfile, saveProfile, skillsFor } from './profile.js';
 import { Schedules, Workflows, setLook, keepFile, usage } from './extras.js';
 import { KINDS } from './connections.js';
@@ -34,6 +34,10 @@ import { Resume } from './resume.js';
 import { ROLES, instructionsFor } from './library.js';
 import { Budget } from './budget.js';
 import { Backup } from './backup.js';
+import { Line } from './line.js';
+import { Issues } from './issues.js';
+import { Report } from './report.js';
+import { Finder } from './find.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const nm = p => path.join(root, 'node_modules', p);
@@ -41,7 +45,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const web = f => path.join(root, 'web', f);
 const FILES = {
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'line', 'issues', 'report', 'find'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -72,7 +76,7 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
 
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {} } = {}) {
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = listSessions, downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, linePause } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
@@ -93,13 +97,18 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const limits = askLimits || new Limits({ query: runner.query, options: () => ({ env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }) });
   runner.heard = (chat, text) => { if (chat.agent) return; board.heard(chat, text); shelf.heard(chat, text); }; runner.limited = () => { limits.stale(); send({ type: 'limits' }); };
   const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => send({ type: 'tasks', projectId: c.projectId }), go: c => api['POST /api/continue']({ chatId: c.id }) }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true);
+  /* messages that wait behind the work of a chat */
+  const line = desk.line = new Line({ store, runner, closing: () => desk.closing, ...(linePause === undefined ? {} : { pause: linePause }), changed: c => { send({ type: 'line', chatId: c.id, line: line.view(c) }); if (c.work) desk.tick(c.id); },
+    send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => line.over(c, why);
+  const issues = new Issues({ pulls, store, flows: workflows, create: (projectId, text, mode, model) => { runner.connections.resolve(model); return desk.create(projectId, text, mode, model || ''); } });
+  const report = new Report({ desk, dataDir, within: (p, f) => within(p, f) }), finder = new Finder({ rows: () => api['GET /api/chats'](), read: r => runner.codexChats.has(r.sessionId) ? runner.codexChats.read(r.sessionId) : null, ...findOptions });
   const backup = new Backup({ store, studio, connections: runner.connections, dataDir, version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, busy: c => runner.status(c.id) !== 'idle', changed: () => { for (const type of ['schedules', 'workflows', 'pins', 'connections', 'budget']) send({ type }); } });
   const assistant = () => { const p = store.data.projects.find(p => p.personal && !p.studio), a = p && fs.existsSync(p.path) && store.agents(p)[0]; if (!a) throw new UserError('Your assistant is not there any more.'); return store.chatFor(p.id, a.name) || store.newChat(p.id, a.name); };
   checkin = new CheckIn({ store, say: n => send({ type: 'nudge', ...n }),
     send: async text => { const c = assistant(); if (runner.status(c.id) !== 'idle') throw new UserError('Your assistant was busy at that time.'); checkin.wait = c.id; const r = await runner.send(c, text, 'default'); if (r?.elsewhere) { checkin.wait = null; throw new UserError(`The assistant\u2019s chat is open in ${r.elsewhere.app}.`); } },
     facts: () => {
       const by = new Map(store.data.projects.filter(p => !p.studio).map(p => [p.id, p.name])), out = { waiting: [], ready: [], stuck: [], last: '' }, used = store.data.chats.filter(c => by.has(c.projectId) && !store.project(c.projectId).personal).sort((a, b) => b.updatedAt - a.updatedAt); out.last = by.get(used[0]?.projectId) || '';
-      for (const c of store.data.chats) { if (!by.has(c.projectId)) continue; const s = runner.status(c.id), x = { id: c.id, projectId: c.projectId, project: by.get(c.projectId), title: c.title || 'Untitled', since: c.updatedAt }; if (s === 'waiting') out.waiting.push(x); else if (s === 'idle' && c.work && !['removed', 'added', 'queued', 'copying', 'cloud'].includes(c.work.state)) { if (c.work.state === 'failed' || c.interrupted) out.stuck.push({ ...x, note: c.work.error || '' }); else if (c.work.files) out.ready.push({ ...x, note: `${c.work.files} changed files` }); } }
+      for (const c of store.data.chats) { if (!by.has(c.projectId)) continue; const s = runner.status(c.id), x = { id: c.id, projectId: c.projectId, project: by.get(c.projectId), title: c.title || 'Untitled', said: nameForModel(c), since: c.updatedAt }; if (s === 'waiting') out.waiting.push(x); else if (s === 'idle' && c.work && !['removed', 'added', 'queued', 'copying', 'cloud'].includes(c.work.state)) { if (c.work.state === 'failed' || c.interrupted) out.stuck.push({ ...x, note: c.work.error || '' }); else if (c.work.files) out.ready.push({ ...x, note: `${c.work.files} changed files` }); } }
       return out;
     } });
   const updates = new Updates({ root, dataDir, send: v => send({ type: 'update', ...v }), busy: () => store.data.chats.filter(c => runner.status(c.id) !== 'idle').length + desk.jobs.size, leave: on => { desk.closing = on; if (!on) desk.next(); }, ...updateOptions });
@@ -175,7 +184,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
         via = !!await runner.runFor(m, c.agent, c.since); if (via) { mode = m.mode; model = m.model; }
       }
       all = desk.marked(c, all); const n = q.get('all') ? all.length : 120;
-      return { ...chatView(c), mode: mode || null, model: model || '', via, copyOf: !!c.copyOf, items: all.slice(-n), hidden: Math.max(0, all.length - n), requests };
+      return { ...chatView(c), mode: mode || null, model: model || '', via, copyOf: !!c.copyOf, items: all.slice(-n), hidden: Math.max(0, all.length - n), requests, line: line.view(c) };
     },
     'POST /api/projects': b => store.addProject(b.path, b.name),
     /* The owner has read what the project would run. The version makes sure it is still the same. */
@@ -215,15 +224,29 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       /* The same chat goes on, so Claude Code sees what is added here. A copy leaves the original alone. */
       const title = String(b.title || '').slice(0, 160), c = !b.copy && mine().get(b.sessionId);
       if (c) { store.makeCurrent(c); return chatView(c); }
-      return chatView(store.newChat(p.id, null, b.copy ? { copyOf: b.sessionId, title } : { sessionId: b.sessionId, title }));
+      return chatView(store.newChat(p.id, null, { ...(b.copy ? { copyOf: b.sessionId } : { sessionId: b.sessionId }), title, ...carried(mine().get(b.sessionId)) }));
     },
     'POST /api/send': async b => {
       const c = store.chat(b.chatId), { chat, run } = b.agent && !c.agent ? { chat: c, run: await runner.runFor(c, b.agent) } : await target(c);
       if (c.dir && store.project(c.projectId).studio && runner.status(c.id) === 'idle') studio.version(c);
       return (run ? await runner.relay(chat, run, b.text, b.mode, !!b.anyway) : await runner.send(chat, b.text, b.mode, !!b.anyway)) || {};
     },
+    'POST /api/line/add': b => ({ line: line.add(b.chatId, b.text) }),
+    'POST /api/line/edit': b => { if (b.open !== undefined) { line.touch(b.chatId, b.id, !!b.open); return {}; } return { line: line.edit(b.chatId, b.id, b.text, b.n) }; },
+    'POST /api/line/move': b => ({ line: line.move(b.chatId, b.ids) }),
+    'POST /api/line/remove': b => ({ line: line.remove(b.chatId, b.id) }),
+    'POST /api/line/now': async b => ({ line: await line.now(b.chatId, b.id) }),
+    'POST /api/line/go': async b => ({ line: await line.go(b.chatId) }),
+    'GET /api/issues/there': q => issues.there(q.get('project')),
+    'GET /api/issues': q => issues.list(q.get('project')),
+    'GET /api/issues/one': q => issues.one(q.get('project'), q.get('number')),
+    'POST /api/issues/start': b => issues.start(b.projectId, b),
+    /* The page shows the report first. In the Mac app the server writes the file, everywhere else the browser saves it. */
+    'POST /api/task/report': b => report.make(b.id, { money: b.money !== false, lines: b.lines !== false, pictures: b.pictures !== false }),
+    'POST /api/task/report/keep': b => report.keep(b.word, downloads),
+    'GET /api/find': q => finder.find(q.get('q')),
     'POST /api/mode': async b => { await runner.setMode((await target(store.chat(b.chatId))).chat, b.mode); return {}; },
-    'POST /api/copy': b => { const c = store.chat(b.chatId); if (runner.connections.who(c.model) === 'codex') throw new UserError('A Codex chat cannot be copied. Start a new chat.'); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, title: c.title, mode: c.mode, since: c.since, ...(c.model ? { model: c.model } : {}) })); },
+    'POST /api/copy': b => { const c = store.chat(b.chatId); if (runner.connections.who(c.model) === 'codex') throw new UserError('A Codex chat cannot be copied. Start a new chat.'); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, title: c.title, ...carried(c), mode: c.mode, since: c.since, ...(c.model ? { model: c.model } : {}) })); },
     /* Hands the chat back to Claude Code. The process here ends first, so only one side writes to it. */
     'POST /api/handover': async b => {
       const c = store.chat(b.chatId); if (!c.sessionId) throw new UserError('Send a message first. An empty chat has nothing to continue.');
@@ -340,9 +363,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/task/add': b => desk.add(b.id),
     'POST /api/task/undo': b => desk.undo(b.id),
     'POST /api/task/refresh': b => desk.refresh(b.id),
-    'POST /api/task/remove': async b => { await desk.remove(b.id); return {}; },
+    'POST /api/task/remove': async b => { await desk.remove(b.id); line.drop(store.chat(b.id)); return {}; },
     'POST /api/continue': async b => { const c = store.chat(b.chatId), r = await runner.send(c, `${c.interrupted === 'stopped' ? 'The owner stopped this work and now wants it to go on.' : c.interrupted === 'crashed' ? 'Claude Code stopped in the middle of this.' : c.interrupted === 'budget' ? 'The limit in dollars was reached in the middle of this. The owner has now allowed more.' : c.interrupted === 'limit' ? 'The usage limit of the plan was reached in the middle of this. It is free again now.' : 'BotMates was closed while you were working on this.'} First check what is already done, then go on from there.`, c.mode || 'default') || {};
-      if (r.elsewhere) throw new UserError(r.elsewhere.app === 'another BotMates' ? 'The earlier run of this chat is still closing. Press Continue again in about 20 seconds.' : `This chat is open in ${r.elsewhere.app}. Close it there, then press Continue.`); return r; },
+      if (r.elsewhere) throw new UserError(r.elsewhere.app === 'another BotMates' ? 'The earlier run of this chat is still closing. Press Continue again in about 20 seconds.' : `This chat is open in ${r.elsewhere.app}. Close it there, then press Continue.`); line.free(c); return r; },
     /* Claude Code itself starts the cloud session in Terminal, so its own login, checks and questions apply. What it prints is kept, because the link to the session is in it. */
     'POST /api/cloud': async b => {
       const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.'); mustTrust(p);
@@ -363,7 +386,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access(false) } : { available: false },
     'POST /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access(true) } : { available: false },
     'POST /api/mac/try': async () => { if (runner.atMac && runner.status(runner.atMac.chat.id) !== 'idle') throw new UserError('An agent is using the Mac right now.'); return runner.device.practice(); },
-    'POST /api/stop': async b => { if (!desk.cancel(b.chatId)) { const c = store.chat(b.chatId), busy = runner.status(c.id) !== 'idle'; await runner.stop(c.id); if (busy && !c.agent) desk.halted(c); } return {}; },
+    'POST /api/stop': async b => { if (desk.cancel(b.chatId)) line.drop(store.chat(b.chatId)); else { const c = store.chat(b.chatId), busy = runner.status(c.id) !== 'idle'; line.hold(c, 'stopped'); await runner.stop(c.id); if (busy && !c.agent) desk.halted(c); } return {}; },
   };
 
   /* A file an agent shows: only inside the project, its tasks' copies or its proof folder. */
@@ -421,15 +444,15 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup, line, issues, report, finder };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
   process.env.PATH = await terminalPath();
-  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates } = createApp({ dataDir });
+  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
-  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
+  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
   for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { desk.closing = true; runner.closeAll(); previews.closeAll(); setTimeout(() => process.exit(updates.leaving ? LEAVE : 0), 300); });
 }

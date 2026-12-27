@@ -3,6 +3,7 @@ import { icon } from '/icons.js';
 import { canPick } from '/shell.js';
 import { pictureOf } from '/net.js';
 import { count, origin } from '/motion.js';
+import { inside } from '/find.js';
 
 export const ATTACHED = '\n\nAttached files:\n';
 /* a sent message: its words, and the files that went with it */
@@ -46,7 +47,7 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
   /* ---- search everything ---- */
   function palette() {
     const box = document.getElementById('palette'); if (box.open) return box.close();
-    const input = el('input', { type: 'text', id: 'q', placeholder: 'Search projects, agents and chats', autocomplete: 'off', spellcheck: false }), list = el('div', { className: 'results' }); input.setAttribute('aria-label', 'Search'); let rows = [], at = 0, chats = [];
+    const input = el('input', { type: 'text', id: 'q', placeholder: 'Search projects, agents and inside chats', autocomplete: 'off', spellcheck: false }), list = el('div', { className: 'results' }); input.setAttribute('aria-label', 'Search'); let rows = [], at = 0, chats = [];
     const things = () => { const s = state(); return [
       ...go.actions().map(([name, sign, fn, about = '']) => ({ kind: 'Go to', name, about, face: icon(sign), fn })), ...s.projects.filter(p => !p.personal).map(p => ({ kind: 'Projects', name: seat(p), about: p.path, face: icon('folder'), fn: () => go.project(p.id) })),
       ...s.projects.flatMap(p => p.agents.map(a => ({ kind: 'Agents', name: label(a.name), about: seat(p), face: seal(a.name), fn: () => go.agent(p.id, a.name) }))), ...s.projects.flatMap(p => p.tasks.map(t => ({ kind: 'Tasks', name: t.title || 'Untitled', about: seat(p), face: icon('list'), fn: () => go.task(t) }))), ...chats.map(c => ({ kind: 'Past chats', name: c.title, about: `${c.place}, ${when(c.updatedAt)}`, face: icon('chat'), fn: () => go.chat(c) }))]; };
@@ -54,10 +55,13 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
     const draw = () => {
       const words = input.value.toLowerCase().split(/\s+/).filter(Boolean), all = things().map(r => { const n = r.name.toLowerCase(), t = `${n} ${r.about.toLowerCase()}`; return [r, words.every(w => t.includes(w)) ? words.filter(w => n.startsWith(w)).length * 2 + words.filter(w => n.includes(w)).length : -1]; }).filter(x => x[1] >= 0);
       rows = []; const out = []; for (const kind of ['Go to', 'Projects', 'Agents', 'Tasks', 'Past chats']) { const some = all.filter(([r]) => r.kind === kind).sort((a, b) => b[1] - a[1]).slice(0, words.length ? 6 : kind === 'Projects' ? 5 : kind === 'Go to' ? 12 : 0).map(x => x[0]); if (!some.length) continue; out.push(el('h3', {}, kind), ...some.map(r => el('button', { type: 'button', onclick: () => pick(r) }, r.face, el('span', { className: 'grow', dir: 'auto' }, r.name), el('small', {}, r.about)))); rows.push(...some); }
+      const deep = words.length ? found.rows(h => go.place(h)) : [], note = words.length && found.note(); if (deep.length) { out.push(el('h3', {}, 'Inside chats'), ...deep.map(r => el('button', { type: 'button', onclick: () => pick(r) }, ...r.node))); rows.push(...deep); } if (note) out.push(el('p', { className: 'fine' }, note));
       at = 0; list.replaceChildren(...(out.length ? out : [el('p', { className: 'empty with' }, seal('product'), 'Nothing found.')])); mark();
     };
-    input.oninput = draw; input.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) at = (at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; mark(); } else if (e.key === 'Enter' && rows[at]) { e.preventDefault(); pick(rows[at]); } };
-    box.onclick = e => { if (e.target === box) box.close(); }; box.replaceChildren(el('div', { className: 'find' }, icon('search'), input), list); draw(); origin(box); box.showModal(); input.focus(); api('GET', '/api/chats').then(c => { chats = c; if (box.open && input.value) { const was = at; draw(); at = Math.min(was, rows.length - 1); mark(); } }).catch(() => {});
+    /* an answer that comes later keeps the chosen line */
+    const again = () => { const was = rows[at], up = list.scrollTop; draw(); const i = rows.findIndex(r => r.kind === was?.kind && r.name === was.name && r.about === was.about); if (i > 0) { at = i; mark(); } list.scrollTop = up; }, found = inside({ el, api, when, alive: () => box.open, changed: again });
+    input.oninput = () => { found.type(input.value); draw(); }; input.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (rows.length) at = (at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; mark(); } else if (e.key === 'Enter' && rows[at]) { e.preventDefault(); pick(rows[at]); } };
+    box.onclick = e => { if (e.target === box) box.close(); }; box.replaceChildren(el('div', { className: 'find' }, icon('search'), input), list); draw(); origin(box); box.showModal(); input.focus(); api('GET', '/api/chats').then(c => { chats = c; if (box.open && input.value) again(); }).catch(() => {});
   }
 
   /* ---- schedules ---- */
