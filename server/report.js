@@ -63,7 +63,7 @@ const CSS = `:root{color-scheme:light dark;--ink:light-dark(#1b1e22,#eceef0);--s
 export class Report {
   /* within: gives back a file only when it belongs to this project (server/index.js) */
   constructor({ desk, within, dataDir }) { Object.assign(this, { desk, within, dataDir }); this.made = new Map(); }
-  async make(id, { money = true, lines = true, pictures = true } = {}) {
+  async make(id, { money = true, lines = true, pictures = true, lessons = true } = {}) {
     const c = this.desk.settled(id), p = this.desk.store.project(c.projectId), items = await this.desk.runner.items(c), left = []; if (!items.length) throw new UserError('The chat of this task cannot be read, so there is nothing to report.');
     const clean = cleaner([c.work.dir, path.dirname(c.work.dir), this.desk.runner.proofDir(p), this.desk.copies.root, this.dataDir, p.path]), words = (t, max) => shorten(visible(clean(t)), max), show = (t, max = 20000) => prose(shorten(clean(t), max));
     /* ---- the words ---- */
@@ -83,6 +83,7 @@ export class Report {
 ${last ? `<section><h2>Result</h2>${show(last, 20000)}</section>` : ''}
 ${helpers.length ? `<section><h2>Steps</h2><ol class="steps">${helpers.slice(-60).map(i => `<li><div class="top"><b>${esc(label(i.who))}</b><small>${esc(`${i.who.startsWith('product') && helpers.indexOf(i) > 0 && helpers.slice(0, helpers.indexOf(i)).some(o => stageOf(o.who) === 4) ? STAGES[5] : STAGES[stageOf(i.who)]}, ${i.status === 'done' ? 'done' : 'did not finish'}${i.at ? `, ${when(i.at, { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`)}</small></div><div dir="auto">${esc(visible(clean(i.job)))}</div>${i.result ? `<details><summary>What it reported</summary>${show(i.result)}</details>` : ''}</li>`).join('')}</ol></section>` : ''}
 <section><h2>Tests</h2>${checks.length ? `<ul class="checks">${checks.map(k => `<li class="${k.state}" dir="auto"><b dir="ltr">${{ pass: 'Passed', fail: 'Failed', other: 'Not decided' }[k.state]}</b> ${esc(words(k.text, 300))}${k.note ? ` <small>${esc(words(k.note, 300))}</small>` : ''}</li>`).join('')}</ul>` : ''}${qa ? show(qa, 8000) : checks.length ? '' : '<p>No tester took part in this task, and no list of checks was written.</p>'}</section>
+${lessons ? this.lessons(c, words) : ''}
 <!--pictures-->
 <section><h2>Changed files</h2>${files.length ? `<p class="soft">${some(files.length, 'file')}, <ins>+${add}</ins> <del>\u2212${del}</del> lines</p><div class="files">${files.map(f => { const n = `<code dir="ltr">${esc(f.name)}</code><small class="n"><ins>+${f.add}</ins> <del>\u2212${f.del}</del></small>`; return f.diff ? `<details><summary>${n}</summary>${f.notes.map(x => `<p class="soft">${esc(x)}</p>`).join('')}<pre dir="ltr">${f.diff}</pre></details>` : `<div class="plain">${n}</div>`; }).join('\n')}</div>` : '<p>No files were changed.</p>'}</section>
 <footer>Made with BotMates on ${esc(when(Date.now()))}.${money && used ? ' The cost is an estimate at API prices. With a Claude plan each answer is not billed.' : ''}${sum > 0 ? ' The time includes waiting for answers.' : ''}</footer></main></body></html>`;
@@ -90,6 +91,11 @@ ${helpers.length ? `<section><h2>Steps</h2><ol class="steps">${helpers.slice(-60
     const text = cleaner([])(page), pics = shots.length ? `<section><h2>Pictures</h2><div class="pics">${shots.map(s => `<figure><img src="${s.src}" alt="${esc(s.alt)}">${s.alt ? `<figcaption dir="auto">${esc(s.alt)}</figcaption>` : ''}</figure>`).join('')}</div></section>` : '';
     const html = text.replace('<!--pictures-->', () => pics), word = randomBytes(16).toString('hex'), name = `Report ${title.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim().slice(0, 60).trim() || 'of a task'} ${dayOf(Date.now())}`;
     for (const [k, v] of this.made) if (v.id === id || Date.now() - v.at > FRESH) this.made.delete(k); while (this.made.size > 3) this.made.delete(this.made.keys().next().value); this.made.set(word, { id, at: Date.now(), html, name }); setTimeout(() => this.made.delete(word), FRESH).unref(); return { word, name: `${name}.html`, html, left: [...new Set(left)] };
+  }
+  /* what the agents say they did for the owner's lessons */
+  lessons(c, words) {
+    const list = (this.desk.lessons?.view(c) || []).filter(x => x.said && x.said !== 'not needed'); if (!list.length) return '';
+    return `<section><h2>Lessons from earlier work</h2><p class="soft">What the agents say they did.</p><ul class="checks">${list.map(x => `<li dir="auto">${esc(words(x.text, 300))} <small>${esc(`${label(x.who)}: ${x.said === 'followed' ? 'followed' : 'not followed'}${x.note ? `, ${words(x.note, 300)}` : ''}`)}</small></li>`).join('')}</ul></section>`;
   }
   /* The same comparison as for a pull request, so also what was already added to the project is in it. */
   async files(c, lines, left, clean) {
