@@ -11,6 +11,8 @@ import { Bridge, ask as other } from './bridge.js';
 /* free: what a user without payment gets, as each service wrote on 27 December 2026. talk: it speaks OpenAI's language (see bridge.js). window: how much a model there can hold. */
 const MAY_LEARN = 'What you send may be used to improve their products. Do not use it for private code.';
 export const KINDS = {
+  kilo: { name: 'Kilo', about: 'A dozen free models. It works without an account.', free: 'Free without a key, within an hourly limit. With a key from a free account the limit is your own.', note: MAY_LEARN, talk: 'openai', open: true, base: 'https://api.kilo.ai/api/gateway', list: b => `${b}/models`, models: ['kilo-auto/free'], site: 'https://app.kilo.ai' },
+  commandcode: { name: 'Command Code', about: 'Open and closed models with one API key.', free: 'Free: models that end in \u201c:free\u201d, up to 1000 requests a day each, while the offer lasts.', note: 'The $1 Go plan has no API. Some free models may learn from what you send.', base: 'https://api.commandcode.ai/provider', list: b => `${b}/v1/models`, models: ['recursive/flint-v1.1:free'], site: 'https://commandcode.ai/studio' },
   gemini: { name: 'Google Gemini', about: 'Gemini Flash with a key from Google AI Studio.', free: 'Free within daily limits, for the Flash models.', note: MAY_LEARN, talk: 'openai', base: 'https://generativelanguage.googleapis.com/v1beta/openai', list: b => `${b}/models`, models: ['gemini-3.8-flash', 'gemini-3.6-flash'], site: 'https://aistudio.google.com/apikey', window: 1000000 },
   ollama: { name: 'Ollama', about: 'Open models on this computer. Free, and nothing leaves it.', base: 'http://localhost:11434', local: true, token: 'ollama', list: b => `${b}/api/tags`, models: [], hint: 'Start Ollama and load a model first. Coding needs a model that can use tools and a long context.' },
   lmstudio: { name: 'LM Studio', about: 'Open models on this computer, from the LM Studio app.', base: 'http://localhost:1234', local: true, token: 'lmstudio', list: b => `${b}/v1/models`, models: [], hint: 'Switch on the local server in LM Studio.' },
@@ -19,6 +21,7 @@ export const KINDS = {
   nvidia: { name: 'NVIDIA', about: 'Many open models on NVIDIA\u2019s computers.', free: 'Free with an NVIDIA developer account.', note: 'NVIDIA allows this for trying, research and testing, not for a product with real users.', talk: 'openai', base: 'https://integrate.api.nvidia.com/v1', list: b => `${b}/models`, models: ['openai/gpt-oss-120b'], site: 'https://build.nvidia.com' },
   cloudflare: { name: 'Cloudflare', about: 'Open models on Cloudflare\u2019s computers.', free: 'Free: 10,000 Neurons a day, enough for small tasks.', talk: 'openai', base: 'https://api.cloudflare.com/client/v4/accounts/YOUR-ACCOUNT-ID/ai/v1', own: true, models: ['@cf/openai/gpt-oss-120b'], site: 'https://dash.cloudflare.com', hint: 'Put your account ID into the address. The key needs the right to use Workers AI.' },
   sambanova: { name: 'SambaNova', about: 'A few open models, answered fast.', free: 'Free: 20 requests a day. That is one very small task.', talk: 'openai', base: 'https://api.sambanova.ai/v1', list: b => `${b}/models`, models: ['gpt-oss-120b', 'gemma-4-31B-it'], site: 'https://cloud.sambanova.ai' },
+  opencode: { name: 'OpenCode', about: 'OpenCode\u2019s models, with credits or its Go plan.', note: 'Its free models may only be used inside the OpenCode program, so they are not listed here.', base: 'https://opencode.ai/inference/anthropic', list: () => 'https://opencode.ai/inference/v1/models', models: [], site: 'https://opencode.ai/auth' },
   deepseek: { name: 'DeepSeek', about: 'DeepSeek\u2019s own service, with an API key.', base: 'https://api.deepseek.com/anthropic', list: () => 'https://api.deepseek.com/models', models: ['deepseek-v4-pro', 'deepseek-flash'], site: 'https://platform.deepseek.com/api_keys' },
   zai: { name: 'Z.ai GLM', about: 'GLM models, with an API key or coding plan.', base: 'https://api.z.ai/api/anthropic', models: ['glm-5.4', 'glm-5.3-flash'], site: 'https://z.ai' },
   kimi: { name: 'Kimi', about: 'Moonshot\u2019s Kimi models, with an API key.', base: 'https://api.moonshot.ai/anthropic', list: () => 'https://api.moonshot.ai/v1/models', models: ['kimi-k3'], site: 'https://platform.kimi.ai' },
@@ -43,6 +46,8 @@ function address(text, whole) {
 }
 /* the words of a service about what went wrong. A whole web page is not one of them. */
 const why = (j, text, status) => { const said = [j?.error?.message, j?.error, j?.message, !j && !/^\s*</.test(text) && text].find(x => typeof x === 'string' && x.trim()); return String(said || `error ${status}`).trim().slice(0, 200); };
+/* How much a model can hold. Claude Code takes everything below 100,000 for 100,000 there, so the real size has a setting of its own. It keeps room free for one answer: with a small model that has to be a short one, or it would shorten the chat after each message. */
+export const room = size => ({ CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(size), CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(Math.min(size, 200000)), ...(size < 100000 ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(Math.max(3000, Math.floor(size / 8))) } : {}) });
 const NAME = /^[\w~@./:[\]+-]{1,120}$/;
 
 export class Connections {
@@ -57,16 +62,16 @@ export class Connections {
     const base = k.fixed ? k.base : address(b.base || old?.base || k.base, !!k.talk); let key = String(b.key || '').trim();
     /* a saved key only ever goes to the address it was saved for */
     if (!key && old) { if (old.key && base !== old.base) throw new UserError('The address changed. Enter the key again.'); key = old.key; }
-    if (/\s/.test(key) || key.length > 400) throw new UserError('That does not look like a key.'); if (!key && !k.local && !['custom', 'openai'].includes(kind)) throw new UserError('Enter your API key.');
+    if (/\s/.test(key) || key.length > 400) throw new UserError('That does not look like a key.'); if (!key && !k.local && !k.open && !['custom', 'openai'].includes(kind)) throw new UserError('Enter your API key.');
     return { id: old?.id || randomUUID().slice(0, 8), kind, name: String(b.name || old?.name || k.name).trim().slice(0, 40), base, key, models: old?.models || [] };
   }
   add(b) {
     const c = this.draft(b), names = [...new Set((Array.isArray(b.models) ? b.models : []).map(m => String(m).trim()).filter(Boolean))].slice(0, 20); if (!names.length) throw new UserError('Choose at least one model.');
     if (names.some(m => !NAME.test(m))) throw new UserError('One of the model names is not valid.'); if (c.kind === 'anthropic' && names.some(m => !isClaude(m))) throw new UserError('Choose one of the models.');
-    c.models = names; const i = this.all.findIndex(x => x.id === c.id); if (i < 0) this.all.push(c); else this.all[i] = c; this.save(); this.across(); return { id: c.id };
+    c.models = names; this.measure(c); const i = this.all.findIndex(x => x.id === c.id); if (i < 0) this.all.push(c); else this.all[i] = c; this.save(); this.across(); return { id: c.id };
   }
   remove(id) { this.one(id); this.all = this.all.filter(c => c.id !== id); this.save(); }
-  headers(c) { return { 'anthropic-version': '2023-06-01', ...(c.kind === 'anthropic' ? { 'x-api-key': c.key } : { Authorization: `Bearer ${c.key || KINDS[c.kind].token || 'none'}` }) }; }
+  headers(c) { return { 'anthropic-version': '2023-06-01', ...(c.kind === 'anthropic' ? { 'x-api-key': c.key } : !c.key && KINDS[c.kind].open ? {} : { Authorization: `Bearer ${c.key || KINDS[c.kind].token || 'none'}` }) }; }
   async call(c, url, o = {}, ms = 15000) {
     let r, text; try { r = await this.ask(url, { ...o, headers: { ...this.headers(c), ...o.headers }, redirect: 'error', signal: AbortSignal.timeout(ms) }); text = await r.text(); }
     catch (e) { throw new UserError(e.name === 'TimeoutError' ? `${c.name} did not answer in time.` : this.away(c)); }
@@ -77,20 +82,24 @@ export class Connections {
   /* What can be chosen there. The names we know are the answer when the service has no list. */
   async models(b) {
     const c = this.draft(b), k = KINDS[c.kind]; if (!this.asks(c)) return { models: k.models };
-    const names = await this.names(c); return { models: [...new Set([...k.models.filter(m => names.includes(m)), ...names])].slice(0, 600) };
+    const names = await this.names(c), sizes = Object.fromEntries(names.flatMap(m => { const n = this.sizes.get(`${c.base} ${m}`); return n ? [[m, n]] : []; })); return { sizes, models: [...new Set([...k.models.filter(m => names.includes(m)), ...names])].slice(0, 600) };
   }
   /* Two services keep their list at a fixed address. Somebody who uses another address for them must not have the key sent there. */
   asks(c) { const k = KINDS[c.kind]; if (!k?.list) return false; try { return new URL(k.list(c.base)).origin === new URL(c.base).origin; } catch { return false; } }
   /* every model of a service that can hold a talk, as it says now */
   async names(c) {
-    const j = await this.call(c, KINDS[c.kind].list(c.base)); return [...new Set((Array.isArray(j) ? j : j?.models || j?.data || []).filter(m => !m.supported_parameters || m.supported_parameters.includes('tools')).map(m => String(m.id || m.name || m.model || '').replace(/^models\//, '')).filter(m => NAME.test(m)).filter(m => !/embed|whisper|tts|moderation|rerank|transcri|ocr|stable-diffusion|flux|imagine|image-gen|guard/i.test(m)).filter(m => c.kind !== 'gemini' || /^gemini/.test(m) && !/embed|image|tts|audio|live|robotics|veo|transcribe/.test(m)).sort((a, b) => /:free$/.test(b) - /:free$/.test(a)))];
+    const j = await this.call(c, KINDS[c.kind].list(c.base)), all = Array.isArray(j) ? j : j?.models || j?.data || [];
+    /* how much each model can hold, where the service says so */
+    const sizes = this.sizes ||= new Map(); for (const m of all) { const n = Number(m.context_length || m.context_window || m.max_context_length || m.limit?.context || m.top_provider?.context_length); if (n >= 1000 && n < 1e8) sizes.set(`${c.base} ${String(m.id || m.name || m.model || '').replace(/^models\//, '')}`, n); }
+    return [...new Set(all.filter(m => !m.supported_parameters || m.supported_parameters.includes('tools')).map(m => String(m.id || m.name || m.model || '').replace(/^models\//, '')).filter(m => NAME.test(m)).filter(m => !/embed|whisper|tts|moderation|rerank|transcri|ocr|stable-diffusion|flux|imagine|image-gen|guard/i.test(m)).filter(m => c.kind !== 'opencode' || !/free|big-pickle/.test(m)).filter(m => c.kind !== 'gemini' || /^gemini/.test(m) && !/embed|image|tts|audio|live|robotics|veo|transcribe/.test(m)).sort((a, b) => /:free$/.test(b) - /:free$/.test(a)))];
   }
+  measure(c) { const has = Object.fromEntries(c.models.flatMap(m => { const n = this.sizes?.get(`${c.base} ${m}`) || c.sizes?.[m]; return n ? [[m, n]] : []; })); if (Object.keys(has).length) c.sizes = has; else delete c.sizes; }
   /* Looks again at what every service has. The owner's choice always stays, and what is not there now is marked: nothing may quietly move to another service. On this computer everything that is loaded can be chosen as well. Says whether something is different. */
   async refresh() {
     let news = false; await Promise.all(this.all.map(async c => {
       if (!this.asks(c)) return; let names; try { names = await this.names(c); } catch { return; }   /* it is away: what is known stays */
-      if (!names.length || !this.all.includes(c)) return; const was = JSON.stringify([c.models, c.gone]); if (KINDS[c.kind].local) c.models = [...new Set([...c.models, ...names.filter(m => NAME.test(m))])].slice(0, 60); const gone = c.models.filter(m => !names.includes(m)); if (gone.length) c.gone = gone; else delete c.gone;
-      if (was !== JSON.stringify([c.models, c.gone])) news = true;
+      if (!names.length || !this.all.includes(c)) return; const was = JSON.stringify([c.models, c.gone, c.sizes]); if (KINDS[c.kind].local) c.models = [...new Set([...c.models, ...names.filter(m => NAME.test(m))])].slice(0, 60); const gone = c.models.filter(m => !names.includes(m)); if (gone.length) c.gone = gone; else delete c.gone; this.measure(c);
+      if (was !== JSON.stringify([c.models, c.gone, c.sizes])) news = true;
     })); if (news) this.save(); return news;
   }
   /* One tiny question, to see that key and model work */
@@ -123,7 +132,7 @@ export class Connections {
     if (c.kind === 'anthropic') return { model, env: { ANTHROPIC_BASE_URL: c.base, ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_API_KEY: c.key }, claude: true };
     const talk = KINDS[c.kind].talk; if (talk && !this.bridge.port && !asking) { this.across(); throw new UserError('This service is being connected. Try again in a moment.'); }
     /* An agent file may ask for opus, sonnet or haiku; here they all mean the chosen model. The Claude login is never sent along. */
-    const env = { ANTHROPIC_BASE_URL: talk ? `http://127.0.0.1:${this.bridge.port}/${c.id}` : c.base, ANTHROPIC_AUTH_TOKEN: talk ? this.bridge.token : c.key || KINDS[c.kind].token || 'none', ANTHROPIC_API_KEY: '', CLAUDE_CODE_SUBAGENT_MODEL: model, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_ATTRIBUTION_HEADER: '0', CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(KINDS[c.kind].window || 128000) };
+    const env = { ANTHROPIC_BASE_URL: talk ? `http://127.0.0.1:${this.bridge.port}/${c.id}` : c.base, ANTHROPIC_AUTH_TOKEN: talk ? this.bridge.token : c.key || KINDS[c.kind].token || 'none', ANTHROPIC_API_KEY: '', CLAUDE_CODE_SUBAGENT_MODEL: model, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_ATTRIBUTION_HEADER: '0', ...room(c.sizes?.[model] || KINDS[c.kind].window || 128000) };
     for (const f of ['OPUS', 'SONNET', 'HAIKU', 'FABLE']) env[`ANTHROPIC_DEFAULT_${f}_MODEL`] = model;
     return { model, env, name: c.name };
   }

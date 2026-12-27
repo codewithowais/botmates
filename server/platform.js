@@ -79,3 +79,10 @@ export function copyFolder(from, to, file = false, still = false) {
   return new Promise((ok, no) => execFile('cp', MAC ? ['-cRp', from, to] : ['-a', '--reflink=auto', from, to], { maxBuffer: 64 << 20 }, (e, out, err) => e && e.code !== 1 ? no(new Error((err || e.message).trim().slice(0, 600))) : ok()));
 }
 export const CLAUDE = [path.join('@anthropic-ai', 'claude-code', 'bin', 'claude.exe')];
+
+/* A program that BotMates started must not live on when BotMates is gone all of a sudden, after a crash or a forced end. A tiny shell waits on a pipe that only BotMates holds: when that closes, it ends the program.
+   group: with everything the program has started. When the program ends by itself, the shell goes too. */
+export function guard(child, group = false) {
+  if (WIN || !child.pid) return child; const w = spawn('/bin/sh', ['-c', 'read -r _; kill -KILL -- "$1"', 'botmates-guard', group ? `-${child.pid}` : String(child.pid)], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+  w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); child.once('close', () => w.kill('SIGKILL')); return child;
+}

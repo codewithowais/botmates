@@ -1,5 +1,6 @@
 /* Runs several tasks side by side: makes their copies, keeps the rest in line, and adds finished work to the project. */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { WIN, keepAwake } from './platform.js';
 import { Copies, copiesRoot } from './tasks.js';
@@ -16,7 +17,7 @@ import { childEnv } from './shell.js';
 
 const POINTS = 30, keyOf = t => createHash('sha256').update(String(t || '').trim()).digest('hex').slice(0, 16);
 
-const AT_ONCE = Math.max(1, Number(process.env.BOTMATES_TASKS) || 3);   /* more would slow the Mac down */
+const AT_ONCE = Math.max(1, Number(process.env.BOTMATES_TASKS) || (os.totalmem() < 12e9 ? 2 : 3));   /* more would slow the Mac down */
 
 export class Desk {
   constructor({ store, runner, dataDir, changed, news = () => {}, atOnce = AT_ONCE, copies = new Copies(copiesRoot(dataDir)), awake = true, load = teleport }) {

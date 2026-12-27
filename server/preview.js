@@ -5,7 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { WIN } from './platform.js';
+import { WIN, guard } from './platform.js';
 import { UserError, textOf } from './store.js';
 import { makePlace, ownEnv } from './owndata.js';
 import { withPort } from './ports.js';
@@ -57,7 +57,7 @@ export class Previews {
     if (!command) { try { const s = await pages(dir); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: s.url, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
     const port = await freePort(); if (this.all.get(id) !== p) return;
     let env = this.env(), place = null; if (own) try { place = makePlace(own); env = ownEnv(env, place.root, place.tmp); p.own = true; } catch (e) { Object.assign(p, { state: 'failed', error: `Its own empty data could not be prepared, so it was not started. ${e.message}` }); return this.changed(id); }
-    const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } });
+    const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } }); guard(child, true);
     const hear = d => { p.said = (p.said + d).slice(-8000); }; child.stdout.on('data', hear); child.stderr.on('data', hear);
     let gone = false; p.over = new Promise(ok => { child.on('error', e => { p.said += e.message; gone = true; ok(); }); child.on('close', () => { gone = true; ok(); }); });
     p.over.then(() => place?.clean());

@@ -6,7 +6,7 @@ import { spawn, execFile } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { cleanUserText } from './messages.js';
-import { findProgram } from './platform.js';
+import { findProgram, guard } from './platform.js';
 
 const JS = path.join('@openai', 'codex', 'bin', 'codex.js'), find = () => findProgram('codex', [JS]);
 /* On Windows npm leaves a script instead of a program; Node runs it, and the Node inside the desktop app is told to be one */
@@ -42,7 +42,7 @@ export function codexQuery({ prompt, chats, sessionId, thread, onThread = () => 
     own({ type: 'user', message: { content: cleanUserText(text) || text } });
     if (!file) return yield fail('Codex is not installed on this computer.');
     const flags = ['--json', '--skip-git-repo-check', '--sandbox', write() ? 'workspace-write' : 'read-only', '-C', dir, ...extra.flatMap(d => ['--add-dir', d]), ...(model ? ['-m', model] : [])];
-    const [cmd, first, more] = start(file); child = spawn(cmd, [...first, 'exec', ...flags, ...(thread ? ['resume', thread, '-'] : ['-'])], { cwd: dir, env: { ...env, ...more }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const [cmd, first, more] = start(file); child = spawn(cmd, [...first, 'exec', ...flags, ...(thread ? ['resume', thread, '-'] : ['-'])], { cwd: dir, env: { ...env, ...more }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); guard(child);
     let err = '', bad = '', ended = null; const over = new Promise(r => { child.on('error', e => { err ||= e.message; r(1); }); child.on('close', r); });
     child.stderr.on('data', d => { err = (err + d).slice(-2000); }); child.stdin.on('error', () => {}); child.stdin.end(thread ? text : `${rules}\n\nThe owner's request:\n${text}`);
     const begun = new Set();

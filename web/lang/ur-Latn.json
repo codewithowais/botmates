@@ -536,7 +536,7 @@
       "Claude shortened its memory of this chat here. What stands above can still be read.": "Yahan Claude ne is chat ki yaad-dasht chhoti ki. Upar jo likha hai woh ab bhi parha ja sakta hai.",
       "Free models work too: Gemini, OpenRouter, NVIDIA and others, or Ollama on this computer.": "Muft models bhi chalte hain: Gemini, OpenRouter, NVIDIA waghera, ya isi computer par Ollama.",
       "Free models": "Muft models",
-      "These cost nothing within their limits. You make your own key there; a small task needs about 20 to 60 requests.": "Apni had ke andar yeh muft hain. Key aap wahan khud banate hain; aik chhote kaam mein taqreeban 20 se 60 requests lagti hain.",
+      "These cost nothing within their limits. Kilo works without a key; for the others you make your own. A small task needs about 20 to 60 requests.": "Apni hadd ke andar yeh muft hain. Kilo key ke baghair chalta hai, baqi ki key aap khud banate hain. Chhote kaam mein taqreeban 20 se 60 requests lagti hain.",
       "Gemini Flash with a key from Google AI Studio.": "Gemini Flash, Google AI Studio ki key ke saath.",
       "Free within daily limits, for the Flash models.": "Flash models rozana ki had tak muft.",
       "What you send may be used to improve their products. Do not use it for private code.": "Jo aap bhejte hain us se woh apni cheezein behtar kar sakte hain. Private code ke liye istemal na karein.",
@@ -621,7 +621,17 @@
       "New group name": "Naye group ka naam",
       "Group projects": "Projects ke group banayein",
       "Add group": "Group add karein",
-      "Save groups": "Groups save karein"
+      "Save groups": "Groups save karein",
+      "A dozen free models. It works without an account.": "Taqreeban barah muft models. Account ke baghair bhi chalta hai.",
+      "Free without a key, within an hourly limit. With a key from a free account the limit is your own.": "Key ke baghair muft, har ghante ki hadd ke andar. Muft account ki key ho to hadd sirf aap ki hoti hai.",
+      "Open and closed models with one API key.": "Ek API key se open aur band, dono tarah ke models.",
+      "Free: models that end in “:free”, up to 1000 requests a day each, while the offer lasts.": "Muft: woh models jin ke naam ke aakhir mein “:free” hai, har ek rozana 1000 requests tak, jab tak offer hai.",
+      "The $1 Go plan has no API. Some free models may learn from what you send.": "$1 wale Go plan mein API nahi hai. Kuch muft models aap ke bheje hue se seekh sakte hain.",
+      "OpenCode’s models, with credits or its Go plan.": "OpenCode ke models, credits ya us ke Go plan se.",
+      "Its free models may only be used inside the OpenCode program, so they are not listed here.": "Is ke muft models sirf OpenCode program ke andar istemal karne ki ijazat hai, is liye yahan nahi hain.",
+      "API key, not needed": "API key, zaroori nahi",
+      "Holds little. Enough for a talk, not for a team that builds.": "Kam yaad rakhta hai. Baat cheet ke liye theek, kaam banane wali team ke liye nahi.",
+      "How much it can hold in mind": "Ek waqt mein kitna yaad rakh sakta hai"
     },
     "First steps": {
       "Meet your team": "Apni team se milein",

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { textOf } from './store.js';
 
 /* Tools of Claude Code that nobody uses here: BotMates has its own schedules, copies, messages and reviews. Their explanations alone are about 5,000 tokens that every agent would read with every step. */
-export const UNUSED = ['Workflow', 'ScheduleWakeup', 'CronCreate', 'CronDelete', 'CronList', 'NotebookEdit', 'ReportFindings', 'ShareOnboardingGuide', 'SendUserFile', 'RemoteTrigger', 'PushNotification', 'EnterWorktree', 'ExitWorktree', 'PublishPlugin', 'SavePlugin'];
+export const UNUSED = ['Workflow', 'ScheduleWakeup', 'CronCreate', 'CronDelete', 'CronList', 'NotebookEdit', 'ReportFindings', 'ShareOnboardingGuide', 'SendUserFile', 'RemoteTrigger', 'PushNotification', 'EnterWorktree', 'ExitWorktree', 'PublishPlugin', 'SavePlugin', 'ListAgents'];
 const read = f => { try { const o = JSON.parse(textOf(f)); return o && typeof o === 'object' ? o : {}; } catch { return {}; } }, on = o => Object.entries(o.enabledPlugins && typeof o.enabledPlugins === 'object' ? o.enabledPlugins : {}).filter(([, v]) => v).map(([k]) => k);
 /* All skills stay in the list, with shorter words about each when there are very many; one that is opened is still read in full. A command that prints very much leaves the rest in a file, where the agent can look something up.
    What the owner chose in the settings of Claude Code stays. */

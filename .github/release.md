@@ -1,3 +1,12 @@
+### New in 0.20
+
+- **Free models without an account.** Connect Kilo under Models: about a dozen free models, no key needed, within an hourly limit. Some of them may learn from what you send.
+- **More services:** Command Code, with free models and up to 1000 requests a day each, and OpenCode with credits or its Go plan. The free models of OpenCode may only be used inside its own program, so they are not offered here. Both were not tested here with real keys.
+- **Less memory.** Each chat has a Claude Code of its own, about 190 MB. Now only the last chats you used stay open: one, two or four, by the memory of your computer. The others go on with your next message, with everything they knew.
+- **Nothing is left running.** If BotMates ended all of a sudden on a Mac or Linux, an app opened with "Try it" went on in the background. It now ends too.
+- **Small models do not run full any more.** BotMates asks each service how much a model can hold, shows it beside the name, and the chat is shortened in time. Before, models below 100,000 tokens could stop with "prompt is too long".
+- **Fewer tokens with each step:** one more tool that nobody here uses is left out.
+
 ### New in 0.19
 
 - **A new, light app for Windows.** The download is about 27 MB instead of 108 MB, and the app takes about 94 MB on the disk. It shows BotMates with WebView2, the browser engine that is part of Windows, instead of bringing a whole browser. Your chats, settings and window stay. BotMates updates itself to it like to any other version.

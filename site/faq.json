@@ -9,7 +9,7 @@
  ],
  [
   "Can I use it without a Claude subscription?",
-  "Yes. You can connect an API key from Anthropic, OpenRouter, DeepSeek, Z.ai, Kimi, Groq, Mistral, Cerebras, xAI and others, a free key from Google Gemini, OpenRouter, NVIDIA and others, or a local model from Ollama or LM Studio. Claude Code still runs the team; the download gets it for you if it is not on your computer. Models other than Claude are experimental."
+  "Yes. You can connect an API key from Anthropic, OpenRouter, DeepSeek, Z.ai, Kimi, Groq, Mistral, Cerebras, xAI and others, free models from Kilo without any key, a free key from Command Code, Google Gemini, OpenRouter, NVIDIA and others, or a local model from Ollama or LM Studio. Claude Code still runs the team; the download gets it for you if it is not on your computer. Models other than Claude are experimental."
  ],
  [
   "Can I connect Slack, GitHub, Notion or Figma?",

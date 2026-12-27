@@ -33,6 +33,10 @@ export { childEnv, terminalPath } from './shell.js';
 
 const MODES = new Set(['default', 'acceptEdits', 'auto', 'plan']);
 /* a chat at rest gives its program back soon: each one holds a few hundred MB. The next message opens it again, with everything it knew */
+/* Each open chat has a Claude Code of its own, 200 MB and more. The last ones used stay open for a quick answer; how many depends on the memory of this computer. */
+export const warm = (total = os.totalmem()) => total < 12e9 ? 1 : total < 24e9 ? 2 : 4;
+/* The settings go along as they always did, so an older Claude Code can read them too. Nothing secret is in them. */
+const askClaudeCode = ({ prompt, options }) => sdkQuery({ prompt, options: { settingsDelivery: 'argv', ...options } });
 const IDLE_CLOSE_MS = 8 * 60 * 1000, FLOW = 40;
 /* Hard stops, so that work can never go round for ever. All of them count from the owner's last message.
    agents: how often agents may be started or sent back. same: how often one agent may repeat the very same step without changing a file.
@@ -68,12 +72,12 @@ const ROOMY = '200000';
 export class Runner {
   get claude() { return this.where || findClaude(); }
   set claude(f) { this.where = f; }
-  constructor(store, emit, { query = sdkQuery, readSession = wholeSession, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = own, connections, codex = codexQuery, pictures } = {}) {
+  constructor(store, emit, { query = askClaudeCode, readSession = wholeSession, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = own, connections, codex = codexQuery, pictures } = {}) {
     this.running = new Map(); this.ending = new Map();   /* programs, and the promise that they have ended */
     const dataDir = path.dirname(store.file); this.connections = connections || new Connections(dataDir); this.codexChats = new CodexChats(dataDir); this.codex = codex;
     this.device = device; this.atMac = null; this.pictures = pictures || new Pictures(path.join(dataDir, 'pictures'));
     this.limits = { ...LIMITS, ...limits };
-    this.store = store; this.emit = emit; this.query = query; this.readSession = async id => this.codexChats.has(id) ? this.codexChats.read(id) : readSession(id); this.readHelper = readHelper; this.elsewhere = elsewhere;
+    this.store = store; this.emit = emit; this.warm = warm(); this.query = query; this.readSession = async id => this.codexChats.has(id) ? this.codexChats.read(id) : readSession(id); this.readHelper = readHelper; this.elsewhere = elsewhere;
     this.proofRoot = path.join(path.dirname(store.file), 'proof');   /* screenshots, outside the project's own files */
     this.live = new Map();
   }
@@ -401,7 +405,7 @@ export class Runner {
           item.text = b.text; if (m.message.model && m.message.model !== '<synthetic>') item.model = m.message.model;
           if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
-        } else if (b.type === 'tool_use') { const t = toolItem(b); l.tools.set(b.id, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
+        } else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) l.kept = true; l.tools.set(b.id, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
           if (b.name === 'SendMessage') { const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }
         }
@@ -421,7 +425,7 @@ export class Runner {
       l.stopping = l.failed = false;
       this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' ')); if (!l.working) { this.pictures.stop(chat.id); this.over?.(chat, ended); }
       this.measure(l); clearTimeout(l.idle);
-      if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); }
+      if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); l.rested = Date.now(); this.spare(); }
     }
   }
   /* How full the memory of this chat is. Claude Code knows it from its last answer, so asking costs nothing. Codex does not tell. */
@@ -449,7 +453,7 @@ export class Runner {
     for (const b of content) {
       if (m.type === 'assistant' && b.type === 'text' && b.text.trim()) this.addWork(l, who, { kind: 'text', id: randomUUID(), text: b.text });
       else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { const given = l.items.findLast(i => i.who && i.agentId && i.agentId === m.agent_id) || l.tools.get(m.parent_tool_use_id); if (given?.who && b.input?.message) given.result = String(b.input.message).slice(0, 12000); const same = handback(l.work.get(who) || [], b.input?.message || ''); if (same) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: same }); else if (b.input?.message) this.addWork(l, who, { kind: 'text', id: b.id, text: b.input.message }); }
-      else if (b.type === 'tool_use') { const t = toolItem(b); l.inner.set(b.id, t); this.addWork(l, who, t); this.skilled(l, who, b); }
+      else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) l.kept = true; l.inner.set(b.id, t); this.addWork(l, who, t); this.skilled(l, who, b); }
       else if (b.type === 'tool_result') { const t = finishTool(l.inner.get(b.tool_use_id), b); if (t) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: t }); }
     }
   }
@@ -508,6 +512,11 @@ export class Runner {
   /* An edited agent takes effect with its next message. A chat that is working keeps going with the old version. */
   reload(projectId) { for (const l of [...this.live.values()]) if (l.chat.projectId === projectId && this.status(l.chat.id) === 'idle') this.close(l.chat.id); }
   close(chatId) { const l = this.live.get(chatId); if (!l) return; l.stopping = true; this.pictures.stop(chatId); this.live.delete(chatId); const end = this.running.get(l); if (end) { this.ending.set(chatId, end); end.then(() => { if (this.ending.get(chatId) === end) this.ending.delete(chatId); }); } l.inbox.close(); l.query.close?.(); }
+  /* Closes the chats that have rested longest when more are open than this computer should carry. What was said is saved; the next message opens it again. A program an agent left running in the background keeps its chat open. */
+  spare(keep = this.warm) {
+    const resting = [...this.live.values()].filter(l => this.status(l.chat.id) === 'idle' && l.rested && !l.kept).sort((a, b) => b.rested - a.rested);
+    for (const l of resting.slice(keep)) { clearTimeout(l.idle); this.close(l.chat.id); }
+  }
   closeAll() { for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); }
 
   /* Why it stopped or failed. It stays in the chat, also after BotMates was closed. Claude Code may have sent the same words as an answer just before: then that line becomes the notice. */

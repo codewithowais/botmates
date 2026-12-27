@@ -310,7 +310,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/workflows': b => workflows.save(b),
     'POST /api/workflows/run': b => workflows.run(b.id, b.note),
     'POST /api/workflows/remove': b => { workflows.remove(b.id); return {}; },
-    'GET /api/connections': async () => ({ kinds: Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, about: k.about, base: k.base, models: k.models, site: k.site || '', free: k.free || '', note: k.note || '', own: !!k.own, hint: k.hint || '', local: !!k.local, fixed: !!k.fixed })), list: runner.connections.list(), usual: store.data.usual || '', codex: await codexState() }),
+    'GET /api/connections': async () => ({ kinds: Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, about: k.about, base: k.base, models: k.models, site: k.site || '', free: k.free || '', note: k.note || '', own: !!k.own, hint: k.hint || '', local: !!k.local, open: !!k.open, fixed: !!k.fixed })), list: runner.connections.list(), usual: store.data.usual || '', codex: await codexState() }),
     'POST /api/connections/models': b => runner.connections.models(b),
     'POST /api/connections': b => { const r = runner.connections.add(b); send({ type: 'connections' }); return r; },
     'POST /api/connections/test': b => runner.connections.test(b.id, b.model),
