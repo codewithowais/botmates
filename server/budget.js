@@ -7,7 +7,9 @@ import { UserError } from './store.js';
 const PRICES = [[/(fable|mythos)-5-2/, 8, 40, .2], [/fable|mythos/, 10, 50, 1], [/opus-5-[56]/, 4, 20, .2], [/opus/, 5, 25, .5], [/sonnet-5-/, 2, 10, .1], [/sonnet-5/, 2, 10, .2], [/sonnet/, 3, 15, .3], [/haiku-5/, .1, .5, .01], [/haiku/, 1, 5, .1], [/./, 5, 25, .5]];
 export function priceOf(model, u = {}, written = 0) {
   const [, read, write, kept] = PRICES.find(p => p[0].test(model || '?')), long = u.cache_creation?.ephemeral_1h_input_tokens || 0, n = v => Number(v) || 0;
-  return (n(u.input_tokens) * read + Math.max(n(u.output_tokens), written) * write + n(u.cache_read_input_tokens) * kept + (n(u.cache_creation_input_tokens) - long) * read * 1.25 + long * read * 2) / 1e6;
+  /* Haiku 5.5 costs five times as much for a question of more than 100,000 tokens; each question counts by itself */
+  const dear = /haiku-5/.test(model) && n(u.input_tokens) + n(u.cache_read_input_tokens) + n(u.cache_creation_input_tokens) > 1e5 ? 5 : 1;
+  return dear * (n(u.input_tokens) * read + Math.max(n(u.output_tokens), written) * write + n(u.cache_read_input_tokens) * kept + (n(u.cache_creation_input_tokens) - long) * read * 1.25 + long * read * 2) / 1e6;
 }
 export const amount = v => { if (v === '' || v == null || Number(v) === 0) return 0; const n = Math.round(Number(v) * 100) / 100; if (!Number.isFinite(n) || n < .01 || n > 10000) throw new UserError('Write an amount between 0.01 and 10,000 dollars, or leave it empty.'); return n; };
 export const money = n => `$${n.toFixed(2)}`;

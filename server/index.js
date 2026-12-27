@@ -51,7 +51,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -347,7 +347,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/reveal': b => { const f = within(store.project(b.projectId), b.path); if (!f) throw new UserError('That file was not found in this project.'); reveal(f); return {}; },
     'GET /api/task': q => desk.look(q.get('id')),
     'GET /api/task/try': q => desk.trying(q.get('id')),
-    'POST /api/task/try': async b => { await desk.try(b.id, b.command); return {}; },
+    'POST /api/task/try': async b => { await desk.try(b.id, b.command, b.own !== false); return {}; },
     /* Pull requests on GitHub: looking never sends anything, only the button in the dialog does. */
     'GET /api/task/pull': q => pulls.prepare(q.get('id')),
     'GET /api/task/pull/diff': q => pulls.diff(q.get('id'), q.get('file')),

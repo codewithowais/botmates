@@ -8,8 +8,10 @@ import { findPatch, teleport } from './cloud.js';
 import { mustTrust } from './access.js';
 import { UserError } from './store.js';
 import { progress, proofOf } from './progress.js';
-import { wordsOf } from './messages.js';
+import { titleFrom, wordsOf } from './messages.js';
 import { guess, pageIn } from './preview.js';
+import { shared } from './owndata.js';
+import { childEnv } from './shell.js';
 
 const POINTS = 30, keyOf = t => createHash('sha256').update(String(t || '').trim()).digest('hex').slice(0, 16);
 
@@ -31,8 +33,8 @@ export class Desk {
     const direct = this.store.data.chats.findLast(c => c.projectId === projectId && !c.agent && !c.work && (this.runner.live.has(c.id) || c.steps));
     return this.store.data.chats.filter(c => c.projectId === projectId && (c === direct && (this.steps(c).some(Boolean) || this.runner.status(c.id) !== 'idle') || c.work && c.work.state !== 'removed')).map(c => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, projectId, ...this.view(c) })).reverse();
   }
-  steps(c) { const l = this.runner.live.get(c.id); return l ? progress(l.items) : c.steps || []; }
-  proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items) : c.proof || []; }
+  steps(c) { const l = this.runner.live.get(c.id); return l ? progress(l.items, this.runner.status(c.id) !== 'idle') : c.steps || []; }
+  proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items, this.runner.status(c.id) !== 'idle') : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
     return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), canTry: !!c.work?.dir, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), since: s !== 'idle' ? l?.since || 0 : 0,
@@ -77,7 +79,7 @@ export class Desk {
   create(projectId, text, mode, model = '') {
     const p = this.store.project(projectId); text = String(text || '').trim();
     if (!text) throw new UserError('Write what should be done.'); if (p.personal) throw new UserError('Tasks are for projects.'); mustTrust(p);
-    const c = this.store.newChat(projectId, null, { title: wordsOf(text).split('\n\nThis is a saved workflow.')[0].replace(/\s+/g, ' ').slice(0, 80), mode: mode || 'default', ...(model ? { model } : {}), work: { state: 'queued', text } });
+    const c = this.store.newChat(projectId, null, { title: titleFrom(wordsOf(text).split('\n\nThis is a saved workflow.')[0]), mode: mode || 'default', ...(model ? { model } : {}), work: { state: 'queued', text } });
     this.next(); return c;
   }
   /* Starts waiting tasks while there is room. */
@@ -200,9 +202,10 @@ export class Desk {
   }
   async look(id) { const c = this.settled(id), p = this.store.project(c.projectId); return { files: await this.count(c), moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo }; }
   /* ---- trying the app of a task before it is added ---- */
-  trying(id) { const c = this.settled(id); return { command: this.store.project(c.projectId).tryWith ?? guess(c.work.dir), page: !!pageIn(c.work.dir) }; }
-  async try(id, command) {
-    const c = this.settled(id), p = this.store.project(c.projectId); mustTrust(p, c.work.dir, c.id); command = String(command || '').trim(); await this.previews.start(id, c.work.dir, command);
+  trying(id) { const c = this.settled(id); return { command: this.store.project(c.projectId).tryWith ?? guess(c.work.dir), page: !!pageIn(c.work.dir), own: !this.store.project(c.projectId).tryUsual, shared: shared(c.work.dir, childEnv()) }; }
+  async try(id, command, own = true) {
+    const c = this.settled(id), p = this.store.project(c.projectId); mustTrust(p, c.work.dir, c.id); command = String(command || '').trim(); await this.previews.start(id, c.work.dir, command, own ? path.join(path.dirname(c.work.dir), '.try') : '');
+    if (command) { if (own) delete p.tryUsual; else p.tryUsual = true; }
     if (command !== guess(c.work.dir)) p.tryWith = command; else delete p.tryWith; this.store.save(); this.changed(c.projectId);
   }
   diff(id, file) { return this.copies.diff(this.settled(id).work.dir, String(file || '')); }

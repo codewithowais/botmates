@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { WIN } from './platform.js';
 import { UserError, textOf } from './store.js';
+import { makePlace, ownEnv } from './owndata.js';
 
 const has = f => fs.existsSync(f), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
 /* How this app is probably started. The owner sees it and can change it. */
@@ -24,6 +25,8 @@ const answers = port => new Promise(ok => { const s = net.connect({ port, host: 
 /* the address an app prints when it is ready */
 export const addressIn = text => { const all = [...text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').matchAll(/https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})/g)]; return all.length ? { port: Number(all[0][1]), secure: all[0][0].startsWith('https') } : null; };
 
+/* An app that has a port of its own does not start while the owner's own copy of it is open. The technical text stays below. */
+export const portWords = text => { if (!/EADDRINUSE|address already in use|port \d+ is (already )?(in use|being used|allocated)|only one usage of each socket address/i.test(text)) return ''; const n = text.match(/(?:EADDRINUSE|already in use|bind)[^\n]*:(\d{2,5})\b(?![.:])/i)?.[1] || text.match(/\bport:? (\d{2,5})/i)?.[1]; return `${n ? `Port ${n}` : 'The port of this app'} is used by another program, perhaps your own copy of this app. Close that one, or write another port into the command.\n\n`; };
 const inside = (root, f) => f === root || f.startsWith(root + path.sep), hidden = (root, f) => path.relative(root, f).split(path.sep).some(x => x.startsWith('.') || x === 'node_modules'), same = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 /* Plain pages need no command: a small server that only knows this folder, and only answers the browser that came with its link. */
 async function pages(copy) {
@@ -43,23 +46,28 @@ async function pages(copy) {
 
 export class Previews {
   constructor({ env = () => process.env, changed = () => {}, patience = 120000 } = {}) { Object.assign(this, { env, changed, patience }); this.all = new Map(); }
-  view(id) { const p = this.all.get(id); return p ? { state: p.state, url: p.url, error: p.error } : null; }
-  async start(id, dir, command) {
+  view(id) { const p = this.all.get(id); return p ? { state: p.state, url: p.url, error: p.error, own: p.own } : null; }
+  /* own: a folder of the task where the app gets an empty home of its own. Without it the app uses what it always uses. */
+  async start(id, dir, command, own = '') {
     command = String(command || '').trim(); if (command.length > 500 || /[\r\n\0]/.test(command)) throw new UserError('Write the command in one line.');
     if (!command && !pageIn(dir)) throw new UserError('Write the command that starts this app.');
     await this.stop(id); if ([...this.all.values()].filter(p => ['starting', 'open'].includes(p.state)).length >= 3) throw new UserError('Three apps are open already. Stop one first.');
-    const p = { state: 'starting', url: '', error: '', said: '', end: () => {} }; this.all.set(id, p);
+    const p = { state: 'starting', url: '', error: '', said: '', own: command ? false : null, end: () => {} }; this.all.set(id, p);
     if (!command) { try { const s = await pages(dir); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: s.url, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
     const port = await freePort(); if (this.all.get(id) !== p) return;
-    const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...this.env(), PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } });
+    let env = this.env(), place = null; if (own) try { place = makePlace(own); env = ownEnv(env, place.root, place.tmp); p.own = true; } catch (e) { Object.assign(p, { state: 'failed', error: `Its own empty data could not be prepared, so it was not started. ${e.message}` }); return this.changed(id); }
+    const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } });
     const hear = d => { p.said = (p.said + d).slice(-8000); }; child.stdout.on('data', hear); child.stderr.on('data', hear);
     let gone = false; p.over = new Promise(ok => { child.on('error', e => { p.said += e.message; gone = true; ok(); }); child.on('close', () => { gone = true; ok(); }); });
+    p.over.then(() => place?.clean());
     /* the command starts others; all of them end together */
     p.end = async () => { if (!child.pid || gone) return; const hit = s => { try { if (WIN) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {}); else process.kill(-child.pid, s); } catch { /* it has ended */ } }; hit('SIGTERM'); let t; await Promise.race([p.over, new Promise(ok => { t = setTimeout(ok, 2500); })]); clearTimeout(t); if (!gone) hit('SIGKILL'); };
     p.kill = () => { try { if (!gone && !WIN) process.kill(-child.pid, 'SIGKILL'); else if (!gone) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref(); } catch { /* it has ended */ } };
-    this.changed(id); p.over.then(() => { if (this.all.get(id) !== p || p.stopped) return; const was = p.state; Object.assign(p, { state: was === 'open' ? 'ended' : 'failed', url: '', error: p.said.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n').filter(l => l.trim() && !/^\s+at |^\s*\^+\s*$|^Node\.js v/.test(l)).slice(-10).join('\n').slice(-900) || 'It ended without a word.' }); this.changed(id); });
+    this.changed(id); p.over.then(() => { if (this.all.get(id) !== p || p.stopped) return; const was = p.state; Object.assign(p, { state: was === 'open' ? 'ended' : 'failed', url: '', error: portWords(p.said) + (p.said.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n').filter(l => l.trim() && !/^\s+at |^\s*\^+\s*$|^Node\.js v/.test(l)).slice(-10).join('\n').slice(-900) || 'It ended without a word.') }); this.changed(id); });
     const until = Date.now() + this.patience, look = async () => {
       if (gone || p.stopped || this.all.get(id) !== p) return; const said = addressIn(p.said), at = said && await answers(said.port) ? said : await answers(port) ? { port } : null; if (gone || p.stopped) return;
+      /* Not the port it was given: another program may be answering there, while this app is about to end because of that. */
+      if (at && at.port !== port && !p.sure) { p.sure = true; return void setTimeout(look, 1200).unref(); }
       if (at) { Object.assign(p, { state: 'open', url: `http${at.secure ? 's' : ''}://localhost:${at.port}/` }); return this.changed(id); }
       if (Date.now() > until) { p.stopped = true; await p.end(); Object.assign(p, { state: 'failed', error: 'It did not open a page within two minutes.' }); return this.changed(id); }
       setTimeout(look, 400).unref();

@@ -12,6 +12,7 @@ const TESTS = `Choose tests by the size of the change:
 1. List the changed files, and find what uses them.
 2. Small change: run only the tests that cover those files and their direct users.
 3. Run the full suite only when shared or core code, settings, dependencies, the data structure, or many areas changed, when it is a release, or when the owner asks. If you cannot tell what is affected, run the next larger group and say so.
+4. A long run is for the finished change, once. To show that a new test fails without the fix, run that test alone; if the project has only one command for everything, one extra run is enough. Do not repeat a long run after a change that cannot affect it.
 This replaces any older instruction to run every test each time. Report which tests ran and why, the real result, and what was not run.`;
 
 export const RULES = {
@@ -27,7 +28,8 @@ ${TESTS}`,
   reviewer: `- Check the diff against the task: flag changes nobody asked for, references that were missed, code left unused, and existing helpers that were written again.
 - Follow each changed function to the places that use it.
 - Check that the tests chosen fit the size of the change, and would fail if the feature broke. A fixed bug without a test for it means CHANGES NEEDED, if the project has tests.
-- Do not run the full suite for a small change; QA does the testing.`,
+- Do not run the full suite for a small change; QA does the testing.
+- Give every finding in the first review, the new test included: does it fail without the fix on any computer, whatever its time zone, language or clock? A second review only checks whether those points are solved; a new wish that is no mistake is a note, not CHANGES NEEDED.`,
   qa: proof => `${TESTS}
 A small change needs three to five checks: the changed thing, its one or two edge cases, and what stands right beside it. One or two screenshots. Then stop and report.
 
@@ -60,7 +62,7 @@ ${agents.map(a => `- ${a.name}: ${String(a.title || '').slice(0, 140)}`).join('\
 When the owner asks to build, change or fix something in this project, run the whole process yourself. Never ask the owner to speak to an agent or to start the next step.
 ${hasBuildSkill ? 'Use the build-feature skill for the steps, together with the rules here.' : 'Order: requirements, design, owner approval, building, independent review, then testing. For a small fix, start at building: building, review, testing. Skip a step only when nobody on the team has that role, and say so. Send failed review or testing back to the builder.'}
 - Give each part to the expert for it, and leave out agents the task does not need, but never the review or the test when code changed. If it needs an expert who is not on the team, say so in the plan; the owner can add one with "Add agents".
-- Tell each agent the request, the files or papers to read, what done looks like, and that only the necessary lines should change. Tell QA whether the change is small or major and why, so it runs the tests for that part and not the whole suite each time.
+- Tell each agent the request, the files or papers to read, what done looks like, and that only the necessary lines should change. Tell QA whether the change is small or major and why, so it runs the tests for that part and not the whole suite each time. Pass on what an earlier agent worked out: the command or script that shows the bug, how the app starts, and which tests failed already before the change and why.
 - Product check: when QA has passed, ${product ? `start a new ${product} task` : 'as nobody on the team is a product manager, do this check yourself'} to compare the owner's request, the criteria and QA's proof. ${product ? "Meanwhile tell the owner in two lines what QA found and that the product check is running." : 'Say that you did it.'} Finish only when it is ACCEPTED. For NOT ACCEPTED, send the missing part to the right agent, then have it tested and checked again. After three rounds, stop and explain the problem.
 - Give work with the Agent tool, using the agent's exact name, with run_in_background: true, then end your turn. You are told when the agent finishes; go on with the next step then. This keeps you free for the owner's messages. Do not do a team member's work yourself, and never have two agents changing files at once.
 - When the owner writes @ and an agent's name, give that part to exactly that agent. Files under "Attached files" belong to the request: read them, and pass their paths on to the agents who need them.

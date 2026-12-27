@@ -274,6 +274,8 @@ test('a link to a file that is not there yet is followed to its real place', not
 test('a team is suggested and a profile is rewritten, and no class has two methods of one name', async () => {
   const { store, project } = setup(), asked = []; const r = new Runner(store, () => {}, { query: o => { asked.push(o); return (async function* () { yield { type: 'result', structured_output: { summary: 'ok' } }; })(); } });
   assert.deepEqual(await r.suggest(project, 'a shop'), { summary: 'ok' }); assert.ok(asked[0].options.env); assert.deepEqual(await r.draft(project, { knowledge: [], available: [], version: 1 }, 'be kinder'), { summary: 'ok' });
+  /* without these two, one suggestion for a big project cost $1.37: the dearest model, and 126,000 tokens of the owner's connectors */
+  for (const { options } of asked) assert.deepEqual([options.model, options.strictMcpConfig], ['sonnet', true]); store.data.usual = 'haiku'; await r.suggest(project, 'a shop'); assert.equal(asked.at(-1).options.model, 'haiku');
   for (const f of fs.readdirSync(path.join(import.meta.dirname, '../server')).filter(f => f.endsWith('.js'))) for (const m of fs.readFileSync(path.join(import.meta.dirname, '../server', f), 'utf8').matchAll(/^export class (\w+)[^\n]*\n(.*?)^}/gms)) { const names = [...m[2].matchAll(/^  (?:async )?(\w+)\(/gm)].map(x => x[1]).filter(n => !['if', 'for'].includes(n)); assert.equal(new Set(names).size, names.length, `${f} ${m[1]}: ${names.filter((n, i) => names.indexOf(n) !== i)}`); }
 });
 test('BotMates does not end when the helper does not answer, and work goes on', async t => {
@@ -306,4 +308,8 @@ test('the team room says in plain words what happens, and claims only what was d
   assert.equal(proud(t), 'Built. Not reviewed and not tested'); assert.equal(proud({ steps: [] }), 'Finished'); assert.equal(proud({ steps: [null, null, step('a', 'done'), step('b', 'done'), step('c', 'done')] }), 'Built, reviewed and tested'); assert.equal(proud({ steps: [null, null, step('a', 'done'), step('b', 'failed'), step('c', 'done')] }), 'Built and tested. Not reviewed');
   const two = [{ id: 'a', state: 'working' }, { id: 'b', state: 'working' }]; assert.equal(stands(two, 'b'), 'b'); assert.equal(stands(two, 'x'), 'a'); assert.equal(stands([...two, { id: 'c', state: 'waiting' }], 'b'), 'c'); assert.equal(stands([{ id: 'd', state: 'ready' }], 'd'), null);
   const did = (text, status = 'done') => ({ kind: 'tool', text, status }); assert.equal(making([]), 0); assert.equal(making([did('Write app.html', 'running')]), 1); assert.equal(making([did('Write app.html'), did('Read app.html', 'running')]), 2); assert.equal(making([did('Read app.html')]), 0); assert.equal(making([], 2), 2);
+});
+test('a long question to Haiku is counted at its higher price', async () => {
+  const { priceOf } = await import('../server/budget.js'), about = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ${b}`);
+  about(priceOf('claude-haiku-5-5', { input_tokens: 1e5 }), .01); about(priceOf('claude-haiku-5-5', { input_tokens: 2, cache_creation_input_tokens: 126046, cache_creation: { ephemeral_1h_input_tokens: 126046 }, cache_read_input_tokens: 3369, output_tokens: 100 }), .12646545); about(priceOf('claude-sonnet-5-6', { input_tokens: 1e6 }), 2);
 });
