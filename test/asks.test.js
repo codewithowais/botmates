@@ -86,3 +86,6 @@ test('every kind has a sentence on the page, and one name stands for working wit
   assert.doesNotMatch(page.slice(page.indexOf('const SAYS'), page.indexOf('const known')), /\b(safe|only|just|harmless|checked|simply|never)\b/i);
   const web = ['app.js', 'index.html', 'asks.js'].map(f => fs.readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8')).join('\n'); assert.match(web, /<option value="auto">Work without asking</); assert.doesNotMatch(web, /switch to Auto|stop asking|Auto is on/);
 });
+test('an app that does not start is one press away from the team, and the owner still sends the message', () => {
+  const app = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8'); assert.match(app, /a\.state === 'failed' \? \[act\('Ask the team', \(\) => askToMend\(t, a\.error\)\)\]/); assert.doesNotMatch(app.slice(app.indexOf('async function proposeTo'), app.indexOf('async function tryApp')), /post\(/);
+});
