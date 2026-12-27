@@ -33,7 +33,7 @@ export function act(seal, state, text) {
 function put(seal, does) {
   const seen = seal.isConnected; seal.since = performance.now(); seal.querySelector('.prop')?.remove(); delete seal.dataset.beat;
   if (!does) { delete seal.dataset.does; return; } seal.dataset.does = does;
-  if (HOLDS[does]) { const n = hold(does, seal.querySelector('.look')?.parentNode.getAttribute('transform')); if (seen) n.classList.add('new'); seal.append(n); }
+  if (HOLDS[does]) { const n = hold(does, seal.querySelector('.look')?.parentNode.getAttribute('transform')); /* the class goes when it has arrived: two movements on one drawing would keep both off the graphics chip for good */ if (seen) { n.classList.add('new'); n.addEventListener('animationend', () => n.classList.remove('new')); } seal.append(n); }
   if (BEATS[does] || does === 'test') start();
 }
 /* one slow clock for all of them; it stands still when nobody works, when the window is hidden and in calm mode */

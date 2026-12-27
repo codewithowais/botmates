@@ -11,7 +11,7 @@ import { api, post, hooks, news as listen, pictureOf } from '/net.js';
 import { saved, pref, setPref } from '/prefs.js';
 import { enter as come, fly, origin, calm, OUT, lean, count as countUp, room, watch, tend, chaser } from '/motion.js';
 import { act, handOver } from '/life.js';
-import { writer } from '/stream.js';
+import { writer, together, without } from '/stream.js';
 import { settingsPage } from '/settings.js';
 import { updateNote } from '/updates.js';
 import { marketPage } from '/market.js';
@@ -312,6 +312,8 @@ function drawBoard() { return holding(paintBoard); }
 function paintBoard() {
   if (ABOUT[board]) { [$('pname').textContent, $('psub').textContent] = ABOUT[board].map(tr); $('pmore').hidden = true; return; }
   const every = board === 'all', p = project(), box = $('page'), list = (every ? state.projects.flatMap(q => q.tasks) : p?.tasks || []).slice().sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
+  /* asked before anything changes, or the browser would have to lay out the half-built page for the answer */
+  const down = !!box.querySelector('.jobs')?.firstChild && $('board').scrollTop > 60;
   $('pname').textContent = every ? tr('All work') : p ? seat(p) : 'BotMates'; $('pmore').hidden = every || !p; $('addagent').hidden = !p || p.missing;
   const n = s => list.filter(t => s.includes(t.state)).length, add = list.filter(t => t.files && !live(t) && t.state !== 'interrupted').length, parts = [n(['waiting']) && `${n(['waiting'])} waiting for you`, n(['working']) && `${n(['working'])} in progress`, n(['queued', 'copying']) && `${n(['queued', 'copying'])} waiting to start`, n(['interrupted']) && `${n(['interrupted'])} stopped`, add && `${add} ready to add`].filter(Boolean).map(tr);
   /* the line is always there, so the page below it does not jump when work starts or ends */
@@ -325,7 +327,7 @@ function paintBoard() {
   const older = list.filter(t => rank(t) === 5), hide = box.dataset.older === board ? [] : older.slice(every ? 5 : 3), rows = list.filter(t => !hide.includes(t));
   const away = []; for (const [id, j] of jobs) if (!rows.some(t => t.id === id)) { away.push(j.node); jobs.delete(id); }
   const rests = list.find(waitsForFiles); if (fresh && !rests && list.some(t => t.id === fresh)) setTimeout(cheer, 260);
-  roomOf = every ? null : rests?.id || stands(rows, roomOf); if (roomOf) rows.unshift(...rows.splice(rows.findIndex(t => t.id === roomOf), 1)); const best = rows.filter(t => t.state === 'ready' && t.files > 0 && !t.pull?.pr && (!t.line || t.line.held)).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null, down = $('board').scrollTop > 60;
+  roomOf = every ? null : rests?.id || stands(rows, roomOf); if (roomOf) rows.unshift(...rows.splice(rows.findIndex(t => t.id === roomOf), 1)); const best = rows.filter(t => t.state === 'ready' && t.files > 0 && !t.pull?.pr && (!t.line || t.line.held)).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null;
   /* somebody who has scrolled down reads something: the panel that was finished before does not close under their eyes, only when they are at the top again */
   held = !down || held?.at !== board ? null : held; if (down && prize && best !== prize && jobs.has(prize)) held = { id: prize, at: board }; prize = best;
   const want = rows.map(t => job(t, every)), holder = box.querySelector('.jobs');
@@ -562,7 +564,7 @@ function drawProcess() {
     if (i.who) { const k = place(i.who) === 0 && [...runs.keys()].some(n => place(n) === 4) ? '/check' : i.who, r = runs.get(k) || { n: 0 }; r.n++; r.last = i; r.who = i.who; runs.set(k, r); }
     if (i.name === 'AskUserQuestion' && runs.size) asked = i;
   }
-  $('process').hidden = !runs.size; if (!runs.size) { box.dataset.is = ''; return; }
+  if ($('process').hidden === !!runs.size) $('process').hidden = !runs.size; if (!runs.size) { box.dataset.is = ''; return; }
   /* A big team: show who took part, and one place for a builder until one has started. */
   const free = team.map(a => a.name).filter(n => team.length < 7 ? true : place(n) !== 2 && !/^ux|security/.test(n)), building = [...runs.keys()].some(n => place(n) === 2);
   const lead = team.find(a => place(a.name) === 0)?.name, last = lead && team.some(a => place(a.name) === 4) ? ['/check'] : [];
@@ -636,16 +638,16 @@ function draw(item) {
 const tidy = stepLines({ el, seal: () => seal(chat?.agent || null), name: () => whose(chat?.agent) });
 const atEnd = (near = 90) => { const s = $('scroll'); return s.scrollHeight - s.scrollTop - s.clientHeight < near; };
 const toEnd = () => { stay = true; $('scroll').scrollTop = $('scroll').scrollHeight; $('latest').hidden = true; };
-const chase = chaser($('scroll'), () => stay), follow = () => { if (calm()) return toEnd(); stay = true; $('latest').hidden = true; chase(); };
+const chase = chaser($('scroll'), () => stay), follow = () => { if (calm()) return toEnd(); stay = true; if (!$('latest').hidden) $('latest').hidden = true; chase(); };   /* also a word that changes nothing makes the browser look at the styles again */
 /* the answer that is being written now */
 let pen = null; function dropPen() { pen?.stop(); pen = null; }
 function closePen() { const p = pen; if (!p) return; dropPen(); const item = chat?.items.find(i => i.id === p.id); if (item && p.node.isConnected) { const n = draw(item); if (p.node.classList.contains('new')) n.classList.add('still'); p.node.replaceWith(n); if (stay) follow(); } }
 function write(item, node) {
-  if (pen?.id !== item.id) { closePen(); const n = node || el('div', { className: 'reply', dir: 'auto' }); n.replaceChildren(); n.classList.add('writing'); const p = pen = writer(n, { lex: t => marked.lexer(t, { gfm: true, breaks: true }), draw: raw => [...say(el('div'), raw, p.item).childNodes], grown: () => { if (stay) follow(); else $('latest').hidden = atEnd(); }, calm }); p.id = item.id; p.item = item; nodes.set(item.id, n); script(n, item.text); p.write(item.text, !!node); return n; }
+  if (pen?.id !== item.id) { closePen(); const n = node || el('div', { className: 'reply', dir: 'auto' }); n.replaceChildren(); n.classList.add('writing'); const p = pen = writer(n, { lex: t => marked.lexer(t, { gfm: true, breaks: true }), draw: raw => [...say(el('div'), raw, p.item).childNodes], grown: () => { if (stay) follow(); else $('latest').hidden = atEnd(); }, calm, soon: together, drop: without }); p.id = item.id; p.item = item; nodes.set(item.id, n); script(n, item.text); p.write(item.text, !!node); return n; }
   pen.item = item; if (!pen.node.lang) script(pen.node, item.text); pen.write(item.text); return pen.node;
 }
 const dirty = new Map(); let frame = 0;
-function putItem(item) { dirty.set(item.id, item); frame ||= requestAnimationFrame(flush); }
+function putItem(item) { dirty.set(item.id, item); frame ||= together(flush); }
 function flush() {
   let order = false; frame = 0; const stick = stay || atEnd(), busy = chat.status === 'working', lastId = [...dirty.keys()].findLast(id => !chat.items.some(x => x.id === id)) || chat.items.at(-1)?.id;
   for (const item of dirty.values()) {
@@ -795,7 +797,7 @@ $('newagent').onclick = () => {
 };
 $('stop').onclick = guard(() => post('/api/stop', { chatId: chat.id }));
 $('newchat').onclick = guard(async () => { const c = await post('/api/new', { projectId: chat.projectId, agent: chat.agent }); await refresh(); await showChat(c); });
-$('latest').onclick = () => { const s = $('scroll'), far = s.scrollHeight - s.clientHeight * 2.5; if (!calm() && s.scrollTop < far) s.scrollTop = far; follow(); }; $('scroll').onscroll = () => { if (atEnd(24)) { $('latest').hidden = true; stay = true; } };
+$('latest').onclick = () => { const s = $('scroll'), far = s.scrollHeight - s.clientHeight * 2.5; if (!calm() && s.scrollTop < far) s.scrollTop = far; follow(); }; $('scroll').onscroll = () => { if (atEnd(24)) { if (!$('latest').hidden) $('latest').hidden = true; stay = true; } };
 $('back').onclick = () => { if (chat?.old) return guard(showAll)(); showBoard(projectId); }; $('bback').onclick = () => { document.body.dataset.view = 'staff'; };
 $('pback').onclick = () => showBoard(all ? null : projectId); $('tab-history').onclick = guard(loadHistory);
 /* small menus */

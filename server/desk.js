@@ -1,7 +1,7 @@
 /* Runs several tasks side by side: makes their copies, keeps the rest in line, and adds finished work to the project. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { keepAwake } from './platform.js';
+import { WIN, keepAwake } from './platform.js';
 import { Copies, copiesRoot } from './tasks.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { findPatch, teleport } from './cloud.js';
@@ -99,6 +99,8 @@ export class Desk {
       const r = await this.runner.send(c, text, c.mode); if (r?.elsewhere) throw new UserError(`This chat is open in ${r.elsewhere.app}.`);
       if (c.work.state !== 'copying') { await this.runner.stop(c.id); this.runner.close(c.id); this.drop(c); return; }
       delete c.work.text; c.work.state = 'ready'; this.store.save();
+      /* The first count reads every file of the new copy, which takes seconds in a large project. Made now, while the team begins, it is not waited for at the end. Windows reads them all each time anyway. */
+      if (!WIN) this.copies.changes(dir).catch(() => {});
     } catch (e) {
       const wanted = c.work.state !== 'removed'; this.runner.close(c.id); try { this.drop(c); } catch (x) { console.error('A copy could not be removed:', x.message); }
       if (wanted && e.budget) c.work.state = 'queued'; else if (wanted) { c.work.state = 'failed'; c.work.error = e.message; } this.store.save();
