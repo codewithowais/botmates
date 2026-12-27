@@ -13,6 +13,7 @@ import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
+import { fence } from './fence.js';
 import { taskNote } from './tasks.js';
 import { computerServer, mac } from './computer.js';
 import { ROLES } from './library.js';
@@ -211,10 +212,12 @@ export class Runner {
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
       if (way.codex) return this.startCodex(l, project, dir, way, note);
+      const atFence = fence();
       const options = {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, env: { ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }], ...(chat.agent ? { SessionStart: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, note].filter(Boolean).join('\n\n') } })] }] } : {}),
+          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
           PreToolUse: [{ hooks: [async i => this.limit(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer ? { mcpServers: { computer: computerServer(() => this.useMac(l), this.device) } } : {}),

@@ -1,5 +1,6 @@
 /* A small change takes the short way: builder, then review and test side by side. The board still says who really worked. */
 import test from 'node:test'; import assert from 'node:assert/strict';
+import { fence, HINT } from '../server/fence.js';
 import { managerPrompt, rulesFor } from '../server/standards.js'; import { progress } from '../server/progress.js'; import { gaps, proud, makeUp, says, tells, lane, dots } from '../web/board.js';
 
 const a = (who, status = 'done', job = '') => ({ kind: 'tool', who, status, job }), ask = text => ({ kind: 'user', text }), task = (items, more = {}) => ({ state: 'ready', files: 2, steps: progress(items), ...more }), TEAM = ['product', 'architect', 'engineer', 'security-reviewer', 'reviewer', 'qa-engineer'].map(name => ({ name }));
@@ -41,4 +42,10 @@ test('a small change that is done has no desk that looks unfinished, and a missi
 test('two at work are both named', () => {
   const t = task([ask('fix it'), a('engineer'), a('reviewer', 'running'), a('qa-engineer', 'running')], { state: 'working', now: { who: 'qa-engineer' } });
   assert.equal(says(t, n => n), 'Review and test at the same time'); assert.equal(tells(t, n => n), 'reviewer reads the changes while qa-engineer tries out the result'); assert.deepEqual(draw(t).map(d => d.state), ['skipped', 'skipped', 'done', 'running', 'running', 'todo']);
+});
+test('an agent hears about the sandbox when its output shows the sign, once, and nobody else does', async () => {
+  const f = fence(), at = (agent_id, tool_response) => f({ hook_event_name: 'PostToolUse', agent_id, tool_response });
+  assert.deepEqual(await at('a', { stdout: '12 failures: expected 3 to be 4' }), {}); const r = await at('a', { stdout: '', stderr: "Error: EPERM: operation not permitted, mkdir '/tmp/x'" }); assert.equal(r.hookSpecificOutput.hookEventName, 'PostToolUse'); assert.match(r.hookSpecificOutput.additionalContext, /not a mistake in the project/);
+  assert.deepEqual(await at('a', 'EPERM again'), {}); assert.ok((await at('b', 'listen EPERM')).hookSpecificOutput);
+  const g = await fence()({ hook_event_name: 'PostToolUseFailure', error: 'Exit code 1\n<sandbox_violations>\ndeny' }); assert.equal(g.hookSpecificOutput.hookEventName, 'PostToolUseFailure'); assert.doesNotMatch(HINT, /disable|outside the sandbox/i);
 });
