@@ -73,7 +73,7 @@ test('no route breaks, hangs or tells a path, whatever it is sent', async () => 
   /* git works for these on every request, so they get the values that differ most */
   const HEAVY = /task\/(diff|pull|report|back|peek|refresh|files)|issues|\/api\/(cloud|task|state)$/, SKIP = new Set(['POST /api/reveal', 'GET /api/claude', 'GET /api/connections']);
   const one = async (method, route, data, why) => {
-    let r; try { r = await call(method, method === 'GET' ? `${route}?${new URLSearchParams(Object.entries(data || {}).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]))}` : route, method === 'GET' ? undefined : JSON.stringify(data)); } catch (e) { return bad.add(`${method} ${route} ${why}: ${e.message}`); }
+    let r; try { r = await call(method, method === 'GET' ? `${route}?${new URLSearchParams(Object.entries(data || {}).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]))}` : route, method === 'GET' ? undefined : JSON.stringify(data)); } catch (e) { return bad.add(`${method} ${route} ${why}: ${e.message} ${e.cause?.code || ''}`); }
     if (r.status >= 500) bad.add(`${method} ${route} ${why}: ${r.text.slice(0, 120)}`); else if (r.status >= 400 && (r.text.includes(dir) || r.text.includes(HOME))) bad.add(`${method} ${route} ${why} tells a path: ${r.text.slice(0, 160)}`);
   };
   for (const { method, route, code } of routes) {

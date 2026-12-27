@@ -41,9 +41,10 @@ func practice() -> Never { let d = Practice(); NSApplication.shared.delegate = d
 
 let verb = a.first ?? ""
 if verb == "check" || verb == "ask" {
-  let ask = verb == "ask"
-  let control = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: ask] as CFDictionary)
-  let see = ask ? CGRequestScreenCaptureAccess() : CGPreflightScreenCaptureAccess()
+  /* ask, ask see or ask control */
+  let ask = verb == "ask", only = a.count > 1 ? a[1] : ""
+  let control = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: ask && only != "see"] as CFDictionary)
+  let see = ask && only != "control" ? CGRequestScreenCaptureAccess() : CGPreflightScreenCaptureAccess()
   let s = screen(); say(["control": control, "see": see, "width": s.width, "height": s.height, "app": NSWorkspace.shared.frontmostApplication?.localizedName ?? "", "front": front(), "x": Int(NSEvent.mouseLocation.x), "y": Int(NSEvent.mouseLocation.y)])
 }
 if verb == "practice" { practice() }

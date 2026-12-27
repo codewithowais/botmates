@@ -19,7 +19,7 @@ import { managerPrompt, rulesFor, rulesBeside, CARDS, COMPUTER } from './standar
 import { codeRules, screenRules, screenPlan, mayRead, ownFolders, skillIn } from './skills.js';
 import { fence } from './fence.js';
 import { taskNote, isLooking } from './tasks.js';
-import { computerServer, mac } from './computer.js';
+import { computerServer, computer as own } from './computer.js';
 import { Pictures, pictureServer } from './pictures.js';
 import { ROLES } from './library.js';
 import { STUDIO } from './home.js';
@@ -68,7 +68,7 @@ const ROOMY = '200000';
 export class Runner {
   get claude() { return this.where || findClaude(); }
   set claude(f) { this.where = f; }
-  constructor(store, emit, { query = sdkQuery, readSession = wholeSession, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = mac, connections, codex = codexQuery, pictures } = {}) {
+  constructor(store, emit, { query = sdkQuery, readSession = wholeSession, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = own, connections, codex = codexQuery, pictures } = {}) {
     this.running = new Map(); this.ending = new Map();   /* programs, and the promise that they have ended */
     const dataDir = path.dirname(store.file); this.connections = connections || new Connections(dataDir); this.codexChats = new CodexChats(dataDir); this.codex = codex;
     this.device = device; this.atMac = null; this.pictures = pictures || new Pictures(path.join(dataDir, 'pictures'));
@@ -321,8 +321,8 @@ export class Runner {
   /* The owner's yes counts for this chat until it is closed. Resolves to the reason when it is refused. */
   async useMac(l) {
     const other = this.atMac && this.atMac !== l && this.live.get(this.atMac.chat.id) === this.atMac && this.status(this.atMac.chat.id) !== 'idle' ? this.atMac : null;
-    if (other) return 'Another chat is using the Mac right now. Try again later, or do another part first.';
-    if (!l.mac) l.mac = this.ask(l, 'Computer', {}, { title: 'Use this Mac? It can then see the screen and use the mouse and keyboard in this chat.' }).then(r => r.behavior === 'allow' || r.message || 'The owner said no.');
+    if (other) return 'Another chat is using the computer right now. Try again later, or do another part first.';
+    if (!l.mac) l.mac = this.ask(l, 'Computer', {}, { title: 'Use this computer? It can then see the screen and use the mouse and keyboard in this chat.' }).then(r => r.behavior === 'allow' || r.message || 'The owner said no.');
     const yes = await l.mac; if (yes !== true) { l.mac = null; return `The owner did not allow it: ${yes}`; }
     if (l.stopping) return 'The chat was stopped.';
     if (this.atMac !== l) this.device.forget?.(); this.atMac = l; return null;

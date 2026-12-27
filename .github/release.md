@@ -1,8 +1,13 @@
-
 ### New in 0.19
 
 - **A new, light app for Windows.** The download is about 27 MB instead of 108 MB, and the app takes about 94 MB on the disk. It shows BotMates with WebView2, the browser engine that is part of Windows, instead of bringing a whole browser. Your chats, settings and window stay. BotMates updates itself to it like to any other version.
 - On the few Windows 10 computers without WebView2, BotMates offers Microsoft’s download, or opens in your browser.
+
+### New in 0.18.1
+
+- **Computer use works on Windows too.** An agent can see the screen and use the mouse and keyboard, after your yes in each chat. Password fields and windows with administrator rights stay in your hands.
+- **Fixed on a Mac: the button that opened nothing.** Settings, Computer use has an Allow button for each permission. It opens the right page of System Settings, also when macOS does not ask any more, and the tick appears by itself.
+- **No project needed.** My assistant can use your computer and your browser too.
 
 ### New in 0.18
 

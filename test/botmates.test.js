@@ -287,6 +287,24 @@ test('a click is only made while the screen is still what the agent saw', async 
   now.front = 2; await assert.rejects(m.act({ action: 'type', text: 'secret' }), no); await assert.rejects(m.act({ action: 'type', text: 'again' }), no);   /* another window came up: needs a new look */
   await m.note(); now.x += 50; await assert.rejects(m.act({ action: 'click', x: 1, y: 1 }), no); assert.equal(did.length, 2);   /* the owner moved the mouse */
 });
+test('asking for a permission opens its page, also when macOS does not ask any more', async () => {
+  const { mac } = await import('../server/computer.js'), did = [], can = { see: false, control: true }, packed = process.env.BOTMATES_PACKED; let broken = false;
+  const m = { ...mac, pause: 0, run: async a => { did.push(a.join(' ')); return { ...can }; }, exec: async (c, a) => { did.push([path.basename(c), ...a].join(' ')); if (broken && c.endsWith('tccutil')) throw new Error('No such bundle identifier'); } };
+  const page = 'open x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_';
+  try {
+    delete process.env.BOTMATES_PACKED; await m.allow('see'); assert.deepEqual(did.splice(0), ['check', 'ask see', `${page}ScreenCapture`], 'started from a Terminal: its permissions stay');
+    process.env.BOTMATES_PACKED = '1'; await m.allow('see'); assert.deepEqual(did.splice(0), ['check', 'tccutil reset ScreenCapture io.github.codewithowais.botmates', 'ask see', `${page}ScreenCapture`]);
+    await m.allow('control'); assert.deepEqual(did.splice(0), ['check'], 'what is allowed is not touched');
+    can.control = false; broken = true; await m.allow('control'); assert.deepEqual(did.splice(0).slice(2), ['ask control', `${page}Accessibility`]);
+    for (const x of ['Camera', undefined, '__proto__']) await assert.rejects(m.allow(x), /Choose/); assert.deepEqual(did, []);
+  } finally { if (packed === undefined) delete process.env.BOTMATES_PACKED; else process.env.BOTMATES_PACKED = packed; }
+});
+test('the assistant can use the computer without a project, after the same question', async () => {
+  const { dir, store } = setup(), seen = []; fs.mkdirSync(path.join(dir, 'own')); const p = store.addProject(path.join(dir, 'own'), 'Personal'); p.personal = true; store.createAgent(p.id, { name: 'assistant', title: 'Helps' });
+  const r = new Runner(store, () => {}, { elsewhere: () => null, readSession: async () => [], readHelper: async () => [], device: { available: () => true, forget() {} }, query: ({ options }) => { seen.push(options); return Object.assign((async function* () { yield { type: 'system', subtype: 'init', session_id: crypto.randomUUID() }; await new Promise(() => {}); })(), { interrupt: async () => {}, close() {} }); } });
+  const c = store.newChat(p.id, 'assistant'); await r.send(c, 'Open my browser', 'default'); assert.ok(seen[0].mcpServers.computer); assert.ok(seen[0].allowedTools.includes('mcp__computer__act')); assert.match(seen[0].systemPrompt.append, /open the owner's browser app/);
+  const l = r.live.get(c.id), may = r.useMac(l); await new Promise(r => setTimeout(r, 20)); assert.match(r.requests(c.id)[0].title, /Use this computer/); r.close(c.id); void may;
+});
 test('a cloud task keeps its link, and the project is checked first', notHere, async () => {
   const { dir, project: { path: folder } } = setup(), opened = [], { server, store, desk } = createApp({ dataDir: path.join(dir, 'd'), sessions: async () => [], open: f => opened.push(fs.readFileSync(f, 'utf8')) }), p = store.addProject(folder);
   await new Promise(r => server.listen(0, '127.0.0.1', r)); const base = `http://localhost:${server.address().port}`, post = async (r, b) => (await fetch(base + r, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-botmates': '1', origin: base }, body: JSON.stringify(b) })).json();

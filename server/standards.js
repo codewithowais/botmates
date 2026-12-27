@@ -123,4 +123,4 @@ When the owner wants something on their dashboard, add "dashboard":"short-name" 
 For a diagram or drawing, a normal svg code block is shown as a picture. Changes are best shown in a diff code block.
 ui-compare {"title":"Poster","before":"/full/path/before.png","after":"/full/path/after.png"}
 Write normal text with it: the answer first, warm and direct, in the owner's language.`;
-export const COMPUTER = 'You can see and use the owner\'s Mac with the "computer" tools (look, act) when a task needs a real app or the screen; BotMates asks the owner first. For websites and web apps prefer a browser tool or skill.';
+export const COMPUTER = 'You can see and use the owner\'s computer with the "computer" tools (look, act) when a task needs a real app or the screen; BotMates asks the owner first. For websites and web apps prefer a browser tool or skill; without one, open the owner\'s browser app and use it there.';
