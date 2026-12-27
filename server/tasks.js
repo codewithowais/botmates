@@ -117,6 +117,8 @@ const strip = async (copy, folder, index) => { const nested = await inner(copy, 
 const onDisk = (folder, f) => { try { const at = path.join(folder, f), s = fs.lstatSync(at); return !linkTo(folder, f) && !s.isDirectory() && !(WIN && s.isSymbolicLink() && fs.statSync(at, { throwIfNoEntry: false })?.isDirectory()); } catch { return false; } };
 /* The files in a folder as they are now, as a commit that no branch knows. The index stays, for a safe update of the same folder.
    from: the index of the folder this copy was just made from. */
+/* Ignored files of the owner that were taken into a state once, by name. As long as the project ignores them they are not followed: not after an undo either, when what was compared with still holds them. */
+const SEEN = 'revealed', seen = copy => new Set((plainFile(path.join(roomOf(copy), SEEN)) || '').toString().split('\0').filter(Boolean));
 async function snapshot(copy, folder, from) {
   await settle(copy); const g = roomOf(copy), index = path.join(g, `now-${randomUUID()}`), own = path.join(g, 'index'), kept = path.join(g, `look-${folder === copy ? 'copy' : 'project'}`);
   const done = () => { for (const f of [index, `${index}.lock`, `${index}.kept`]) fs.rmSync(f, { force: true }); };
@@ -125,9 +127,11 @@ async function snapshot(copy, folder, from) {
     const again = !WIN && !from && looks.has(kept) && fs.existsSync(kept);
     if (from) takeIndex(from, index); else if (again) takeIndex(kept, index); else if (fs.existsSync(own)) takeIndex(own, index);
     if (fs.existsSync(index)) await strip(copy, folder, index);   /* before Git looks at the files, not only after it */
+    const ours = folder === copy ? new Set() : seen(copy), ignored = async index => (await git(copy, folder, ['ls-files', '-c', '-i', '--exclude-standard', '-z'], { index })).out.split('\0').filter(Boolean);
+    if (ours.size && fs.existsSync(index)) { const out = (await ignored(index)).filter(f => ours.has(f)); if (out.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: out.join('\0') + '\0' }); }
     /* An ignored file belongs to it only when it was part of the project at the start. The index of the base knows that: the kept one is put right in both directions. */
     if (again) {
-      const ignored = async index => (await git(copy, folder, ['ls-files', '-c', '-i', '--exclude-standard', '-z'], { index })).out.split('\0').filter(Boolean), [now, hand] = await Promise.all([ignored(index), ignored(own)]), has = new Set(now), wanted = new Set(hand), out = now.filter(f => !wanted.has(f));
+      const [now, all] = await Promise.all([ignored(index), ignored(own)]), hand = all.filter(f => !ours.has(f)), has = new Set(now), wanted = new Set(hand), out = now.filter(f => !wanted.has(f));
       if (out.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: out.join('\0') + '\0' });
       const back = hand.filter(f => !has.has(f) && onDisk(folder, f));
       if (back.length) await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index, input: back.join('\0') });
@@ -141,7 +145,7 @@ async function snapshot(copy, folder, from) {
 }
 /* Files that Git ignores belong to no state. But where a step is about to write or delete one (a task may have changed the rules), what lies there is the owner's: an .env with passwords, for example.
    lying: which of them are in the way of these states. reveal: where one differs, it is a clash, and its text stays out of the folder of the task, which agents can read. One that is the same in a known state gives
-   nothing away: it is taken into the state that was just looked at, and taking the step out brings it back. known null: after a step that was cut off everything counts, or something could be written over. */
+   nothing away: it is taken into the state that was just looked at, and taking the step out brings it back. part: after a step that was cut off the others are taken in all the same, and so is one that is only the beginning of a known text. */
 async function lying(copy, folder, now, to) {
   const at = new Set(); for (const t of to) for (const f of await only(copy, t, now.commit)) { const p = f.split('/'); for (let i = 1; i <= p.length; i++) { const n = p.slice(0, i).join('/'), s = fs.lstatSync(path.join(folder, n), { throwIfNoEntry: false }); if (!s) break; if (i < p.length && s.isDirectory()) { if (isRepo(path.join(folder, n))) break; continue; } if (s.isDirectory() && holdsRepo(path.join(folder, n))) break;   /* open() refuses both before a file is written */
     if ((s.isDirectory() || s.isFile() || s.isSymbolicLink()) && !(WIN && holdsLink(path.join(folder, n)))) at.add(n); break; } }
@@ -151,13 +155,19 @@ async function differing(copy, folder, at, known) {
   if (!at.length) return []; const has = new Map(at.map(f => [f, new Set()])), files = [], is = new Map();
   for (const t of known) for (const l of (await git(copy, copy, ['ls-tree', '-r', '-z', '--full-tree', t])).out.split('\0')) { const m = /^(\d+) blob ([0-9a-f]+)\t([\s\S]+)$/.exec(l); if (m) has.get(m[3])?.add(`${m[1] === '120000' ? 'link' : 'file'} ${m[2]}`); }
   for (const f of at) { const p = path.join(folder, f), s = fs.lstatSync(p, { throwIfNoEntry: false }); if (!has.get(f).size || !s) continue; if (s.isSymbolicLink()) is.set(f, `link ${(await git(copy, folder, ['hash-object', '--no-filters', '--stdin'], { input: fs.readlinkSync(p) })).out.trim()}`); else if (s.isFile() && !/[\r\n"]/.test(f)) files.push(f); }
-  if (files.length) { const ids = (await git(copy, folder, ['hash-object', '--stdin-paths'], { input: files.join('\n') + '\n' })).out.trim().split('\n'); files.forEach((f, i) => is.set(f, `file ${ids[i]}`)); }
+  if (files.length) { const ids = (await git(copy, folder, ['hash-object', '--no-filters', '--stdin-paths'], { input: files.join('\n') + '\n' })).out.trim().split('\n'); files.forEach((f, i) => is.set(f, `file ${ids[i]}`)); }
   return at.filter(f => !has.get(f).has(is.get(f)));
 }
-async function reveal(copy, folder, now, to, known = to) {
-  const at = await lying(copy, folder, now, to), other = known ? await differing(copy, folder, at, known) : []; if (!at.length || other.length) return other;
+async function begun(copy, folder, f, known) {
+  const is = plainFile(path.join(folder, f)); if (!is) return false;
+  for (const t of known) { const { out, code } = await git(copy, copy, ['cat-file', 'blob', `${t}:${f}`], { raw: true, ok: [128] }); if (!code && is.length < out.length && out.subarray(0, is.length).equals(is)) return true; } return false;
+}
+async function reveal(copy, folder, now, to, { known = to, part = false } = {}) {
+  let at = await lying(copy, folder, now, to), other = await differing(copy, folder, at, known);
+  if (part) { const own = []; for (const f of other) if (!await begun(copy, folder, f, known)) own.push(f); other = own; at = at.filter(f => !own.includes(f)); }
+  if (!at.length || (other.length && !part)) return other; const list = path.join(roomOf(copy), SEEN); fs.writeFileSync(`${list}.new`, [...new Set([...seen(copy), ...at])].join('\0')); fs.renameSync(`${list}.new`, list);
   await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index: now.index, input: at.join('\0') });
-  await strip(copy, folder, now.index); now.tree = (await git(copy, folder, ['write-tree'], { index: now.index })).out.trim(); now.commit = await commit(copy, now.tree); return [];
+  await strip(copy, folder, now.index); now.tree = (await git(copy, folder, ['write-tree'], { index: now.index })).out.trim(); now.commit = await commit(copy, now.tree); return other;
 }
 const commit = async (copy, tree, parent) => (await git(copy, copy, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', 'BotMates'])).out.trim();
 const rev = async (copy, name) => (await git(copy, copy, ['rev-parse', '--verify', name])).out.trim(), point = name => `refs/botmates/${name}`;
@@ -344,7 +354,7 @@ export class Copies {
     return this.lock(project.id, async () => {
       const there = await snapshot(dir, project.path);
       try {
-        const own = await reveal(dir, project.path, there, [before], [before, after]); if (own.length) return { conflicts: own }; const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { conflicts: m.conflicts };
+        const own = await reveal(dir, project.path, there, [before], { known: [before, after] }); if (own.length) return { conflicts: own }; const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { conflicts: m.conflicts };
         await show(dir, project.path, there.tree, m.tree, there);
         await setBase(dir, await commit(dir, m.tree));   /* the work stays in the copy and can be added again */
         return { conflicts: [] };
