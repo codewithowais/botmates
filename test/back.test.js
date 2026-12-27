@@ -25,7 +25,7 @@ const work2 = async (t, desk, go) => { await soon2(() => go.length); go.shift()(
 describe('going back', { concurrency: true }, () => {
 test('a task goes back to before a message, once undone, and the team is told', LINUXLIKE, async () => {
   const { dir, store, project } = setup(), P = project.path; fs.writeFileSync(path.join(P, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(P, '.gitignore'), 'node_modules/\n.env\n'); fs.mkdirSync(path.join(P, 'node_modules')); fs.writeFileSync(path.join(P, 'node_modules/x.js'), 'x'); fs.writeFileSync(path.join(P, '.env'), 'A=1'); fs.writeFileSync(path.join(P, 'old.log'), 'log');
-  const parts = await parts2(), { desk, r, go, sent } = crew(store, dir, parts), t = desk.create(project.id, 'a.txt=two|'); await work2(t, desk, go); const d = t.work.dir, at = f => path.join(d, f), say = async m => { await r.send(t, m, 'default'); await work2(t, desk, go); };
+  const parts = await parts2(), { desk, r, go, sent } = crew(store, dir, parts), t = await desk.create(project.id, 'a.txt=two|'); await work2(t, desk, go); const d = t.work.dir, at = f => path.join(d, f), say = async m => { await r.send(t, m, 'default'); await work2(t, desk, go); };
   await say('src/new.js=1'); await say('a.txt=three|'); assert.deepEqual(t.work.points.map(p => p.n), [1, 2, 3]);
   /* what Git ignores stays, also when the rules themselves change */
   fs.writeFileSync(at('.gitignore'), 'node_modules/\nold.log\n'); fs.writeFileSync(at('.env'), 'A=2'); fs.writeFileSync(at('node_modules/y.js'), 'y');
@@ -41,12 +41,12 @@ test('a task goes back to before a message, once undone, and the team is told', 
   assert.equal(sent.some(s => /set the files/.test(s)), false); await n.desk.remove(u.id); assert.ok(!fs.existsSync(path.join(dir, 'copies', u.id))); assert.deepEqual([u.work.points, u.work.back, u.work.notes], [undefined, undefined, undefined]); n.r.close(u.id);
 });
 test('going back after the work was added never takes anything out of the project', LINUXLIKE, async () => {
-  const { dir, store, project } = setup(), f = path.join(project.path, 'a.txt'), other = path.join(project.path, 'b.txt'); fs.writeFileSync(f, 'one\n'); fs.writeFileSync(other, 'b\n'); const { desk, go, r } = crew(store, dir, await parts2()), t = desk.create(project.id, 'a.txt=two|'); await work2(t, desk, go);
+  const { dir, store, project } = setup(), f = path.join(project.path, 'a.txt'), other = path.join(project.path, 'b.txt'); fs.writeFileSync(f, 'one\n'); fs.writeFileSync(other, 'b\n'); const { desk, go, r } = crew(store, dir, await parts2()), t = await desk.create(project.id, 'a.txt=two|'); await work2(t, desk, go);
   fs.writeFileSync(other, 'mine\n'); await desk.add(t.id); await desk.back(t.id, 1, (await desk.behind(t.id, 1)).tree); assert.equal(t.work.files, 0); assert.deepEqual((await desk.add(t.id)).conflicts, []); assert.deepEqual([fs.readFileSync(f, 'utf8'), fs.readFileSync(other, 'utf8')], ['two\n', 'mine\n']);
   await desk.undo(t.id); assert.deepEqual([fs.readFileSync(f, 'utf8'), fs.readFileSync(other, 'utf8')], ['one\n', 'mine\n']); r.close(t.id);
 });
 test('only the newest 30 points of a task are kept', LINUXLIKE, async () => {
-  const { dir, store, project } = setup(); fs.writeFileSync(path.join(project.path, 'a.txt'), '1'); const { desk, go, r } = crew(store, dir, await parts2()), t = desk.create(project.id, 'a.txt=1'); await work2(t, desk, go);
+  const { dir, store, project } = setup(); fs.writeFileSync(path.join(project.path, 'a.txt'), '1'); const { desk, go, r } = crew(store, dir, await parts2()), t = await desk.create(project.id, 'a.txt=1'); await work2(t, desk, go);
   for (let i = 0; i < 32; i++) { const k = await desk.before(t, `m${i}`); k.sent(); k.free(); } assert.equal(t.work.points.length, 30); assert.equal(t.work.points[0].n, 4);
   const { execFileSync: x } = await import('node:child_process'), names = () => x('git', ['-C', t.work.dir, 'for-each-ref', '--format=%(refname)', 'refs/botmates/point'], { encoding: 'utf8' }).trim().split('\n'); await soon2(() => names().length === 30); assert.ok(!names().includes('refs/botmates/point/3')); r.close(t.id);
 });

@@ -201,10 +201,10 @@ export class Runner {
     const starting = this.starting ||= new Map();
     if (starting.has(chat.id)) return starting.get(chat.id);
     const job = (async () => {
-      const project = this.store.project(chat.projectId), dir = this.dirOf(chat);
+      const project = this.store.project(chat.projectId), dir = this.dirOf(chat), there = () => { this.store.project(chat.projectId);
       if (chat.dir && !fs.existsSync(dir)) throw new UserError('The folder of this app is gone.');
-      if (chat.work && !(chat.work.dir && fs.existsSync(dir))) throw new UserError(chat.work.dir ? 'This task was removed. Its chat can still be read. Start a new task to go on.' : 'This task is still being prepared.');
-      mustTrust(project, dir, chat.id);
+      if (chat.work && !(chat.work.dir && fs.existsSync(dir))) throw new UserError(chat.work.dir ? 'This task was removed. Its chat can still be read. Start a new task to go on.' : 'This task is still being prepared.'); };
+      there(); await mustTrust(project, dir, chat.id); there();   /* it may have been removed during the check */
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
       const note = chat.work ? taskNote(project, dir) : '', computer = this.device.available();

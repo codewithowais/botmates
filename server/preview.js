@@ -8,6 +8,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { WIN } from './platform.js';
 import { UserError, textOf } from './store.js';
 import { makePlace, ownEnv } from './owndata.js';
+import { withPort } from './ports.js';
 
 const has = f => fs.existsSync(f), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
 /* How this app is probably started. The owner sees it and can change it. */
@@ -46,7 +47,7 @@ async function pages(copy) {
 
 export class Previews {
   constructor({ env = () => process.env, changed = () => {}, patience = 120000 } = {}) { Object.assign(this, { env, changed, patience }); this.all = new Map(); }
-  view(id) { const p = this.all.get(id); return p ? { state: p.state, url: p.url, error: p.error, own: p.own } : null; }
+  view(id) { const p = this.all.get(id); return p ? { state: p.state, url: p.url, error: p.error, own: p.own, ...(p.taken ? { taken: true, other: p.other } : {}) } : null; }
   /* own: a folder of the task where the app gets an empty home of its own. Without it the app uses what it always uses. */
   async start(id, dir, command, own = '') {
     command = String(command || '').trim(); if (command.length > 500 || /[\r\n\0]/.test(command)) throw new UserError('Write the command in one line.');
@@ -63,7 +64,7 @@ export class Previews {
     /* the command starts others; all of them end together */
     p.end = async () => { if (!child.pid || gone) return; const hit = s => { try { if (WIN) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {}); else process.kill(-child.pid, s); } catch { /* it has ended */ } }; hit('SIGTERM'); let t; await Promise.race([p.over, new Promise(ok => { t = setTimeout(ok, 2500); })]); clearTimeout(t); if (!gone) hit('SIGKILL'); };
     p.kill = () => { try { if (!gone && !WIN) process.kill(-child.pid, 'SIGKILL'); else if (!gone) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref(); } catch { /* it has ended */ } };
-    this.changed(id); p.over.then(() => { if (this.all.get(id) !== p || p.stopped) return; const was = p.state; Object.assign(p, { state: was === 'open' ? 'ended' : 'failed', url: '', error: portWords(p.said) + (p.said.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n').filter(l => l.trim() && !/^\s+at |^\s*\^+\s*$|^Node\.js v/.test(l)).slice(-10).join('\n').slice(-900) || 'It ended without a word.') }); this.changed(id); });
+    this.changed(id); p.over.then(async () => { const taken = portWords(p.said), next = taken ? await freePort().catch(() => 0) : 0; if (this.all.get(id) !== p || p.stopped) return; const was = p.state; if (taken) Object.assign(p, { taken: true, other: next ? withPort(dir, command, next) : '' }); Object.assign(p, { state: was === 'open' ? 'ended' : 'failed', url: '', error: taken + (p.said.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n').filter(l => l.trim() && !/^\s+at |^\s*\^+\s*$|^Node\.js v/.test(l)).slice(-10).join('\n').slice(-900) || 'It ended without a word.') }); this.changed(id); });
     const until = Date.now() + this.patience, look = async () => {
       if (gone || p.stopped || this.all.get(id) !== p) return; const said = addressIn(p.said), at = said && await answers(said.port) ? said : await answers(port) ? { port } : null; if (gone || p.stopped) return;
       /* Not the port it was given: another program may be answering there, while this app is about to end because of that. */

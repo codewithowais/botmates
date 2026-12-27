@@ -38,11 +38,14 @@ export class Issues {
     const rest = 'Do not commit, push or write anything on GitHub; the owner does that with a button.'; return flow ? `${this.flows.text(flow, what)}\n\n${rest} The text of the issue:\n\n${block}` : `Solve ${what}. Find out what is really wanted, do it in this project, and check it with only the tests that fit. If the text is not clear enough, ask the owner. ${rest}\n\n${block}`;
   }
   /* One task for each issue. Everything is checked before the first one starts. */
-  start(projectId, { picks, flow, mode, model }) {
+  async start(projectId, { picks, flow, mode, model }) {
     this.project(projectId); const list = (Array.isArray(picks) ? picks : []).map(p => ({ x: this.read.get(String(p?.word || '')), word: String(p?.word || ''), comments: !!p?.comments })); if (!list.length) throw new UserError('Mark at least one issue.'); if (list.length > MOST) throw new UserError(`Start up to ${MOST} issues at once.`);
     if (list.some(({ x }) => !x || x.projectId !== projectId || Date.now() - x.seen > FRESH) || new Set(list.map(l => l.x?.number)).size !== list.length) throw new UserError('This list is not the newest any more. Open it again to see what the team would get.');
     const w = flow ? this.flows.one(String(flow)) : null; if (w && w.projectId !== projectId) throw new UserError('That workflow belongs to another project.'); const out = [];
-    for (const { x, word, comments } of list) { const c = this.create(projectId, this.text(x, comments, w), w ? w.mode : mode, model); c.title = `#${x.number} ${x.title}`.slice(0, 80); c.outside = nameOf(x); c.work.issue = { repo: x.repo, number: x.number, title: x.title, url: x.url }; this.read.delete(word); out.push(c.id); }
+    /* A second press meanwhile finds nothing to start. What did not start can be picked again. */
+    const wait = new Map(list.map(({ x, word }) => [word, x])); for (const w of wait.keys()) this.read.delete(w);
+    try { for (const { x, word, comments } of list) { const c = await this.create(projectId, this.text(x, comments, w), w ? w.mode : mode, model); c.title = `#${x.number} ${x.title}`.slice(0, 80); c.outside = nameOf(x); c.work.issue = { repo: x.repo, number: x.number, title: x.title, url: x.url }; wait.delete(word); out.push(c.id); } }
+    finally { for (const [w, x] of wait) this.read.set(w, x); }
     this.store.save(); return { tasks: out };
   }
 }

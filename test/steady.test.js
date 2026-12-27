@@ -1,0 +1,26 @@
+/* What keeps the page and the server light: checks beside the server, and one tempo for what moves. */
+import test from 'node:test'; import assert from 'node:assert/strict';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { mustTrust, readCommands, versionOf } from '../server/access.js'; import { Desk } from '../server/desk.js'; import { Store, UserError } from '../server/store.js';
+
+const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-steady-'))), put = (dir, files) => { for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); } return dir; };
+
+test('a look at a project does not stop the server, and each look is new', async () => {
+  const d = put(temp(), Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`a${i % 20}/b${i}/x.js`, '']))); let turns = 0, on = true; (async () => { while (on) { turns++; await new Promise(setImmediate); } })();
+  assert.deepEqual(await readCommands(d), []); on = false; assert.ok(turns > 20, `only ${turns} other things happened meanwhile`);
+  put(d, { '.mcp.json': '{"a":1}' }); const one = await readCommands(d); assert.equal(one.length, 1); put(d, { '.mcp.json': '{"a":2}' }); assert.notEqual(versionOf(await readCommands(d)), versionOf(one));
+  await assert.rejects(readCommands(null), e => !(e instanceof UserError)); const p = { id: 'x', name: 'x', path: d, trust: [] }; await assert.rejects(mustTrust(p), e => e instanceof UserError && e.trust.items.length === 1);
+});
+test('a project that is removed while it is checked gets no task, and one press starts a failed task once', async () => {
+  const dir = temp(), store = new Store(path.join(dir, 'data')), project = store.addProject(put(path.join(dir, 'app'), { 'a.txt': '' })), runner = { status: () => 'idle', live: new Map() }, desk = new Desk({ store, runner, dataDir: path.join(dir, 'data'), changed: () => {}, awake: false }); let begun = 0; desk.next = () => { begun++; };
+  const failed = store.newChat(project.id, null, { title: 'x', work: { state: 'failed', text: 'x' } }), two = await Promise.allSettled([desk.retry(failed.id), desk.retry(failed.id)]); assert.deepEqual(two.map(r => r.status).sort(), ['fulfilled', 'rejected']); assert.equal(begun, 1);
+  const before = store.data.chats.length, job = desk.create(project.id, 'do it'); store.removeProject(project.id); await assert.rejects(job, UserError); assert.ok(store.data.chats.length <= before); assert.equal(begun, 1);
+});
+test('everything that moves while somebody writes shares one picture', async () => {
+  const frames = []; globalThis.requestAnimationFrame = f => frames.push(f); const quiet = console.error; console.error = () => {};
+  try {
+    const { together, without } = await import('../web/stream.js'), said = [], a = () => said.push('a'), b = () => { said.push('b'); together(b); }, bad = () => { throw new Error('x'); }, c = () => said.push('c');
+    together(a); together(a); together(bad); together(b); together(c); without(c); await new Promise(r => setTimeout(r, 60)); assert.equal(frames.length, 1); frames.shift()(performance.now()); assert.deepEqual(said, ['a', 'b']);
+    assert.equal(frames.length, 0, 'the next picture is not asked for at once'); await new Promise(r => setTimeout(r, 60)); assert.equal(frames.length, 1); without(b); frames.shift()(performance.now()); assert.deepEqual(said, ['a', 'b']);
+  } finally { delete globalThis.requestAnimationFrame; console.error = quiet; }
+});

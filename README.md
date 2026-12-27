@@ -31,6 +31,7 @@ A request goes through the team, and QA shows its screenshots:
 ## Why a team, and not one long chat
 
 - **The same process every time.** Plan, design, build, review, test, final check. The rules are the same for each project and agent, so your app stays consistent.
+- **Small changes take a short way.** One expert builds, then review and test run side by side. Money, sign-in, saved data and larger work get the full way.
 - **Finished means tested, with proof.** QA uses the changed screen in a real browser. Its screenshots are on the task, and a product check compares them with your request.
 - **Tokens go where they count.** Only the agents and tests that a change needs. Each agent keeps its own memory, work that goes in circles is stopped, and you see the use of each project. A big task with every expert can still use more than one quick answer.
 - **Nobody approves their own work.** One agent writes the code, another reads each changed line.
@@ -107,13 +108,13 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. Switch it off under Settings, General.
 - **The cost of each task**, in tokens and as Claude Code's own estimate.
 - **A light start for teams** (Settings, General) leaves your own plugins and skills out of team chats. On a computer with many of them each chat began with about 45,000 instead of 57,000 tokens. Your other settings and permission rules stay as they are.
-- **Review it now.** If the team left out the review or the test, the task says so, with a button to make up for it.
+- **Review it now.** If the team left out the review or the test, or changed something after it, the task says so, with a button to make up for it.
 - **Long chats stay readable.** The steps between two answers stand behind one line that opens.
 - **Schedules you can see.** Each one shows a small clock that fills until its next run.
 - **English and Roman Urdu.** Choose the language in Settings. Another language is one file in `web/lang/`.
 - **Works with the keyboard alone**, and tells screen readers when a task is done or a question waits.
 - **It asks before a project runs its own things.** Before a project's own commands, skills or plugins can run, BotMates shows them and asks. It also looks in the folders above and below the project.
-- **Try it without risk.** Try it can start the app with its own empty data, and shows which databases and folders it would still share.
+- **Try it without risk.** Try it can start the app with its own empty data, and shows which databases and folders it would still share. If its port is taken by your own copy, it proposes the same command with another port for common tools.
 - **Tidy up** removes finished tasks and their copies in one step.
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
 - **Rich answers.** Check lists, charts, before and after pictures, coloured changes and small working pages.
@@ -136,7 +137,7 @@ npm start
 
 Then open the link it shows. The link holds a private key, so nobody else on the computer can use your BotMates. Your browser remembers it.
 
-For a Mac app, run `npm run app` (needs Apple's command line tools). It builds **BotMates.app** and puts it in the Applications folder of your home folder. Closing its window keeps the work going; quitting asks first when agents are working.
+For a Mac app, run `npm run app` (needs Apple's command line tools). It builds **BotMates Dev.app** and puts it in the Applications folder of your home folder, beside a downloaded BotMates, never in its place. Closing its window keeps the work going; quitting asks first when agents are working.
 
 The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `npm start`.
 
@@ -154,7 +155,7 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - **Sleep**: the Mac stays awake while a team works, as long as the lid is open. For work that must go on with the lid closed, choose "In Claude's cloud" for a new task. Claude Code starts it in Terminal and may first ask if you trust the folder. It sends the project's code and Git history to Anthropic; files Git does not know yet stay here, so commit `.claude/agents` if the cloud should use your team. The board shows the link. "Bring it back" loads the finished chat and its changed files into the task's own copy, also when the project is not on GitHub; then look at the changes and press "Add to project".
 - **Connection**: BotMates runs the Claude Code installed on this Mac, with its login, and finds it again after an update. If the internet goes, the chat says so and tries again by itself. If Claude Code or BotMates stops in the middle, the chat is saved and shows Continue.
 - **Notifications** under Settings lets you choose what you hear about, shows whether macOS allows them, and can send a test.
-- **Updating the app**: `npm run app` replaces BotMates.app in one step, and leaves it alone when nothing in it changed, so macOS keeps its permissions.
+- **Updating the app**: `npm run app` replaces BotMates Dev.app in one step, and leaves it alone when nothing in it changed, so macOS keeps its permissions.
 - **Phone**: "Continue on phone or in Terminal" in a chat's menu can share it with the Claude app through Claude Code's Remote Control. The Mac must stay awake. An organization can switch this off; BotMates then says so.
 - **Answers** can hold check lists, numbers, charts, steps, choices you can press, before and after pictures, drawings and coloured changes.
 - **Artifacts** are pages, tools and documents that agents make. They open beside the chat, without internet and without access to BotMates.

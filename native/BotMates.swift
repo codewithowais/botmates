@@ -83,7 +83,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     let c = WKWebViewConfiguration(); c.userContentController.add(self, name: "botmates"); c.applicationNameForUserAgent = "BotMatesFiles BotMatesVoice BotMatesDock"
     web = WKWebView(frame: .zero, configuration: c); web.navigationDelegate = self; web.uiDelegate = self; web.setValue(false, forKey: "drawsBackground")
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 880), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-    window.title = "BotMates"; window.minSize = NSSize(width: 420, height: 520); window.isReleasedWhenClosed = false; window.delegate = self; window.contentView = web; window.center(); if !quiet { window.setFrameAutosaveName("BotMates"); window.makeKeyAndOrderFront(nil) }
+    window.title = info["CFBundleName"] as? String ?? "BotMates"; window.minSize = NSSize(width: 420, height: 520); window.isReleasedWhenClosed = false; window.delegate = self; window.contentView = web; window.center(); if !quiet { window.setFrameAutosaveName("BotMates"); window.makeKeyAndOrderFront(nil) }
     menu(); NotificationCenter.default.addObserver(self, selector: #selector(screens(_:)), name: NSApplication.didChangeScreenParametersNotification, object: nil); if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
     web.loadFileURL(URL(fileURLWithPath: folder + "/native/loading.html"), allowingReadAccessTo: URL(fileURLWithPath: folder + "/native"))
     running { ok in if !ok { self.start() }; self.open() }
@@ -153,7 +153,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     if b["leave"] != nil { return leave() }
     /* the server went away, for example because it was started from a Terminal that was closed */
     if b["lost"] != nil { if leaving { return }; running { ok in if !ok && self.server?.isRunning != true { self.start() } }; return }
-    if b["notify"] as? String == "settings" { if let u = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "local.botmates.app")") { NSWorkspace.shared.open(u) }; return }
+    if b["notify"] as? String == "settings" { if let u = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "local.botmates.dev")") { NSWorkspace.shared.open(u) }; return }
     if let k = b["notify"] as? String { return k == "test" ? note("BotMates", "Notifications work.") { self.tell($0, sent: $0 == "allowed") } : notes { self.tell($0) } }
     guard let title = b["title"] as? String, !NSApp.isActive else { return }
     NSApp.requestUserAttention(.informationalRequest)

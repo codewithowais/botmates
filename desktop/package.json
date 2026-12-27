@@ -1,7 +1,7 @@
 {
   "name": "botmates-desktop",
   "productName": "BotMates",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "license": "MIT",
   "description": "Your own team of AI coding agents on your computer",
@@ -10,6 +10,7 @@
   "main": "main.js",
   "scripts": {
     "start": "node pack.mjs && electron .",
+    "app": "node dev.mjs",
     "dist": "node pack.mjs && electron-builder --publish never"
   },
   "devDependencies": {

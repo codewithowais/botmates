@@ -1,14 +1,14 @@
-### New in 0.8
+### New in 0.9
 
-- **BotMates speaks Roman Urdu.** Choose the language in Settings. Another language is one file.
-- **Faster on Macs with an Apple chip:** if the git on your Mac was made for Intel, BotMates uses a native one from Homebrew. In our test, copying, counting and adding changes took about a quarter of the time.
-- **Calmer pages:** the steps between two answers stand behind one line, schedules have a small clock that fills until the next run, and settings fit on a phone.
-- **Try it without risk:** the app can start with its own empty data, and BotMates shows what it would still share.
-- **Review it now:** if the team left out the review or the test, one press makes up for it.
-- **Light start for teams** (Settings, General): your own plugins and skills stay out of team chats, so your plan lasts longer.
-- **Works with the keyboard alone,** and tells screen readers when a task is done or a question waits.
-- **Safer with projects of others:** what a project brings along is found behind links, in plugins and in the folders above, and is shown before anything runs. BotMates may ask you once more about a project you already allowed.
-- **"Suggest a team" costs much less,** because it no longer loads your connected apps.
+- **Small changes are done sooner:** one expert builds, then review and test run side by side. In our test on a real project a bug fix took 7 minutes instead of 19. Money, sign-in, saved data and larger work still get the full way.
+- **The board says more plainly what happened:** also when something changed after the review or the test, with a button to make up for it.
+- **Less work for your computer** while agents write: in our test the page needed about half to two thirds of the processor time it used before.
+- **Large projects no longer hold up the rest of the app** while BotMates checks what they bring along.
+- **Try it beside your own copy:** if the port is taken, BotMates proposes the same command with another port.
+- **More life:** papers fly into the project when you add finished work, and bots without work pass the time. The Calm setting switches this off.
+- **Clearer pages:** the first page, App Studio, the library and past chats.
+- **More Roman Urdu:** the Marketplace, pull requests, backup, updates and phone.
+- **Failures that come only from Claude Code's sandbox** are reported apart from real ones.
 
 **Choose your file**
 

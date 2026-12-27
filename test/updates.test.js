@@ -151,19 +151,19 @@ test('one message that cannot be handled does not end the work unseen', async ()
 });
 test('a task that is taken back while it starts does not start', LINUXLIKE, async () => {
   const { dir, store, project } = setup(); fs.writeFileSync(path.join(project.path, 'a.txt'), '1'); let slow; const { desk, sent, r } = crew(store, dir, await parts2(), { runner: { readSession: () => new Promise(f => { slow = () => f([]); }) } });
-  const t = desk.create(project.id, 'a.txt=2'); t.sessionId = 'old'; await soon2(() => slow); assert.ok(desk.cancel(t.id)); slow(); await soon2(() => !desk.jobs.size); await new Promise(f => setTimeout(f, 50));
+  const t = await desk.create(project.id, 'a.txt=2'); t.sessionId = 'old'; await soon2(() => slow); assert.ok(desk.cancel(t.id)); slow(); await soon2(() => !desk.jobs.size); await new Promise(f => setTimeout(f, 50));
   assert.equal(r.status(t.id), 'idle'); assert.equal(t.work.state, 'removed'); assert.ok(!fs.existsSync(path.join(dir, 'copies', t.id))); assert.equal(sent.length, 0);
 });
 test('a task that could not start says so and keeps its text', LINUXLIKE, async () => {
   const { dir, store, project } = setup(); fs.writeFileSync(path.join(project.path, 'a.txt'), '1'); let bad = true; const parts = await parts2(), { desk, go, r } = crew(store, dir, parts); const start = r.start.bind(r); r.start = (...a) => bad ? Promise.reject(new Error('no program')) : start(...a);
-  const t = desk.create(project.id, 'a.txt=2'); await soon2(() => !desk.jobs.size); assert.equal(desk.view(t).state, 'failed'); assert.equal(desk.view(t).error, 'no program'); assert.equal(t.work.text, 'a.txt=2'); assert.ok(!t.work.dir);
-  bad = false; desk.retry(t.id); await work2(t, desk, go); assert.equal(fs.readFileSync(path.join(t.work.dir, 'a.txt'), 'utf8'), '2'); assert.equal(t.work.text, undefined);
+  const t = await desk.create(project.id, 'a.txt=2'); await soon2(() => !desk.jobs.size); assert.equal(desk.view(t).state, 'failed'); assert.equal(desk.view(t).error, 'no program'); assert.equal(t.work.text, 'a.txt=2'); assert.ok(!t.work.dir);
+  bad = false; await desk.retry(t.id); await work2(t, desk, go); assert.equal(fs.readFileSync(path.join(t.work.dir, 'a.txt'), 'utf8'), '2'); assert.equal(t.work.text, undefined);
   /* closed between the copy and the first message: it waits again, with its text */
   const u = store.newChat(project.id, null, { work: { state: 'copying', dir: path.join(dir, 'copies', 'x'), text: 'later' } }); new parts.Desk({ store, runner: new Runner(store, () => {}), dataDir: dir, changed: () => {}, copies: desk.copies, awake: false }); assert.deepEqual([u.work.state, u.work.text, u.work.dir], ['queued', 'later', undefined]); r.close(t.id);
 });
 test('pressing Add twice still lets the owner undo, and removing waits for adding', LINUXLIKE, async () => {
   const { dir, store, project } = setup(), f = path.join(project.path, 'a.txt'); fs.writeFileSync(f, 'one\n'); const { desk, go, r } = crew(store, dir, await parts2());
-  const t = desk.create(project.id, 'a.txt=two|'); await work2(t, desk, go); await Promise.all([desk.add(t.id), desk.add(t.id)]); assert.equal(fs.readFileSync(f, 'utf8'), 'two\n'); await desk.undo(t.id); assert.equal(fs.readFileSync(f, 'utf8'), 'one\n');
+  const t = await desk.create(project.id, 'a.txt=two|'); await work2(t, desk, go); await Promise.all([desk.add(t.id), desk.add(t.id)]); assert.equal(fs.readFileSync(f, 'utf8'), 'two\n'); await desk.undo(t.id); assert.equal(fs.readFileSync(f, 'utf8'), 'one\n');
   const add = desk.add(t.id), gone = desk.remove(t.id); assert.deepEqual((await add).conflicts, []); await gone; assert.equal(fs.readFileSync(f, 'utf8'), 'two\n'); assert.ok(!fs.existsSync(path.join(dir, 'copies', t.id))); r.close(t.id);
 });
 test('a project that changes while it is copied is copied once more', LINUXLIKE, async () => {
@@ -172,7 +172,7 @@ test('a project that changes while it is copied is copied once more', LINUXLIKE,
 });
 test('a removed project stops what waits, and coming back it has its tasks again', LINUXLIKE, async () => {
   const { dir } = setup(), app = path.join(dir, 'shop'); fs.mkdirSync(app); const o = createApp({ dataDir: path.join(dir, 'd2'), sessions: async () => [], deskOptions: { awake: false, atOnce: 0 } }); await new Promise(r => o.server.listen(0, '127.0.0.1', r)); const at = `http://127.0.0.1:${o.server.address().port}`, post = (u, b) => fetch(at + u, { method: 'POST', headers: { origin: at, 'x-botmates': '1' }, body: JSON.stringify(b) });
-  const p = o.store.addProject(app), t = o.desk.create(p.id, 'x'), done = o.store.newChat(p.id, null, { title: 'done', work: { state: 'ready' } }); assert.equal((await post('/api/projects/remove', { id: p.id })).status, 200); assert.equal(t.work.state, 'removed');
+  const p = o.store.addProject(app), t = await o.desk.create(p.id, 'x'), done = o.store.newChat(p.id, null, { title: 'done', work: { state: 'ready' } }); assert.equal((await post('/api/projects/remove', { id: p.id })).status, 200); assert.equal(t.work.state, 'removed');
   const again = o.store.addProject(app); assert.equal(again.id, p.id); assert.deepEqual(o.desk.list(p.id).map(x => x.id), [done.id]); o.server.close(); o.server.closeAllConnections();
 });
 test('an hour that comes twice and a clock that was wrong do not confuse schedules', async () => {
@@ -226,7 +226,7 @@ test('a task stops at its limit after its step, asks, and never starts again by 
 test('a long step may finish at the limit, and the limit for a day holds back new tasks', async () => {
   const { store, project, r, b, go, told } = await spender({ task: '', day: 1 }, [{ out: 20000 }, { out: 40000, wait: true }, { out: 20000 }]), c = store.newChat(project.id, null); await r.send(c, 'go', 'auto'); await soon2(() => r.live.get(c.id).broke); assert.equal(r.status(c.id), 'working'); assert.equal(c.interrupted, undefined); go(); await soon2(() => c.interrupted === 'budget' && r.status(c.id) === 'idle');
   assert.ok(b.full()); assert.equal(b.full(Date.now() + 864e5), false); assert.match(b.offer(c).more, /^\$1\.00 more today$/); assert.deepEqual(told, []); const { Desk } = await import('../server/desk.js'), desk = new Desk({ store, runner: r, dataDir: path.dirname(store.file), changed: () => {}, awake: false, copies: { root: '/x', make: async () => { throw new Error('began'); }, remove() {}, inside: () => false } }); desk.budget = b;
-  const t = desk.create(project.id, 'x'); await new Promise(f => setTimeout(f, 20)); assert.equal(desk.view(t).state, 'queued'); assert.match(desk.view(t).budget.more, /today/); b.allow(t); desk.next(); await soon2(() => t.work.error === 'began'); r.close(c.id);
+  const t = await desk.create(project.id, 'x'); await new Promise(f => setTimeout(f, 20)); assert.equal(desk.view(t).state, 'queued'); assert.match(desk.view(t).budget.more, /today/); b.allow(t); desk.next(); await soon2(() => t.work.error === 'began'); r.close(c.id);
 });
 test('work that ended without a total is counted once', async () => {
   const { countUse, usage } = await import('../server/extras.js'), { store, project } = setup(), total = (cost, guess) => ({ total_cost_usd: cost, resumed: true, guess, modelUsage: { a: { inputTokens: cost * 100, outputTokens: 1 } } }), c = store.newChat(project.id, null, { used: { cost: 1, input: 100, output: 1 }, loose: { cost: .5, day: 'x' } }), d = store.newChat(project.id, null, { used: { cost: 1, input: 100, output: 1 }, loose: { cost: .5, day: 'x' } });

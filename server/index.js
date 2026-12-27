@@ -28,7 +28,7 @@ import { CheckIn } from './checkin.js';
 import { versionNow, updateCommand } from './update.js';
 import { Updates } from './updater.js';
 import { LEAVE, mark } from './swap.js';
-import { accessKey, sameKey, hasKey, maySee, proves, Tickets, cookieName, mustTrust, ownCommands, ownPart, versionOf } from './access.js';
+import { accessKey, sameKey, hasKey, maySee, proves, Tickets, cookieName, mustTrust, ownPart, readCommands, versionOf } from './access.js';
 import { execFile } from 'node:child_process';
 import { Previews } from './preview.js';
 import { Pulls } from './pulls.js';
@@ -200,9 +200,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     },
     'POST /api/projects': b => store.addProject(b.path, b.name, !!b.make),
     /* The owner has read what the project would run. The version makes sure it is still the same. */
-    'POST /api/projects/trust': b => {
+    'POST /api/projects/trust': async b => {
       const p = store.project(b.projectId), c = b.chatId && store.chat(b.chatId); if (c && c.projectId !== p.id) throw new UserError('That chat was not found.');
-      const items = ownCommands(c ? runner.dirOf(c) : p.path), v = versionOf(items); if (v !== b.version) throw new UserError('This changed since you opened it. Try again to see the new state.');
+      const items = await readCommands(c ? runner.dirOf(c) : p.path), v = versionOf(items); store.project(p.id); if (v !== b.version) throw new UserError('This changed since you opened it. Try again to see the new state.');
       const yes = [versionOf(ownPart(items)), v]; p.trust = [...(p.trust || []).filter(x => !yes.includes(x)), ...new Set(yes)].slice(-20); store.save(); return {};
     },
     'POST /api/projects/remove': b => {
@@ -274,7 +274,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (b.decision === 'auto') { const c = store.chat(b.chatId); if (!runner.requests(c.id).some(r => r.id === b.requestId)) throw new UserError('That request was already answered or has ended.'); await runner.setMode(c, 'auto'); b.decision = 'allow'; }
       runner.answer(b.chatId, b.requestId, b); return {};
     },
-    'POST /api/task': b => { runner.connections.resolve(b.model); return chatView(desk.create(b.projectId, b.text, b.mode, b.model || '')); },
+    'POST /api/task': async b => { runner.connections.resolve(b.model); return chatView(await desk.create(b.projectId, b.text, b.mode, b.model || '')); },
     'POST /api/model': async b => { await runner.setModel((await target(store.chat(b.chatId))).chat, b.model || ''); return {}; },
     'POST /api/upload': b => { const p = store.project(b.projectId); return { path: keepFile(path.join(runner.proofDir(p), 'added'), b.name, b.data) }; },
     'GET /api/skills': q => skillsFor(store.project(q.get('project'))).map(({ name, about, where }) => ({ name, about: String(about || '').slice(0, 160), where })),
@@ -295,10 +295,10 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/pins/remove': b => { board.remove(b.id); return {}; },
     'POST /api/pins/sort': b => { board.sort((b.ids || []).map(String)); return {}; },
     /* An agent looks it up as a normal task and answers with a card, which goes to the dashboard by itself. */
-    'POST /api/pins/ask': b => { const text = String(b.text || '').trim(); if (!text) throw new UserError('Write what you want to see.'); const c = desk.create(b.projectId, Dashboard.request(text), 'plan'); c.title = text.slice(0, 80); c.forDashboard = text; store.save(); return chatView(c); },
-    'POST /api/pins/refresh': b => {
+    'POST /api/pins/ask': async b => { const text = String(b.text || '').trim(); if (!text) throw new UserError('Write what you want to see.'); const c = await desk.create(b.projectId, Dashboard.request(text), 'plan'); c.title = text.slice(0, 80); c.forDashboard = text; store.save(); return chatView(c); },
+    'POST /api/pins/refresh': async b => {
       const p = board.one(b.id); if (!p.projectId) throw new UserError('This note has no project to look in.'); let name = p.ask; try { name ||= JSON.parse(p.text).title; } catch { /* no title */ }
-      const c = desk.create(p.projectId, Dashboard.request(`Bring this dashboard card up to date with fresh, checked values: ${name || p.key}\n\nThe card now:\n${p.text}\n\nKeep its form and use "dashboard": "${p.key ||= `card-${p.id.slice(0, 8)}`}".`), 'plan'); c.title = `Dashboard: ${name || p.key}`.slice(0, 80); c.forDashboard = p.ask || ''; p.busy = c.id; store.save(); return chatView(c);
+      const c = await desk.create(p.projectId, Dashboard.request(`Bring this dashboard card up to date with fresh, checked values: ${name || p.key}\n\nThe card now:\n${p.text}\n\nKeep its form and use "dashboard": "${p.key ||= `card-${p.id.slice(0, 8)}`}".`), 'plan'); c.title = `Dashboard: ${name || p.key}`.slice(0, 80); c.forDashboard = p.ask || ''; p.busy = c.id; store.save(); return chatView(c);
     },
     'GET /api/shelf': () => shelf.list(within).map(mac),
     'GET /api/studio': () => studio.list(id => runner.status(id)).map(mac),
@@ -335,7 +335,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/schedules': () => schedules.list(),
     'POST /api/schedules': b => schedules.save(b),
     'POST /api/schedules/turn': b => { schedules.turn(b.id, b.on); return {}; },
-    'POST /api/schedules/run': b => { const r = schedules.run(schedules.one(b.id)); if (r.error) throw new UserError(r.error); return r; },
+    'POST /api/schedules/run': async b => { const r = await schedules.run(schedules.one(b.id)); if (r.error) throw new UserError(r.error); return r; },
     'POST /api/schedules/remove': b => { schedules.remove(b.id); return {}; },
     'GET /api/usage': () => usage(store),
     /* only whether somebody is signed in, never who */
@@ -357,7 +357,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/task/pull/give': b => pulls.give(b.id, b.kind === 'comments' ? 'comments' : 'checks', b.ids, b.word),
     'POST /api/github/login': () => { terminal('github', 'gh auth login'); return {}; },
     'POST /api/task/try/stop': async b => { await previews.stop(b.id); return {}; },
-    'POST /api/task/retry': b => { desk.retry(b.id); return {}; },
+    'POST /api/task/retry': async b => { await desk.retry(b.id); return {}; },
     'GET /api/task/point': q => desk.behind(q.get('id'), q.get('n')),
     'POST /api/task/back': b => b.undo ? desk.ahead(b.id) : desk.back(b.id, b.n, b.tree),
     'GET /api/budget': () => budget.read(),
@@ -381,7 +381,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (r.elsewhere) throw new UserError(r.elsewhere.app === 'another BotMates' ? 'The earlier run of this chat is still closing. Press Continue again in about 20 seconds.' : `This chat is open in ${r.elsewhere.app}. Close it there, then press Continue.`); line.free(c); return r; },
     /* Claude Code itself starts the cloud session in Terminal, so its own login, checks and questions apply. What it prints is kept, because the link to the session is in it. */
     'POST /api/cloud': async b => {
-      const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.'); mustTrust(p);
+      const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.'); await mustTrust(p); store.project(p.id);
       if (WIN) throw new UserError('Tasks in Claude\u2019s cloud can be started from a Mac or Linux only, for now. Here, start the task on this computer.');
       if (text.length > 8000) throw new UserError('That is too long for the cloud. Shorten it to 8,000 characters.');
       const git = (...a) => new Promise(r => execFile(gitProgram(), ['-C', p.path, ...a], (e, out) => r(e ? null : out)));

@@ -1,6 +1,6 @@
 /* Draws the small cards an agent can put in its answer. Everything goes in as text, never as HTML. */
 import { tr } from '/lang.js';
-import { SHOW } from '/shell.js';
+import { SHOW, nameOf } from '/shell.js';
 const svg = (tag, props = {}, ...kids) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) n.setAttribute(k, v); n.append(...kids); return n; };
 const list = (v, max = 40) => Array.isArray(v) ? v.slice(0, max) : [], str = v => v == null ? '' : String(v);
 const head = (el, d) => d.title && el('h4', { dir: 'auto' }, str(d.title));
@@ -45,7 +45,7 @@ const CARDS = {
     const box = el('div', { className: 'frame' }, el('img', { src: c.picture(str(d.after)), alt: 'After' }), el('img', { className: 'was', src: c.picture(str(d.before)), alt: 'Before' }), el('i'), range, el('span', { className: 'l' }, 'Before'), el('span', { className: 'r' }, 'After')); box.style.setProperty('--at', '50%');
     return el('figure', { className: 'c-compare' }, head(el, d), box);
   },
-  artifact: (el, d, c) => { const file = str(d.file), kind = file.split('.').pop().toLowerCase(), seen = ['html', 'htm', 'svg', 'md'].includes(kind); return el('div', { className: 'c-artifact' }, el('span', { className: 'sheet' }, kind.slice(0, 4)), el('span', { className: 'what' }, el('b', { dir: 'auto' }, str(d.title) || file.split('/').pop()), el('small', { dir: 'auto' }, str(d.text) || file.split('/').pop())), el('button', { type: 'button', className: seen ? 'main' : 'quiet', onclick: () => seen ? c.paper(file, str(d.title)) : c.reveal(file) }, seen ? 'Open' : SHOW)); },
+  artifact: (el, d, c) => { const file = str(d.file), kind = file.split('.').pop().toLowerCase(), seen = ['html', 'htm', 'svg', 'md'].includes(kind); return el('div', { className: 'c-artifact' }, el('span', { className: 'sheet' }, kind.slice(0, 4)), el('span', { className: 'what' }, el('b', { dir: 'auto' }, str(d.title) || nameOf(file)), el('small', { dir: 'auto' }, str(d.text) || nameOf(file))), el('button', { type: 'button', className: seen ? 'main' : 'quiet', onclick: () => seen ? c.paper(file, str(d.title)) : c.reveal(file) }, seen ? 'Open' : SHOW)); },
 };
 export const isCard = name => Object.hasOwn(CARDS, name);
 export function drawCard(el, name, text, ctx) { const n = CARDS[name](el, JSON.parse(text), ctx); n.classList.add('card'); return n; }

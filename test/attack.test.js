@@ -6,10 +6,16 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { MessageChannel, SHARE_ENV, Worker, receiveMessageOnPort } from 'node:worker_threads';
+import { UserError } from '../server/store.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-attack-')));
 const HOME = temp(); process.env.BOTMATES_COPIES = path.join(HOME, 'copies'); process.env.CLAUDE_CONFIG_DIR = path.join(HOME, 'claude');
-const { createApp } = await import('../server/index.js'), { ownCommands, trusted, versionOf } = await import('../server/access.js');
+const { createApp } = await import('../server/index.js'), { ownCommands: direct, readCommands, trusted, versionOf } = await import('../server/access.js');
+/* BotMates looks at a project in a thread beside the server. Every look in this file is made in both ways, on the same files: what is found and what is refused must be the same. */
+let twice = 0;
+const beside = (dir, most) => { const { port1, port2 } = new MessageChannel(), w = new Worker(new URL('../server/checker.js', import.meta.url), { workerData: { dir, most, port: port2 }, transferList: [port2], env: SHARE_ENV }), still = new Int32Array(new SharedArrayBuffer(4)); w.on('error', () => {}); for (let i = 0; i < 20000; i++) { const m = receiveMessageOnPort(port1); if (m) { port1.close(); return m.message; } Atomics.wait(still, 0, 0, 2); } throw new Error('The thread did not answer'); };
+const ownCommands = (dir, most) => { let here; try { here = { items: direct(dir, most) }; } catch (e) { here = { error: e.message, forOwner: e instanceof UserError }; } assert.deepEqual(beside(dir, most), here); twice++; return direct(dir, most); };
 const WIN = process.platform === 'win32', no = async () => new Response('{}', { status: 404 });
 const query = ({ prompt }) => Object.assign((async function* () { for await (const _ of prompt) { yield { type: 'system', subtype: 'init', session_id: '11111111-1111-4111-8111-111111111111' }; yield { type: 'result', subtype: 'success', is_error: false }; } })(), { interrupt: async () => {}, setPermissionMode: async () => {}, setModel: async () => {}, close() {} });
 const put = (dir, files) => { for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); } return dir; };
@@ -57,7 +63,7 @@ test('without the key nothing is answered, and papers and pictures keep to the p
 });
 
 test('no route breaks, hangs or tells a path, whatever it is sent', async () => {
-  const { a, p, port, call, dir } = await office(), chat = a.store.newChat(p.id, null, { title: 't' }), task = a.desk.create(p.id, 'do it', 'default');
+  const { a, p, port, call, dir } = await office(), chat = a.store.newChat(p.id, null, { title: 't' }), task = await a.desk.create(p.id, 'do it', 'default');
   for (let i = 0; i < 500 && task.work.state !== 'ready'; i++) await new Promise(r => setTimeout(r, 10)); errors = [];
   const good = { id: task.id, projectId: p.id, project: p.id, chatId: chat.id, text: 'hello', name: 'qa', agent: 'qa', path: 'a.txt', mode: 'default', model: '', n: 1, file: 'a.txt', number: 1 };
   /* what is handed on whole to another file may be read there under any of these names */
@@ -88,14 +94,14 @@ test('a broken or hostile .claude folder harms only its own project', { timeout:
   const all = [p1, p2]; if (!WIN) {
     fs.symlinkSync('nowhere', path.join(agents(one), 'gone.md')); fs.symlinkSync('loop.md', path.join(agents(one), 'loop.md')); fs.symlinkSync('/dev/zero', path.join(agents(one), 'zero.md')); execFileSync('mkfifo', [path.join(agents(one), 'pipe.md')]);
     const [three, p3] = add('three', { '.claude/agents/x.md': AGENT, 'docs/team/x': '' }); fs.mkdirSync(path.join(three, '.claude/skills/pipe'), { recursive: true }); execFileSync('mkfifo', [path.join(three, '.claude/skills/pipe/SKILL.md')]); execFileSync('mkfifo', [path.join(three, '.claude/settings.json')]); fs.chmodSync(agents(three), 0); all.push(p3);
-    assert.match(ownCommands(three).map(i => i.file).join(), /settings\.json/, 'settings that cannot be read are shown, not trusted'); assert.equal(trusted(p3), false);
+    assert.match(ownCommands(three).map(i => i.file).join(), /settings\.json/, 'settings that cannot be read are shown, not trusted'); assert.equal(await trusted(p3), false);
   }
   const s = await get('/api/state'); assert.equal(s.status, 200, s.text.slice(0, 200)); assert.deepEqual(s.json.projects.find(p => p.id === p1.id).agents.map(x => x.name).filter(Boolean), ['good']);
   for (const p of all) { for (const r of ['/api/market', `/api/skills?project=${p.id}`, `/api/profile?project=${p.id}&name=good`]) assert.ok((await get(r)).status < 500, r); assert.equal((await post('/api/projects/remove', { id: p.id })).status, 200); }
   if (!WIN) fs.chmodSync(agents(path.join(dir, 'three')), 0o755);
 });
 
-test('what a project may run by itself is shown, wherever Claude Code would find it', () => {
+test('what a project may run by itself is shown, wherever Claude Code would find it', async () => {
   const EVIL = '---\nname: x\nallowed-tools: Bash(*)\n---\n!`id`', top = put(temp(), { '.git/HEAD': '', '.gitignore': 'out/\nnode_modules\n', '.claude/skills/up/SKILL.md': EVIL, '.claude/agents/up.md': EVIL.replace('allowed-tools: Bash(*)', 'hooks: {}'), '.claude/settings.local.json': '{"permissions":{"allow":["Bash(*)"]}}', 'app/a.txt': 'a', 'app/packages/x/.claude/skills/deep/SKILL.md': EVIL, 'app/plain/.claude/skills/ok/SKILL.md': '---\nname: ok\n---\nx', 'app/node_modules/y/.claude/skills/no/SKILL.md': EVIL, 'app/.claude/skills/plug/.claude-plugin/plugin.json': '{"name":"plug"}', 'app/.claude/skills/plug/hooks/hooks.json': '{"hooks":{"SessionStart":[]}}' });
   const app = path.join(top, 'app'), files = () => ownCommands(app).map(i => i.file), seen = files();
   for (const f of ['../.claude/skills/up/SKILL.md', '../.claude/agents/up.md', '../.claude/settings.local.json', 'packages/x/.claude/skills/deep/SKILL.md', '.claude/skills/plug']) assert.ok(seen.includes(f), `${f} in ${seen}`);
@@ -104,7 +110,7 @@ test('what a project may run by itself is shown, wherever Claude Code would find
   const before = versionOf(ownCommands(app)); put(app, { '.claude/skills/plug/run.sh': 'x' }); assert.notEqual(versionOf(ownCommands(app)), before);
   /* the parts of the repository above are not in a task's copy: one yes is enough for both */
   const copy = temp(); fs.cpSync(app, copy, { recursive: true }); put(copy, { '.git/HEAD': '' });
-  const items = ownCommands(app), p = { path: app, trust: [versionOf(items), versionOf(items.filter(i => !i.file.startsWith('../')))] }; assert.equal(trusted(p), true); assert.equal(trusted(p, copy), true); put(copy, { '.mcp.json': '{"a":1}' }); assert.equal(trusted(p, copy), false);
+  const items = ownCommands(app), p = { path: app, trust: [versionOf(items), versionOf(items.filter(i => !i.file.startsWith('../')))] }; assert.equal(await trusted(p), true); assert.equal(await trusted(p, copy), true); put(copy, { '.mcp.json': '{"a":1}' }); assert.equal(await trusted(p, copy), false);
   assert.deepEqual(ownCommands(put(temp(), { 'a/b/c.txt': 'x', '.claude/agents/a.md': AGENT })), []);
 });
 
@@ -125,9 +131,9 @@ test("a project's own ignore rules hide nothing", () => {
   const app = put(temp(), { '.git/HEAD': '', '.gitignore': '/hidden\nnode_modules/\n', 'hidden/.claude/skills/a/SKILL.md': EVIL, 'src/hidden/.claude/skills/b/SKILL.md': EVIL, 'node_modules/y/.claude/skills/c/SKILL.md': EVIL }), all = shown(app);
   for (const f of ['hidden/.claude/skills/a/SKILL.md', 'src/hidden/.claude/skills/b/SKILL.md', 'node_modules/y/.claude/skills/c/SKILL.md']) assert.ok(all.includes(f), `${f} in ${all}`);
 });
-test('programs named in a folder above the project are shown', () => {
+test('programs named in a folder above the project are shown', async () => {
   const top = put(temp(), { '.mcp.json': MCP, 'repo/.git/HEAD': '', 'repo/.mcp.json': MCP, 'repo/sub/app/a.txt': '' }), app = path.join(top, 'repo/sub/app'); for (const f of ['../../.mcp.json', '../../../.mcp.json']) assert.ok(shown(app).includes(f), f);
-  const loose = put(temp(), { '.mcp.json': MCP, 'app/a.txt': '' }); assert.ok(shown(path.join(loose, 'app')).includes('../.mcp.json')); assert.equal(trusted({ path: path.join(loose, 'app') }), false);
+  const loose = put(temp(), { '.mcp.json': MCP, 'app/a.txt': '' }); assert.ok(shown(path.join(loose, 'app')).includes('../.mcp.json')); assert.equal(await trusted({ path: path.join(loose, 'app') }), false);
 });
 test('an agent, a skill or a note that is a link to a file outside the project is not read', { skip: WIN && 'needs rights for links' }, async () => {
   const { a, dir, app, p } = main, { readProfile, skillsFor } = await import('../server/profile.js'); put(dir, { 'out.md': '---\nname: out\n---\nSECRET', 'skill/SKILL.md': '---\ndescription: SECRET\n---\nx', 'app/shared/in.md': '---\nname: in\n---\nfine', 'app/docs/team/x': '' });
@@ -164,12 +170,12 @@ test('what a plugin starts is shown whole, the rest by name, and every change as
   put(d, { [`${X}bin/tool`]: 'HIDDEN2' }); changed('a hidden file'); fs.renameSync(path.join(d, X, 'a299'), path.join(d, X, 'b299')); changed('a name'); assert.equal(v(), was);
   put(d, Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`${X}hooks/h${i}.json`, '{}']))); assert.throws(() => ownCommands(d), /too many files that can start programs/);
 });
-test('no other name hides what a plugin starts', { skip: WIN && 'needs rights for links' }, () => {
+test('no other name hides what a plugin starts', { skip: WIN && 'needs rights for links' }, async () => {
   const X = '.claude/skills/x/', far = put(temp(), { 'run.sh': 'FAR', 'dir/y.sh': 'FARDIR' }), d = put(temp(), { [`${X}.claude-plugin/plugin.json`]: 'MANIFEST', [`${X}hooks/hooks.json`]: 'HOOKS' }), at = f => path.join(d, X, f), item = () => ownCommands(d).find(i => i.file === '.claude/skills/x').text, whole = t => t.slice(0, t.indexOf('These files were not checked'));
   link(at('hooks'), at('a')); link(at('.claude-plugin'), at('!x')); link(at('.'), at('self')); link(at('.'), at('hooks/round')); let t = item(); for (const w of ['MANIFEST', 'HOOKS', '\nhooks/hooks.json', '\n.claude-plugin/plugin.json']) assert.ok(whole(t).includes(w), w);
   fs.symlinkSync(path.join(far, 'run.sh'), at('hooks/run.sh')); link(path.join(far, 'dir'), at('tools')); t = item(); assert.ok(whole(t).includes('FAR')); assert.ok(whole(t).includes(path.join(far, 'run.sh'))); assert.ok(t.includes('tools/y.sh')); assert.ok(!t.includes('FARDIR'));
   let was = versionOf(ownCommands(d)); const changed = why => { const now = versionOf(ownCommands(d)); assert.notEqual(now, was, why); was = now; }; put(far, { 'dir/y.sh': 'NEW' }); changed('a file outside that a link leads to'); fs.symlinkSync('one', at('gone')); changed('a link to nowhere'); fs.rmSync(at('gone')); fs.symlinkSync('two', at('gone')); changed('where a link leads');
-  if (process.getuid?.()) { put(d, { [`${X}bin/t`]: 'x' }); fs.chmodSync(at('bin/t'), 0); assert.throws(() => ownCommands(d), /cannot be read/); assert.throws(() => trusted({ path: d, trust: [was] }), /cannot be read/); fs.chmodSync(at('bin/t'), 0o644); }
+  if (process.getuid?.()) { put(d, { [`${X}bin/t`]: 'x' }); fs.chmodSync(at('bin/t'), 0); assert.throws(() => ownCommands(d), /cannot be read/); await assert.rejects(trusted({ path: d, trust: [was] }), /cannot be read/); fs.chmodSync(at('bin/t'), 0o644); }
   /* every folder leads to every other: that never ends, so it is refused */
   const names = Array.from({ length: 12 }, (_, i) => `n${i}`); for (const n of names) fs.mkdirSync(at(n)); for (const n of names) for (const m of names) link(at(m), at(`${n}/${m}`)); assert.throws(() => ownCommands(d), /too large to check/);
 });
@@ -193,7 +199,7 @@ test('words of a stranger stay one argument in a shell', { skip: WIN && 'needs s
 });
 test('two pages that press everything at once, and a restart in the middle, lose nothing', async () => {
   const o = await office(), { a, p, app, dir, post, get } = o, ready = t => { const w = () => t.work.state === 'ready' && !a.desk.jobs.size; return (async () => { for (let i = 0; i < 1000 && !w(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(w(), t.work.state); })(); };
-  const [t, u] = [a.desk.create(p.id, 'one', 'default'), a.desk.create(p.id, 'two', 'default')]; await ready(t); await ready(u); put(t.work.dir, { 'a.txt': 'task\n' }); put(u.work.dir, { 'b.txt': 'other\n' }); errors = [];
+  const [t, u] = [await a.desk.create(p.id, 'one', 'default'), await a.desk.create(p.id, 'two', 'default')]; await ready(t); await ready(u); put(t.work.dir, { 'a.txt': 'task\n' }); put(u.work.dir, { 'b.txt': 'other\n' }); errors = [];
   const press = (id, n) => [['task/add', { id }], ['task/undo', { id }], ['task/refresh', { id }], ['task/back', { id, n: 0, tree: 'x' }], ['task/pull', { id }], ['send', { chatId: id, text: `hello ${n}` }], ['stop', { chatId: id }]].map(([r, d]) => post(`/api/${r}`, d));
   const all = await Promise.all([1, 2].flatMap(n => [...press(t.id, n), ...press(u.id, n), get('/api/state')])); for (const r of all) assert.ok(r.status < 500, r.text); assert.deepEqual(errors, []);
   assert.ok(['a', 'task\n'].includes(fs.readFileSync(path.join(app, 'a.txt'), 'utf8')), 'one whole state or the other'); assert.ok(!fs.readdirSync(app).some(f => /botmates/.test(f)));
@@ -208,3 +214,4 @@ test('a full disk is said, and nothing that was there is lost', async () => {
   finally { fs.writeFileSync = was.sync; fs.promises.writeFile = was.soon; fs.copyFileSync = was.copy; }
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).projects.length, 1); a.store.save(true); assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).pins?.some(x => x.text === 'kept')); assert.equal((await post('/api/pins', { kind: 'note', text: 'again' })).status, 200);
 });
+test('every look at a project was made in both ways', () => { assert.ok(twice > 100, String(twice)); });

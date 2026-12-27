@@ -37,3 +37,5 @@ export function clockOf(el, s, first) {
 }
 /* the clocks on the open page go on, twice a minute */
 setInterval(() => { if (!document.hidden) for (const n of document.querySelectorAll('.clock1,.intime')) n.tick?.(); }, 30000);
+/* What a friend holds is new only until it has arrived (web/life.js): two movements on one drawing would keep both off the graphics chip for good. */
+globalThis.addEventListener?.('animationend', e => { if (e.target.matches?.('.prop.new')) e.target.classList.remove('new'); });

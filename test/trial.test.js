@@ -73,3 +73,25 @@ test('an app whose port is taken is never mixed up with the program that has the
   await p.start('a', dir, `"${process.execPath}" app.mjs`); await until(() => p.view('a').state !== 'starting'); assert.equal(p.view('a').state, 'failed'); assert.ok(!states.includes('open')); assert.match(p.view('a').error, new RegExp(`^Port ${at} is used by another program`)); p.closeAll(); other.close();
   assert.match(portWords('Error: listen EADDRINUSE: address already in use :::3000'), /^Port 3000 /); assert.match(portWords('Port 5173 is in use, trying another one...'), /^Port 5173 /); assert.match(portWords('OSError: [Errno 48] Address already in use'), /^The port of this app/); assert.equal(portWords('Cannot find module x'), '');
 });
+
+test('a taken port leads to the same command with another port, only when it is certain how', async () => {
+  const { withPort } = await import('../server/ports.js'), dir = temp(), w = (dev, cmd = 'npm run dev', more = {}) => { fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { dev, ...more } })); return withPort(dir, cmd, 41234); };
+  for (const [dev, cmd, want] of [['vite', 'npm run dev', 'npm run dev -- --port 41234'], ['vite --host', 'npm run dev -- --open', 'npm run dev -- --open --port 41234'], ['next dev', 'pnpm run dev', 'pnpm run dev --port'.replace('--port', '-p 41234')], ['NODE_ENV=x ng serve', 'yarn run dev', 'yarn run dev --port 41234'], ['prisma generate && next dev', 'npm run dev', 'npm run dev -- -p 41234'],
+    ['next dev -p 3000', 'npm run dev', 'npx --no-install next dev -p 41234'], ['vite --port=3000 --strictPort', 'bun run dev', 'npx --no-install vite --port=41234 --strictPort'], ['PORT=3000 node server.js', 'npm run dev', 'PORT=41234 node server.js'], ['A=1 PORT=3000 next dev', 'npm run dev', 'A=1 PORT=41234 npx --no-install next dev'], ['cross-env PORT=3000 nodemon a.js', 'npm run dev', 'npx --no-install cross-env PORT=41234 nodemon a.js'],
+    ['', 'python3 manage.py runserver', 'python3 manage.py runserver 41234'], ['', 'python3 manage.py runserver 0.0.0.0:8000', 'python3 manage.py runserver 0.0.0.0:41234'], ['', 'php -S localhost:8000', 'php -S localhost:41234'], ['vite', 'npm run dev -- --port 40000', 'npm run dev -- --port 41234'], ['', 'npx vite', 'npx vite --port 41234'], ['', 'flask run', 'flask run --port 41234']]) assert.equal(w(dev, cmd), want, `${cmd} with ${dev}`);
+  /* its own program, another script, several programs, and everything that is more than one plain command */
+  for (const dev of ['node server.js', 'npm run other', 'vite build', 'vite & node api.js', 'vite | tee log', 'next dev -p 3000 && echo', 'concurrently "vite" "node api.js"', 'vite; rm x', 'vite $(id)', 'vite `id`', 'vite\u202e', 'vite\nrm x', 'a && vite --port 3000', 5]) assert.equal(w(dev), '', String(dev));
+  for (const cmd of ['npm run none', 'node app.js', '', 'npm run dev; id', null]) assert.equal(w('vite', cmd), '', String(cmd));
+});
+
+test('beside a program that has the port, the proposed command really starts the app, and that program stays', async () => {
+  const other = http.createServer((q, r) => r.end('the real one')); await new Promise(r => other.listen(0, '127.0.0.1', r)); const at = other.address().port, dir = temp(), p = new Previews(), bin = path.join(dir, 'node_modules', 'vite');
+  /* a small stand-in for vite, found the way npm finds the real one */
+  fs.mkdirSync(path.join(bin, '..', '.bin'), { recursive: true }); fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, 'v.js'), `#!/usr/bin/env node\nconst n = Number(process.argv[process.argv.lastIndexOf('--port') + 1]); require('http').createServer((q, r) => r.end('tried')).listen(n, '127.0.0.1', () => console.log('http://localhost:' + n));`, { mode: 0o755 });
+  if (WIN) fs.writeFileSync(path.join(dir, 'node_modules/.bin/vite.cmd'), '@node "%~dp0\\..\\vite\\v.js" %*\r\n'); else fs.symlinkSync('../vite/v.js', path.join(dir, 'node_modules/.bin/vite'));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', scripts: { dev: `vite --port ${at}` } }));
+  try {
+    await p.start('a', dir, 'npm run dev'); await until(() => p.view('a').state !== 'starting'); const v = p.view('a'); assert.equal(v.state, 'failed'); assert.ok(v.taken); assert.match(v.other, /^npx --no-install vite --port \d+$/);
+    await p.start('a', dir, v.other); await until(() => p.view('a').state !== 'starting'); assert.equal(p.view('a').state, 'open', p.view('a').error); assert.equal(await (await fetch(p.view('a').url)).text(), 'tried'); assert.equal(await (await fetch(`http://127.0.0.1:${at}`)).text(), 'the real one');
+  } finally { p.closeAll(); other.close(); }
+});
