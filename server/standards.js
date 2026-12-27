@@ -61,6 +61,7 @@ Proof:
 - Reply with a short table (criterion, proof, met or not), then ACCEPTED, or NOT ACCEPTED with exactly what is missing and who should fix it.`,
   architect: `- Read the code that is there before you design. Name the exact files that change, everything that uses them, and what must not change.
 - Choose the smallest design that meets the criteria, and name the expert for each part. With several kinds of users, name for each what they see and do, and the screen where the owner sees what the others enter.
+- The owner tries the app with BotMates' "Try it": the "dev" start script, only PORT set, and nothing the app prints is seen. Example records and test accounts must be there by themselves.
 - Say whether the change is small or major, so QA knows how much to test.`,
 };
 export function rulesFor(name, proof) { const r = RULES[kindOf(name)]; return r ? `How this team works:\n${typeof r === 'function' ? r(proof) : r}` : ''; }
