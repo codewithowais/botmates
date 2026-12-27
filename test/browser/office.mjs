@@ -39,6 +39,7 @@ function team({ proof, pace = 0 }) {
           yield says([{ type: 'tool_use', id: a, name: 'Agent', input: { subagent_type: who, description: job, prompt: `Do this part: ${job}` } }]);
           yield { type: 'system', subtype: 'task_started', task_id: `${a}k`, tool_use_id: a };
           yield inside([{ type: 'tool_use', id: `${a}t`, name: 'Bash', input: { command: 'true', description: step } }]); if (pace) await new Promise(r => setTimeout(r, pace));
+          if (who === 'frontend') yield inside([{ type: 'tool_use', id: `${a}s`, name: 'Read', input: { file_path: path.join(root, 'library/skills/modern-interface.md') } }]);
           if (who === 'frontend') { const f = path.join(options.cwd, 'src/total.js'); fs.writeFileSync(f, `${fs.readFileSync(f, 'utf8')}export const applyCoupon = (total, code) => code === 'SAVE10' ? total * 0.9 : total;\n`); fs.writeFileSync(path.join(options.cwd, 'src/coupon.test.js'), '/* SAVE10 takes ten percent off */\n'); }
           yield { type: 'user', parent_tool_use_id: a, message: { content: [{ type: 'tool_result', tool_use_id: `${a}t`, content: 'ok' }] } };
           yield { type: 'system', subtype: 'task_notification', task_id: `${a}k`, tool_use_id: a, status: 'completed', summary: who === 'qa' ? `QA: PASS, 2 of 2 checks.\n![The coupon lowers the total](${path.join(proof(), 'shot-1.png')})` : `${who}: PASS` };
