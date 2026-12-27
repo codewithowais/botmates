@@ -6,8 +6,11 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { Pictures, keep, pathOf, sizeOf } from '../server/pictures.js';
-import { findBrowser, flags, gate, snap } from '../server/camera.js';
+import { findBrowser, flags, gate, others, snap } from '../server/camera.js';
 import { copyFolder } from '../server/platform.js';
 import { Runner } from '../server/runner.js';
 import { Store } from '../server/store.js';
@@ -108,6 +111,30 @@ test('without a browser or a page the reason is said', async () => {
   } finally { away(p.root); }
 });
 
+/* A browser that answers as it is told: say(method, params) gives the answer, or sends whatever it likes. */
+const acted = act => () => { const c = new EventEmitter(), out = new PassThrough(), inn = new PassThrough(); Object.assign(c, { pid: 1, exitCode: null, stdio: [null, null, null, out, inn], killed2: 0, kill() { c.killed2++; if (c.exitCode === null) { c.exitCode = 1; setImmediate(() => { inn.end(); c.emit('close'); }); } } }); acted.last = c;
+  let rest = ''; out.on('data', d => { rest += d; const all = rest.split('\0'); rest = all.pop(); for (const t of all) { const m = JSON.parse(t), send = o => inn.write((typeof o === 'string' ? o : JSON.stringify(o)) + '\0'), url = `http://localhost:${acted.port}/`; act(m, send, c);
+    if (m.method === 'Page.navigate') send({ sessionId: 's', method: 'Page.loadEventFired', params: {} });
+    send({ id: m.id, result: { targetId: 't', sessionId: 's', frameTree: { frame: { id: 'f', url, securityOrigin: url.slice(0, -1) } }, data: PNG.toString('base64') } }); } }); return c; };
+test('nothing that a page or a browser says can end the server, only this picture', async () => {
+  const app = await serve((q, a) => a.end('still here')), alive = async () => { const r = await fetch(`http://127.0.0.1:${app.port}/`); assert.equal(await r.text(), 'still here'); }, loose = []; acted.port = app.port;
+  const heard = e => loose.push(e), shoot = act => snap({ browser: 'x', home: os.tmpdir(), port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 4000, settle: 20, run: acted(act) }), at = (m, what) => m.method === 'Page.navigate' && what(), asks = (send, url) => send({ sessionId: 's', method: 'Network.requestWillBeSent', params: { request: { url } } });
+  process.on('uncaughtException', heard); process.on('unhandledRejection', heard);
+  try {
+    /* addresses Node cannot read, and thousands of them */
+    const odd = await shoot((m, send) => at(m, () => { for (const u of ['http://[bad', 'https://a b/', 'http://%zz/', 'http:', `http://localhost:${app.port}/own`, `ws://localhost:${app.port}/own`, 'data:,x']) asks(send, u); })); assert.deepEqual(odd.refused, ['an address that cannot be read']); await alive();
+    const many = await shoot((m, send) => at(m, () => { for (let i = 0; i < 5000; i++) asks(send, `https://x${i}.${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(40)}.com/`); })); assert.equal(many.refused.length, 20); assert.ok(many.refused.every(x => x.length <= 200)); await alive();
+    /* messages that are no messages */
+    for (const t of ['{"id":', 'null', '[]x', '{"sessionId":"s","method":"Network.requestWillBeSent"}', '{"sessionId":"s","method":"Network.responseReceived","params":{"type":"Document","frameId":"f"}}', '\u0001\u0002']) { await assert.rejects(shoot((m, send) => at(m, () => send(t))), /could not be read/, t); assert.ok(acted.last.killed2, 'closed'); await alive(); }
+    /* gone in the middle, in several ways */
+    for (const what of [c => c.kill(), c => c.emit('error', new Error('x')), c => c.stdio[4].destroy(new Error('x')), c => c.stdio[3].destroy(new Error('x'))]) { await assert.rejects(shoot((m, send, c) => at(m, () => what(c))), /ended before/); await alive(); }
+    /* one that does not exist */
+    await assert.rejects(snap({ browser: path.join(os.tmpdir(), 'no-such-browser'), home: os.tmpdir(), port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 4000 }), /ended before|in time/); await alive();
+    const o = others(() => false); for (const x of [null, 5, {}, undefined, 'javascript:1']) o.add(x); assert.deepEqual(o.list(), []);
+    await new Promise(r => setTimeout(r, 100)); assert.deepEqual(loose, []);
+  } finally { process.off('uncaughtException', heard); process.off('unhandledRejection', heard); app.end(); }
+});
+
 /* The rest needs a real browser, and one that may start here. */
 const browser = findBrowser(), start = async (page, more = {}) => { const app = await serve(page), home = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-cam-')); try { return await snap({ browser, home, port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 25000, settle: 400, ...more }); } finally { app.end(); away(home); } };
 test('a real browser: the page is shown, and no way leads out of the app', async t => {
@@ -122,6 +149,9 @@ test('a real browser: the page is shown, and no way leads out of the app', async
     await assert.rejects(start(page(`<script>location='${out}/moved'</script>`)), /outside this app|could not be opened/);
     assert.equal((await start((q, a) => { a.statusCode = 500; a.end('<h1>Broken</h1>'); })).status, 500);
     await assert.rejects(start(() => {}, { patience: 1500 }), /in time/); await assert.rejects(start(() => {}, { signal: AbortSignal.timeout(500) }), /stopped/);
+    /* a page that asks for thousands of places and odd addresses, and a browser that is killed while it works */
+    const wild = await start(page(`<h1>x</h1><script>for (let i = 0; i < 2000; i++) new Image().src = 'http://h' + i + '.test/'; for (const u of ['http://[::1%25a]/', 'http://xn--a/', 'http://a..b/', 'http://0x7f.1:${other.port}/', 'http://%6c/']) { try { new Image().src = u; fetch(u).catch(() => {}); } catch {} }</script>`)); assert.equal(wild.status, 200); assert.equal(wild.refused.length, 20);
+    await assert.rejects(start(() => {}, { run: (...a) => { const c = spawn(...a); setTimeout(() => c.kill('SIGKILL'), 1200); return c; } }), /ended before/);
     assert.deepEqual(hits, []);
   } finally { other.end(); }
 });

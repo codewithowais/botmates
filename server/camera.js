@@ -26,8 +26,11 @@ export async function gate(port) {
     let u; try { u = new URL(req.url); } catch { /* not an address for a proxy */ }
     if (!u || u.protocol !== 'http:' || !ours(u.hostname, u.port)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('Not this app'); }
     const headers = { ...req.headers, host: u.host }; delete headers['proxy-connection']; delete headers['proxy-authorization'];
-    const r = http.request({ ...to, method: req.method, path: u.pathname + u.search, headers, agent: false }, got => { res.writeHead(got.statusCode, got.headers); got.pipe(res); });
-    r.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); }); res.on('close', () => r.destroy()); req.pipe(r);
+    const bad = () => { if (!res.headersSent) res.writeHead(502); res.end(); }; req.on('error', () => {}); res.on('error', () => {});
+    try {
+      const r = http.request({ ...to, method: req.method, path: u.pathname + u.search, headers, agent: false }, got => { got.on('error', bad); try { res.writeHead(got.statusCode, got.headers); got.pipe(res); } catch { got.destroy(); bad(); } });
+      r.on('error', bad); res.on('close', () => r.destroy()); req.pipe(r);
+    } catch { bad(); }   /* an answer or an address that Node does not accept */
   });
   /* A page's live connection to its own server (WebSocket) comes this way. An encrypted one to elsewhere too, and is refused. */
   s.on('connect', (req, sock) => {
@@ -39,34 +42,41 @@ export async function gate(port) {
   return { port: s.address().port, end: () => { s.close(); for (const c of socks) c.destroy(); } };
 }
 
-/* The browser is told what to do through two pipes that only this server holds; it opens no port for that. */
+/* The browser is told what to do through two pipes that only this server holds; it opens no port for that. What comes back holds words from the page. So whatever is wrong with a message,
+   it ends this one picture ("lost") and never the server, where other chats are working. */
 function talk(child) {
-  const out = child.stdio[3], inn = child.stdio[4], waiting = new Map(), heard = []; let n = 0, rest = '', gone = false;
-  const end = () => { gone = true; for (const w of waiting.values()) w.no(new Error('The browser ended.')); waiting.clear(); };
-  inn.setEncoding('utf8'); inn.on('data', d => { rest += d; const all = rest.split('\0'); rest = all.pop(); for (const t of all) { let m; try { m = JSON.parse(t); } catch { continue; } const w = waiting.get(m.id); if (w) { waiting.delete(m.id); if (m.error) w.no(new Error(m.error.message)); else w.ok(m.result); } else for (const f of heard) f(m); } });
-  child.on('close', end); child.on('error', end); out.on('error', () => {}); inn.on('error', () => {});
-  return { on: f => heard.push(f), ask: (method, params = {}, sessionId) => new Promise((ok, no) => { if (gone) return no(new Error('The browser ended.')); waiting.set(++n, { ok, no }); out.write(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0'); }) };
+  const out = child.stdio[3], inn = child.stdio[4], waiting = new Map(), heard = []; let n = 0, rest = '', gone = null, tell; const lost = new Promise((ok, no) => { tell = no; }); lost.catch(() => {});
+  const end = why => { if (gone) return; gone = new Error(why); tell(gone); for (const w of waiting.values()) w.no(gone); waiting.clear(); };
+  const take = t => { const m = JSON.parse(t), w = waiting.get(m.id); if (w) { waiting.delete(m.id); if (m.error) w.no(new Error(String(m.error.message).slice(0, 300))); else w.ok(m.result); } else for (const f of heard) f(m); };
+  inn.setEncoding('utf8'); inn.on('data', d => { if (gone) return; try { rest += d; if (rest.length > 2e8) throw new Error('too long'); const all = rest.split('\0'); rest = all.pop(); for (const t of all) take(t); } catch { rest = ''; end('The browser said something that could not be read, so there is no picture.'); } });
+  for (const x of [child, inn]) x.on('close', () => end('The browser ended before the picture was taken.')); for (const x of [child, inn, out]) x.on('error', () => end('The browser ended before the picture was taken.'));
+  return { lost, on: f => heard.push(f), ask: (method, params = {}, sessionId) => new Promise((ok, no) => { if (gone) return no(gone); waiting.set(++n, { ok, no }); try { out.write(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0'); } catch { end('The browser ended before the picture was taken.'); } }) };
+}
+/* The names of other places a page asked for, for the report. They come from the page: only a few, short, and what Node cannot read counts as another place too. */
+export function others(mine) {
+  const all = new Set(); return { list: () => [...all], add(url) { if (all.size >= 20 || typeof url !== 'string' || !/^(https?|wss?):/i.test(url)) return; let u; try { u = new URL(url); } catch { return void all.add('an address that cannot be read'); } if (!mine(u)) all.add(u.origin.slice(0, 200)); } };
 }
 const rest = ms => new Promise(r => setTimeout(r, ms));
 export const flags = (proxy, home) => ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${home}`, `--proxy-server=http://127.0.0.1:${proxy}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic',
   '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-breakpad', '--use-mock-keychain', '--password-store=basic', '--hide-scrollbars', '--mute-audio', 'about:blank'];
 
 /* url: the page, on http://localhost:port. first: an address of the same app that has to be opened before. home: an empty folder for the browser, where no agent can write. Gives back the picture, or throws the reason in plain words. */
-export async function snap({ browser, home, port, url, first = '', width, height, signal, patience = 30000, settle = 700 }) {
-  const mine = u => { try { const x = new URL(u); return x.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(x.hostname) && Number(x.port || 80) === port; } catch { return false; } };
+export async function snap({ browser, home, port, url, first = '', width, height, signal, patience = 30000, settle = 700, run = spawn }) {
+  const ours = u => ['http:', 'ws:'].includes(u.protocol) && ['localhost', '127.0.0.1'].includes(u.hostname) && Number(u.port || 80) === port, mine = u => { try { return new URL(u).protocol === 'http:' && ours(new URL(u)); } catch { return false; } };
   if (!mine(url) || (first && !mine(first))) throw new Error('That is not a page of this app.');
   const door = await gate(port); let child, late, cut = () => {};
   try {
     if (signal?.aborted) throw new Error('The work was stopped.');
-    child = spawn(browser, flags(door.port, home), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true });
+    child = run(browser, flags(door.port, home), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true }); child.on('error', () => {});   /* it could not be started */
     const b = talk(child), slow = new Promise((ok, no) => { late = setTimeout(() => no(new Error('The page did not finish loading in time.')), patience); cut = () => { child.kill('SIGKILL'); no(new Error('The work was stopped.')); }; signal?.addEventListener('abort', cut); });
     const job = async () => {
       const { targetId } = await b.ask('Target.createTarget', { url: 'about:blank' }), { sessionId } = await b.ask('Target.attachToTarget', { targetId, flatten: true }), ask = (m, p) => b.ask(m, p, sessionId);
-      const wanted = new Set(); let status = 0, loaded = () => {}; const { frameTree } = await ask('Page.getFrameTree'), top = frameTree.frame.id;
+      const wanted = others(ours); let status = 0, loaded = () => {}; const { frameTree } = await ask('Page.getFrameTree'), top = frameTree.frame.id;
       b.on(m => {
         if (m.sessionId !== sessionId) return;
         if (m.method === 'Page.loadEventFired') loaded();
-        if (m.method === 'Network.requestWillBeSent' && /^(https?|wss?):/.test(m.params.request.url) && !mine(m.params.request.url.replace(/^ws/, 'http'))) wanted.add(new URL(m.params.request.url).origin);
+        if (m.method === 'Network.requestWillBeSent') wanted.add(m.params.request.url);
+        if (m.method === 'Network.webSocketCreated') wanted.add(m.params.url);
         if (m.method === 'Network.responseReceived' && m.params.type === 'Document' && m.params.frameId === top) status = m.params.response.status;
         if (m.method === 'Page.javascriptDialogOpening') ask('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});   /* it would wait for ever */
       });
@@ -75,13 +85,14 @@ export async function snap({ browser, home, port, url, first = '', width, height
       const go = async to => { const done = new Promise(r => { loaded = r; }); const r = await ask('Page.navigate', { url: to }); if (r.errorText) throw new Error(`The page could not be opened (${r.errorText}).`); await done; };
       if (first) { await go(first); await rest(300); }
       await go(url); await rest(settle);
-      const where = async () => { const h = await ask('Page.getNavigationHistory'); return h.entries[h.currentIndex].url; };
-      const at = await where(); if (!mine(at)) throw new Error('The page went on to an address outside this app. That was refused.');
+      /* The browser says itself whose page it shows. That is compared letter by letter, not an address that was read a second time here. */
+      const where = async () => { const { frame } = (await ask('Page.getFrameTree')).frameTree; if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(frame.securityOrigin) || !mine(frame.url)) throw new Error('The page went on to an address outside this app. That was refused.'); return frame.url + (frame.urlFragment || ''); };
+      const at = await where();
       const { data } = await ask('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
-      if (!mine(await where())) throw new Error('The page went on to an address outside this app. That was refused.');
-      const now = new URL(at); return { png: Buffer.from(data, 'base64'), status, at: now.pathname + now.search + now.hash, refused: [...wanted].map(w => w.slice(0, 200)) };   /* what the page asked for; the gate also turns away what the browser wants for itself */
+      await where();
+      const now = new URL(at); return { png: Buffer.from(data, 'base64'), status, at: now.pathname + now.search + now.hash, refused: wanted.list() };   /* what the page asked for; the gate also turns away what the browser wants for itself */
     };
-    const work = job(); work.catch(() => {}); return await Promise.race([work, slow]);
+    const work = job(); work.catch(() => {}); return await Promise.race([work, slow, b.lost]);
   } finally {
     clearTimeout(late); signal?.removeEventListener('abort', cut); door.end();
     if (child?.pid && child.exitCode === null) { const over = new Promise(r => child.once('close', r)); child.kill('SIGKILL'); await Promise.race([over, rest(3000)]); }
