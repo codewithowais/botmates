@@ -12,3 +12,8 @@ test('a light start leaves out plugins, never the rules of the owner', () => {
   put(JSON.stringify({ permissions: { deny: ['Bash(rm:*)'] }, env: { A: '1' }, hooks: { x: [] }, enabledPlugins: { big: true }, extraKnownMarketplaces: { m: {} } })); assert.deepEqual(look(), { permissions: { deny: ['Bash(rm:*)'] }, env: { A: '1' }, hooks: { x: [] } });
   for (const bad of ['{ broken', '[]', 'null']) { put(bad); assert.deepEqual(lightOptions(d, d), {}); }
 });
+
+test('what was left out can be made up for with one press', async () => {
+  const { makeUp } = await import('../web/board.js'), s = (r, q) => ({ state: 'ready', files: 2, steps: [null, null, { state: 'done' }, r && { state: 'done' }, q && { state: 'done' }] });
+  assert.equal(makeUp(s(true, true)), null); assert.equal(makeUp(s(false, true)).words, 'Review it now'); assert.equal(makeUp(s(true, false)).words, 'Test it now'); assert.match(makeUp(s(false, false)).text, /did not write them.*Then have QA/s); assert.equal(makeUp({ ...s(false, true), files: 0 }), null); assert.equal(makeUp({ ...s(false, true), state: 'working' }), null);
+});
