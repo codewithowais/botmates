@@ -66,25 +66,28 @@ function upward(dir) {
   return above.length ? above.slice(0, found) : [dir];
 }
 const print = d => createHash('sha256').update(d).digest('hex');
-/* Every file in these folders, as [folder, the name to show]. */
-function filesIn(roots, what) {
-  const files = [], seen = new Set(); let bytes = 0;
+/* Every file in these folders, given as [folder, the name to show], under every name it can be reached by: what a file means depends on its name, so no name is left out because another was there first.
+   Only a folder inside itself ends the way. Where links make too much of it, it is refused. via: the real places that lead to the file. strict: refuse what cannot be read, too. */
+function filesIn(roots, what, strict) {
+  const files = []; let bytes = 0, count = 0;
   const large = () => { throw new UserError(`The ${what} folder of this project is too large to check, so nothing was started. Make it smaller first.`); };
-  const walk = (d, name) => {
-    let real, l; try { real = fs.realpathSync.native(d); if (seen.has(real)) return; seen.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch (e) { if (e.code !== 'ENOENT') files.push({ n: `${name}/`, data: Buffer.from('This folder cannot be read') }); return; }
+  const dark = (n, why) => { if (strict) throw new UserError(`${n} of this project cannot be read, so it was not checked and nothing was started. Make it readable or remove it first.`); files.push({ n, data: Buffer.from(why), via: [] }); };
+  const walk = (d, name, chain) => {
+    let real, l; try { real = fs.realpathSync.native(d); if (chain.includes(real)) return; l = fs.readdirSync(real, { withFileTypes: true }); } catch (e) { if (e.code !== 'ENOENT') dark(`${name}/`, 'This folder cannot be read'); return; }
+    const via = [...chain, real];
     for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) {
-      const f = path.join(real, e.name), n = `${name}/${e.name}`, link = e.isSymbolicLink(); let to = f, s;
-      if (files.length + seen.size > 2000) large();
-      try { if (link) to = fs.realpathSync.native(f); s = fs.statSync(to); } catch { files.push({ n, data: Buffer.from(link ? 'A link to nowhere right now' : 'This file cannot be read') }); continue; }
+      const f = path.join(real, e.name), n = `${name}/${e.name}`, link = e.isSymbolicLink(); let to = f, s; if (++count > 2000) large();
+      try { if (link) to = fs.realpathSync.native(f); s = fs.statSync(to); }
+      catch (e) { if (link && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) files.push({ n, data: Buffer.from(`A link to nowhere right now: ${fs.readlinkSync(f)}`), via }); else dark(n, 'This file cannot be read'); continue; }
       const from = link ? `A link to ${to}\n` : '';
-      if (s.isDirectory()) { if (link) files.push({ n, data: Buffer.from(from) }); walk(to, n); continue; }
-      if (!s.isFile()) { files.push({ n, data: Buffer.from(`${from}Not a normal file`) }); continue; }
+      if (s.isDirectory()) { if (link) files.push({ n, data: Buffer.from(from), via: [...via, to] }); walk(to, n, via); continue; }
+      if (!s.isFile()) { dark(n, `${from}Not a normal file`); continue; }
       if ((bytes += s.size) > 20e6) large();
-      let data; try { data = fs.readFileSync(to); } catch { data = Buffer.from('This file cannot be read'); }
-      files.push({ n, data: Buffer.concat([Buffer.from(from), data]) });
+      let data; try { data = fs.readFileSync(to); } catch { dark(n, 'This file cannot be read'); continue; }
+      files.push({ n, data: Buffer.concat([Buffer.from(from), data]), via: [...via, to] });
     }
   };
-  for (const [d, name] of roots) { seen.clear(); walk(d, name); } return files;   /* each on its own: what a file means depends on the name it is reached by */
+  for (const [d, name] of roots) walk(d, name, []); return files;
 }
 /* Codex reads .codex folders from the project up to the top. They can start programs, so every file in them is shown. */
 function codexFiles(dir) {
@@ -120,16 +123,14 @@ function further(dir, most = MOST) {
   for (let i = 0, j = 0; ; ) { const next = i < queue.length ? queue[i++] : last[j++]; if (!next) break; if (count >= most) return { out: out.sort(), dark: dark.sort(), more: true }; visit(next); }
   return { out: out.sort(), dark: dark.sort(), more: false };
 }
-/* A skill folder can be a whole plugin, with programs that start by themselves. Shown whole is what Claude Code loads by its name, and every file that is named in one of those. The rest is counted and belongs to the fingerprint. */
-const LOADED = /^((\.claude-plugin|hooks|monitors)\/[^/]*|[^/]*\.json)$/;
-function pluginText(files, d) {
-  const key = n => path.posix.normalize(n.normalize('NFC').toLowerCase()).replace(/^\/+|\/+$/g, ''), must = new Set(files.filter(f => LOADED.test(key(f.n)))), queue = [...must];
-  /* the words in a file: a name can be written in codes there, so JSON is read as JSON */
-  const words = t => { const out = [t]; try { JSON.parse(t, (k, v) => { out.push(k); if (typeof v === 'string') out.push(v); return v; }); } catch { /* as it is written */ } return new Set(out.flatMap(w => [w, ...w.split(/[\s"'`=;,()<>|&]+/)]).map(w => key(w.replace(/\$\{?\w+\}?/g, '.').replaceAll('\\', '/')))); };
-  for (const f of queue) { const said = words(f.data.toString('utf8')); for (const o of files) { if (must.has(o)) continue; const parts = key(o.n).split('/'); if (parts.some((_, i) => said.has(parts.slice(0, i + 1).join('/')))) { must.add(o); queue.push(o); } } }
-  const size = [...must].reduce((n, f) => n + f.data.length, 0), rest = files.length - must.size;
-  if (must.size > 60 || size > 1e6) throw new UserError(`The plugin in ${d} has too many files that can start programs to show them all, so nothing was started.`);
-  return `Fingerprint of all ${files.length} files: ${print(JSON.stringify(files.map(f => [f.n, print(f.data)])))}\n${rest ? `${rest} other files are not shown, because nothing shown here names them. A change in them asks again.\n` : ''}${[...must].sort((a, b) => LOADED.test(key(b.n)) - LOADED.test(key(a.n))).map(f => { const t = f.data.toString('utf8'); return `\n${f.n}${t.includes('\ufffd') ? ' (not all of this is text)' : ''}\n${t}\n`; }).join('')}`;
+/* A skill folder can be a whole plugin, with programs that start by themselves. What starts them is shown whole. Which other files those run cannot be known, so the rest is named, and the fingerprint covers everything. */
+const STARTS = ['.claude-plugin', 'hooks', 'monitors'], there = f => !!fs.lstatSync(f, { throwIfNoEntry: false });
+function pluginText(root, d) {
+  const files = filesIn([[root, d]], d, true), short = f => f.n.slice(d.length + 1), places = new Set();
+  for (const n of [...STARTS, ...fs.readdirSync(root).filter(n => /\.json$/i.test(n.normalize('NFKC')))]) try { places.add(fs.realpathSync.native(path.join(root, n))); } catch { /* not there, or a link to nowhere: its name is in the list */ }
+  const must = files.filter(f => f.via.some(p => places.has(p))), rest = files.filter(f => !must.includes(f)), role = f => STARTS.includes(short(f).split('/')[0]) ? 0 : 1;
+  if (must.length > 60 || must.reduce((n, f) => n + f.data.length, 0) > 1e6) throw new UserError(`The plugin in ${d} has too many files that can start programs to show them all, so nothing was started.`);
+  return `Fingerprint of all ${files.length} files: ${print(JSON.stringify(files.map(f => [f.n, print(f.data)])))}\n${must.sort((a, b) => role(a) - role(b)).map(f => { const t = f.data.toString('utf8'); return `\n${short(f)}${t.includes('\ufffd') ? ' (not all of this is text)' : ''}\n${t}\n`; }).join('')}${rest.length ? `\n${rest.length} other files\nThese files were not checked. The plugin can run them.\n${rest.slice(0, 200).map(short).join('\n')}${rest.length > 200 ? `\nand ${rest.length - 200} more` : ''}` : ''}`;
 }
 export function ownCommands(dir, most) {
   const out = [], add = (file, what, text) => out.push({ file, what, text: typeof text === 'string' ? text : JSON.stringify(text, null, 1) }), above = upward(dir), up = i => '../'.repeat(i);
@@ -147,7 +148,7 @@ export function ownCommands(dir, most) {
   for (let d = dir, i = 0; !i || d !== os.homedir(); d = path.dirname(d), i++) { const mcp = told(path.join(d, '.mcp.json')); if (mcp.odd || mcp.text.trim()) add(`${up(i)}.mcp.json`, 'Programs that start with Claude Code', mcp.odd || mcp.text); if (d === path.dirname(d)) break; }
   let home = dir; try { home = fs.realpathSync.native(dir); } catch { /* gone */ }
   const seen = new Set(), look = f => { const { text, odd } = told(path.join(dir, f)), head = odd || rights(text); if (head) add(f, 'Rights of an agent, skill or command', head); };
-  const plugin = d => add(d, 'A plugin with its own commands', pluginText(filesIn([[path.join(dir, d), d]], d).map(f => ({ n: f.n.slice(d.length + 1), data: f.data })), d));
+  const plugin = d => add(d, 'A plugin with its own commands', pluginText(path.join(dir, d), d));
   const walk = d => {
     let real, l; try { real = fs.realpathSync.native(path.join(dir, d)); if (seen.has(real)) return; seen.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch (e) { if (!missing(e) && e.code !== 'ELOOP') add(d, 'Not everything was checked', DARK); return; }
     for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) {
@@ -163,7 +164,7 @@ export function ownCommands(dir, most) {
   /* looked for apart from the walk above, which goes to each place once, by whichever name comes first */
   const places = new Set(), plugins = d => {
     let real, l; try { real = fs.realpathSync.native(path.join(dir, d)); if (places.has(real)) return; places.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch { return; }
-    if (l.some(e => e.name.toLowerCase() === '.claude-plugin')) plugin(d);   /* also the skills folder itself: a link in it may lead back to it */
+    if (there(path.join(real, '.claude-plugin'))) plugin(d);   /* also the skills folder itself: a link in it may lead back to it */
     for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) if (e.isDirectory() || e.isSymbolicLink()) plugins(`${d}/${e.name}`);
   };
   plugins('.claude/skills');
