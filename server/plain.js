@@ -56,9 +56,9 @@ function lookOf([name, ...words], at, piped) {
   return places.every(p => p.file) ? [[name === 'wc' ? 'count' : 'read', names]] : null;
 }
 function folderOf([, ...words], at) { const p = words[0] === '-p' ? words.slice(1) : words, to = p.length === 1 && find(p[0], at); return to && !to.stat && to.up ? [['makeFolder', [to.name]]] : null; }
-/* Windows writes C:\shop, and its Bash writes /c/shop */
+/* Windows writes C:\shop, and its Bash writes /c/shop. The disk itself says C:, so a big letter it is. */
 export const bashDir = dir => WIN ? `/${dir[0].toLowerCase()}${dir.slice(2).replace(/\\/g, '/')}` : dir;
-const native = w => WIN && /^\/[a-z]\//i.test(w) ? `${w[1]}:${w.slice(2)}` : w;
+const native = w => WIN && /^\/[a-z]\//i.test(w) ? `${w[1].toUpperCase()}:${w.slice(2)}` : w;
 function plainShell(all, { dir, cwd }) {
   let parts = all; if (!parts || !dir) return null;
   /* Agents often go to the project's own folder first. Then it is known where the rest happens, but only if that step has to work before the next one starts. */

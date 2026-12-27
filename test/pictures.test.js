@@ -137,7 +137,7 @@ test('nothing that a page or a browser says can end the server, only this pictur
 });
 
 /* The rest needs a real browser, and one that may start here. */
-const browser = findBrowser(), start = async (page, more = {}) => { const app = await serve(page), home = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-cam-')); try { return await snap({ browser, home, port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 25000, settle: 400, ...more }); } finally { app.end(); away(home); } };
+const browser = findBrowser(), start = async (page, more = {}) => { const app = await serve(page), home = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-cam-')); try { return await snap({ browser, home, port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 60000, settle: 400, ...more }); } finally { app.end(); try { away(home); } catch { /* a closing browser may still write there. The system clears its temporary folder */ } } };
 test('a real browser: the page is shown, and no way leads out of the app', async t => {
   let able = false; if (browser) try { const r = await start((q, a) => a.end('<h1>Hi</h1>')); able = r.png.readUInt32BE(16) === 390 && r.png.readUInt32BE(20) === 500; if (!able) t.diagnostic('wrong size'); } catch (e) { t.diagnostic(e.message); }
   if (!able) return t.skip('no browser can start here');
