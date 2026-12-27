@@ -8,12 +8,21 @@ import { nameForModel, titleFrom } from './messages.js';
 import { countAside } from './extras.js';
 
 export const MOST = 8, LONG = 300; const SAID = 2000, WAIT = 40000, UNUSED = 6, OLD = 180 * 864e5;
-/* one line, without signs nobody can see, and nothing that looks like a note of the program */
-const clean = (t, max) => String(t ?? '').replace(/<\/?system-reminder>/gi, ' ').replace(/[\u202a-\u202e\u2066-\u2069\u200b\u2060\ufeff]/g, '').replace(/[\p{Cc}\u2028\u2029\s]+/gu, ' ').trim().slice(0, max);
+/* Signs nobody can see. Two of them join or part letters in Urdu and some other scripts, and stay there, between such letters only. */
+const UNSEEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, JOINED = '\\p{Script=Arabic}\\p{Script=Syriac}\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Gurmukhi}\\p{Script=Gujarati}\\p{Script=Oriya}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}\\p{Script=Khmer}\\p{Script=Mongolian}', JOINER = new RegExp(`(?<=(?=[\\p{L}\\p{M}])[${JOINED}])[\\u200c\\u200d](?=(?=[\\p{L}\\p{M}])[${JOINED}])`, 'gu');
+/* the beginning is enough, so no cut can leave a tag behind */
+const TAG = /<[\s/]*system[\s_\p{Pd}]*reminder(?:[^<>]*>)?/giu;
+/* One line, and nothing that looks like a note of the program. The order matters: what is invisible goes first, or taking it out would put a tag together again; and one tag can hide in another. */
+export function clean(t, max) {
+  const raw = String(t ?? '').slice(0, max * 4 + 1000).normalize('NFC'), stay = new Set([...raw.matchAll(JOINER)].map(m => m.index)); let s = raw.replace(UNSEEN, (c, at) => stay.has(at) ? c : '').replace(/[\p{Cc}\u2028\u2029\s]+/gu, ' ');
+  for (let was; was !== s;) { was = s; s = s.replace(TAG, ''); }
+  /* neither half a sign nor a joiner without its second letter at the end */
+  return s.replace(/ {2,}/g, ' ').trim().slice(0, max).replace(/[\ud800-\udbff]$/, '').replace(/[\s\u200c\u200d]+$/, '');
+}
 const same = t => t.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 /* Words that sound like rights instead of quality. Nothing is allowed by them, but the owner should know that before relying on it. */
 const RIGHTS = /without (asking|permission|approval|a question)|(skip|ignore|bypass|disable|turn off|switch off)\b.{0,40}\b(permission|approval|review|sandbox|rule|check|test|safety|question)|dangerously|sandbox|always (allow|approve)|auto.?(allow|approve)|never ask|don.?t ask|do not ask|(bina|baghair) (pooche|poochay|puche|ijazat)|ijazat (ke )?(bina|baghair)|mat poocho/i;
-export const soundsLikeRights = t => RIGHTS.test(t);
+export const soundsLikeRights = t => RIGHTS.test(String(t ?? '').normalize('NFKC').replace(UNSEEN, '').replace(/\s+/g, ' '));
 
 const SYSTEM = `You turn one complaint of a project's owner into one short lesson for the AI agents that do the work, so the same KIND of mistake is not made and not overlooked next time.
 "lesson": one general rule, at most 35 words, beginning with a verb. Name the situation in which it counts and exactly what to do or to try there, so that an agent can act on it. It must also help in quite different features: do not retell this case, and leave out the names of its page, file, button, person or number. No blame, no "be careful", no "test thoroughly".
@@ -80,9 +89,9 @@ End your report with one line for each lesson, in exactly this form: "Lesson L${
   }
   /* A small job with a small model. It gets the owner's own sentence and names, nothing that others wrote. */
   async ask(p, { said, c, team, agent, near }) {
-    const r = this.runner; if (r.budget?.full()) return null; const usual = r.usual(), way = r.connections.resolve(r.connections.who(usual) === 'codex' ? '' : usual), titles = new Map(this.store.agents(p).map(a => [a.name, String(a.title || '').slice(0, 120)]));
+    const r = this.runner; if (r.budget?.full()) return null; team = team.filter(n => clean(n, 64) === n); if (!team.includes(agent)) agent = '';   /* names come from files of the project */ const usual = r.usual(), way = r.connections.resolve(r.connections.who(usual) === 'codex' ? '' : usual), titles = new Map(this.store.agents(p).map(a => [a.name, clean(a.title, 120)]));
     const schema = { type: 'object', additionalProperties: false, required: ['lesson', 'names', 'joins'], properties: { lesson: { type: 'string' }, names: { type: 'array', items: { type: 'string', enum: [...new Set([...team, 'manager'])] } }, joins: { type: 'string', enum: ['', ...near.map(l => `L${l.n}`)] } } };
-    const q = r.query({ prompt: `The complaint, in the owner's words:\n"""\n${said}\n"""\n\n${c?.title ? `It is about the task "${nameForModel(c).slice(0, 160)}".\n` : ''}${agent ? `The owner is unhappy with ${agent}.\n` : ''}\nThe team:\n${team.map(n => `- ${n}: ${titles.get(n)}`).join('\n') || '- manager: works alone'}\n\nEarlier lessons:\n${near.map(l => `- L${l.n}: ${l.text}`).join('\n') || '- none'}`,
+    const q = r.query({ prompt: `The complaint, in the owner's words:\n"""\n${said}\n"""\n\n${c?.title ? `It is about the task "${clean(nameForModel(c), 160)}".\n` : ''}${agent ? `The owner is unhappy with ${agent}.\n` : ''}\nThe team:\n${team.map(n => `- ${n}: ${titles.get(n)}`).join('\n') || '- manager: works alone'}\n\nEarlier lessons:\n${near.map(l => `- L${l.n}: ${l.text}`).join('\n') || '- none'}`,
       options: { cwd: p.path, ...r.aside(), ...(way.claude ? { model: 'haiku' } : {}), tools: [], settingSources: [], persistSession: false, maxTurns: 4, ...(r.claude ? { pathToClaudeCodeExecutable: r.claude } : {}), outputFormat: { type: 'json_schema', schema }, systemPrompt: SYSTEM } });
     let timer; const late = new Promise((_, no) => { timer = setTimeout(() => { try { q.close?.(); } catch { /* it has ended */ } no(new Error('it took too long')); }, this.wait); });
     const read = (async () => { for await (const m of q) if (m.type === 'result') { countAside(this.store, p.id, m); return m.structured_output || null; } return null; })(); read.catch(() => {});
@@ -94,15 +103,17 @@ End your report with one line for each lesson, in exactly this form: "Lesson L${
     const here = l => !l.projectId || l.projectId === p.id, old = (joins && this.all.find(l => l.id === joins && here(l))) || this.all.find(l => here(l) && same(l.text) === same(rule)), out = new Set((Array.isArray(ids) ? ids : []).filter(id => id !== old?.id && this.all.some(l => l.id === id && here(l))));
     if (!sure && soundsLikeRights(rule)) return { ask: 'This sounds like a permission. A lesson never changes what your agents may do, or which questions, reviews and tests there are. Press the button again to keep it as a reminder, or change the words.' };
     for (const n of who) { const has = this.of(p, n).filter(l => l !== old && !out.has(l.id)); if (has.length >= MOST) return { full: { name: n, most: MOST, list: has.toSorted((a, b) => (a.used || 0) - (b.used || 0) || a.at - b.at).map(l => this.show(l)) } }; }
-    const more = { text: rule, names: [...new Set([...(old && !joins ? old.names.filter(n => !n || team.includes(n)) : []), ...who])], projectId: all ? '' : p.id, at: Date.now(), said: clean(said, 500) }; let l = old; const was = old && !old.projectId;
+    const more = { text: rule, names: [...new Set([...(old && !joins ? old.names.filter(n => !n || team.includes(n)) : []), ...who])], projectId: all ? '' : p.id, at: Date.now(), said: clean(said, 500) }; let l = old; const before = old && { ...old };
     if (old) { Object.assign(old, more); old.given = old.used = 0; delete old.last; } else { this.store.data.lessonNo = (this.store.data.lessonNo || 0) + 1; l = { id: randomUUID(), n: this.store.data.lessonNo, ...more }; this.all.push(l); }
-    this.store.data.lessons = this.all.filter(x => !out.has(x.id)); this.saved(was || out.size ? '' : l.projectId); return { lesson: this.show(l) };
+    const gone = this.all.filter(x => out.has(x.id)); this.store.data.lessons = this.all.filter(x => !out.has(x.id)); this.saved(l, ...(before ? [before] : []), ...gone); return { lesson: this.show(l) };
   }
   rule(text) { const t = clean(text, 5000); if (!t) throw new UserError('Write the lesson first.'); if (t.length > LONG) throw new UserError(`A lesson must be short, so it is really read. Use up to ${LONG} letters.`); return t; }
-  edit(id, { text, sure }) { const l = this.one(id), t = this.rule(text); if (!sure && soundsLikeRights(t)) return { ask: 'This sounds like a permission. A lesson never changes what your agents may do, or which questions, reviews and tests there are. Press the button again to keep it as a reminder, or change the words.' }; l.text = t; l.at = Date.now(); this.saved(l.projectId); return { lesson: this.show(l) }; }
-  remove(id) { const l = this.one(id); this.store.data.lessons = this.all.filter(x => x !== l); this.saved(l.projectId); }
-  /* a chat that rests starts again with its next message, and then knows the new lessons */
-  saved(id) { this.store.save(true); for (const p of this.store.data.projects) if (!id || p.id === id) this.runner.reload(p.id); }
+  edit(id, { text, sure }) { const l = this.one(id), t = this.rule(text); if (!sure && soundsLikeRights(t)) return { ask: 'This sounds like a permission. A lesson never changes what your agents may do, or which questions, reviews and tests there are. Press the button again to keep it as a reminder, or change the words.' }; l.text = t; l.at = Date.now(); this.saved(l); return { lesson: this.show(l) }; }
+  remove(id) { const l = this.one(id); this.store.data.lessons = this.all.filter(x => x !== l); this.saved(l); }
+  /* A chat that rests starts again with its next message, and then knows the change. Only the chats of who has the lesson: agents that work for the manager get it with each start anyway. */
+  saved(...changed) {
+    this.store.save(true); for (const { chat } of [...this.runner.live.values()]) { const p = this.store.data.projects.find(p => p.id === chat.projectId); if (p && !p.studio && this.runner.status(chat.id) === 'idle' && changed.some(l => this.fits(l, p, chat.agent || ''))) this.runner.close(chat.id); }
+  }
 
   /* ---- repairing what was missed ---- */
   /* the work is not in the project yet, so it goes on in the task's own copy */
@@ -111,7 +122,7 @@ End your report with one line for each lesson, in exactly this form: "Lesson L${
     const p = this.store.project(projectId), said = clean(text, SAID), c = this.about(chatId, p.id); if (!said) throw new UserError('Write what was missed first.'); if (p.personal || p.studio) throw new UserError('Tasks are for projects.');
     const here = this.open(c), rest = 'Find the cause and repair it. Then look for the same kind of mistake in what stands beside it. Have it reviewed and tested as usual, with a test that fails without the repair if the project has tests.';
     /* a project with its own way for this goes that way */
-    const words = this.store.hasSkill(p, 'team-feedback') ? `/team-feedback ${agent || 'manager'} ${said}` : here ? `Something was missed in this task. The owner says:\n\n${said}\n\n${rest}` : `Something was missed in earlier work${c?.work || c?.title ? ` (${nameForModel(c).slice(0, 160)})` : ''}. The owner says:\n\n${said}\n\n${rest}`;
+    const words = this.store.hasSkill(p, 'team-feedback') ? `/team-feedback ${this.team(p).includes(agent) ? agent : 'manager'} ${said}` : here ? `Something was missed in this task. The owner says:\n\n${said}\n\n${rest}` : `Something was missed in earlier work${c?.work || c?.title ? ` (${clean(nameForModel(c), 160)})` : ''}. The owner says:\n\n${said}\n\n${rest}`;
     if (!here) { const t = await desk.create(p.id, words, c?.mode || 'default', c?.work && this.runner.connections.valid(c.model) ? c.model || '' : ''); t.title = titleFrom(said); this.store.save(); return { chatId: t.id, here: false }; }
     if (this.runner.status(c.id) !== 'idle') line.add(c.id, words); else { const r = await this.runner.send(c, words, c.mode || 'default'); if (r?.elsewhere) throw new UserError(`This chat is open in ${r.elsewhere.app}. Close it there first.`); }
     return { chatId: c.id, here: true };

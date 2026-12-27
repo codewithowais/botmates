@@ -27,7 +27,7 @@ export function learning({ el, api, post, guard, toast, dialog, field, label, wh
       try { const f = await post('/api/lessons/fix', { projectId: from.projectId, chatId: from.chatId || '', agent: from.agent || '', text: said }); toast(f.here ? 'The lesson is kept, and the team repairs it in this task.' : 'The lesson is kept, and a new task repairs it.', { words: 'Open chat', go: () => openIn({ id: f.chatId, projectId: from.projectId }) }); }
       catch (e) { toast(`${tr('The lesson is kept, but the repair did not start.')} ${tr(e.message)}`, null, true); } await refresh();
     }, true);
-    const go = box().querySelector('.acts .main'); if (p.fix) go.after(el('button', { type: 'button', className: 'quiet', title: p.fix === 'here' ? 'The team goes on in this task, because its work is not in the project yet' : 'A new task starts with your sentence', onclick: () => { fix = true; box().querySelector('form').requestSubmit(go); } }, 'Keep it and repair this now'));
+    const go = box().querySelector('.acts .main'); if (p.fix) go.after(el('button', { type: 'button', className: 'quiet', title: p.fix === 'here' ? 'The team goes on in this task, because its work is not in the project yet' : 'A new task starts with your sentence', onclick: () => { fix = true; box().querySelector('form').requestSubmit(go); } }, 'Keep and repair now'));
   }
 
   /* ---- what an agent has learned ---- */
