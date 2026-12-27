@@ -434,7 +434,7 @@ export class Runner {
       const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null,
         detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0,
         /* what it is about in fixed words (web/asks.js), or null when that is not certain. The hook before each step says where the agent's shell stands. */
-        plain: question ? null : plainAsk(name, input, { dir: this.dirOf(l.chat), cwd })?.map(([what, names]) => [what, names.map(visible)]) || null, kinds: question ? null : kindsOf(name, input), unboxed: unboxed(name, input) };
+        plain: question ? null : plainAsk(name, input, { dir: this.dirOf(l.chat), cwd })?.map(([what, names]) => [what, names.map(visible)]) || null, kinds: question ? null : kindsOf(name, input, { dir: this.dirOf(l.chat), cwd }), unboxed: unboxed(name, input) };
       const finish = r => { if (!l.pending.delete(id)) return; l.seen = Date.now(); signal?.removeEventListener('abort', onAbort); resolve(r); this.emit({ type: 'requests', chatId: l.chat.id, requests: this.requests(l.chat.id) }); this.changed(l); };
       const onAbort = () => finish({ behavior: 'deny', message: 'Cancelled.' });
       l.pending.set(id, { view, input, suggestions, finish });

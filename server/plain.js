@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { placeOf, WIN } from './platform.js';
 
-export const PLAIN = ['list', 'listHere', 'read', 'count', 'makeFolder'], KINDS = ['packages', 'code', 'git', 'delete', 'copy', 'search', 'find', 'net', 'write', 'edit', 'open', 'ask'];
+export const PLAIN = ['list', 'listHere', 'read', 'count', 'makeFolder'], KINDS = ['look', 'packages', 'code', 'git', 'delete', 'copy', 'search', 'find', 'net', 'write', 'edit', 'open', 'ask'];
 const COMMAND = /^[\x20-\x7e]{1,2000}$/, MAX = 3, AMOUNT = /^\d{1,6}$/;
 /* flags that change nothing worth telling, and flags with a number behind them */
 const READS = { pwd: [/^$/], ls: [/^-[1aAhlrRtSd]+$/], cat: [/^$/], head: [/^-\d+$/, ['-n', '-c']], tail: [/^-\d+$/, ['-n', '-c']], wc: [/^-[lwc]+$/] };
@@ -77,10 +77,15 @@ export function plainAsk(name, input, { dir = '', cwd = '' } = {}) {
   if (name !== 'Read' || !only(input, ['file_path', 'offset', 'limit'])) return null;
   const p = find(input.file_path, { dir, cwd: cwd || (path.isAbsolute(String(input.file_path)) ? dir : '') }); return p?.file ? [['read', [p.name]]] : null;
 }
-/* one line for each kind of program in it, or null when one of them is not known: a line about the others would hide it */
-export function kindsOf(name, input) {
+/* One line for each kind of program in it, or null when one part is not known: a line about the others would hide it. For the same reason a part that reads is always named beside other programs,
+   and going to another folder is only understood when that folder is a real one inside the project and nothing was changed before. */
+export function kindsOf(name, input, { dir = '', cwd = '' } = {}) {
   if (!thing(input)) return null; if (Object.hasOwn(TOOLS, name)) return [TOOLS[name]]; const parts = name === 'Bash' && only(input, SHELL) && wordsOf(input.command); if (!parts) return null;
-  const kinds = new Set(); for (const [p] of parts) if (Object.hasOwn(PROGRAMS, p)) kinds.add(PROGRAMS[p]); else if (p !== 'cd' && !Object.hasOwn(READS, p)) return null;
+  const kinds = new Set(); for (const p of parts) {
+    if (p[0] === 'cd') { const to = p.length === 2 && !p.pipe && [...kinds].every(k => k === 'look') && find(native(p[1]), { dir, cwd: cwd || (native(p[1]) !== p[1] || path.isAbsolute(p[1]) ? dir : '') }); if (!to?.stat?.isDirectory()) return null; cwd = path.join(dir, to.name); }
+    else if (Object.hasOwn(PROGRAMS, p[0])) kinds.add(PROGRAMS[p[0]]);
+    else if (!Object.hasOwn(READS, p[0])) return null; else if (!(p.pipe && lookOf(p, { dir, cwd }, true))) kinds.add('look');
+  }
   return kinds.size && kinds.size <= MAX ? [...kinds] : null;
 }
 /* the agent asks for a command without the walls around it: that is said in every case */

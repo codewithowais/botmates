@@ -13,6 +13,7 @@ export const SAYS = {
 };
 /* The most that a program of this kind can do. No names here, and nothing that calms. */
 export const MOST = {
+  look: 'This reads files. It can read hidden files and files with passwords too.',
   packages: 'This starts npm or a program like it, which can download and run programs. BotMates cannot say what exactly it will do.',
   code: 'This starts code. It can do anything a program can do on this computer. BotMates cannot say what exactly it will do.',
   git: 'This starts Git. It can change or delete files, send them to the internet and start other programs. BotMates cannot say what exactly it will do.',
