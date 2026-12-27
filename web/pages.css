@@ -287,3 +287,6 @@ pre .line:focus-visible{outline:2px solid var(--link);outline-offset:-2px}:is(im
 .papers>.sheet2{padding:6px;margin:-6px}.sheet2 b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow:hidden}.sheet2:hover .thumb{box-shadow:0 3px 7px var(--shade)}
 .dayhead{margin:18px 10px 6px;font-size:14px;font-weight:600;color:var(--soft)}.dayhead:first-child{margin-top:4px}#past header small{display:block;color:var(--soft);font-size:15px;font-weight:400;line-height:1.4}
 #now .what[hidden]{display:none}
+/* a small change: desks nobody needed stand back, a review or test that did not happen does not */
+.lane li.skipped .empty{border-style:dotted}.lane li.skipped .plank{opacity:.5}.lane li.skipped .name{color:var(--soft);font-weight:500}.lane li.missing :is(.name,small){color:var(--stamp)}
+.dots .skipped{flex:.4;opacity:.6}

@@ -85,7 +85,7 @@ test('a finished task shows its answer from the beginning', async () => {
 });
 test('the manager may not leave out a review or hide a step that did not happen', () => {
   const m = managerPrompt([{ name: 'qa', title: 'x' }, { name: 'security-reviewer', title: 'y' }], false);
-  assert.match(m, /somebody who did not write it reads the diff before QA, also for a small change/); assert.match(m, /never reported is not done/); assert.match(m, /first say plainly which steps did not happen/); assert.match(m, /may not be a programmer/); assert.match(rulesFor('qa', '/p'), /three to five checks/);
+  assert.match(m, /somebody who did not write it reads the diff, also for a small change/); assert.match(m, /never reported is not done/); assert.match(m, /first say plainly which steps did not happen/); assert.match(m, /may not be a programmer/); assert.match(rulesFor('qa', '/p'), /three to five checks/);
 });
 test('the board says itself what nobody did', async () => {
   const { gaps, proud } = await import('../web/board.js'), step = state => ({ who: 'x', state }), t = (...s) => ({ steps: s });

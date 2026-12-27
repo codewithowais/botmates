@@ -1,0 +1,58 @@
+/* A small change takes the short way: builder, then review and test side by side. The board still says who really worked. */
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { fence, HINT } from '../server/fence.js';
+import { taskNote } from '../server/tasks.js';
+import { managerPrompt, rulesFor } from '../server/standards.js'; import { progress } from '../server/progress.js'; import { gaps, proud, makeUp, says, tells, lane, dots } from '../web/board.js';
+
+const a = (who, status = 'done', job = '') => ({ kind: 'tool', who, status, job }), ask = text => ({ kind: 'user', text }), task = (items, more = {}) => ({ state: 'ready', files: 2, steps: progress(items), ...more }), TEAM = ['product', 'architect', 'engineer', 'security-reviewer', 'reviewer', 'qa-engineer'].map(name => ({ name }));
+/* a page small enough to look at the board without a browser */
+const el = (tag, props = {}, ...kids) => ({ tag, ...props, kids: kids.filter(k => k != null && k !== false) }), draw = t => lane({ el, seal: who => ({ who }), label: n => n }, t, () => {}).kids.map(li => { const b = li.kids[0]; return { state: li.className.split(' ')[0], small: b.kids.at(-1).kids[0] || '', title: b.title, says: b.ariaLabel, off: b.disabled }; });
+
+test('the manager has a short way for small changes, and risky work keeps the full one', () => {
+  for (const skill of [true, false]) {
+    const m = managerPrompt(TEAM, skill), short = m.slice(m.indexOf('SHORT WAY'), m.indexOf('FULL WAY'));
+    assert.match(short, /No product manager, no architect/); assert.match(short, /start reviewer and qa-engineer at the same time, both in one message/); for (const w of ['money', 'sign-in', 'security', 'private data', 'saved data', 'dependencies', 'publishing']) assert.ok(short.includes(w), w);
+    assert.match(m, /FULL WAY, for everything else and whenever you are in doubt/); assert.match(m, /but never the review or the test when code changed/); assert.match(m, /Product check, on the full way/);
+  }
+  assert.match(managerPrompt([{ name: 'engineer' }, { name: 'security-reviewer' }], false), /start security-reviewer and the test at the same time/); assert.match(managerPrompt([{ name: 'engineer' }], false), /start the review and the test at the same time/);
+});
+test('two that work side by side do not touch the files of the project', () => {
+  assert.match(rulesFor('reviewer'), /Change no file of the project/); assert.match(rulesFor('qa', '/p'), /Never put an older version into the project's files/);
+});
+test('failures of the sandbox have a name, and nobody is told to switch it off', () => {
+  for (const r of [rulesFor('engineer'), rulesFor('qa', '/p')]) { assert.match(r, /EPERM/); assert.match(r, /not a mistake in the project/); assert.match(r, /Do not turn the sandbox off to make tests pass/); }
+  const m = managerPrompt(TEAM, false); assert.match(m, /no fault of the project/); for (const t of [m, rulesFor('engineer'), rulesFor('qa', '/p')]) assert.doesNotMatch(t, /dangerouslyDisable|without the sandbox|outside the sandbox/i);
+});
+test('what was reviewed before somebody built again does not count for the last change', () => {
+  const first = [ask('fix it'), a('engineer'), a('reviewer'), a('qa-engineer')], t = task(first); assert.equal(gaps(t), ''); assert.equal(proud(t), 'Built, reviewed and tested'); assert.equal(makeUp(t), null);
+  const fixed = [...first, a('engineer')]; assert.equal(gaps(task(fixed)), 'Last change not reviewed and not tested'); assert.equal(says(task(fixed), n => n), 'Last change not reviewed and not tested, 2 files to add');
+  const seen = [...fixed, a('reviewer')]; assert.equal(gaps(task(seen)), 'Last change not tested'); assert.equal(proud(task(seen)), 'Built, reviewed and tested. Last change not tested'); assert.equal(makeUp(task(seen)).words, 'Test it now'); assert.match(makeUp(task(seen)).text, /Nobody has tested the last changes/);
+  /* the words go to an agent as they are: every mix of missing and outdated must read as a sentence */
+  for (const r of [null, { state: 'done' }, { state: 'done', old: true }]) for (const q of [null, { state: 'done' }, { state: 'done', old: true }]) { const m = makeUp({ state: 'ready', files: 1, steps: [null, null, { state: 'done' }, r, q] }); if (!m) continue; assert.doesNotMatch(m.text, /\$\{|undefined|null/); if (!r || r.old) assert.match(m.text, r ? /reviewed the last changes of/ : /reviewed the changes of/); }
+  assert.equal(gaps(task([...seen, a('qa-engineer')])), ''); assert.equal(gaps(task([ask('fix it'), a('engineer'), a('qa-engineer'), a('engineer')])), 'Not reviewed. Last change not tested');
+  assert.equal(gaps(task([...first, a('Explore')])), '', 'a helper that only reads changes nothing'); assert.equal(gaps(task([...first, a('tech-writer')])), 'Last change not reviewed and not tested');
+});
+test('a small change that is done has no desk that looks unfinished, and a missing review does', () => {
+  const small = draw(task([ask('fix it'), a('engineer'), a('reviewer'), a('qa-engineer')]));
+  assert.deepEqual(small.map(d => d.state), ['skipped', 'skipped', 'done', 'done', 'done', 'skipped']); assert.equal(small[0].small, 'Skipped'); assert.equal(small[0].title, 'Plan: no agent did this'); assert.ok(small[0].off);
+  const bare = draw(task([ask('fix it'), a('engineer'), a('qa-engineer')])); assert.equal(bare[3].state, 'missing'); assert.equal(bare[3].small, 'Not done'); assert.equal(bare[3].title, 'Review: not done');
+  /* at work: what may still come is open */
+  const now = draw(task([ask('fix it'), a('engineer', 'running')], { state: 'working', now: { who: 'engineer' } })); assert.deepEqual(now.map(d => d.state), ['skipped', 'skipped', 'running', 'todo', 'todo', 'todo']);
+  assert.deepEqual(draw(task([ask('what is this?')], { files: 0 })).map(d => d.state), Array(6).fill('todo')); assert.deepEqual(draw(task([ask('plan it'), a('product')], { files: 0 })).map(d => d.state), ['done', ...Array(5).fill('todo')]);
+  const old = draw(task([ask('fix it'), a('engineer'), a('reviewer'), a('qa-engineer'), a('engineer')])); assert.equal(old[3].small, 'Outdated'); assert.match(old[3].says, /Before the last change/);
+  assert.deepEqual(dots(el, task([ask('fix it'), a('engineer'), a('reviewer'), a('qa-engineer')])).kids.map(i => i.className), ['skipped', 'skipped', 'done', 'done', 'done', 'skipped']);
+});
+test('two at work are both named', () => {
+  const t = task([ask('fix it'), a('engineer'), a('reviewer', 'running'), a('qa-engineer', 'running')], { state: 'working', now: { who: 'qa-engineer' } });
+  assert.equal(says(t, n => n), 'Review and test at the same time'); assert.equal(tells(t, n => n), 'reviewer reads the changes while qa-engineer tries out the result'); assert.deepEqual(draw(t).map(d => d.state), ['skipped', 'skipped', 'done', 'running', 'running', 'todo']);
+});
+test('an agent hears about the sandbox when its output shows the sign, once, and nobody else does', async () => {
+  const f = fence(), at = (agent_id, tool_response) => f({ hook_event_name: 'PostToolUse', agent_id, tool_response });
+  assert.deepEqual(await at('a', { stdout: '12 failures: expected 3 to be 4' }), {}); const r = await at('a', { stdout: '', stderr: "Error: EPERM: operation not permitted, mkdir '/tmp/x'" }); assert.equal(r.hookSpecificOutput.hookEventName, 'PostToolUse'); assert.match(r.hookSpecificOutput.additionalContext, /not a mistake in the project/);
+  assert.deepEqual(await at('a', 'EPERM again'), {}); assert.ok((await at('b', 'listen EPERM')).hookSpecificOutput);
+  const g = await fence()({ hook_event_name: 'PostToolUseFailure', error: 'Exit code 1\n<sandbox_violations>\ndeny' }); assert.equal(g.hookSpecificOutput.hookEventName, 'PostToolUseFailure'); assert.doesNotMatch(HINT, /disable|outside the sandbox/i);
+});
+test('looking at the changes of a task writes nothing, so two can look at the same moment', () => {
+  const note = taskNote({ path: '/p' }, '/copy'); assert.doesNotMatch(note, /git add/); assert.match(note, /--no-optional-locks diff refs\/botmates\/base/); assert.match(note, /ls-files --others --exclude-standard/);
+  const m = managerPrompt(TEAM, false); assert.match(m, /takes a picture in this first round\. Only when a browser cannot run here/); assert.match(m, /That happens once\. A second time only when/);
+});

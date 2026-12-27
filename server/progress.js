@@ -9,6 +9,8 @@ export function settled(items, busy = false) {
   for (const i of items) { if (asks(i) && turn.length) { close(false); turn = []; } turn.push(i); }
   close(true); return out;
 }
+/* Claude Code's own helpers that only read */
+const LOOKERS = /^(Explore|Plan|claude-code-guide)$/;
 export function progress(all, busy = false) {
   const items = settled(all, busy);
   let steps = [];
@@ -18,7 +20,9 @@ export function progress(all, busy = false) {
     if (!i.who) continue;
     /* a team without a reviewer gives the review to somebody else who did not build it */
     const own = stageOf(i.who), at = own === 0 && steps[4] ? 5 : own < 2 && steps[2] && /^(re-?|independent |code )?review/i.test(i.job || '') ? 3 : own, s = steps[at] ||= { who: i.who, n: 0 };
-    s.who = i.who; s.n++; s.state = i.status;
+    s.who = i.who; s.n++; s.state = i.status; delete s.old;
+    /* what was reviewed or tested before somebody built again says nothing about the last change */
+    if (at === 2 && !LOOKERS.test(i.who)) for (const n of [3, 4, 5]) if (steps[n]) steps[n].old = true;
   }
   return Array.from({ length: 6 }, (_, n) => steps[n] || null);
 }

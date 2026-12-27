@@ -227,8 +227,10 @@ export class Copies {
 }
 export const copiesRoot = dataDir => process.env.BOTMATES_COPIES || path.join(os.homedir(), '.botmates', 'copies', path.basename(path.dirname(path.resolve(dataDir))) + '-' + path.basename(dataDir));
 
+/* Reviewer and QA look at the same moment, so looking may not write to git's index: two "git add" would stand in each other's way. */
 export const taskNote = (project, dir) => `This task has its own copy of the project: ${dir}
 Work only inside this copy. Never read or change ${project.path}; other tasks may be running at the same time in their own copies.
-- To see only what this task changed: git add -AN . && git diff ${BASE}
+- To see only what this task changed: git --no-optional-locks diff ${BASE}
+  New files are not in it; this lists them: git --no-optional-locks ls-files --others --exclude-standard
 - If you start a server, use a free port instead of the usual one, and stop it when you are done.
 - Do not commit, push or switch branches. The owner adds the finished work to the project with a button in BotMates.`;
