@@ -80,11 +80,18 @@ const looks = new Set();
 const takeIndex = (from, to) => { const { mtimeMs } = fs.statSync(from); fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE); fs.utimesSync(to, mtimeMs / 1000 - .01, mtimeMs / 1000 - .01); };
 /* A copy that was just made: same size and time means the same file */
 const SAME = ['-c', 'core.checkStat=minimal', '-c', 'core.trustctime=false'];
+/* Does the way to this file lead through a link? */
+const beyond = (folder, f) => { const p = f.split('/'); return p.slice(0, -1).some((_, i) => fs.lstatSync(path.join(folder, ...p.slice(0, i + 1)), { throwIfNoEntry: false })?.isSymbolicLink()); };
+/* Windows has a second kind of link for folders (a junction). Git takes it for a normal folder and would read and write where it leads. So what lies behind one belongs to no state, and nothing is written through it. */
+const dropLinked = async (copy, folder, index) => {
+  if (!WIN) return; const all = (await git(copy, folder, ['ls-files', '-z'], { index })).out.split('\0').filter(Boolean), seen = new Map(), far = all.filter(f => { const d = path.posix.dirname(f); if (!seen.has(d)) seen.set(d, beyond(folder, f)); return seen.get(d); });
+  if (far.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: far.join('\0') + '\0' });
+};
+const noWayOut = (folder, files) => { const f = WIN && files.find(f => beyond(folder, f)); if (f) throw new UserError(`"${path.posix.dirname(f)}" is a link to another place, so BotMates writes nothing there. Remove the link first, then try again.`); };
 /* Repositories inside the folder. They are never kept in an index: Git would start a second Git inside them, with their settings, at the next look. */
 const links = out => out.split('\0').filter(l => l.startsWith('160000')).map(l => l.slice(l.indexOf('\t') + 1)), inner = async (copy, folder, index) => links((await git(copy, folder, ['ls-files', '-s', '-z'], { index })).out);
 const strip = async (copy, folder, index) => { const nested = await inner(copy, folder, index); if (nested.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: nested.join('\0') + '\0' }); return nested; };
 /* Is this file of the folder on the disk? Not one that is only reached through a link in the way: that lies somewhere else. */
-const beyond = (folder, f) => { const p = f.split('/'); return p.slice(0, -1).some((_, i) => fs.lstatSync(path.join(folder, ...p.slice(0, i + 1)), { throwIfNoEntry: false })?.isSymbolicLink()); };
 const onDisk = (folder, f) => { try { return !beyond(folder, f) && !fs.lstatSync(path.join(folder, f)).isDirectory(); } catch { return false; } };
 /* The files in a folder as they are now, as a commit that no branch knows. The index stays, for a safe update of the same folder.
    from: the index of the folder this copy was just made from. */
@@ -104,7 +111,7 @@ async function snapshot(copy, folder, from) {
       if (back.length) await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index, input: back.join('\0') });
     }
     await git(copy, folder, ['add', '-A'], { index, same: !!from });
-    const nested = await strip(copy, folder, index);
+    const nested = await strip(copy, folder, index); await dropLinked(copy, folder, index);
     if (!from && fs.existsSync(index)) { takeIndex(index, `${index}.kept`); fs.renameSync(`${index}.kept`, kept); looks.add(kept); }
     const tree = (await git(copy, folder, ['write-tree'], { index })).out.trim();
     return { index, tree, commit: await commit(copy, tree), done, nested };
@@ -128,7 +135,7 @@ function plainFile(f) {
   let fd; try { fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0)); } catch (e) { if (['ENOENT', 'ENOTDIR', 'ELOOP', 'EMLINK', 'ENXIO'].includes(e.code)) return null; throw e; }
   try { if (!fs.fstatSync(fd).isFile() || fs.lstatSync(f).isSymbolicLink()) return null; return fs.readFileSync(fd); } finally { fs.closeSync(fd); }
 }
-const show = (copy, folder, from, to, { index }) => git(copy, folder, ['read-tree', '-m', '-u', from, to], { index });
+const show = async (copy, folder, from, to, { index }) => { if (WIN) noWayOut(folder, (await git(copy, copy, ['diff', '--name-only', '--no-renames', '-z', from, to])).out.split('\0').filter(Boolean)); return git(copy, folder, ['read-tree', '-m', '-u', from, to], { index }); };
 
 /* What Git says about one file: the lines without the technical head, and in words what the lines alone do not show. A file that becomes another kind has two parts.
    Only \n ends a line, and each block has as many lines as its head says. So nothing written in a file can pass for a head and make lines disappear. */
@@ -210,7 +217,7 @@ export class Copies {
   /* Makes the copy what it was at the start plus this change. */
   async apply(dir, patch) {
     const now = await snapshot(dir, dir), file = path.join(roomOf(dir), `${randomUUID()}.patch`);
-    try { await show(dir, dir, now.tree, await rev(dir, `${BASE}^{tree}`), now); fs.writeFileSync(file, patch, { flag: 'wx' }); if (patch.length) await git(dir, dir, ['apply', '--whitespace=nowarn', file]); }
+    try { await show(dir, dir, now.tree, await rev(dir, `${BASE}^{tree}`), now); fs.writeFileSync(file, patch, { flag: 'wx' }); if (patch.length) { if (WIN) noWayOut(dir, (await git(dir, dir, ['apply', '--numstat', '-z', file])).out.split('\0').filter(Boolean).map(l => l.split('\t').at(-1))); await git(dir, dir, ['apply', '--whitespace=nowarn', file]); } }
     finally { now.done(); fs.rmSync(file, { force: true }); }
   }
   async changes(dir) {

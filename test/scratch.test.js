@@ -127,6 +127,10 @@ test('whatever a project is called, its name runs nothing and the agent finds it
 test('a folder that became a link to another place is set back, and the other place stays as it is', async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-link-'))), p = path.join(root, 'app'), far = path.join(root, 'far'); for (const [f, t] of [['app/src/b.txt', 'b\n'], ['far/b.txt', 'far\n']]) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); }
   const c = new Copies(path.join(root, 'copies')), { dir } = await c.make({ id: 'p', path: p }, 't1'); await c.point(dir, 'point/1'); fs.rmSync(path.join(dir, 'src'), { recursive: true }); fs.symlinkSync(far, path.join(dir, 'src'), WIN ? 'junction' : undefined);
+  if (WIN) {   /* Git takes this kind of link for a folder, so it is refused until the link is gone */
+    assert.deepEqual((await c.changes(dir)).map(x => [x.file, x.add, x.del]), [['src/b.txt', 0, 1]]); const t = await c.behind(dir, 'point/1'); await assert.rejects(c.back(dir, 'point/1', t.tree), /is a link to another place/);
+    assert.equal(fs.readFileSync(path.join(far, 'b.txt'), 'utf8'), 'far\n'); fs.rmSync(path.join(dir, 'src')); await c.back(dir, 'point/1', t.tree); assert.equal(fs.readFileSync(path.join(dir, 'src/b.txt'), 'utf8').trim(), 'b'); assert.equal(fs.readFileSync(path.join(far, 'b.txt'), 'utf8'), 'far\n'); fs.rmSync(root, { recursive: true, force: true }); return;
+  }
   const b = await c.behind(dir, 'point/1'); await c.back(dir, 'point/1', b.tree);
   assert.ok(!fs.lstatSync(path.join(dir, 'src')).isSymbolicLink()); assert.equal(fs.readFileSync(path.join(dir, 'src/b.txt'), 'utf8').trim(), 'b'); assert.deepEqual(fs.readdirSync(far), ['b.txt']); assert.equal(fs.readFileSync(path.join(far, 'b.txt'), 'utf8'), 'far\n');
   const u = await c.behind(dir, 'undo'); await c.back(dir, 'undo', u.tree); if (!WIN) assert.equal(fs.readlinkSync(path.join(dir, 'src')), far); assert.deepEqual(fs.readdirSync(far), ['b.txt']); fs.rmSync(root, { recursive: true, force: true });
