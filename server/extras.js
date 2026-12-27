@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
+import { KINDS } from './connections.js';
 
 const EVERY = new Set(['hour', 'day', 'weekdays', 'week', 'never']), MODES = new Set(['default', 'acceptEdits', 'auto', 'plan']);
 
@@ -85,25 +86,33 @@ export function keepFile(dir, name, data, max = 15e6) {
 
 /* Claude Code reports a running total for each chat; only what is new since the last report is counted. */
 export const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/* Each project's part of a day also says which service it was, beside the sums: what an older BotMates wrote has only the sums, and an older BotMates still reads these.
+   Dollars are real only for Claude. Claude Code gives a price for other models too, but it is one of Claude's. */
+const PRICED = new Set(['claude', 'anthropic']), PARTS = ['cost', 'input', 'output', 'turns'];
+const byService = (p, service, was) => { if (!service) return; const s = (p.by ||= {})[service] ||= { cost: 0, input: 0, output: 0, turns: 0 }; for (const k of PARTS) s[k] += p[k] - was[k]; };
+const NAMED = { claude: 'Claude', codex: 'Codex', gone: 'A connection that was removed', before: 'Before this version' }, serviceName = id => NAMED[id] || KINDS[id]?.name || id;
 export function countUse(store, chat, m, now = Date.now()) {
   const t = { cost: m.total_cost_usd || 0, input: 0, output: 0 }; for (const u of Object.values(m.modelUsage || {})) { t.input += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheCreationInputTokens || 0); t.output += u.outputTokens || 0; }
   if (!t.cost && !t.input && !t.output) return;
   const was = chat.used || { cost: 0, input: 0, output: 0 }, fresh = t.input < was.input || t.output < was.output;   /* a new count began */
-  const day = ((store.data.usage ||= {})[dayOf(now)] ||= {}), p = day[chat.projectId] ||= { cost: 0, input: 0, output: 0, turns: 0 };
+  const day = ((store.data.usage ||= {})[dayOf(now)] ||= {}), p = day[chat.projectId] ||= { cost: 0, input: 0, output: 0, turns: 0 }, had = { ...p };
   /* a chat that began outside BotMates arrives with an earlier total: do not count that as today's work */
   let cost = m.guess || 0; if (chat.used || !m.resumed) { cost = Math.max(0, t.cost - (fresh ? 0 : was.cost)); for (const k of ['cost', 'input', 'output']) p[k] += Math.max(0, t[k] - (fresh ? 0 : was[k])); } p.turns++;
   /* Work that ended without a total was only estimated. This total holds it, or it never will. */
   if (chat.loose) { if (cost < (m.guess || 0) + chat.loose.cost / 2) { cost += chat.loose.cost; p.cost += chat.loose.cost; } delete chat.loose; }
-  chat.spent = (chat.spent ?? was.cost) + cost;
+  byService(p, m.service, had); chat.spent = (chat.spent ?? was.cost) + cost;
   chat.used = t; store.save();
 }
 /* Small questions outside a chat, for example which experts a project needs. They count for the day too. */
-export function countAside(store, projectId, m, now = Date.now()) {
-  const p = ((store.data.usage ||= {})[dayOf(now)] ||= {})[projectId] ||= { cost: 0, input: 0, output: 0, turns: 0 }; p.cost += m.total_cost_usd || 0; p.turns++;
-  for (const u of Object.values(m.modelUsage || {})) { p.input += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheCreationInputTokens || 0); p.output += u.outputTokens || 0; } store.save();
+export function countAside(store, projectId, m, service = '', now = Date.now()) {
+  const p = ((store.data.usage ||= {})[dayOf(now)] ||= {})[projectId] ||= { cost: 0, input: 0, output: 0, turns: 0 }, had = { ...p }; p.cost += !service || PRICED.has(service) ? m.total_cost_usd || 0 : 0; p.turns++;
+  for (const u of Object.values(m.modelUsage || {})) { p.input += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheCreationInputTokens || 0); p.output += u.outputTokens || 0; } byService(p, service, had); store.save();
 }
 export function usage(store, days = 14, now = Date.now()) {
-  const list = Array.from({ length: days }, (_, i) => { const d = new Date(now); d.setDate(d.getDate() - (days - 1 - i)); return dayOf(d.getTime()); }), all = store.data.usage || {}, add = (a, b) => { for (const k of ['cost', 'input', 'output', 'turns']) a[k] = (a[k] || 0) + (b?.[k] || 0); return a; }, by = {};
-  const each = list.map(day => ({ day, ...Object.entries(all[day] || {}).reduce((sum, [id, u]) => { add(by[id] ||= {}, u); return add(sum, u); }, add({}, {})) }));
-  return { days: each, projects: Object.entries(by).map(([id, u]) => ({ name: store.data.projects.find(p => p.id === id)?.name || 'Removed project', ...u })).sort((a, b) => b.output - a.output), total: each.reduce(add, add({}, {})) };
+  const list = Array.from({ length: days }, (_, i) => { const d = new Date(now); d.setDate(d.getDate() - (days - 1 - i)); return dayOf(d.getTime()); }), all = store.data.usage || {}, add = (a, b) => { for (const k of ['cost', 'input', 'output', 'turns']) a[k] = (a[k] || 0) + (b?.[k] || 0); return a; }, by = {}, served = {};
+  /* what no service is written for was counted before there was a place for it */
+  const parts = u => { const out = Object.entries(u.by || {}), rest = add({}, u); for (const [, s] of out) for (const k of PARTS) rest[k] -= s[k] || 0; if (rest.turns > 0 || rest.output > 0 || rest.input > 0) out.push(['before', rest]); return out; };
+  const each = list.map(day => { const of = {}; return { day, ...Object.entries(all[day] || {}).reduce((sum, [id, u]) => { add(by[id] ||= {}, u); for (const [s, x] of parts(u)) { add(of[s] ||= {}, x); add(served[s] ||= {}, x); } return add(sum, u); }, add({}, {})), by: Object.fromEntries(Object.entries(of).map(([s, u]) => [s, u.output])) }; });
+  return { days: each, projects: Object.entries(by).map(([id, u]) => ({ name: store.data.projects.find(p => p.id === id)?.name || 'Removed project', ...u })).sort((a, b) => b.output - a.output), total: each.reduce(add, add({}, {})),
+    services: Object.entries(served).map(([id, u]) => ({ id, name: serviceName(id), priced: id === 'before' || PRICED.has(id), ...u })).sort((a, b) => (a.id === 'before') - (b.id === 'before') || b.output - a.output) };
 }

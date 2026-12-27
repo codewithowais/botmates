@@ -101,7 +101,7 @@ Do not repeat them to the agents. When you plan or decide a detail, let it fit t
     const q = r.query({ prompt: `The complaint, in the owner's words:\n"""\n${said}\n"""\n\n${c?.title ? `It is about the task "${clean(nameForModel(c), 160)}".\n` : ''}${agent ? `The owner is unhappy with ${agent}.\n` : ''}\nThe team:\n${team.map(n => `- ${n}: ${titles.get(n)}`).join('\n') || '- manager: works alone'}\n\nEarlier lessons:\n${near.map(l => `- L${l.n}: ${l.text}`).join('\n') || '- none'}`,
       options: { cwd: p.path, ...r.aside(), ...(way.claude ? { model: 'haiku' } : {}), tools: [], settingSources: [], persistSession: false, maxTurns: 4, ...(r.claude ? { pathToClaudeCodeExecutable: r.claude } : {}), outputFormat: { type: 'json_schema', schema }, systemPrompt: SYSTEM } });
     let timer; const late = new Promise((_, no) => { timer = setTimeout(() => { try { q.close?.(); } catch { /* it has ended */ } no(new Error('it took too long')); }, this.wait); });
-    const read = (async () => { for await (const m of q) if (m.type === 'result') { countAside(this.store, p.id, m); return m.structured_output || null; } return null; })(); read.catch(() => {});
+    const read = (async () => { for await (const m of q) if (m.type === 'result') { countAside(this.store, p.id, m, r.asideKind?.()); return m.structured_output || null; } return null; })(); read.catch(() => {});
     try { return await Promise.race([read, late]); } finally { clearTimeout(timer); }
   }
   /* Nothing is kept while one of the answers is a question: { ask } for the owner to read again, { full } to choose what leaves. */
