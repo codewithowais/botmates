@@ -8,7 +8,7 @@ const zoom = () => document.body.currentCSSZoom || 1;
 function grow(b, name, kids, wide) {
   const at = b.getBoundingClientRect(), z = zoom(), box = el('div', { className: `grown ${wide}`, popover: 'auto', role: 'dialog' }, ...kids); box.setAttribute('aria-label', tr(name)); (b.closest('dialog') || document.body).append(box);
   box.addEventListener('toggle', e => { if (e.newState !== 'closed') return; b.setAttribute('aria-expanded', 'false'); if (!document.activeElement || document.activeElement === document.body || box.contains(document.activeElement)) b.focus({ preventScroll: true }); box.remove(); });
-  box.showPopover(); b.setAttribute('aria-expanded', 'true'); const r = box.getBoundingClientRect(), gap = 6, edge = 10, up = innerHeight - at.bottom < r.height + gap + edge && at.top > innerHeight - at.bottom, room = (up ? at.top : innerHeight - at.bottom) - gap - edge;
+  box.showPopover(); b.setAttribute('aria-expanded', 'true'); /* the size it will have: while it grows the browser would name a smaller one */ const r = { width: box.offsetWidth * z, height: box.offsetHeight * z }, gap = 6, edge = 10, up = innerHeight - at.bottom < r.height + gap + edge && at.top > innerHeight - at.bottom, room = (up ? at.top : innerHeight - at.bottom) - gap - edge;
   box.style.maxHeight = `${Math.min(460, room / z)}px`; box.style.left = `${Math.max(edge, Math.min(at.left, innerWidth - r.width - edge)) / z}px`; if (up) box.style.bottom = `${(innerHeight - at.top + gap) / z}px`; else box.style.top = `${(at.bottom + gap) / z}px`; box.classList.toggle('up', up); return box;
 }
 

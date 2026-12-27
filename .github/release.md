@@ -1,4 +1,10 @@
 
+### New in 0.16
+
+- **Dates and times everywhere.** Each message and answer in a chat says when it was, a line marks each new day, lists show the day and the time, and Updates says the date and the minute of the last check, and when your version came out. Hold the pointer over a time to see the full date.
+- **More movement that answers you.** The light under the pointer glides along a list, the arrow leaves with your message, Copy turns into a tick, the button for updates turns while it looks, a line of light runs below the work going on now, and a new accent colour opens in a circle like dark mode. Calm movement still switches all of it off.
+- **Fixed:** on a phone the list of models could open partly outside the screen.
+
 ### New in 0.15
 
 - **Pages flow into each other.** The old page leaves, the new one is already there, and the title of a task travels from the list into its chat and back.

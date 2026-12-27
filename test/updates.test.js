@@ -31,7 +31,7 @@ async function fakeRelease(t, o = {}) {
   const f = { tag: 'v99.0.0', name: 'BotMates-linux-x86_64.AppImage', data: Buffer.alloc(300000, 5), asked: [], ...o };
   const server = (await import('node:http')).createServer((q, r) => {
     const u = new URL(decodeURIComponent(q.url.slice(1))), end = (code, body, h = {}) => { r.writeHead(code, h); r.end(body); }; f.asked.push(u.href);
-    if (u.hostname === 'api.github.com') return end(200, JSON.stringify({ tag_name: f.tag, body: 'Better\n\n**Choose your file**\n| x |', assets: [{ name: f.name, size: f.size ?? f.data.length }] }));
+    if (u.hostname === 'api.github.com') return end(200, JSON.stringify({ tag_name: f.tag, published_at: '2026-12-27T15:36:00Z', body: 'Better\n\n**Choose your file**\n| x |', assets: [{ name: f.name, size: f.size ?? f.data.length }] }));
     if (u.hostname === 'github.com') return end(302, '', { location: f.to || `https://release-assets.githubusercontent.com/${u.pathname.split('/').pop()}?u=1` });
     if (u.pathname.endsWith('.sig')) return f.sig ? end(200, f.sig) : end(404, ''); if (u.pathname.endsWith('SUMS.txt')) return end(200, f.sums ?? `${sha(f.data)}  ${f.name}\n`);
     if (f.cut) { r.writeHead(200); r.write(f.data.subarray(0, 100000)); return setTimeout(() => r.destroy(), 30); } end(200, f.sent || f.data);
@@ -62,6 +62,10 @@ test('an update is found, downloaded, checked and laid beside the app; it restar
   const back = f.make(); assert.equal(back.view().failed.version, '99.0.0'); assert.equal(back.view().news, null); back.seen(); assert.ok(f.make().view().failed.told);
   const s = path.join(f.dir, 'data/updates/state.json'), now = f.u.version; fs.writeFileSync(s, JSON.stringify({ going: { version: now, from: '0.0.1', notes: 'Better' } })); assert.deepEqual(f.make().view().news, { version: now, notes: 'Better' }); f.u.seen(); assert.equal(f.make().view().news, null);
 });
+test('the day this version came out is known after a check, and never that of another one', async t => {
+  const f = await fakeRelease(t); await f.u.check(); assert.equal(f.u.view().released, 0); f.tag = `v${f.u.version}`; await f.u.check(); const v = f.u.view(); assert.equal(v.released, Date.parse('2026-12-27T15:36:00Z')); assert.ok(Date.now() - v.checkedAt < 60000); f.u.data.released.version = '0.0.1'; assert.equal(f.u.view().released, 0);
+});
+
 test('a damaged, cut, too large, older or misplaced download changes nothing', async t => {
   for (const [o, say] of [[{ sent: Buffer.alloc(300000, 6) }, /damaged/], [{ sent: Buffer.alloc(300001, 5) }, /damaged/], [{ sent: Buffer.alloc(299999, 5) }, /damaged/], [{ cut: true }, /stopped before/], [{ to: 'https://evil.test/a' }, /evil\.test/], [{ to: 'http://release-assets.githubusercontent.com/a' }, /not where/], [{ sums: 'nothing here' }, /no checksum/], [{ sums: 'x'.repeat(70000) }, /larger than/], [{ size: 700e6 }, /no file|space/]]) {
     const f = await fakeRelease(t, o), v = await f.go(); assert.equal(v.state, 'idle'); assert.match(v.problem, say); f.clean();

@@ -101,7 +101,7 @@ export class Updates {
   get leaving() { return this.state === 'leaving' || this.state === 'starting'; }
   view() {
     const n = this.newest, { state, have, all, problem } = this;
-    return { version: this.version, kind: this.place.kind, on: this.data.off !== true, checkedAt: this.data.checkedAt || 0, newest: n && { version: n.version, notes: n.notes, size: n.size }, state, have, all, problem, cannot: n ? hindrance(this.place, this.need(n)) : '', page: PAGE, busy: ['ready', 'waiting'].includes(state) ? this.busy() : 0, command: this.command || '', news: this.data.news || null, failed: this.data.failed || null };
+    return { version: this.version, kind: this.place.kind, on: this.data.off !== true, checkedAt: this.data.checkedAt || 0, released: this.data.released?.version === this.version ? this.data.released.at : 0, newest: n && { version: n.version, notes: n.notes, size: n.size }, state, have, all, problem, cannot: n ? hindrance(this.place, this.need(n)) : '', page: PAGE, busy: ['ready', 'waiting'].includes(state) ? this.busy() : 0, command: this.command || '', news: this.data.news || null, failed: this.data.failed || null };
   }
   tell(state, more = {}) { Object.assign(this, { state }, more); this.send(this.view()); }
   /* the old and the new one lie side by side for a moment */
@@ -112,6 +112,7 @@ export class Updates {
   async ask() {
     const signal = AbortSignal.timeout(20000); let j; try { j = JSON.parse(await text(await get(NEWEST, API, { look: this.look, signal, accept: 'application/vnd.github+json' }), 3e6)); } catch (e) { if (e.status) { this.data.checkedAt = Date.now(); this.save(); } throw e; }
     this.data.checkedAt = Date.now(); const version = String(j?.tag_name || '').replace(/^v/, ''); if (!VERSION.test(version) || j.draft || j.prerelease) { this.save(); throw wrong('GitHub did not name a version that can be used.'); }
+    const out = Date.parse(j.published_at); if (version === this.version && out) this.data.released = { version, at: out };
     const size = (Array.isArray(j.assets) ? j.assets : []).find(a => a?.name === this.place.file)?.size, was = this.newest?.version;
     /* the part about choosing a file is for the download page */
     if (later(version, this.version)) this.data.newest = { version, notes: String(j.body || '').split(/^\*\*Choose your file\*\*/m)[0].trim().slice(0, 20000), size: Number.isSafeInteger(size) ? size : 0 }; else delete this.data.newest;

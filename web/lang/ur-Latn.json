@@ -257,7 +257,6 @@
       "{n} days": "{n} din",
       "{+time} so far": "ab tak {time}",
       "{n} min ago": "{n} minute pehle",
-      "{n} h ago": "{n} ghante pehle",
       "Yesterday": "Kal"
     },
     "Task buttons and dialogs": {
@@ -1548,6 +1547,7 @@
       "{n} of {n2} MB": "{n2} mein se {n} MB",
       "Starting…": "Shuru ho raha hai…",
       "checked {day}": "{day} ko check hua",
+      "Released {day}": "{day} ko aaya",
       "Getting the update": "Update aa raha hai",
       "Update ready to install": "Update install ke liye tayyar hai",
       "What is new in BotMates {v}": "BotMates {v} mein naya kya hai",

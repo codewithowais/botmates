@@ -1,5 +1,6 @@
 import { welcome } from '/welcome.js';
-import { flow } from '/flow.js';
+import { flow, done1, sent } from '/flow.js';
+import { when, since as clock, full } from '/when.js';
 import { marked } from '/lib/marked.js';
 import DOMPurify from '/lib/purify.js';
 import { isCard, drawCard } from '/cards.js';
@@ -83,12 +84,6 @@ const seat = p => p.personal && p.name === 'Personal' ? tr('My assistant') : own
 const studioIs = id => !!state.studio && state.studio.id === id, project = () => state.projects.find(p => p.id === projectId) || (studioIs(projectId) ? state.studio : undefined);
 const whose = (name, id = chat?.projectId) => !name && studioIs(id) ? tr('App maker') : label(name);
 const label = name => name ? own(name.split('-').map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ')) : tr('Manager');
-/* made once: making them is what takes the time, and a list has thousands of dates */
-const HOUR = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }), DAY = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' }), YEAR = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' });
-function when(ms) {
-  const d = new Date(ms), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5);
-  return days === 0 ? HOUR.format(d) : days === 1 ? tr('Yesterday') : (days > 300 ? YEAR : DAY).format(d);
-}
 DOMPurify.addHook('afterSanitizeAttributes', n => { if (n.tagName === 'A') { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener noreferrer'); } });
 /* Screenshots named in a report are shown in it. The server only gives pictures from this project. */
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -226,7 +221,6 @@ setInterval(() => { if (!document.hidden) loadPlan().catch(() => {}); }, 10 * 60
 let works = new Map();   /* project id: { agent: [work, …] }, also from Claude Code itself */
 async function loadWork(id) { const w = await api('GET', '/api/work?project=' + id), was = JSON.stringify(works.get(id)); works.set(id, w); if (JSON.stringify(w) !== was) { if (board === id) drawTeam(); else if (chat?.agent && chat.projectId === id) drawPastWork(); } }
 setInterval(() => { const id = board && !PAGES.has(board) ? board : chat?.projectId; if (id && !document.hidden && !project()?.missing) loadWork(id).catch(() => {}); }, 6000);
-const clock = ms => { const m = Math.floor((Date.now() - ms) / 60000); return m < 1 ? tr('just now') : m < 60 ? tr(`${m} min ago`) : m < 1440 ? tr(`${Math.floor(m / 60)} h ago`) : when(ms); };
 /* one agent in one sentence: what it does now, else what it did last */
 function doing(p, a) {
   const chatNow = a.chat?.status || 'idle', task = p.tasks.find(t => live(t) && (a.name ? t.steps?.some(s => s?.who === a.name && s.state === 'running') : t.state === 'waiting' && !t.now?.who)), direct = p.agents.find(x => x.chat?.team?.includes(a.name)), last = (works.get(p.id)?.[a.name] || [])[0];
@@ -257,7 +251,7 @@ function drawTeam() {
     if (!m.happy) act(m.face, d.seen && d.state === 'working' ? 'idle' : d.state, d.text);
     const words = !busy ? '' : d.seen && d.state === 'working' ? tr('Working') : d.text, under = busy ? d.seen ? '' : d.on || '' : d.text, time = !busy && d.at ? clock(d.at) : '';
     if (m.say.textContent !== words) m.say.textContent = words;
-    if (m.key !== under + time) { m.key = under + time; m.under.textContent = under; m.time.textContent = time; m.node.title = [words, under].filter(Boolean).join(': '); }
+    if (m.key !== under + time) { m.key = under + time; m.under.textContent = under; m.time.textContent = time; m.time.title = full(d.at); m.node.title = [words, under].filter(Boolean).join(': '); }
     const told = [label(a.name), words || tr(d.state === 'new' ? 'No work yet' : 'Nothing to do now'), under, time].filter(Boolean).join('. '); if (m.told !== told) { m.told = told; m.node.setAttribute('aria-label', told); }
     if (box.children[i] !== m.row) box.insertBefore(m.row, box.children[i] || null);
   });
@@ -443,7 +437,7 @@ function job(t, every) {
   if (best) { const s = pics.length ? t.canTry ? 'Look at the screenshots, try it, then add it when you are happy.' : 'Look at the screenshots, then add it when you are happy.' : t.canTry ? t.steps?.[4] ? 'There are no pictures of it. Try it yourself before you add it.' : 'Try it, then add it when you are happy.' : 'Add it when you are happy.', k = proud(t) + s; if (j.praise.is !== k) { j.praise.is = k; j.praise.replaceChildren(el('b', {}, proud(t)), el('small', {}, s)); } }
   if (live(t) && t.now?.text) act(j.line.querySelector('li.running .seal'), 'running', t.now.text);
   const sub = [says(t, label), t.state, t.now?.text, t.error, every].join('|'); if (j.sub.is !== sub) j.sub.is = sub, j.sub.replaceChildren(...[every && el('span', { className: 'of' }, project2(t.projectId)), el('span', {}, says(t, label)), (t.state === 'failed' ? t.error : t.state === 'working' && t.now?.text) && el('span', { className: 'now', dir: 'auto' }, t.state === 'failed' ? t.error : t.now.text), t.direct && el('span', { className: 'now' }, 'Directly in the project')].filter(Boolean));
-  j.sub.className = 'sub ' + t.state; const so = t.since && live(t) && ago(Date.now() - t.since); j.when2.textContent = so ? tr(so === 'just now' ? 'Just started' : `${so} so far`) : when(t.updatedAt);
+  j.sub.className = 'sub ' + t.state; const so = t.since && live(t) && ago(Date.now() - t.since); j.when2.textContent = so ? tr(so === 'just now' ? 'Just started' : `${so} so far`) : when(t.updatedAt); j.when2.title = full(so ? t.since : t.updatedAt);
   /* the team room: always open for one task at work, and for the ones you opened. It says the same as the line under the title, so that one goes */
   const roomy = (open || mine) && !best && !['cloud', 'queued', 'failed'].includes(t.state) && (live(t) || t.steps?.some(Boolean)), told = roomy && (live(t) || waitsForFiles(t)); if (told) { const a = tells(t, label), b = t.state === 'working' && t.now?.text || ''; if (!j.tell.firstChild) j.tell.append(seal(null), el('span', {}, el('b', { dir: 'auto' }), el('small', { dir: 'auto' }))); if (j.tell.is !== a + b) { j.tell.is = a + b; const [w, s] = j.tell.lastChild.children; w.textContent = tr(a); s.textContent = s.title = b; } act(j.tell.firstChild, t.state === 'copying' || t.state === 'working' && !t.now?.who ? 'working' : 'idle', t.state === 'copying' ? 'Write a copy' : b); j.line.hidden = !t.steps?.some(Boolean) && (state.projects.find(p => p.id === t.projectId)?.agents.length || 0) < 2; } else j.line.hidden = !live(t) && t.state === 'ready' && !t.steps?.some(Boolean);   /* a question that is answered needed no steps */
   const proof = best || open && pics.length > 0, form = [open, roomy, best, proof, told].join(); if (j.form2 !== form) {
@@ -675,7 +669,7 @@ function draw(item) {
   if (item.kind === 'user') n = goBack.mark(el('div', { className: 'mine', dir: 'auto', lang: script({}, sent.text).lang || '' }, sent.text, sent.files.length > 0 && extra.sentFiles(sent.files, chat.projectId)), item);
   else if (item.kind === 'text') {
     n = say(el('div', { className: 'reply', dir: 'auto' }), item.text, item);
-    if (chat?.id && item.text.length > 40) { const loud = el('button', { type: 'button', className: 'icon', title: 'Read aloud', ariaLabel: 'Read aloud', onclick: () => read(item.text, loud, toast) }, icon('sound')); n.append(el('div', { className: 'after' }, el('button', { type: 'button', className: 'icon', title: 'Copy this answer', ariaLabel: 'Copy this answer', onclick: guard(async () => { await navigator.clipboard.writeText(item.text); toast('Copied.'); }) }, icon('copy')), loud)); }
+    if (chat?.id && item.text.length > 40) { const loud = el('button', { type: 'button', className: 'icon', title: 'Read aloud', ariaLabel: 'Read aloud', onclick: () => read(item.text, loud, toast) }, icon('sound')); n.append(el('div', { className: 'after' }, el('button', { type: 'button', className: 'icon', title: 'Copy this answer', ariaLabel: 'Copy this answer', onclick: guard(async e => { const b = e.currentTarget; await navigator.clipboard.writeText(item.text); done1(b); toast('Copied.'); }) }, icon('copy')), loud)); }
   }
   else if (item.who) {
     const words = el('small', { dir: 'auto' }, item.status === 'running' && item.now || item.job), who = seal(item.who, item.status, item.now || item.job);
@@ -828,7 +822,7 @@ $('text').oninput = grow;
 extra.hints($('text'), $('composer').querySelector('.box'), () => chat?.projectId); chatFiles = extra.attach($('text'), $('composer').querySelector('.box'), $('attach'), () => chat?.projectId); $('attach').after(mic({ el, toast }, $('text')));
 $('text').addEventListener('keydown', e => { if (sends(e)) { e.preventDefault(); $('composer').requestSubmit(); } });
 $('composer').onsubmit = async e => {
-  e.preventDefault(); if (!$('text').value.trim() && !chatFiles.any()) return; const text = chatFiles.take($('text').value), id = chat.id; stopListening(); if (wasSpoken()) spokenIn = id; asked.add(id);
+  e.preventDefault(); if (!$('send').disabled) sent($('send')); if (!$('text').value.trim() && !chatFiles.any()) return; const text = chatFiles.take($('text').value), id = chat.id; stopListening(); if (wasSpoken()) spokenIn = id; asked.add(id);
   const way = onItsWay(text); $('text').value = ''; grow(); toEnd();
   try {
     const r = await post('/api/send', { chatId: id, text, mode: $('mode').value });

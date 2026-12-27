@@ -2,6 +2,7 @@
 import { icon } from '/icons.js';
 import { calm, OUT } from '/motion.js';
 import { tr } from '/lang.js';
+import { day, daysAgo, when, full } from '/when.js';
 
 const READ = new Set(['Read']), CHANGE = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']), RUN = new Set(['Bash', 'PowerShell', 'Monitor']), many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 /* what a row of steps did, in one line. A file that was changed three times is one file */
@@ -13,7 +14,7 @@ export function sums(items) {
 }
 
 export function stepLines({ el, seal, name }) {
-  const small = n => n.classList.contains('tool') && n.item?.name !== 'AskUserQuestion', ours = n => n.classList.contains('steps1') || n.classList.contains('by');
+  const small = n => n.classList.contains('tool') && n.item?.name !== 'AskUserQuestion', ours = n => n.classList.contains('steps1') || n.classList.contains('by') || n.classList.contains('day1');
   function turn(head) {
     const last = head.run.at(-1), rest = []; for (let n = last.nextElementSibling; n && rest.length < 24; n = n.nextElementSibling) rest.push(n);
     const still = calm(), was = still ? [] : rest.map(n => n.getBoundingClientRect().top), z = document.body.currentCSSZoom || 1, open = head.open = !head.open; head.setAttribute('aria-expanded', open); for (const n of head.run) n.hidden = !open; if (still) return;
@@ -23,7 +24,7 @@ export function stepLines({ el, seal, name }) {
   const line = () => { const n = el('button', { type: 'button', className: 'steps1', onclick: () => turn(n) }, el('span', { className: 'dot' }), el('span', { className: 'say' }), el('span', { className: 'bad' }), icon('down1')); n.open = false; n.setAttribute('aria-expanded', 'false'); return n; };
   /* call it after nodes came or went; it changes only what is not right yet */
   return function tidy(box) {
-    const all = [...box.children], kids = all.filter(n => !ours(n)), lines = all.filter(n => n.classList.contains('steps1')), faces = all.filter(n => n.classList.contains('by')), used = new Set(); let run = [], begins = false;
+    const all = [...box.children], kids = all.filter(n => !ours(n)), lines = all.filter(n => n.classList.contains('steps1')), faces = all.filter(n => n.classList.contains('by')), days = all.filter(n => n.classList.contains('day1')), used = new Set(); let run = [], begins = false;
     const put = (n, before) => { used.add(n); if (before.previousElementSibling !== n) before.before(n); };
     const close = () => {
       if (run.length > 1) {
@@ -32,14 +33,17 @@ export function stepLines({ el, seal, name }) {
       } else if (run.length) run[0].hidden = false;
       run = [];
     };
-    const face = before => { const n = faces.find(f => !used.has(f) && f.to === before) || el('div', { className: 'by' }, seal(), el('b', {}, name())); n.to = before; put(n, before); };
+    const face = before => { const n = faces.find(f => !used.has(f) && f.to === before) || el('div', { className: 'by' }, seal(), el('b', {}, name()), el('time')); n.to = before; const at = before.item?.at, t = n.lastChild, say = when(at); if (t.textContent !== say) { t.textContent = say; t.title = full(at); } put(n, before); };
+    /* a line where another day begins */
+    let last = 0; const newDay = n => { const at = n.item?.at; if (!at || last && daysAgo(last, at) === 0) return; last = at; const say = day(at), d = days.find(x => !used.has(x) && x.textContent === say) || el('div', { className: 'day1' }, el('span', {}, say)); d.to = n; put(d, n); };
     kids.forEach((n, i) => {
       const mine = n.classList.contains('mine') || n.classList.contains('asked'), said = n.classList.contains('reply'), tool = small(n), next = kids[i + 1];
-      if (!tool) close(); if (begins && (said || tool || n.classList.contains('given'))) { begins = false; face(n); } if (mine) begins = true; if (tool) run.push(n);
+      if (!tool) close(); if (mine || !last) newDay(n); if (n.classList.contains('mine') && n.item?.at) { const say = when(n.item.at); if (n.dataset.at !== say) { n.dataset.at = say; n.title = full(n.item.at); } } if (begins && (said || tool || n.classList.contains('given'))) { begins = false; face(n); } if (mine) begins = true; if (tool) run.push(n);
       if (said) n.classList.toggle('mid', !!next && !next.classList.contains('mine') && !next.classList.contains('asked'));
     }); close();
-    for (const n of [...lines, ...faces]) if (!used.has(n)) n.remove();
+    for (const n of [...lines, ...faces, ...days]) if (!used.has(n)) n.remove();
     /* the face stands above the line of steps, not between it and them */
     for (const f of box.querySelectorAll(':scope>.by')) { const p = f.previousElementSibling; if (p?.classList.contains('steps1') && p.run[0] === f.to) p.before(f); }
+    for (const d of box.querySelectorAll(':scope>.day1')) for (let p = d.previousElementSibling; p && (p.classList.contains('by') || p.classList.contains('steps1') && p.run[0] === d.to); p = d.previousElementSibling) p.before(d);
   };
 }

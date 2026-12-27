@@ -114,6 +114,12 @@ await step('From page to page', async () => {
   await p.click('.filters button', 'Design'); await p.still(); same('One filter is chosen', await p.run(`document.querySelectorAll('.filters')[0].querySelectorAll('[aria-pressed=true]').length`), 1);
   same('Many quick presses', await moves(`for (const k of ['studio', 'dashboard', 'market', 'all']) { document.querySelector('#railtop [data-k=' + k + ']').click(); await new Promise(r => setTimeout(r, 30)); }`), JSON.stringify([calm ? 0 : 4, '', 0])); await p.wait('.job'); await p.still();
 });
+/* the owner missed the time next to the date: every date on these pages says it */
+await step('Dates and times', async () => {
+  const TIME = '/\\d{1,2}[:.]\\d{2}/'; await show({ id: task().id, projectId: task().projectId }, '#thread .by time'); await p.still();
+  same('Every turn says when', await p.run(`[...document.querySelectorAll('#thread .by time')].every(n => ${TIME}.test(n.textContent) && n.title.length > 12)`), true); same('So does every message', await p.run(`[...document.querySelectorAll('#thread .mine')].every(n => ${TIME}.test(n.dataset.at))`), true); same('The day once', await p.run(`[...document.querySelectorAll('#thread .day1')].map(n => n.textContent).join()`), 'Today');
+  await show({ page: 'all' }, '.job .top'); same('Finished work', await p.run(`[...document.querySelectorAll('.job .top')].every(n => ${TIME}.test(n.innerText))`), true);
+});
 await step('In another language', async () => {
   await p.size(1280, 800); await p.reload(); await show({ page: 'settings' }, '.sets nav'); await p.click('.sets nav button', 'General'); const box = `.pane select`; await p.run(`[...document.querySelectorAll('${box}')].find(s => [...s.options].some(o => o.value === 'ur-Latn')).id = 'tongue'`); await p.choose('#tongue', 'ur-Latn');
   await p.until('the page in Roman Urdu', `document.documentElement.lang === 'ur-Latn' && !document.querySelector('#boot') && document.querySelector('#rail').innerText.includes('Sara kaam')`);
