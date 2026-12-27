@@ -1,5 +1,5 @@
 /* BotMates for Windows and Linux: a window for the page, and the server started with it. The Mac has its own app in native/. */
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell } = require('electron');
 const { fork } = require('node:child_process'), { createHmac, randomBytes } = require('node:crypto'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 
 const folder = process.env.BOTMATES_FOLDER || (app.isPackaged ? path.join(process.resourcesPath, 'app') : path.join(__dirname, 'bundle')), data = process.env.BOTMATES_DATA || path.join(os.homedir(), '.botmates', 'data');
@@ -52,7 +52,7 @@ function start() {
   let at = {}; try { at = JSON.parse(fs.readFileSync(kept(), 'utf8')); } catch {}
   if (at.x !== undefined && !screen.getAllDisplays().some(({ workArea: a }) => at.x < a.x + a.width - 80 && at.x + at.width > a.x + 80 && at.y >= a.y - 10 && at.y < a.y + a.height - 80)) at = {};
   const icon = path.join(__dirname, 'icon.png'); if (HIDDEN) app.dock?.hide();
-  win = new BrowserWindow({ width: 1360, height: 880, ...at, minWidth: 420, minHeight: 520, show: !HIDDEN, title: NAME, icon, backgroundColor: '#17171a', autoHideMenuBar: true, webPreferences: inside() }); guard(win);
+  win = new BrowserWindow({ width: 1360, height: 880, ...at, minWidth: 420, minHeight: 520, show: !HIDDEN, title: NAME, icon, backgroundColor: nativeTheme.shouldUseDarkColors ? '#17171a' : '#f6f6f8', autoHideMenuBar: true, webPreferences: inside() }); guard(win);
   win.webContents.setUserAgent(`${win.webContents.getUserAgent()} BotMatesFiles BotMatesDock`);
   /* agents work on when the window is closed; the sign beside the clock brings it back */
   win.on('close', e => { if (!win.isMaximized() && !win.isMinimized()) try { fs.writeFileSync(kept(), JSON.stringify(win.getBounds())); } catch {} if (leaving) return; e.preventDefault(); win.hide(); if (!told) { told = true; note('BotMates stays open', 'Your agents work on. Open BotMates again to see it, or quit it from the menu beside the clock.'); } });
@@ -90,6 +90,8 @@ ipcMain.on('botmates', (e, m) => {
   /* an update: the server has checked that nobody works. It ends with 75 as well, because this page may sleep while the window is closed. */
   if (m.leave && !leaving) { leaving = true; return void leave(true); }
   if (m.dock) return dock(m.dock);
+  /* the title bar and the menus in the theme chosen on the page */
+  if (typeof m.theme === 'string') { nativeTheme.themeSource = ['light', 'dark'].includes(m.theme) ? m.theme : 'system'; return; }
   if (typeof m.waiting === 'number') { app.setBadgeCount(m.waiting); tray?.setToolTip(m.waiting ? `${NAME}: ${m.waiting} waiting for you` : NAME); }
   /* the server went away */
   if (m.lost) return void running().then(ok => { if (!ok && !server && !leaving) serve(); });

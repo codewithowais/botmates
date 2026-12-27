@@ -16,7 +16,7 @@ import { settingsPage } from '/settings.js';
 import { updateNote } from '/updates.js';
 import { marketPage } from '/market.js';
 import { homePages } from '/home.js';
-import { CMD, onMac, inApp, canDock, tell as tellMac } from '/shell.js';
+import { CMD, FOLDER, nameOf, pathOf, onMac, inApp, canDock, tell as tellMac } from '/shell.js';
 import { pulls } from '/pull.js';
 import { points } from '/points.js';
 import { budgetActions, askBudget } from '/budget.js';
@@ -66,14 +66,14 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 let shown = new Set(), drawnFor = null;   /* the project of a task on the board, where no chat is open */
 const shot = (path, alt) => { if (shown.has(path)) return ''; shown.add(path); return `<img src="${esc(pictureOf(drawnFor || chat?.projectId, path))}" alt="${esc(alt)}">`; };
 marked.use({ renderer: {
-  image({ href, text }) { let p = href; try { p = decodeURIComponent(href.replace(/^file:\/\//, '')); } catch { /* keep it as written */ } return /^[a-z]{2,}:/i.test(p) ? esc(text || href) : shot(p, text || p.split(/[\\/]/).pop()); },
+  image({ href, text }) { let p = href; try { p = pathOf(href); } catch { /* keep it as written */ } return /^[a-z]{2,}:/i.test(p) ? esc(text || href) : shot(p, text || nameOf(p)); },
   code({ text, lang, raw }) {
     const name = String(lang || '').trim().split(/\s+/)[0].toLowerCase(), whole = /\n?\s*(```+|~~~+)\s*$/.test(raw);
     if (name.startsWith('ui-') && isCard(name.slice(3))) { if (!whole) return '<p data-card="wait"></p>'; blocks.push({ name: name.slice(3), text }); return `<p data-card="${blocks.length - 1}"></p>`; }
     if (name === 'svg' && whole && /^\s*<svg[\s>]/i.test(text)) return `<img src="data:image/svg+xml,${encodeURIComponent(/xmlns=/.test(text) ? text : text.replace(/<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"'))}" alt="Drawing">`;
     return `<pre data-lang="${esc(name)}"><code>${esc(text)}</code></pre>`;
   },
-  codespan({ text }) { return `<code>${esc(text)}</code>` + (/^[^*?<>|\n]+\.(png|jpe?g|webp|gif)$/i.test(text) && /proof|screen-?shots?\b/i.test(text) ? shot(text, text.split('/').pop()) : ''); },
+  codespan({ text }) { return `<code>${esc(text)}</code>` + (/^[^*?<>|\n]+\.(png|jpe?g|webp|gif)$/i.test(text) && /proof|screen-?shots?\b/i.test(text) ? shot(text, nameOf(text)) : ''); },
 } });
 let blocks = [];
 const rich = text => (shown = new Set(), blocks = [], DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: true }).replace(/<input( checked="")? disabled="" type="checkbox">/g, (_, on) => on ? '\u2611' : '\u2610'), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'], FORBID_ATTR: ['style', 'class', 'id'] }));
@@ -830,7 +830,7 @@ function dialog(title, intro, fields, action, submit, wide = false) {
 }
 const field = (text, input) => el('label', {}, text, input);
 function addProject() {
-  const input = el('input', { placeholder: '~/Projects/my-app', autocomplete: 'off', spellcheck: false }), title = el('input', { placeholder: 'Uses the folder name if left empty', autocomplete: 'off' }), found = el('div', { className: 'folders' }, el('p', {}, 'Looking for folders you used with Claude Code…'), bones(3));
+  const input = el('input', { placeholder: FOLDER, autocomplete: 'off', spellcheck: false }), title = el('input', { placeholder: 'Uses the folder name if left empty', autocomplete: 'off' }), found = el('div', { className: 'folders' }, el('p', {}, 'Looking for folders you used with Claude Code…'), bones(3));
   let make = ''; const go = () => $('dlg').querySelector('.acts .main'); input.addEventListener('input', () => { make = ''; go().textContent = tr('Add project'); });
   dialog('Add project', 'Choose a folder you already used with Claude Code, or type its path. For something new, type where its folder should be.', [found, field('Folder', input), field('Name', title)], 'Add project', async () => {
     let p; try { p = await post('/api/projects', { path: input.value, name: title.value, make: !!make && make === input.value }); } catch (e) { if (!e.missing) throw e; make = input.value; go().textContent = tr('Make this folder'); throw new Error('There is no folder at that path yet. Check the path. If it is right, press "Make this folder".'); }
@@ -838,7 +838,7 @@ function addProject() {
   api('GET', '/api/folders').then(fs => found.replaceChildren(...(fs.length ? fs.map(f => el('button', { type: 'button', onclick: () => { input.value = f.path; input.dispatchEvent(new Event('input')); input.focus(); } }, own(f.path.split(/[\\/]/).pop()), el('small', {}, `${f.path} (${f.chats} ${f.chats === 1 ? 'chat' : 'chats'})`))).concat(el('button', { type: 'button', onclick: guard(async () => { const r = await post('/api/projects/import', {}); $('dlg').close(); await refresh(); toast(`Added ${r.added} projects.`); }) }, el('b', {}, `Add all ${fs.length}`))) : [el('p', {}, 'No other folders found.')]))).catch(e => found.replaceChildren(el('p', { className: 'err' }, e.message)));
 }
 /* the folder was moved, or the project came from another computer */
-function moveProject(p) { const input = el('input', { placeholder: '~/Projects/my-app', autocomplete: 'off', spellcheck: false }); dialog(`Where is ${own(p.name)} now?`, 'BotMates remembers the new place. Workflows and schedules of this project stay.', [field('Folder', input)], 'Use this folder', async () => { await post('/api/projects/move', { id: p.id, path: input.value }); await refresh(); showBoard(p.id); }); }
+function moveProject(p) { const input = el('input', { placeholder: FOLDER, autocomplete: 'off', spellcheck: false }); dialog(`Where is ${own(p.name)} now?`, 'BotMates remembers the new place. Workflows and schedules of this project stay.', [field('Folder', input)], 'Use this folder', async () => { await post('/api/projects/move', { id: p.id, path: input.value }); await refresh(); showBoard(p.id); }); }
 /* The disk refuses, or the notes of BotMates were damaged: the owner has to know, and only once. */
 let troubled = null;
 function tellTrouble() {
