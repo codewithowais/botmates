@@ -1,13 +1,14 @@
-### New in 0.7
+### New in 0.8
 
-- **Team room:** the bots sit at their desks on each task, the paper goes from desk to desk, and one plain sentence says what happens now.
-- **Messages in line:** write the next requests while the team works.
-- **Issues become tasks**, a **report** of a task for your client, and **search inside chats**.
-- **Begin with nothing:** BotMates makes the folder and chooses the team from what you want to build. A bot shows the first three steps, once.
-- **Honest board:** it says from the facts when a change was not reviewed or not tested.
-- **Permission questions show everything:** always the whole command, which app a tool belongs to, and signs nobody can see.
-- **Faster:** a still page uses almost no computer time, large projects are copied and opened much quicker, and long chats no longer stand still.
-- **Fixed:** QA's screenshots and the reports of agents were missing on tasks with newer versions of Claude Code.
+- **BotMates speaks Roman Urdu.** Choose the language in Settings. Another language is one file.
+- **Faster on Macs with an Apple chip:** if the git on your Mac was made for Intel, BotMates uses a native one from Homebrew. In our test, copying, counting and adding changes took about a quarter of the time.
+- **Calmer pages:** the steps between two answers stand behind one line, schedules have a small clock that fills until the next run, and settings fit on a phone.
+- **Try it without risk:** the app can start with its own empty data, and BotMates shows what it would still share.
+- **Review it now:** if the team left out the review or the test, one press makes up for it.
+- **Light start for teams** (Settings, General): your own plugins and skills stay out of team chats, so your plan lasts longer.
+- **Works with the keyboard alone,** and tells screen readers when a task is done or a question waits.
+- **Safer with projects of others:** what a project brings along is found behind links, in plugins and in the folders above, and is shown before anything runs. BotMates may ask you once more about a project you already allowed.
+- **"Suggest a team" costs much less,** because it no longer loads your connected apps.
 
 **Choose your file**
 
