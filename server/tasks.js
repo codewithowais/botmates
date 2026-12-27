@@ -38,9 +38,14 @@ function there(copy) {
   throw new UserError('The folder of this task was moved or replaced, so BotMates does not touch it. Your project is as it was.');
 }
 const PLACE = 'place', WRITES = 'writes', IGNORE = '--ignore-submodules=all';
+/* These add objects to the room. Two looks at the same task at once find the same new objects, and on Windows the second Git cannot put its file where the first one has just put the same: "unable to write file".
+   So they go one after another in each room; whatever only reads waits for nobody. A program of somebody else, such as a virus scanner, can hold a file too, for a moment: then once more, which changes nothing that was done. */
+const ADDS = new Set(['add', 'write-tree', 'commit-tree', 'merge-tree', 'apply']), HELD = /unable to write file/, turns = new Map();
+const inTurn = (copy, job) => { const mine = (turns.get(copy) || Promise.resolve()).then(job), end = mine.catch(() => {}); turns.set(copy, end); end.then(() => { if (turns.get(copy) === end) turns.delete(copy); }); return mine; };
 async function git(copy, tree, args, { index, ok, input, same, raw, begun } = {}) {
   await settle(copy); const env = around(copy, tree); there(copy); if (index) env.GIT_INDEX_FILE = index; if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', IGNORE, ...args.slice(1)];
-  return run(program(), [...CALM, ...(same ? SAME : []), ...args], { cwd: tree, env, ok, input, begun, ...(raw ? { encoding: 'buffer' } : {}) });
+  const go = () => run(program(), [...CALM, ...(same ? SAME : []), ...args], { cwd: tree, env, ok, input, begun, ...(raw ? { encoding: 'buffer' } : {}) });
+  return ADDS.has(args.find(a => !a.startsWith('--'))) ? inTurn(copy, async () => { there(copy); try { return await go(); } catch (e) { if (!HELD.test(e.message)) throw e; console.error('Git tries once more to write:', e.message); await new Promise(r => setTimeout(r, 250)); there(copy); return go(); } }) : go();
 }
 /* Only folders and normal files, never a link or a pipe. Git never changes an object, so a second name for the same file is enough, except where the agent can write to it. */
 async function gather(from, to, link, skip = []) {

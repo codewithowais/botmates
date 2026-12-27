@@ -79,6 +79,10 @@ const toastLeaves = () => { if (!slipOf.hidden && !toast.far && performance.now(
 $('dlg').addEventListener('close', () => { if ($('dlg').contains(slipOf)) toastHome(); });
 /* the button that was pressed shows by itself that its work goes on: web/wait.js */
 const guard = fn => async (...a) => { const b = a[0] instanceof Event ? a[0].currentTarget : null; try { await busyOn(b, (async () => fn(...a))()); } catch (e) { toast(e.message, null, true); } };
+/* the same for what starts something: a second press while the first one is still on its way starts nothing twice */
+const once = fn => { let on = false; return guard(async (...a) => { if (on) return; on = true; try { return await fn(...a); } finally { on = false; } }); };
+/* of several things that are being opened, only the last one that was pressed may open: a slow one before it stays closed */
+const newest = async work => { const n = ++opening, r = await work(); return n === opening ? r : null; };
 
 const seat = p => p.personal && p.name === 'Personal' ? tr('My assistant') : own(p.name);
 const studioIs = id => !!state.studio && state.studio.id === id, project = () => state.projects.find(p => p.id === projectId) || (studioIs(projectId) ? state.studio : undefined);
@@ -167,7 +171,7 @@ const ways = { page: async name => board === name ? drawPage() : showBoard(name)
 const mac = { here: inApp, canDock, on: null, tell: tellMac, dock: () => { if (canDock) tellMac({ dock: { on: pref('dock') === 'on', island: pref('island') === 'on', edge: pref('dock-edge'), idle: pref('dock-idle') === 'on', top: pref('dock-top') === 'on' } }); } };
 const kit = { el, api, post, guard, toast, label, seat, when, state: () => state, project: () => state.projects.find(p => p.id === projectId), dialog: (...a) => dialog(...a), field: (...a) => field(...a), go: ways, mac, say: (...a) => say(...a), rich: t => rich(t), restart: () => { keepForLater(sessionStorage); location.reload(); } };
 extra.settings = settingsPage(kit); const upd = updateNote({ ...kit, keep: () => keepForLater(localStorage) }); extra.market = marketPage(kit); Object.assign(extra, homePages(kit)); lean($('page'));
-$('search').querySelector('kbd').textContent = `${CMD}K`; $('search').onclick = () => extra.palette(); addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('dlg').open) extra.palette(); } else if ((onMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b' && !$('dlg').open) { e.preventDefault(); if (innerWidth > 860) turnRail(); } else if ((e.metaKey || e.ctrlKey) && e.key === ',' && !$('dlg').open) { e.preventDefault(); showBoard('settings'); } else if ((onMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'n' && !$('dlg').open && project() && !project().personal && !studioIs(projectId)) { e.preventDefault(); newTask(); } });
+$('search').querySelector('kbd').textContent = `${CMD}K`; $('search').onclick = () => extra.palette(); addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('dlg').open) extra.palette(); } else if ((onMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b' && !$('dlg').open) { e.preventDefault(); if (innerWidth > 860 && $('paper').hidden) turnRail(); } else if ((e.metaKey || e.ctrlKey) && e.key === ',' && !$('dlg').open) { e.preventDefault(); showBoard('settings'); } else if ((onMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'n' && !$('dlg').open && project() && !project().personal && !studioIs(projectId)) { e.preventDefault(); newTask(); } });
 
 /* ---------- left side ---------- */
 const linked = linking({ el, api, post, guard, dialog: (...a) => dialog(...a), field: (...a) => field(...a), seat, state: () => state, refresh: () => refresh(), open: id => showBoard(id) });
@@ -181,6 +185,8 @@ function drawRail() { holding(paintRail); }
 /* the list beside the areas folds away and leaves the faces */
 function foldRail(on) { document.body.classList.toggle('folded1', on); const b = $('fold'), words = tr(on ? 'Show the list' : 'Hide the list'); b.title = `${words} (${CMD}B)`; b.ariaLabel = words; b.setAttribute('aria-expanded', !on); }
 const turnRail = () => { const on = !document.body.classList.contains('folded1'); saved.set('rail', on ? 'folded' : 'open'); return flow(() => { foldRail(on); drawRail(); }, { kind: 'fold' }); };
+/* only faces are left of the list: on a phone it is always whole */
+const narrow = () => document.body.classList.contains('folded1') && innerWidth > 860; matchMedia('(max-width:860px)').addEventListener('change', () => drawRail());
 foldRail(saved.get('rail') === 'folded'); $('fold').onclick = () => turnRail();
 /* what goes on in a project, in one short line */
 const pulse = p => { const n = s => p.tasks.filter(t => s.includes(t.state)).length, w = waits(p), on = n(['working', 'copying', 'queued']), ready = p.tasks.filter(t => t.state === 'ready' && t.files > 0).length; return tr(w ? 'Needs your answer' : on ? on === 1 ? 'Working on 1 task' : `Working on ${on} tasks` : ready ? `${ready} ready to add` : p.tasks.length || p.agents.some(a => a.chat) ? 'Nobody is working right now' : 'Ready for the first task'); };
@@ -194,7 +200,7 @@ function paintRail() {
   const mates = p => !chat?.id || p.personal || !here(p.id) ? [] : p.agents.map(a => { const d = doing(p, a), b = item(label(a.name), guard(() => d.open ? d.open() : openAgent(a.name)), (chat.agent || null) === (a.name || null), null, seal(a.name, d.state, d.text), d.text); b.classList.add('mini', d.state); b.dataset.k = `a:${p.id}:${a.name}`; return b; }), folds = (words, k, turn) => { const b = item(words, () => { turn(); drawRail(); }, false, null, null); b.classList.add('soft', 'folds'); b.dataset.k = k; return b; };
   /* the team of the open project can be folded away; who needs you stays in sight */
   const team = p => { const all = mates(p); if (all.length < 2) return all; const off = saved.get('mates') === 'off', turn = () => saved.set('mates', off ? 'on' : 'off'); return off ? [...all.filter(b => b.classList.contains('waiting') || b.hasAttribute('aria-current')), folds(`Show all ${all.length} agents`, 'folds', turn)] : [...all, folds('Hide the agents', 'folds', turn)]; };
-  const head = words => { const h = el('h3', { ariaLevel: 2 }, words); h.dataset.k = 'h:' + words; return h; }, projects = state.projects.filter(p => !p.personal), names = groupNames(), block = p => [tab(p), ...team(p)], shut = saved.get('projects') === 'off' && !document.body.classList.contains('folded1');
+  const head = words => { const h = el('h3', { ariaLevel: 2 }, words); h.dataset.k = 'h:' + words; return h; }, projects = state.projects.filter(p => !p.personal), names = groupNames(), block = p => [tab(p), ...team(p)], shut = saved.get('projects') === 'off' && !narrow();
   const top1 = () => { const b = el('button', { type: 'button', onclick: () => { saved.set('projects', shut ? 'on' : 'off'); drawRail(); } }, tr('Projects'), icon('down1')), h = el('h3', { ariaLevel: 2 }, b); b.setAttribute('aria-expanded', !shut); h.className = shut ? 'shut' : ''; h.dataset.k = 'h:Projects'; return h; };
   /* The ones in use come first; the rest is one press away. */
   const recent = projects.map((p, i) => [p, i]).sort((a, b) => (waits(b[0]) > 0) - (waits(a[0]) > 0) || lastUsed(b[0]) - lastUsed(a[0]) || a[1] - b[1]).map(x => x[0]), few = recent.filter((p, i) => i < 6 || p.id === projectId), rows = shut ? recent.filter(p => waits(p) > 0 || here(p.id)).flatMap(block) : !everyProject ? few.flatMap(block) : names.length ? [...names, ''].flatMap(g => { const ps = projects.filter(p => (p.group || '') === g); return ps.length ? [head(own(g) || 'No group'), ...ps.flatMap(block)] : []; }) : recent.flatMap(block);
@@ -204,7 +210,7 @@ function paintRail() {
   const mine = pinned(), top = PLACES.filter(([id]) => mine.includes(id) || board === id), more = el('button', { id: 'railmore', className: 'soft', onclick: e => morePlaces(e.currentTarget) }, icon('dots'), el('span', { className: 'name' }, 'More')); more.setAttribute('aria-expanded', 'false');
   more.dataset.k = 'more'; if ($('places')) more.setAttribute('aria-expanded', 'true');
   tend($('railtop'), [...top.map(([id, name, sign]) => { const b = item(name, () => turnTo(id), !all && board === id, id === 'all' && count(total, ''), icon(sign)); b.dataset.k = id; return b; }), more]);
-  tend($('railbody'), [...state.projects.filter(p => p.personal).map(tab), top1(), ...rows, !shut && (projects.length > few.length || everyProject) ? soft(everyProject ? 'Show fewer' : `Show all ${projects.length}`, 'dots', () => { everyProject = !everyProject; drawRail(); }) : '', soft('Add project', 'plus', addProject), linked.many() ? soft('Link projects', 'layers', () => linked.edit()) : '']); $('railbody').scrollTop = keep; if (document.body.classList.contains('folded1')) for (const b of $('railbody').querySelectorAll('button')) b.title = b.querySelector('.name')?.firstChild?.textContent || b.title;
+  tend($('railbody'), [...state.projects.filter(p => p.personal).map(tab), top1(), ...rows, !shut && (projects.length > few.length || everyProject) ? soft(everyProject ? 'Show fewer' : `Show all ${projects.length}`, 'dots', () => { everyProject = !everyProject; drawRail(); }) : '', soft('Add project', 'plus', addProject), linked.many() ? soft('Link projects', 'layers', () => linked.edit()) : '']); $('railbody').scrollTop = keep; for (const b of $('railbody').querySelectorAll('button')) { const n = b.querySelector('.name'); if (narrow() && n) { b.whole ??= b.title; b.title = [n.firstChild.textContent, n.querySelector('small')?.textContent].filter(Boolean).join(': '); } else if (b.whole !== undefined) { b.title = b.whole; delete b.whole; } }
   const set = soft('Settings', 'settings', () => turnTo('settings'), board === 'settings'); if (!$('railend').firstChild) $('railend').append(set, upd.note, ring); else $('railend').firstChild.replaceWith(set);
   const now = $('rail').querySelector('[aria-current=true]'); if (now) { now.dataset.key = now.textContent; const d = from && from.key !== now.dataset.key ? from.y - now.getBoundingClientRect().top : 0; if (d && !still.matches) now.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.9,.2,1)', pseudoElement: '::before' }); }
 }
@@ -285,7 +291,7 @@ function drawPastWork() {
   const box = el('section', { className: 'did' }, el('h3', { ariaLevel: 2 }, 'What it has done'), ...list.slice(0, 5).map(row)); if (list.length > 5) box.append(el('button', { className: 'quiet', onclick: e => e.currentTarget.replaceWith(...list.slice(5).map(row)) }, `Show ${list.length - 5} more`));
   const hello = $('thread').querySelector('.hello'); if (hello) hello.after(box); else $('thread').prepend(box);
 }
-const pastPage = on => { if (on) toastLeaves(); past = on; $('past').hidden = !on; if (on) { closeChat(); board = null; $('board').hidden = $('scroll').hidden = true; document.body.dataset.view = 'chat'; } };
+const pastPage = on => { opening++; if (on) toastLeaves(); past = on; $('past').hidden = !on; if (on) { closeChat(); board = null; $('board').hidden = $('scroll').hidden = true; document.body.dataset.view = 'chat'; } };
 function drawStaff() { if (past) { $('pastname').textContent = tr(all ? 'All past chats' : `Past chats in ${seat(project())}`); arrive(); drawHistory(); } else if (board && !PAGES.has(board)) drawTeam(); }
 let nearEnd = null; const ROWS = 120;
 function drawHistory() {
@@ -293,7 +299,7 @@ function drawHistory() {
   const list = $('list'), q = $('find').value.trim().toLowerCase(); if (!source) { list.of = null; return list.replaceChildren(bones(6)); }
   if (list.of === source && list.q === q) return; list.of = source; list.q = q;   /* news from elsewhere changes nothing here */
   const hits = source.filter(h => !q || `${h.title} ${h.place || ''}`.toLowerCase().includes(q));
-  const row = h => el('button', { className: 'row old', onclick: guard(async () => all && !h.projectId ? showSaved(h) : showChat(await post('/api/history/open', { projectId, ...h }))) },
+  const row = h => el('button', { className: 'row old', onclick: guard(async () => all && !h.projectId ? showSaved(h) : (c => c && showChat(c))(await newest(() => post('/api/history/open', { projectId, ...h })))) },
     el('span', {}, el('b', { dir: 'auto' }, h.title), el('span', { className: 'sub' }, [all && own(h.place), h.chatId && label(h.agent), when(h.updatedAt)].filter(Boolean).join(', '))));
   nearEnd?.disconnect(); if (!hits.length) return list.replaceChildren(el('p', { className: 'empty with' }, seal('docs-writer'), q ? 'No past chat has those words in its title or project.' : 'No past chats in this folder yet.'));
   /* thousands of rows: the next ones are made when you come near the end */
@@ -318,10 +324,10 @@ function pickProject(id) { saved.set('used-' + id, Date.now()); if (id !== proje
 const newHere = () => !state.projects.some(p => !p.personal || p.tasks.length);
 const firstPage = () => { if (newHere() && !saved.get('project')) return showBoard('all'); if (PAGES.has(pref('start'))) return showBoard(pref('start')); const own = saved.get('project'), work = state.projects.filter(p => !p.personal); if (own && state.projects.some(p => p.id === own)) return pickProject(own); const p = work.sort((a, b) => lastUsed(b) - lastUsed(a))[0]; showBoard(p?.id || projectId); };
 /* only: ids of the projects that changed; the others stay as they are */
-async function refresh(only) { const old = new Map(state.projects.flatMap(p => p.tasks).map(t => [t.id, t])), fresh = await api('GET', only ? `/api/state?projects=${only.join()}` : '/api/state'); if (only) { const got = new Map(fresh.projects.map(p => [p.id, p])); fresh.projects = state.projects.flatMap(p => only.includes(p.id) ? got.get(p.id) || [] : [p]); } state = fresh; if (setLooks(state.looks)) { $('railbody').replaceChildren(); seats.clear(); jobs.clear(); $('page').querySelector('.crew')?.replaceChildren(); $('page').querySelector('.jobs')?.replaceChildren(); delete $('page').querySelector('.peek')?.dataset.of; delete $('cseal').dataset.who; $('steps').dataset.is = ''; $('now').dataset.who = ''; } for (const t of state.projects.flatMap(p => p.tasks)) news(old.get(t.id), t); if (!project()) projectId = state.projects[0]?.id; drawRail(); drawStaff(); if (chat?.id) { chat.task = taskOf(chat.id) || (chat.task?.direct ? null : chat.task);   /* a chat with the manager is in the list of work only while the team works */ const own = state.projects.flatMap(p => p.agents).find(a => a.chat?.id === chat.id)?.chat; if (own) { chat.interrupted = own.interrupted; chat.budget = own.budget; } drawHead(); } tellTrouble(); if (board) drawBoard(); }
+async function refresh(only) { const old = new Map(state.projects.flatMap(p => p.tasks).map(t => [t.id, t])), fresh = await api('GET', only ? `/api/state?projects=${only.join()}` : '/api/state'); if (only) { const got = new Map(fresh.projects.map(p => [p.id, p])); fresh.projects = state.projects.flatMap(p => only.includes(p.id) ? got.get(p.id) || [] : [p]); } state = fresh; if (setLooks(state.looks)) { $('railbody').replaceChildren(); seats.clear(); jobs.clear(); $('page').querySelector('.crew')?.replaceChildren(); $('page').querySelector('.jobs')?.replaceChildren(); delete $('page').querySelector('.peek')?.dataset.of; delete $('cseal').dataset.who; $('steps').dataset.is = ''; $('now').dataset.who = ''; } for (const t of state.projects.flatMap(p => p.tasks)) news(old.get(t.id), t); if (!project()) projectId = state.projects[0]?.id; drawRail(); drawStaff(); if (chat?.id) { chat.task = taskOf(chat.id) || (chat.task?.direct ? null : old.has(chat.id) ? { ...chat.task, state: 'removed' } : chat.task);   /* a chat with the manager is in the list of work only while the team works */ const own = state.projects.flatMap(p => p.agents).find(a => a.chat?.id === chat.id)?.chat; if (own) { chat.interrupted = own.interrupted; chat.budget = own.budget; } drawHead(); } tellTrouble(); if (board) drawBoard(); }
 
 /* ---------- chat ---------- */
-const openAgent = name => coming($('desk'), () => face(name), async () => showChat(await post('/api/open', { projectId, agent: name })));
+const openAgent = name => coming($('desk'), () => face(name), async () => { const c = await newest(() => post('/api/open', { projectId, agent: name })); if (c) await showChat(c); });
 function closeChat() { keepDraft(); stopListening(); chat = null; /* nobody sees them now: their hands rest, or the slow clock in life.js would go on for them */ for (const n of [$('now').firstChild, $('cseal').firstChild]) if (n) act(n, 'idle'); $('now').hidden = $('chead').hidden = $('process').hidden = $('taskbar').hidden = $('readonly').hidden = $('composer').hidden = $('latest').hidden = true; dropPen(); $('thread').replaceChildren(); }
 
 /* ---------- work board ---------- */
@@ -331,7 +337,7 @@ const taskOf = id => state.projects.flatMap(p => p.tasks).find(t => t.id === id)
 const waits = p => new Set([...p.agents.filter(a => a.chat?.status === 'waiting').map(a => a.chat.id), ...p.tasks.filter(t => t.state === 'waiting').map(t => t.id)]).size;
 const openIn = (t, agent) => coming($('desk'), () => face(agent || null), () => goIn(t, agent));
 async function goIn(t, agent) {
-  await post('/api/select', { projectId: t.projectId, chatId: t.id }); projectId = t.projectId; saved.set('project', projectId); all = false; await refresh(state.projects.some(p => p.id === projectId) ? [projectId] : null);
+  if (!await newest(() => post('/api/select', { projectId: t.projectId, chatId: t.id }))) return; const n = opening; projectId = t.projectId; saved.set('project', projectId); all = false; await refresh(state.projects.some(p => p.id === projectId) ? [projectId] : null); if (n !== opening) return;
   if (agent && project().agents.some(a => a.name === agent)) await openAgent(agent); else await showChat({ id: t.id, projectId });
 }
 /* the same, for a press: with the way from here to there */
@@ -389,9 +395,9 @@ const IDEAS = [['Test the app', 'Test the main parts of this app like a user wou
 /* an empty folder has nothing to test or to repair yet */
 const FIRST = [['A list I can keep', 'Build a small web app where I can add, search, change and delete entries. Ask me first what the entries are.'], ['A page for my business', 'Build a simple web page for my business. Ask me first for the name and what it should say.'], ['A small tool', 'Build a small tool that does one thing for me. Ask me first what that is.']];
 function ask(p) {
-  const t = el('textarea', { rows: 2, dir: 'auto', id: 'ask' }), go = el('button', { className: 'main', disabled: true }, 'Start'), clip = el('button', { type: 'button', className: 'icon', title: 'Add files', ariaLabel: 'Add files' }, icon('clip')); let files;
-  const ready = () => t.value.trim() || files?.any(); t.oninput = () => { go.disabled = !ready(); coach?.go(ready() ? 1 : 0); for (const b of form.querySelectorAll('.peek button')) b.classList.toggle('called', !!b.dataset.name && t.value.includes('@' + b.dataset.name)); }; t.addEventListener('keydown', e => { if (sends(e)) { e.preventDefault(); if (ready()) e.currentTarget.form.requestSubmit(); } });
-  const form = el('form', { className: 'start', onsubmit: guard(async e => { e.preventDefault(); if (!ready()) return; stopListening(); go.disabled = true; form.querySelector('.peek')?.classList.add('go'); const v = files.take(t.value); const from = placeOf(t), had = new Set(jobs.keys()); try { await busyOn(go, startTask(v)); t.value = ''; for (const [id, j] of jobs) if (!had.has(id)) { grows(j.node, from); break; } } catch (x) { t.value = v; throw x; } finally { go.disabled = !ready(); setTimeout(() => form.querySelector('.peek')?.classList.remove('go'), 900); } }) }, el('div', { className: 'peek', ariaHidden: 'true' }), el('label', { htmlFor: 'ask' }, 'What should the team do?'), t, el('small', { className: 'alone', hidden: p.agents.length > 1 }, 'No agents yet. Claude does it alone.'), el('div', { className: 'acts' }, clip, mic({ el, toast }, t), el('span', { className: 'grow' }), el('button', { type: 'button', className: 'quiet', id: 'newtask', onclick: () => newTask(t.value, files) }, 'More options'), go));
+  const t = el('textarea', { rows: 2, dir: 'auto', id: 'ask' }), go = el('button', { className: 'main', disabled: true }, 'Start'), clip = el('button', { type: 'button', className: 'icon', title: 'Add files', ariaLabel: 'Add files' }, icon('clip')), kept = 'ask:' + p.id; let files, busy = false; t.value = drafts.get(kept) || ''; go.disabled = !t.value.trim();
+  const ready = () => t.value.trim() || files?.any(); t.oninput = () => { drafts.set(kept, t.value); go.disabled = busy || !ready(); coach?.go(ready() ? 1 : 0); for (const b of form.querySelectorAll('.peek button')) b.classList.toggle('called', !!b.dataset.name && t.value.includes('@' + b.dataset.name)); }; t.addEventListener('keydown', e => { if (sends(e)) { e.preventDefault(); if (ready()) e.currentTarget.form.requestSubmit(); } });
+  const form = el('form', { className: 'start', onsubmit: guard(async e => { e.preventDefault(); if (busy || !ready()) return; stopListening(); busy = go.disabled = true; form.querySelector('.peek')?.classList.add('go'); const v = files.take(t.value); const from = placeOf(t), had = new Set(jobs.keys()); try { await busyOn(go, startTask(v)); t.value = ''; drafts.delete(kept); for (const [id, j] of jobs) if (!had.has(id)) { grows(j.node, from); break; } } catch (x) { t.value = v; drafts.set(kept, v); throw x; } finally { busy = false; go.disabled = !ready(); setTimeout(() => form.querySelector('.peek')?.classList.remove('go'), 900); } }) }, el('div', { className: 'peek', ariaHidden: 'true' }), el('label', { htmlFor: 'ask' }, 'What should the team do?'), t, el('small', { className: 'alone', hidden: p.agents.length > 1 }, 'No agents yet. Claude does it alone.'), el('div', { className: 'acts' }, clip, mic({ el, toast }, t), el('span', { className: 'grow' }), el('button', { type: 'button', className: 'quiet', id: 'newtask', onclick: () => newTask(t.value, files) }, 'More options'), go));
   extra.hints(t, form, () => p.id); files = extra.attach(t, form, clip, () => p.id);
   begin(state); coach = guiding() ? guide(el, { ideas: ideas(), end: n => { coach = null; if (n.closest('.askwrap')) n.replaceWith(starters(p)); else room(n.parentNode, () => n.remove(), $('page')); } }) : null;
   return el('section', { className: 'askwrap' }, form, coach || starters(p));
@@ -418,8 +424,8 @@ function job(t, every) {
   if (!j) {
     const way = el('span', { className: 'way' }), title = el('b', { dir: 'auto' }), sub = el('span', { className: 'sub', dir: 'auto' }), when2 = el('time'), top = el('button', { type: 'button', className: 'top', onclick: () => toggle(j) }, el('span', { className: 'fold' }), el('span', { className: 'words' }, title, sub), way, when2);
     const acts = el('div', { className: 'acts' }), line = el('div', { className: 'line' }), queue = el('div', { hidden: true }), feed = el('div', { className: 'feed' }), trial = el('div', { className: 'trial', hidden: true }), pull = el('div', { className: 'pull', hidden: true }), slips = el('div', { className: 'inslips', tabIndex: -1 }), more = el('div', { className: 'acts more2' });
-    let shots; const text = el('textarea', { rows: 1, dir: 'auto', ariaLabel: 'Write a message' }), who = el('select'), send2 = el('button', { className: 'main' }, 'Send'), after2 = el('button', { type: 'button', className: 'quiet', title: 'Waits in line and goes out when the team has finished', onclick: guard(async () => { const v = text.value.trim(); if (!v) return text.focus(); await post('/api/line/add', { chatId: j.t.id, text: v }); text.value = ''; toast('It waits in line for the manager.'); }) }, 'After this'); who.setAttribute('aria-label', tr('Who gets this message'));
-    const form = el('form', { className: 'write', onsubmit: guard(async e => { e.preventDefault(); const v = text.value.trim(); if (!v) return; const r = await post('/api/send', { chatId: j.t.id, agent: who.value || null, text: v, mode: j.t.mode }); if (r.elsewhere) return openIn(j.t); text.value = ''; toast(`Sent to ${label(who.value || null)}.`); peek(j); }) }, who, text, after2, send2);
+    let shots; const kept = 'job:' + t.id, text = el('textarea', { rows: 1, dir: 'auto', ariaLabel: 'Write a message', value: drafts.get(kept) || '', oninput: () => { drafts.set(kept, text.value); } }), sent1 = v => { if (text.value.trim() === v) text.value = ''; drafts.set(kept, text.value); }, who = el('select'), send2 = el('button', { className: 'main' }, 'Send'), after2 = el('button', { type: 'button', className: 'quiet', title: 'Waits in line and goes out when the team has finished', onclick: once(async () => { const v = text.value.trim(); if (!v) return text.focus(); await post('/api/line/add', { chatId: j.t.id, text: v }); sent1(v); toast('It waits in line for the manager.'); }) }, 'After this'); who.setAttribute('aria-label', tr('Who gets this message'));
+    const form = el('form', { className: 'write', onsubmit: e => { e.preventDefault(); send1(e); } }, who, text, after2, send2), send1 = once(async () => { const v = text.value.trim(); if (!v) return; const r = await post('/api/send', { chatId: j.t.id, agent: who.value || null, text: v, mode: j.t.mode }); if (r.elsewhere) return openIn(j.t); sent1(v); toast(`Sent to ${label(who.value || null)}.`); peek(j); });
     text.onkeydown = e => { if (sends(e)) { e.preventDefault(); form.requestSubmit(); } };
     const faces = el('div', { className: 'faces' }), praise = el('div', { className: 'praise' }), next = el('div', { className: 'acts next' }), win = el('div', { className: 'win', hidden: true }, el('div', { className: 'cheer' }, faces, praise), shots = el('div', { className: 'proof', hidden: true }), next), tell = el('p', { className: 'tell' }), scene = el('div', { className: 'scene', hidden: true }, line, tell), body = el('div', { className: 'body', hidden: true }, slips, pull, trial, feed, queue, form, more), inner = el('div', { className: 'inner', hidden: true }, win, scene, body);
     j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), inner), inner, win, faces, praise, next, scene, tell, body, queue, after2, title, sub, when2, top, acts, more, line, way, shots, trial, pull, feed, slips, text, who, form, key: '' }; j.node.dataset.row = `task:${t.id}`; jobs.set(t.id, j);
@@ -429,7 +435,7 @@ function job(t, every) {
   if (j.key !== key) {
     j.key = key; j.node.className = `job ${t.state}${j.marks || ''}`;
     j.title.textContent = t.title || tr('Untitled'); drawLane(j, t);
-    const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words), later = !live(t);
+    const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: once(fn) }, words), later = !live(t);
     const cloud = t.state === 'cloud', main = [...(t.budget && t.state === 'interrupted' ? budgetActions({ act, post, info: t.budget, id: t.id, refresh }) : t.budget && t.state === 'queued' ? [act(`Allow ${t.budget.more}`, () => post('/api/budget/more', { chatId: t.id }), true)] : []), t.retry && act('Try again', () => post('/api/task/retry', { id: t.id }), true), t.state === 'interrupted' && !t.budget && act('Continue', () => post('/api/continue', { chatId: t.id }), true), t.files > 0 && later && act(t.linked ? 'Add to projects' : 'Add to project', () => addWork(t), best || t.state !== 'ready' && t.state !== 'interrupted'), cloud && t.link && !t.fetching && act('Bring it back', () => bringBack(t), true)].filter(Boolean);
     /* the newest finished task gets the whole moment: who did it, the proof, and the next step */
     j.acts.replaceChildren(...(best ? [] : main.slice(0, 1))); if (best) { j.faces.replaceChildren(...[...new Set((t.steps || []).filter(s => s?.state === 'done').map(s => s.who))].map(n => seal(n, 'done'))); j.next.replaceChildren(...main.slice(0, 1), makeUp(t) ? act(makeUp(t).words, () => leftOut(t)) : '', t.canTry && t.files > 0 && !t.app ? act('Try it', () => tryApp(t)) : ''); } drawTrial(j, t, act); hub.draw(j, t, act); lessons.draw(j, t, later); lessons.used(j, t, best); j.queue.hidden = !t.line; j.queue.replaceChildren(lineShort(el, t.line) || ''); j.after2.hidden = !['working', 'waiting'].includes(t.state);
@@ -485,11 +491,12 @@ const fromGitHub = issues({ el, api, post, guard, toast, when, hub, models, dial
 let coach = null;   /* the bot that explains the first task */
 async function startTask(text, mode, model) { await post('/api/task', { projectId, text, model, mode: mode || saved.get('mode') || 'default' }); if (board !== projectId) showBoard(projectId); await refresh(); if (coach?.isConnected && guiding()) coach.go(2, n => { n.after(starters(project())); $('page').querySelector('.work2 .jobs').after(n); }); }
 function newTask(text = '', given) {
+  const from = chat?.id; let begun = false;
   const what = el('textarea', { rows: 5, dir: 'auto', value: text, placeholder: 'What should be done, and how will you know it is right?' }), mode = $('mode').cloneNode(true); mode.removeAttribute('id'); mode.value = saved.get('mode') || 'default';
   const where = el('select', {}, el('option', { value: 'mac' }, 'On this computer'), !project().linked && !/Win/.test(navigator.platform) && el('option', { value: 'cloud' }, 'In Claude\u2019s cloud')), about = el('p', {}), modeRow = el('div', {}, field('Permissions', mode), meansLine(el, mode)), model = el('select'), modelRow = field('Model', models.choice(model, () => { $('dlg').close(); showBoard('models'); })), clip = el('button', { type: 'button', className: 'quiet', id: 'taskfiles' }, 'Add files'); models.fill(model, '', { add: false }); let files;
   const tell = () => { modeRow.hidden = modelRow.hidden = clip.hidden = where.value === 'cloud'; about.textContent = tr(where.value === 'cloud' ? 'Claude Code opens in Terminal and starts the task in the cloud with your Claude account. That sends the project\u2019s code and its Git history to Anthropic; files Git does not know yet stay here. It goes on while this computer sleeps or is off. The board gives you the link to follow it, also on your phone.' : project().linked ? 'The manager chooses which projects the request needs, and the task gets its own copy of each. Your files change only when you press Add to projects. This computer stays awake while a team works, as long as the lid is open.' : 'The task gets its own copy of the project. Your files change only when you press Add to project. This computer stays awake while a team works, as long as the lid is open.'); }; where.onchange = tell; tell();
-  dialog('New task', `For the team of ${own(project().name)}. Up to three tasks run at the same time; more wait in line.`, [field('Task', what), clip, field('Where', where), about, modeRow, modelRow], 'Start task', async () => { if (!what.value.trim() && !files.any()) throw new Error('Write what should be done.'); if (where.value === 'cloud') { const r = await post('/api/cloud', { projectId, text: what.value }); toast(r.noTeam ? 'Starting in Terminal. The agents of this project are not in Git yet, so the cloud works without your team.' : 'Claude Code is starting it in Terminal. Answer its questions there.'); if (board !== projectId) showBoard(projectId); await refresh(); } else { await startTask(files.take(what.value), mode.value, model.value); const a = $('ask'); if (a && a.value === text) { a.value = ''; a.oninput(); } if (text && chat) { $('text').value = ''; grow(); } } });
-  files = extra.attach(what, $('dlg').firstChild, clip, () => projectId); given?.give(files);
+  dialog('New task', `For the team of ${own(project().name)}. Up to three tasks run at the same time; more wait in line.`, [field('Task', what), clip, field('Where', where), about, modeRow, modelRow], 'Start task', async () => { if (!what.value.trim() && !files.any()) throw new Error('Write what should be done.'); if (where.value === 'cloud') { const r = await post('/api/cloud', { projectId, text: what.value }); toast(r.noTeam ? 'Starting in Terminal. The agents of this project are not in Git yet, so the cloud works without your team.' : 'Claude Code is starting it in Terminal. Answer its questions there.'); if (board !== projectId) showBoard(projectId); await refresh(); } else { await startTask(files.take(what.value), mode.value, model.value); const a = $('ask'); if (a && a.value === text) { a.value = ''; a.oninput(); } } begun = true; if (from && drafts.get(from) === text) drafts.delete(from); });
+  files = extra.attach(what, $('dlg').firstChild, clip, () => projectId); if (given) { given.give(files); $('dlg').addEventListener('close', () => { if (!begun) files.give(given); }, { once: true }); }
 }
 function bringBack(t) {
   const terminal = el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { $('dlg').close(); await post('/api/cloud/back', { id: t.id, terminal: true }); }) }, 'Open only the chat in Terminal');
@@ -539,8 +546,8 @@ async function addWork(t) {
 async function undoWork(t) { dialog('Take this task out again?', t.linked ? 'Its changes leave all of the projects together. Everything changed since stays, and the task keeps its work.' : 'Its changes leave the project. Everything changed since stays, and the task keeps its work.', [], 'Undo', async () => { const r = await post('/api/task/undo', { id: t.id }); if (r.conflicts.length) throw new Error(`It cannot be taken out automatically, because these files were changed again: ${r.conflicts.join(', ')}.`); toast('The changes were taken out.'); await refresh(); paperBack(homeOf(t.projectId), jobs.get(t.id)?.node); }); }
 function drawTask() {
   $('composer').classList.remove('over'); const t = chat?.task, bar = $('taskbar'), spent = t ? t.budget : chat?.interrupted === 'budget' ? chat.budget : null; if (!chat?.id || (!t && !chat.interrupted) || t && ['working', 'waiting'].includes(t.state)) { /* the steps above say it already */ bar.hidden = true; return; }
-  if (t?.light) { $('composer').classList.add('over'); bar.hidden = false; bar.className = t.state; bar.replaceChildren(el('span', { className: 'grow' }, 'The copy of this task was removed to make room. Its chat can still be read. Start a new task to go on.')); return; }
-  const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words), row = t && { ...t, id: chat.id, projectId: chat.projectId }, later = t && !live(t), hubs = later && hub.button(row, act);
+  if (t?.light || t?.state === 'removed') { $('composer').classList.add('over'); bar.hidden = false; bar.className = t.state; bar.replaceChildren(el('span', { className: 'grow' }, t.state === 'removed' ? 'This task was removed. Its chat can still be read. Start a new task to go on.' : 'The copy of this task was removed to make room. Its chat can still be read. Start a new task to go on.')); return; }
+  const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: once(fn) }, words), row = t && { ...t, id: chat.id, projectId: chat.projectId }, later = t && !live(t), hubs = later && hub.button(row, act);
   bar.hidden = false; bar.className = t?.state || ''; bar.replaceChildren(el('span', { className: 'grow' }, t ? `${tr(says(t, label))}${t.state === 'failed' ? `: ${t.error}` : ''}` : chat.interrupted === 'stopped' ? 'You stopped this' : chat.interrupted === 'budget' ? 'Stopped at the limit you set' : chat.interrupted === 'crashed' ? 'Claude Code stopped in the middle' : chat.interrupted === 'error' ? 'This did not finish' : 'BotMates was closed while this was going on'), ...[...(spent && (!t || t.state === 'interrupted') ? budgetActions({ act, post, info: spent, id: chat.id, refresh }) : []), (t?.state === 'interrupted' || !t) && !spent && act('Continue', () => post('/api/continue', { chatId: chat.id }), true), later && t.files > 0 && act(t.linked ? 'Add to projects' : 'Add to project', () => addWork(row), t.state !== 'interrupted'), later && t.undo && act('Undo', () => undoWork(row)), later && !hubs && hub.link(row), fold([later && !t.light && ['ready', 'added'].includes(t.state) && act('Something was missed', () => missedIn(row)), hubs, later && t.back && act('Undo going back', () => goBack.undo(chat.id)), later && !t.direct && act('Remove task', () => removeTask(row))], 'More for this task')].filter(Boolean));
 }
 async function leftOut(t) { const r = await post('/api/send', { chatId: t.id, text: makeUp(t).text, mode: t.mode }); if (r.elsewhere) return openIn(t); toast('The team is on it.'); }
@@ -561,23 +568,26 @@ let badge = 0; window.botmatesMac = r => mac.on?.(r);
 /* from the dock or a notification: open that chat */
 window.botmatesOpen = guard(async c => { if (c?.do === 'task') { if (!project() || project().personal || project().missing || studioIs(projectId)) { const p = state.projects.find(p => !p.personal && !p.missing); if (!p) return showBoard('all'); showBoard(p.id); } if (!$('dlg').open) newTask(); } else if (c?.page && (PAGES.has(c.page) || state.projects.some(p => p.id === c.page))) showBoard(c.page); else if (c?.id) await ways.open(c); });
 $('apart').onclick = () => newTask($('text').value, chatFiles);
+/* what could not be sent goes back to its own chat, also when another one is open now, and before what was written since */
+function giveBack(id, text) { if (chat?.id !== id) return void drafts.set(id, [text, drafts.get(id)].filter(Boolean).join('\n\n')); const t = $('text'); t.value = [text, t.value].filter(x => x.trim()).join('\n\n'); grow(); }
 function keepDraft() { if (chat?.id) drafts.set(chat.id, $('text').value); }
-async function showChat(c, whole) {
+async function showChat(c, whole, stays) {
   const n = ++opening, full = await coming($('desk'), () => face(c.agent || null), () => api('GET', `/api/chat?id=${c.id}${whole ? '&all=1' : ''}`));
   if (n !== opening) return; if (chat?.id !== c.id) toastLeaves();
-  const before = chat?.id, knows = state.projects.some(p => p.agents.some(a => a.chat?.id === c.id)); if (before === c.id) return putChat(c, whole, full, before);
+  const before = chat?.id, knows = state.projects.some(p => p.agents.some(a => a.chat?.id === c.id)); if (before === c.id) return putChat(c, whole, full, before, stays);
   if (!knows) { const id = c.projectId; await refresh(state.projects.some(p => p.id === id) ? [id] : null); if (n !== opening) return; }   /* only its own project changed */
   await flow(() => { if (n === opening) putChat(c, whole, full, before); }, { from: () => jobs.get(c.id)?.title, to: () => $('ctitle') });
 }
-function putChat(c, whole, full, from) {
-  keepDraft(); leavePast(); stopListening(); chat = full; board = null; all = false; $('cmore').hidden = false; $('board').hidden = true; $('scroll').hidden = false; projectId = c.projectId; $('readonly').hidden = true; $('newchat').hidden = false; document.body.dataset.view = 'chat';
+function putChat(c, whole, full, from, stays) {
+  /* the same chat once more, because the contact was gone for a while: who was reading further up goes on reading there */
+  const s = $('scroll'), up = stays && !atEnd() ? s.scrollHeight - s.scrollTop : 0; keepDraft(); leavePast(); stopListening(); chat = full; chat.whole = !!whole; board = null; all = false; $('cmore').hidden = false; $('board').hidden = true; $('scroll').hidden = false; projectId = c.projectId; $('readonly').hidden = true; $('newchat').hidden = false; document.body.dataset.view = 'chat';
   drawRail(); drawStaff();
   drawHead(); drawThread(!!whole); drawSlips(); $('composer').hidden = false; if (from !== c.id) { fly($('cseal').firstChild); if (!calm()) $('thread').animate([{ opacity: 0, transform: 'translate3d(16px,0,0)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: OUT }); }
   $('mode').value = chat.mode || saved.get('mode') || 'default'; models.fill($('model'), chat.model || ''); gauge.draw(); if (chatFiles.of !== c.id) { chatFiles.clear(); chatFiles.of = c.id; }
   $('text').value = drafts.get(c.id) || ''; grow();
-  if (whole) { stay = false; $('scroll').scrollTop = 0; } else toEnd();
+  if (up) { stay = false; earlier.all?.(); s.scrollTop = s.scrollHeight - up; } else if (whole && !stays) { stay = false; s.scrollTop = 0; } else toEnd();
   if (chat.agent) loadWork(chat.projectId).catch(() => {});
-  if (matchMedia('(min-width:861px)').matches) $('text').focus();
+  if (!stays && matchMedia('(min-width:861px)').matches) $('text').focus();
 }
 function drawHead() {
   $('back').title = tr(project() ? `Back to ${seat(project())}` : 'Back to the project');
@@ -732,6 +742,8 @@ function paintSlips() {
 }
 /* who asks, by the name the page uses */
 const asker = r => r.helper === 'helper' ? tr('A helper') : whose(r.helper || (chat?.id === r.chatId ? chat.agent : null));
+/* an answer that was begun is still there when the owner looks at something else and comes back */
+const begunOnes = new Map(), halfway = (n, id) => { const all = [...n.querySelectorAll('fieldset input')]; (begunOnes.get(id) || []).forEach((v, i) => { all[i][all[i].type === 'text' ? 'value' : 'checked'] = v; }); n.oninput = () => begunOnes.set(id, all.map(x => x.type === 'text' ? x.value : x.checked)); };
 function slip(r, after) {
   const n = appears(el('div', { className: 'slip' }), r.id); n.dataset.id = r.id;
   const reply = (decision, word, extra = {}) => guard(async () => {
@@ -752,6 +764,7 @@ function slip(r, after) {
       n.append(set);
       return () => [q.question, other.value.trim() || [...set.querySelectorAll(':checked')].map(c => c.value).join(', ')];
     });
+    halfway(n, r.id);
     if (r.detail) n.append(el('p', {}, 'This also goes along with the question:'), el('pre', { textContent: r.detail }));
     n.append(el('div', { className: 'acts' }, el('button', { type: 'button', className: 'main', onclick: () => {
       const answers = Object.fromEntries(read.map(f => f()));
@@ -772,9 +785,11 @@ function slip(r, after) {
 /* ---------- live updates ---------- */
 let lost = false, version = null, soonT = 0, drawT = 0;
 const due = new Set(), soon = id => { due.add(state.projects.some(p => p.id === id) ? id : ''); clearTimeout(soonT); soonT = setTimeout(guard(async () => { const ids = [...due]; due.clear(); await refresh(ids.includes('') ? null : ids); }), 150); }, laterDraw = () => { drawT ||= setTimeout(() => { drawT = 0; drawRail(); if (board) drawBoard(); }, 60); };
-listen({ open: guard(async () => { if (lost) { lost = false; await refresh(); if (chat?.id) await showChat(chat); } }), lost: () => { if (!lost) toast('Lost contact with BotMates. Trying again…'); lost = true; tellMac({ lost: true }); }, message: onNews });
+listen({ open: guard(async () => { if (lost) { lost = false; await refresh(); if (chat?.id) await showChat(chat, chat.whole, true); } }), lost: () => { if (!lost) toast('Lost contact with BotMates. Trying again…'); lost = true; tellMac({ lost: true }); }, message: onNews });
 /* what was open and what was being written comes back after a restart */
 function keepForLater(where) { keepDraft(); try { where.setItem('botmates-back', JSON.stringify({ id: chat?.id, board, projectId, drafts: [...drafts] })); } catch { /* private window */ } }
+/* the same when the page is loaded again, or left with Back and opened again with Forward */
+addEventListener('pagehide', () => keepForLater(sessionStorage));
 function onNews(e) {
   if (e.type === 'hello') {
     /* BotMates was updated and started again: load the page that belongs to it, and keep what was being written */
@@ -825,7 +840,7 @@ addEventListener('visibilitychange', () => { if (!document.hidden) document.titl
 function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; $('send').disabled = !t.value.trim() && !chatFiles.any(); if (chat?.id) $('apart').hidden = !!chat.agent || chat.status === 'idle' || !t.value.trim() || !!project()?.personal || studioIs(chat.projectId); mayWait(); }
 /* messages in line: web/line.js */
 const mayWait = () => { $('after').hidden = !chat?.id || !!chat.agent || chat.status === 'idle' || !$('text').value.trim() && !chatFiles.any(); }, queue = lineBox({ el, post, guard, toast, chat: () => chat, after: $('composer').querySelector('.box'), area: $('text'), grow });
-$('after').onclick = guard(async () => { const id = chat.id, text = chatFiles.take($('text').value); stopListening(); $('text').value = ''; grow(); asked.add(id); try { await queue.add(text); } catch (e) { if (chat?.id === id && !$('text').value) { $('text').value = text; grow(); } throw e; } });
+$('after').onclick = once(async () => { const id = chat.id, text = chatFiles.take($('text').value); stopListening(); $('text').value = ''; grow(); asked.add(id); try { await queue.add(text); } catch (e) { giveBack(id, text); throw e; } });
 $('text').oninput = grow;
 extra.hints($('text'), $('composer').querySelector('.box'), () => chat?.projectId); chatFiles = extra.attach($('text'), $('composer').querySelector('.box'), $('attach'), () => chat?.projectId); $('attach').after(mic({ el, toast }, $('text')));
 $('text').addEventListener('keydown', e => { if (sends(e)) { e.preventDefault(); $('composer').requestSubmit(); } });
@@ -836,9 +851,9 @@ $('composer').onsubmit = async e => {
     const r = await post('/api/send', { chatId: id, text, mode: $('mode').value });
     if (r.queued || r.elsewhere) way.gone(); else setTimeout(way.gone, 2500);
     if (r.queued) toast('The manager will pass this on after you answer its question.');
-    if (r.elsewhere) { if (chat?.id === id && !$('text').value) { $('text').value = text; grow(); } elsewhere(id, text, r.elsewhere); }
+    if (r.elsewhere) { giveBack(id, text); elsewhere(id, text, r.elsewhere); }
   }
-  catch (err) { way.back(); if (chat?.id === id && !$('text').value) { $('text').value = text; grow(); } toast(err.message, null, true); }
+  catch (err) { way.back(); giveBack(id, text); toast(err.message, null, true); }
 };
 /* What you wrote goes up into the talk at once, from the box where it was written. When the server has it, the real message takes its place; when it did not work, it comes back. */
 let onWay = [];
@@ -882,7 +897,7 @@ $('newagent').onclick = guard(async () => {
   }, true); if (matchMedia('(max-width:860px)').matches) { document.activeElement?.blur(); } $('dlg').scrollTop = 0;
 });
 $('stop').onclick = guard(() => post('/api/stop', { chatId: chat.id }));
-$('newchat').onclick = guard(async () => { const c = await post('/api/new', { projectId: chat.projectId, agent: chat.agent }); await refresh(); await showChat(c); });
+$('newchat').onclick = once(async () => { const c = await post('/api/new', { projectId: chat.projectId, agent: chat.agent }); await refresh(); await showChat(c); });
 $('latest').onclick = () => { const s = $('scroll'), far = s.scrollHeight - s.clientHeight * 2.5; if (!calm() && s.scrollTop < far) s.scrollTop = far; follow(); }; $('scroll').onscroll = () => { if (atEnd(24)) { if (!$('latest').hidden) $('latest').hidden = true; stay = true; } };
 $('back').onclick = () => { if (chat?.old) return guard(showAll)(); turnTo(projectId); }; $('bback').onclick = () => { toastLeaves(); document.body.dataset.view = 'staff'; };
 $('board').addEventListener('scroll', () => $('board').classList.toggle('scrolled', $('board').scrollTop > 6), { passive: true });
@@ -893,7 +908,7 @@ $('find').oninput = drawHistory;
 
 /* ---------- one chat, two places ---------- */
 function elsewhere(id, text, other) {
-  const clear = () => { if (chat?.id === id && $('text').value === text) { $('text').value = ''; grow(); } };
+  const rest = v => (v || '').startsWith(text) ? v.slice(text.length).trimStart() : v || '', clear = () => { if (chat?.id === id) { $('text').value = rest($('text').value); grow(); } else drafts.set(id, rest(drafts.get(id))); };
   const here = el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { const r = await post('/api/send', { chatId: id, text, mode: $('mode').value, anyway: true }); if (r.elsewhere) throw new Error('It has started working there. Wait until it is finished.'); clear(); $('dlg').close(); }) }, 'Continue here anyway');
   dialog('This chat is open somewhere else', other.busy ? `It is working in ${other.app} right now. Wait for it to finish, or continue in a copy.` : `It is open in ${other.app}. Close it there first, then send again. If you write there without opening it again, what you add here can disappear from the chat.`, other.busy ? [] : [here], 'Continue in a copy', async () => {
     const c = await post('/api/copy', { chatId: id }); clear(); drafts.delete(id); await showChat(c); await post('/api/send', { chatId: c.id, text, mode: $('mode').value });
@@ -911,7 +926,10 @@ function dialog(title, intro, fields, action, submit, wide = false) {
   const err = el('p', { className: 'err', role: 'alert', hidden: true }), go = el('button', { className: 'main' }, action);
   const form = el('form', { method: 'dialog' }, el('h2', { id: 'dlgname' }, title), intro && el('p', {}, intro), ...fields, err, el('div', { className: 'acts' + (wide ? ' stick' : '') }, action !== 'Done' && el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Cancel'), go));
   form.onsubmit = async e => { e.preventDefault(); go.disabled = true; err.hidden = true; try { await busyOn(go, (async () => submit())()); $('dlg').close(); } catch (x) { err.textContent = tr(x.message); err.hidden = false; err.scrollIntoView({ block: 'center' }); } finally { go.disabled = false; if ($('dlg').open && document.activeElement === document.body) go.focus(); } };
-  $('dlg').removeAttribute('aria-label'); $('dlg').setAttribute('aria-labelledby', 'dlgname'); $('dlg').replaceChildren(form); origin($('dlg')); $('dlg').showModal(); form.querySelector('input:not([type=file]),textarea')?.focus();
+  $('dlg').removeAttribute('aria-label'); $('dlg').setAttribute('aria-labelledby', 'dlgname'); $('dlg').replaceChildren(form); origin($('dlg')); $('dlg').showModal();
+  /* Escape is pressed fast: more than a few written words are only dropped by a second one, or by Cancel */
+  const wrote = () => [...form.querySelectorAll('textarea,input:not([type]),input[type=text]')].reduce((n, x) => n + x.value.length, 0), had = wrote(); let warned = false; $('dlg').oncancel = e => { if (warned || wrote() < had + 20) return; warned = true; e.preventDefault(); toast('Press Escape once more to drop what you wrote.'); };
+  form.querySelector('input:not([type=file]),textarea')?.focus();
 }
 const field = (text, input) => el('label', {}, text, input);
 function addProject() {
@@ -1005,5 +1023,5 @@ const slowly = later(() => $('boot')?.append(el('p', {}, 'Getting your projects 
 closeChat(); guard(async () => {
   let back = null; try { back = JSON.parse(sessionStorage.getItem('botmates-back') || localStorage.getItem('botmates-back')); for (const s of [sessionStorage, localStorage]) s.removeItem('botmates-back'); } catch { /* nothing saved */ }
   if (back) { projectId = back.projectId; for (const [k, v] of back.drafts) drafts.set(k, v); }
-  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else if (back && (PAGES.has(back.board) || state.projects.some(p => p.id === back.board))) showBoard(back.board); else firstPage(); mac.dock(); setTimeout(() => loadPlan().catch(() => {}), 2500);   /* this starts Claude Code, which would hold up the first seconds */ upd.load(); warm(); slowly(); opens($('boot'));
+  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }).catch(() => firstPage()); else if (back && (PAGES.has(back.board) || state.projects.some(p => p.id === back.board))) showBoard(back.board); else firstPage(); mac.dock(); setTimeout(() => loadPlan().catch(() => {}), 2500);   /* this starts Claude Code, which would hold up the first seconds */ upd.load(); warm(); slowly(); opens($('boot'));
 })();

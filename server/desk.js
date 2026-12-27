@@ -142,7 +142,7 @@ export class Desk {
   }
   async count(c) {
     if (!c.work.dir || !fs.existsSync(c.work.dir)) return [];
-    try { const f = await (c.work.copies ? this.linked.changes(c) : this.copies.changes(c.work.dir)); if (f.length !== c.work.files) { c.work.files = f.length; this.store.save(); this.changed(c.projectId); } if (!c.work.copies) this.pulls?.stale(c).catch(e => console.error('Could not compare a task with its pull request:', e.message)); return f; } catch (e) { console.error('Could not read the changes of a task:', e.message); return []; }
+    try { const f = await (c.work.copies ? this.linked.changes(c) : this.copies.changes(c.work.dir)); if (f.length !== c.work.files) { c.work.files = f.length; this.store.save(); this.changed(c.projectId); } if (!c.work.copies) this.pulls?.stale(c).catch(e => console.error('Could not compare a task with its pull request:', e.message)); return f; } catch (e) { if (c.work.state !== 'removed') console.error('Could not read the changes of a task:', e.message); return []; }
   }
   /* The Mac does not fall asleep by itself while somebody is working. Closing the lid still puts it to sleep. */
   stayAwake() {
