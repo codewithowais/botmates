@@ -1,6 +1,6 @@
 /* What a user does, in a real browser, on this system: npm run browser
    BROWSER_SLOW=6 makes the page six times slower, like a small computer.
-   BROWSER_CALM=1 switches the movements off, as on Windows servers.
+   BROWSER_CALM=1 switches the movements off. Otherwise they are on, also on servers whose system asks for less movement.
    The pictures land in the folder it names at the end (BOTMATES_PICTURES chooses another one). No Claude, no account and no internet are used. */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);   /* "node --test" also looks into this folder */
