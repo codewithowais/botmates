@@ -1121,7 +1121,8 @@
       "In BotMates": "BotMates mein",
       "Only the work of your agents in BotMates, in the last 14 days.": "Sirf BotMates mein aap ke agents ka kaam, pichle 14 din ka.",
       "All work of Claude Code on this computer in the last 14 days, also outside BotMates. What it did for BotMates is part of it. Only numbers are read, never what was written.": "Is computer par Claude Code ka pichle 14 din ka sara kaam, BotMates se bahar ka bhi. BotMates ke liye kiya gaya kaam is mein shamil hai. Sirf numbers parhe jate hain, likhi hui baatein kabhi nahi.",
-      "The last 14 days, in BotMates and on this computer": "Pichle 14 din, BotMates mein aur is computer par"
+      "The last 14 days, in BotMates and on this computer": "Pichle 14 din, BotMates mein aur is computer par",
+      "Press Escape once more to drop what you wrote.": "Jo likha hai use chorne ke liye Escape dobara dabayein."
     },
     "Steps in a chat": {
       "Read {n} {file|files}": "{n} files parhin",

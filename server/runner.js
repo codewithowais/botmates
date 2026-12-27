@@ -235,7 +235,7 @@ export class Runner {
       const project = this.store.project(chat.projectId), dir = this.dirOf(chat), linked = project.linked ? this.linked : null; if (linked && !chat.work?.copies) throw new UserError('The agents of linked projects work in tasks. Start one on the page of the linked projects.');
       const there = () => { this.store.project(chat.projectId);
       if (chat.dir && !fs.existsSync(dir)) throw new UserError('The folder of this app is gone.');
-      if (chat.work && !(chat.work.dir && fs.existsSync(dir))) throw new UserError(chat.work.light ? 'The copy of this task was removed to make room. Its chat can still be read. Start a new task to go on.' : chat.work.dir ? 'This task was removed. Its chat can still be read. Start a new task to go on.' : 'This task is still being prepared.'); };
+      if (chat.work && !(chat.work.dir && fs.existsSync(dir))) throw new UserError(chat.work.light ? 'The copy of this task was removed to make room. Its chat can still be read. Start a new task to go on.' : chat.work.dir || chat.work.state === 'removed' ? 'This task was removed. Its chat can still be read. Start a new task to go on.' : 'This task is still being prepared.'); };
       there(); if (linked) await linked.trust(chat, there); else await mustTrust(project, dir, chat.id); there();   /* it may have been removed during the check */
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
@@ -394,9 +394,9 @@ export class Runner {
       return;
     }
     if (m.type === 'stream_event') {
-      const e = m.event; if (e.type === 'message_start' && l.streaming) l.streaming.text = '';   /* the answer was cut off in the middle and begins again */
+      const e = m.event; if (e.type === 'message_start') { l.speaks = e.message?.model; if (l.streaming) l.streaming.text = ''; }   /* the answer was cut off in the middle and begins again */
       if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
-        if (!l.streaming) { l.streaming = { kind: 'text', id: randomUUID(), text: '', at: Date.now() }; l.items.push(l.streaming); }
+        if (!l.streaming) { l.streaming = { kind: 'text', id: randomUUID(), text: '', at: Date.now(), ...(l.speaks ? { model: l.speaks } : {}) }; l.items.push(l.streaming); }
         l.streaming.text += e.delta.text; l.unsent = true; if (!l.flow) this.pour(l);
       }
       this.busy(l);
