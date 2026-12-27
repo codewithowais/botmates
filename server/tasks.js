@@ -44,7 +44,8 @@ async function snapshot(copy, folder, from) {
   const index = path.join(copy, '.git', `botmates-${randomUUID()}`), own = path.join(copy, '.git', 'index'), kept = path.join(copy, '.git', `botmates-look-${folder === copy ? 'copy' : 'project'}`), mark = stamp(own);
   const done = () => { for (const f of [index, `${index}.lock`, `${index}.kept`]) fs.rmSync(f, { force: true }); };
   try {
-    const again = !from && looks.get(kept) === mark && fs.existsSync(kept), quiet = await rules(copy, around(copy, folder));
+    /* Windows gives Git neither the time a file was swapped nor its number, so a file with the size and time of another could go unseen: there all files are read. */
+    const again = !WIN && !from && looks.get(kept) === mark && fs.existsSync(kept), quiet = await rules(copy, around(copy, folder));
     if (from) takeIndex(from, index); else if (again) takeIndex(kept, index); else if (mark) takeIndex(own, index);
     /* Ignored files belong to it only when somebody added them by hand, and only the copy's own index knows that: the kept one is put right in both directions. */
     if (again) {
@@ -215,7 +216,10 @@ export class Copies {
       } finally { mine.done(); }
     });
   }
-  remove(id) { for (const k of looks.keys()) if (k.startsWith(path.join(this.root, id) + path.sep)) looks.delete(k); if (/^[0-9a-f-]{36}$/i.test(id)) fs.rmSync(path.join(this.root, id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+  remove(id) { for (const k of looks.keys()) if (k.startsWith(path.join(this.root, id) + path.sep)) looks.delete(k); if (!/^[0-9a-f-]{36}$/i.test(id)) return; const dir = path.join(this.root, id);
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+    /* Windows holds a folder a little longer than the program that worked in it: the rest goes later, and the task is gone already */
+    catch (e) { if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(e.code)) throw e; fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 200 }).catch(e => console.error('A copy could not be removed:', e.message)); } }
 }
 export const copiesRoot = dataDir => process.env.BOTMATES_COPIES || path.join(os.homedir(), '.botmates', 'copies', path.basename(path.dirname(path.resolve(dataDir))) + '-' + path.basename(dataDir));
 
