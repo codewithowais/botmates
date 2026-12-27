@@ -64,7 +64,7 @@ export class Report {
   /* within: gives back a file only when it belongs to this project (server/index.js) */
   constructor({ desk, within, dataDir }) { Object.assign(this, { desk, within, dataDir }); this.made = new Map(); }
   async make(id, { money = true, lines = true, pictures = true, lessons = true } = {}) {
-    const c = this.desk.settled(id), p = this.desk.store.project(c.projectId), items = await this.desk.runner.items(c), left = []; if (!items.some(i => i.kind !== 'notice')) throw new UserError('The chat of this task cannot be read, so there is nothing to report.');
+    const c = this.desk.settled(id); this.desk.single(c); const p = this.desk.store.project(c.projectId), items = await this.desk.runner.items(c), left = []; if (!items.some(i => i.kind !== 'notice')) throw new UserError('The chat of this task cannot be read, so there is nothing to report.');
     const clean = cleaner([c.work.dir, path.dirname(c.work.dir), this.desk.runner.proofDir(p), this.desk.copies.root, this.dataDir, p.path]), words = (t, max) => shorten(visible(clean(t)), max), show = (t, max = 20000) => prose(shorten(clean(t), max));
     /* ---- the words ---- */
     const asks = items.filter(i => i.kind === 'user' && !BUTTON.test(i.text)), say = t => wordsOf(t).split('\n\nThis is a saved workflow.')[0].trim(), from = c.work.issue, asked = from ? [`Issue #${from.number}: ${from.title}`, ...asks.slice(1).map(i => say(i.text))] : asks.map(i => say(i.text)), helpers = items.filter(i => i.who), last = items.findLast(i => i.kind === 'text' && i.text.trim())?.text || '', qa = helpers.findLast(i => stageOf(i.who) === 4 && i.status === 'done')?.result || '', checks = checksIn(qa, last);

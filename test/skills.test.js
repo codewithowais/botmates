@@ -70,6 +70,9 @@ test('the step and the task say which skill it was', async () => {
   /* An agent's own chat gets its words through the system prompt. Claude Code never calls a hook at the start of such a session, so they were lost before. */
   assert.equal(seen[0].agent, 'frontend'); assert.match(seen[0].systemPrompt.append, /ui-checks[\s\S]*proof folder[\s\S]*modern-interface\.md/); assert.equal(seen[0].hooks.SessionStart, undefined);
   const start = async agent_type => (await seen[0].hooks.SubagentStart[0].hooks[0]({ agent_type })).hookSpecificOutput?.additionalContext || ''; assert.match(await start('frontend'), /modern-interface\.md/); assert.doesNotMatch(await start('backend'), /modern-interface/);
+  /* the file with the looks: one exact place, the same in both ways to start, outside the project, one for each task, and one the agent may write to without a question */
+  const place = t => t.match(/The file you make then is (.+?\.html), outside the project/)?.[1], file = place(await start('frontend')); assert.equal(file, r.looksFile(c, p)); assert.equal(place(seen[0].systemPrompt.append), file); assert.equal(path.dirname(file), r.proofDir(p));
+  assert.ok(path.relative(p.path, file).startsWith('..')); assert.ok(seen[0].additionalDirectories.includes(path.dirname(file))); assert.notEqual(r.looksFile(store.newChat(p.id, 'frontend'), p), file); const copy = path.join(d, 'copies', 'p', 't'), write = f => r.outside({ chat: { work: { dir: copy } } }, { tool_input: { file_path: f } }, p, copy); assert.deepEqual(write(file), {}); assert.equal(write(path.join(p.path, 'looks.html')).hookSpecificOutput.permissionDecision, 'deny');
 });
 
 test('a real browser shows the dark version', { skip: !(await import('../server/camera.js')).findBrowser() }, async t => {

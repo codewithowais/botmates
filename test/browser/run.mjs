@@ -4,7 +4,7 @@
    The pictures land in the folder it names at the end (BOTMATES_PICTURES chooses another one). No Claude, no account and no internet are used. */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);   /* "node --test" also looks into this folder */
-const { openBrowser, until } = await import('./chrome.mjs'), { office, QUESTION, CHOICE } = await import('./office.mjs');
+const { openBrowser, until } = await import('./chrome.mjs'), { office, QUESTION, CHOICE, LINKED } = await import('./office.mjs');
 
 const pictures = process.env.BOTMATES_PICTURES || fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-pictures-')), MAC = process.platform === 'darwin', WIN = process.platform === 'win32', begun = Date.now(); fs.mkdirSync(pictures, { recursive: true });
 const o = await office({ pace: 250 }), browser = await openBrowser(), p = browser.page, failed = []; let shots = 0, at = '';
@@ -81,7 +81,7 @@ await step('On a phone', async () => {
   await p.size(390, 800, true); await p.reload(); await show({ page: 'settings' }, '.pane'); await look('phone-settings'); const id = o.store.data.projects.find(p => p.path === o.shop).id; await show({ page: id }, '#pname', 'shop'); await look('phone-project');
   await p.click('#bback'); await p.wait('#rail button', 'shop'); await look('phone-list'); await p.click('#rail button', 'shop'); await p.wait('#ask'); await show({ id: task().id, projectId: task().projectId }, '#thread .mine', ask); await look('phone-chat');
   await p.write('#text', 'HOLD on, one more thing'); await p.click('#send'); await p.wait('#thread', 'I am looking at it.'); await p.click('#stop'); await p.wait('#thread', 'You stopped this.');
-  await p.choose('#mode', 'auto'); await look('phone-freely'); await p.choose('#mode', 'default'); await p.write('#text', 'MAY I do a few things'); await p.click('#send'); await p.wait('#slips .unsure'); await look('phone-ask'); await p.click('#stop');
+  await p.choose('#mode', 'auto'); await look('phone-freely'); await p.choose('#mode', 'default'); await p.write('#text', 'MAY I do a few things'); await p.click('#send'); await p.wait('#slips .unsure'); await look('phone-ask'); await p.click('#stop'); await until('it to rest', () => o.runner.status(task().id) === 'idle');
   for (const [id, sel] of PAGES) { await show({ page: id }, sel); await p.still(); const off = await p.fits(); if (off.length) bad(`On a phone, ${id}`, off.join('\n')); }
 });
 await step('In another language', async () => {
@@ -89,6 +89,17 @@ await step('In another language', async () => {
   await p.until('the page in Roman Urdu', `document.documentElement.lang === 'ur-Latn' && !document.querySelector('#boot') && document.querySelector('#rail').innerText.includes('Sara kaam')`);
   for (const [w, h, name] of [[1280, 800, 'urdu'], [390, 800, 'urdu-phone']]) { await p.size(w, h, w < 500); await p.reload(); const id = o.store.data.projects.find(p => p.path === o.shop).id; await show({ page: id }, '#pname', 'shop'); await look(`${name}-project`); await show({ page: 'settings' }, '.pane'); await look(`${name}-settings`); await show({ id: task().id, projectId: task().projectId }, '#thread .mine', ask); await look(`${name}-chat`); await openBackup(); await look(`${name}-backup`); await p.run(`document.querySelector('#dlg').close()`);
     for (const [id, sel] of PAGES) { await show({ page: id }, sel); await p.still(); const off = await p.fits(); if (off.length) bad(`${name}, ${id}`, off.join('\n')); } }
+});
+await step('Linked projects', async () => {
+  const api = path.join(o.dir, 'shop-api'), page = o.store.data.projects.find(p => p.path === o.shop); fs.mkdirSync(api); fs.writeFileSync(path.join(api, 'package.json'), JSON.stringify({ name: 'shop-api', dependencies: { express: '1' }, scripts: { start: 'node orders.js' } })); fs.writeFileSync(path.join(api, 'orders.js'), 'export const orders = [];\n'); const other = o.store.addProject(api);
+  await p.size(1280, 800); await p.run(`localStorage.setItem('botmates-page-lang', '')`); await p.reload(); await p.click('#rail button', 'Link projects'); await p.wait('#dlg h2', 'Link projects'); same('Nothing is chosen for the owner', await p.run(`document.querySelectorAll('#dlg :checked').length`), 0);
+  await p.write('#dlg label input', 'Web shop'); await p.click('#dlg .acts .main'); await p.wait('#dlg .err', 'Choose at least two projects.'); p.wrong = p.wrong.filter(w => !/400/.test(w)); for (const n of [o.shop, api]) await p.run(`void [...document.querySelectorAll('#dlg .pick')].find(n => n.querySelector('label small').textContent === ${JSON.stringify(n)}).querySelector('input').click()`);
+  await p.until('the proposal', `[...document.querySelectorAll('#dlg .what input')].some(i => i.value === 'API (Express)')`); await look('link-projects'); await p.click('#dlg .acts .main', 'Link them'); await p.wait('#pname', 'Web shop'); await p.wait('.members', 'API (Express)'); await p.wait('.members .fine', 'Not there yet'); same('No agents are made here', await p.run(`[...document.querySelectorAll('.team2 .teamhead button')].length`), 0); await look('linked');
+  await p.write('#ask', 'Orders get a note, in the page and in the API'); await p.click('.start .main', 'Start'); await p.wait('.job .main', 'Add to projects'); await p.click('.job .main', 'Add to projects'); await p.wait('#dlg', '2 files change in 2 projects'); same('A part for each', await p.run(`document.querySelectorAll('#dlg .part').length`), 2); await p.click('#dlg .part summary', 'orders.js'); await p.wait('#dlg .plus', LINKED); await look('linked-changes');
+  same('Nothing is written yet', o.read('src/total.js').includes(LINKED), false); await p.click('#dlg .acts .main', 'Add to projects'); const both = () => [o.read('src/total.js'), fs.readFileSync(path.join(api, 'orders.js'), 'utf8')].map(t => t.includes(LINKED)).join(); await until('both projects', () => both() === 'true,true'); await p.wait('.job', 'Added to the projects');
+  if (!await p.sees('.job button', 'Undo')) await p.click('.job .top'); same('What is not there is not offered', await p.sees('.job button', 'Try it'), false); await p.click('.job button', 'Undo'); await p.wait('#dlg', 'all of the projects together'); await p.click('#dlg .acts .main', 'Undo'); await until('both as before', () => both() === 'false,false');
+  await p.size(390, 800); await p.run(`localStorage.setItem('botmates-page-lang', 'ur-Latn')`); await p.reload(); const g = o.store.data.projects.find(p => p.linked); await show({ page: g.id }, '.members h2'); await look('linked-phone'); await p.run(`void document.querySelector('.members .teamhead button').click()`); await p.wait('#dlg h2', 'Jure hue projects'); await look('link-phone');
+  await p.run(`document.querySelector('#dlg').close(); localStorage.setItem('botmates-page-lang', '')`);
 });
 /* last, because a new lesson closes the chats that rest, and this team has no saved chats to open again */
 await step('Lessons in a backup', async () => {

@@ -11,6 +11,7 @@ import { progress, proofOf } from './progress.js';
 import { titleFrom, wordsOf } from './messages.js';
 import { guess, pageIn } from './preview.js';
 import { shared } from './owndata.js';
+import { Linked } from './linked.js';
 import { childEnv } from './shell.js';
 
 const POINTS = 30, keyOf = t => createHash('sha256').update(String(t || '').trim()).digest('hex').slice(0, 16);
@@ -19,13 +20,13 @@ const AT_ONCE = Math.max(1, Number(process.env.BOTMATES_TASKS) || 3);   /* more 
 
 export class Desk {
   constructor({ store, runner, dataDir, changed, news = () => {}, atOnce = AT_ONCE, copies = new Copies(copiesRoot(dataDir)), awake = true, load = teleport }) {
-    Object.assign(this, { store, runner, changed, news, atOnce, copies, awake, load }); this.fetching = new Set(); this.sending = new Map(); this.closing = false; this.dataDir = dataDir; this.keeper = null; this.jobs = new Set(); this.holds = new Map();
+    Object.assign(this, { store, runner, changed, news, atOnce, copies, awake, load }); this.fetching = new Set(); this.sending = new Map(); this.closing = false; this.dataDir = dataDir; this.keeper = null; this.jobs = new Set(); this.holds = new Map(); this.linked = new Linked(this);
     /* these were working when BotMates was closed */
     for (const c of store.data.chats) {
       if (c.work?.state === 'copying') { if (c.open || (c.work.dir && c.work.text === undefined)) { c.work.state = 'ready'; delete c.work.text; } else { if (c.work.dir) this.copies.remove(c.id); delete c.work.dir; c.work.state = 'queued'; } }   /* it never got its first message */
-      if (c.open) { c.interrupted = true; delete c.open; }
+      if (c.open || c.work?.wanted?.length) { c.interrupted ||= true; delete c.open; }
     }
-    store.save();
+    store.save(); this.linked.recover();
   }
   task(id) { const c = this.store.chat(id); if (!c.work) throw new UserError('That is not a task.'); return c; }
   /* The project's own manager chat is listed too once it has given work to the team. */
@@ -37,12 +38,12 @@ export class Desk {
   proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items, this.runner.status(c.id) !== 'idle') : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
-    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget', 'error'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), canTry: !!c.work?.dir, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), learned: this.lessons?.view(c) || [], skills: c.skills || [], since: s !== 'idle' ? l?.since || 0 : 0,
+    return { ...(w.copies ? { linked: w.copies.map(k => ({ id: k.id, key: k.key, name: k.name, files: k.files || 0 })) } : {}), state: s !== 'idle' ? s : w.wanted?.length && !c.interrupted && w.state !== 'removed' ? 'copying' : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget', 'error'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), canTry: !!c.work?.dir && !w.copies, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), learned: this.lessons?.view(c) || [], skills: c.skills || [], since: s !== 'idle' ? l?.since || 0 : 0,
       now: s === 'idle' ? null : { who: t?.who || null, text: l?.retrying ? l.retrying.text : s === 'waiting' ? '' : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
   }
   /* A turn can take half an hour, and its real price comes at the end: until then the estimate is shown, in whole cents. */
   usedNow(c, s) { const n = s !== 'idle' && this.budget?.running(c) || 0; return n ? { input: 0, output: 0, ...c.used, cost: Math.round(100 * this.budget.spent(c)) / 100 } : c.used || null; }
-  dirs(projectId) { return this.store.data.chats.filter(c => c.projectId === projectId && c.work?.dir).map(c => c.work.dir); }
+  dirs(projectId) { return this.store.data.chats.filter(c => c.projectId === projectId && c.work?.dir).flatMap(c => [c.work.dir, ...(c.work.copies || []).map(k => k.dir)]); }
   /* the place in the project that belongs to a file of a task's copy */
   home(project, file) { const r = path.relative(this.copies.root, file).split(path.sep); return this.copies.inside(file) ? path.join(project.path, ...r.slice(2)) : file; }
   /* ---- tasks in Claude's cloud: BotMates only knows the link, the work is followed there ---- */
@@ -78,7 +79,7 @@ export class Desk {
 
   async create(projectId, text, mode, model = '') {
     const p = this.store.project(projectId); text = String(text || '').trim();
-    if (!text) throw new UserError('Write what should be done.'); if (p.personal) throw new UserError('Tasks are for projects.'); await mustTrust(p); this.store.project(projectId);
+    if (!text) throw new UserError('Write what should be done.'); if (p.personal) throw new UserError('Tasks are for projects.'); await (p.linked ? this.linked.check(p, model) : mustTrust(p)); this.store.project(projectId);
     const c = this.store.newChat(projectId, null, { title: titleFrom(wordsOf(text).split('\n\nThis is a saved workflow.')[0]), mode: mode || 'default', ...(model ? { model } : {}), work: { state: 'queued', text } });
     this.next(); return c;
   }
@@ -92,7 +93,7 @@ export class Desk {
   }
   async begin(c) {
     try {
-      const project = this.store.project(c.projectId), { dir } = await this.copies.make(project, c.id);
+      const project = this.store.project(c.projectId), { dir } = project.linked ? this.linked.begin(c) : await this.copies.make(project, c.id);
       if (c.work.state !== 'copying') return this.copies.remove(c.id);   /* taken back meanwhile */
       c.work.dir = dir; delete c.work.error; const text = c.work.text; this.store.save();
       /* The text is kept until the team has it. Until then the owner can still take the task back. */
@@ -100,7 +101,7 @@ export class Desk {
       if (c.work.state !== 'copying') { await this.runner.stop(c.id); this.runner.close(c.id); this.drop(c); return; }
       delete c.work.text; c.work.state = 'ready'; this.store.save();
       /* The first count reads every file of the new copy, which takes seconds in a large project. Made now, while the team begins, it is not waited for at the end. Windows reads them all each time anyway. */
-      if (!WIN) this.copies.changes(dir).catch(() => {});
+      if (!WIN && !c.work.copies) this.copies.changes(dir).catch(() => {});
     } catch (e) {
       const wanted = c.work.state !== 'removed'; this.runner.close(c.id); try { this.drop(c); } catch (x) { console.error('A copy could not be removed:', x.message); }
       if (wanted && e.budget) c.work.state = 'queued'; else if (wanted) { c.work.state = 'failed'; c.work.error = e.message; } this.store.save();
@@ -108,10 +109,10 @@ export class Desk {
     finally { this.jobs.delete(c.id); this.changed(c.projectId); this.next(); }
   }
   /* the copy and everything that belongs to it */
-  drop(c) { this.copies.remove(c.id); for (const k of ['dir', 'undo', 'points', 'back', 'notes']) delete c.work[k]; }
+  drop(c) { this.copies.remove(c.id); for (const k of ['dir', 'undo', 'points', 'back', 'notes', 'copies', 'wanted']) delete c.work[k]; }
   /* A task that could not start gets another try, with the same text. */
-  async retry(id) { const c = this.task(id), can = () => { if (c.work.state !== 'failed' || !c.work.text) throw new UserError('This task cannot be started again. Start a new one.'); }; can(); await mustTrust(this.store.project(c.projectId)); this.store.project(c.projectId); can(); c.work.state = 'queued'; delete c.work.error; this.store.save(); this.changed(c.projectId); this.next(); }
-  cancel(id) { const c = this.store.chat(id); if (!c.work || !['queued', 'copying'].includes(c.work.state)) return false; c.work.state = 'removed'; this.store.save(); this.changed(c.projectId); return true; }
+  async retry(id) { const c = this.task(id), can = () => { if (c.work.state !== 'failed' || !c.work.text) throw new UserError('This task cannot be started again. Start a new one.'); }; can(); const p = this.store.project(c.projectId); await (p.linked ? this.linked.check(p, c.model) : mustTrust(p)); this.store.project(c.projectId); can(); c.work.state = 'queued'; delete c.work.error; this.store.save(); this.changed(c.projectId); this.next(); }
+  cancel(id) { const c = this.store.chat(id); if (!c.work || !['queued', 'copying'].includes(c.work.state)) return false; if (this.linked.halt(c)) return true; c.work.state = 'removed'; this.store.save(); this.changed(c.projectId); return true; }
 
   status(chatId, status) {
     const c = this.store.data.chats.find(c => c.id === chatId); if (!c || this.closing) return;
@@ -140,7 +141,7 @@ export class Desk {
   }
   async count(c) {
     if (!c.work.dir || !fs.existsSync(c.work.dir)) return [];
-    try { const f = await this.copies.changes(c.work.dir); if (f.length !== c.work.files) { c.work.files = f.length; this.store.save(); this.changed(c.projectId); } this.pulls?.stale(c).catch(e => console.error('Could not compare a task with its pull request:', e.message)); return f; } catch (e) { console.error('Could not read the changes of a task:', e.message); return []; }
+    try { const f = await (c.work.copies ? this.linked.changes(c) : this.copies.changes(c.work.dir)); if (f.length !== c.work.files) { c.work.files = f.length; this.store.save(); this.changed(c.projectId); } if (!c.work.copies) this.pulls?.stale(c).catch(e => console.error('Could not compare a task with its pull request:', e.message)); return f; } catch (e) { console.error('Could not read the changes of a task:', e.message); return []; }
   }
   /* The Mac does not fall asleep by itself while somebody is working. Closing the lid still puts it to sleep. */
   stayAwake() {
@@ -159,14 +160,17 @@ export class Desk {
   /* Called before each message to a task: keeps its files as they are now. Without a point the message is still sent. */
   async before(c, shown) {
     if (!c.work?.dir) return null;
-    const free = await this.hold(c.id), w = c.work, n = (w.points?.at(-1)?.n || 0) + 1, parts = this.parts(c); let kept = false;
-    if (w.dir && fs.existsSync(w.dir)) try { await this.copies.point(w.dir, `point/${n}`, !w.points && !c.sessionId); kept = true; } catch (e) { console.error('Could not keep the files as they were:', e.message); }
+    const free = await this.hold(c.id), w = c.work; if (w.copies) try { await this.linked.mend(c); await this.linked.ready(c); } catch (e) { free(); throw e; }
+    const n = (w.points?.at(-1)?.n || 0) + 1, parts = this.parts(c); let kept = false;
+    if (w.copies) try { kept = await this.linked.keep(c, n); } catch (e) { console.error('Could not keep the files as they were:', e.message); }
+    else if (w.dir && fs.existsSync(w.dir)) try { await this.copies.point(w.dir, `point/${n}`, !w.points && !c.sessionId); kept = true; } catch (e) { console.error('Could not keep the files as they were:', e.message); }
     return { free, wanted: () => w.state !== 'removed', point: kept ? n : 0, note: w.back ? `The owner has set the files in this folder back to how they were ${w.back.said}. What you remember about later changes is not true any more: read a file again before you rely on it.` : '',
       sent: () => {
-        if (kept) { w.points = [...(w.points || []), { n, key: keyOf(shown), at: Date.now(), parts }]; for (const p of w.points.splice(0, Math.max(0, w.points.length - POINTS))) this.copies.forget(w.dir, `point/${p.n}`).catch(() => {}); }
-        if (w.back) { if (w.back.undo) this.copies.forget(w.dir, 'undo').catch(() => {}); delete w.back; }
+        if (kept) { w.points = [...(w.points || []), { n, key: keyOf(shown), at: Date.now(), parts }]; for (const p of w.points.splice(0, Math.max(0, w.points.length - POINTS))) this.forget(w, `point/${p.n}`).catch(() => {}); }
+        if (w.back) { if (w.back.undo) this.forget(w, 'undo').catch(() => {}); delete w.back; }
       } };
   }
+  forget(w, name) { return w.copies ? this.linked.forget(w, name) : this.copies.forget(w.dir, name); }
   /* Which message belongs to which point. Messages read from a saved chat have other names than live ones, so their text says it, from the newest back. */
   marked(c, items) {
     if (!c.work?.dir) return items; const at = new Map(), points = c.work.points || [], live = new Map(items.map((i, k) => [i.point, k]).filter(x => x[0])); let end = items.length;
@@ -178,10 +182,10 @@ export class Desk {
   tell(c, text) { const n = { kind: 'notice', id: randomUUID(), text, at: Date.now() }; c.work.notes = [...(c.work.notes || []), n].slice(-POINTS); this.said?.(c, n); }
   pointOf(c, n) { if (!c.work.points?.some(p => p.n === Number(n))) throw new UserError('There is no way back to this message any more.'); return `point/${Number(n)}`; }
   /* what going back would change, for the owner to read first */
-  behind(id, n) { return this.alone(id, async () => { const c = this.settled(id); return this.copies.behind(c.work.dir, this.pointOf(c, n)); }); }
+  behind(id, n) { return this.alone(id, async () => { const c = this.settled(id), name = this.pointOf(c, n); return c.work.copies ? this.linked.behind(c, name) : this.copies.behind(c.work.dir, name); }); }
   back(id, n, tree) {
     return this.alone(id, async () => {
-      const c = this.settled(id), name = this.pointOf(c, n), p = c.work.points.find(p => p.n === Number(n)), r = await this.copies.back(c.work.dir, name, String(tree || ''));
+      const c = this.settled(id), name = this.pointOf(c, n), p = c.work.points.find(p => p.n === Number(n)), r = await (c.work.copies ? this.linked.back(c, name, tree, 'undo') : this.copies.back(c.work.dir, name, String(tree || '')));
       /* what was in the project at that time, for a pull request with all of the task */
       const parts = this.parts(c); c.work.parts = p.parts || parts;
       c.work.back = { undo: true, tree: r.tree, parts, said: `on ${new Date(p.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, before an earlier message` };
@@ -192,33 +196,34 @@ export class Desk {
   ahead(id) {
     return this.alone(id, async () => {
       const c = this.settled(id), b = c.work.back; if (!b?.undo) throw new UserError('There is nothing to undo any more.');
-      const { tree } = await this.copies.behind(c.work.dir, 'undo'); if (tree !== b.tree) throw new UserError('The files were changed since you went back, so this cannot be undone any more.');
-      await this.copies.back(c.work.dir, 'undo', tree, null); await this.copies.forget(c.work.dir, 'undo'); if (b.parts) c.work.parts = b.parts; delete c.work.back;
+      const many = !!c.work.copies, { tree } = await (many ? this.linked.behind(c, 'undo') : this.copies.behind(c.work.dir, 'undo')); if (tree !== b.tree) throw new UserError('The files were changed since you went back, so this cannot be undone any more.');
+      if (many) { await this.linked.back(c, 'undo', tree, 'redo'); await this.forget(c.work, 'redo'); } else await this.copies.back(c.work.dir, 'undo', tree, null); await this.forget(c.work, 'undo'); if (b.parts) c.work.parts = b.parts; delete c.work.back;
       this.tell(c, 'You undid going back. The files are as the team left them.'); this.store.save(true); await this.count(c); this.changed(c.projectId); return {};
     });
   }
 
   settled(id) {
     const c = this.task(id); if (!c.work.dir || !fs.existsSync(c.work.dir)) throw new UserError('This task has no copy of the project any more.');
-    if (this.runner.status(id) !== 'idle') throw new UserError('The team is still working on this task. Wait until it is finished, or stop it first.');
+    if (this.runner.status(id) !== 'idle' || c.work.copies && c.work.state === 'copying') throw new UserError('The team is still working on this task. Wait until it is finished, or stop it first.');
     return c;
   }
-  async look(id) { const c = this.settled(id), p = this.store.project(c.projectId); return { files: await this.count(c), moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo }; }
+  async look(id) { const c = this.settled(id); if (c.work.copies) return this.linked.look(c); const p = this.store.project(c.projectId); return { files: await this.count(c), moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo }; }
+  single(c) { if (c.work.copies) throw new UserError('This does not work for linked projects yet.'); }
   /* ---- trying the app of a task before it is added ---- */
-  trying(id) { const c = this.settled(id); return { command: this.store.project(c.projectId).tryWith ?? guess(c.work.dir), page: !!pageIn(c.work.dir), own: !this.store.project(c.projectId).tryUsual, shared: shared(c.work.dir, childEnv()) }; }
+  trying(id) { const c = this.settled(id); this.single(c); return { command: this.store.project(c.projectId).tryWith ?? guess(c.work.dir), page: !!pageIn(c.work.dir), own: !this.store.project(c.projectId).tryUsual, shared: shared(c.work.dir, childEnv()) }; }
   async try(id, command, own = true) {
-    const c = this.settled(id), p = this.store.project(c.projectId); await mustTrust(p, c.work.dir, c.id); this.settled(id); command = String(command || '').trim(); await this.previews.start(id, c.work.dir, command, own ? path.join(path.dirname(c.work.dir), '.try') : '');
+    const c = this.settled(id), p = this.store.project(c.projectId); this.single(c); await mustTrust(p, c.work.dir, c.id); this.settled(id); command = String(command || '').trim(); await this.previews.start(id, c.work.dir, command, own ? path.join(path.dirname(c.work.dir), '.try') : '');
     if (command) { if (own) delete p.tryUsual; else p.tryUsual = true; }
     if (command !== guess(c.work.dir)) p.tryWith = command; else delete p.tryWith; this.store.save(); this.changed(c.projectId);
   }
-  diff(id, file) { return this.copies.diff(this.settled(id).work.dir, String(file || '')); }
+  diff(id, file, project) { const c = this.settled(id); return this.copies.diff(c.work.copies ? this.linked.one(c, project).dir : c.work.dir, String(file || '')); }
   /* Nobody may be changing the project's own files at that moment. */
   free(c) {
     const p = this.store.project(c.projectId);
     if (this.store.data.chats.some(o => o.projectId === p.id && !o.work && this.runner.status(o.id) !== 'idle')) throw new UserError('Somebody is working directly in this project right now. Try again when that is finished.');
     return p;
   }
-  add(id) { return this.alone(id, () => this.join(id)); }
+  add(id) { return this.alone(id, () => { const c = this.settled(id); return c.work.copies ? this.linked.add(c) : this.join(id); }); }
   async join(id) {
     const c = this.settled(id); if (c.work.state === 'added' && c.work.undo && !(await this.count(c)).length) return { conflicts: [] };   /* added already, from another page */
     const r = await this.copies.add(this.free(c), c.work.dir);
@@ -226,7 +231,7 @@ export class Desk {
     if (!r.conflicts.length) { c.work.parts = [...this.parts(c), r.undo]; c.work.undo = r.undo; c.work.state = 'added'; c.work.files = 0; this.store.save(true); this.changed(c.projectId); }
     return { conflicts: r.conflicts };
   }
-  undo(id) { return this.alone(id, () => this.takeOut(id)); }
+  undo(id) { return this.alone(id, () => { const c = this.settled(id); return c.work.copies ? this.linked.undo(c) : this.takeOut(id); }); }
   async takeOut(id) {
     const c = this.settled(id); if (!c.work.undo) throw new UserError('There is nothing to take back.');
     const r = await this.copies.undo(this.free(c), c.work.dir, c.work.undo);
@@ -235,7 +240,7 @@ export class Desk {
   }
   /* The project has moved on: bring that into the copy and let the team check its work against it. */
   async refresh(id) {
-    const c = this.settled(id), r = await this.alone(id, () => { this.settled(id); return this.copies.refresh(this.free(c), c.work.dir); });
+    const c = this.settled(id), r = await this.alone(id, () => { this.settled(id); return c.work.copies ? this.linked.refresh(c) : this.copies.refresh(this.free(c), c.work.dir); });
     await this.runner.send(c, `The project has changed since this task started, and those changes are now in this copy. ${r.conflicts.length ? `These files were changed on both sides and have conflict marks: ${r.conflicts.join(', ')}. Give them to the right expert, who keeps what both sides wanted. ` : ''}Then have the reviewer and QA check this task together with the new changes, with only the tests that fit, and finish with the product check.`, c.mode || 'default');
     return r;
   }
@@ -244,6 +249,7 @@ export class Desk {
     await this.sending.get(id);
     await this.alone(id, async () => {
       if (this.runner.status(id) !== 'idle') throw new UserError('The team is still working on this task. Stop it first.');
+      if (c.work.copies) await this.linked.mend(c);   /* what goes back needs the copies */
       await this.previews?.stop(id); this.runner.close(id); fs.rmSync(this.cloudLog(id), { force: true }); this.drop(c); delete c.work.text; delete c.work.parts; delete c.goOnAt; c.work.state = 'removed'; this.store.save(true); this.changed(c.projectId);
     });
   }

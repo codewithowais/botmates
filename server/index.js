@@ -52,7 +52,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -98,7 +98,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   let desk, checkin; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
   desk = new Desk({ store, runner, dataDir, changed: projectId => send({ type: 'tasks', projectId }), news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
-  desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
+  desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); runner.linked = desk.linked; desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
   const budget = runner.budget = desk.budget = new Budget({ store, runner, changed: c => { if (c) return send({ type: 'tasks', projectId: c.projectId }); send({ type: 'budget' }); desk.next(); }, tell: (c, title) => send({ type: 'nudge', title, text: c.title || '', chatId: c.id, projectId: c.projectId }) });
   store.onTrouble = why => send({ type: 'trouble', why });
   const schedules = new Schedules(store, s => desk.create(s.projectId, s.text, s.mode), () => send({ type: 'schedules' }));
@@ -109,7 +109,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => send({ type: 'tasks', projectId: c.projectId }), go: c => api['POST /api/continue']({ chatId: c.id }) }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true);
   /* messages that wait behind the work of a chat */
   const line = desk.line = new Line({ store, runner, closing: () => desk.closing, ...(linePause === undefined ? {} : { pause: linePause }), changed: c => { send({ type: 'line', chatId: c.id, line: line.view(c) }); if (c.work) desk.tick(c.id); },
-    send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => { if (why === 'stopped' && !c.agent) desk.halted(c); line.over(c, why); };   /* Stop comes back before the last word of Claude: only now it has ended */
+    send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => { if (desk.linked.goes(c, why)) return; if (why === 'stopped' && !c.agent) desk.halted(c); line.over(c, why); };   /* Stop comes back before the last word of Claude: only now it has ended */
   const issues = new Issues({ pulls, store, flows: workflows, create: (projectId, text, mode, model) => { runner.connections.resolve(model); return desk.create(projectId, text, mode, model || ''); } });
   const lessons = runner.lessons = desk.lessons = new Lessons({ store, runner });
   const report = new Report({ desk, dataDir, within: (p, f) => within(p, f) }), finder = new Finder({ rows: () => api['GET /api/chats'](), read: r => runner.codexChats.has(r.sessionId) ? runner.codexChats.read(r.sessionId) : null, ...findOptions });
@@ -140,8 +140,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
     projects: store.data.projects.filter(p => !p.studio && (!only || only.has(p.id))).map(p => {
       const missing = !fs.existsSync(p.path);
-      return { ...p, missing, fresh: !missing && isFresh(p.path), tasks: desk.list(p.id),
-        agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(({ instructions, ...a }) => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
+      return { ...p, missing, fresh: !missing && !p.linked && isFresh(p.path), tasks: desk.list(p.id), ...(p.linked && !missing ? { left: desk.linked.left(p) } : {}),
+        agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(({ instructions, file, ...a }) => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
     }),
   });
   /* The same folder can be written in different ways, for example ~/projects and ~/Projects. */
@@ -163,6 +163,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const managerOf = c => c.agent ? store.chatFor(c.projectId, null) : null;
   const target = async c => { const m = managerOf(c), run = await runner.runFor(m, c.agent, c.since); return run ? { chat: m, run } : { chat: c }; };
 
+  /* where the agents are: linked projects only borrow them */
+  const home = id => { const p = store.project(id); if (p.linked) throw new UserError('Linked projects have no agents of their own. Open the project the agent belongs to.'); return p; };
   const api = {
     'GET /api/state': q => state(q.get('projects') && new Set(q.get('projects').split(','))),
     'GET /api/folders': newFolders,
@@ -183,9 +185,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       const session = q.get('session'), id = q.get('id'); if (!/^[0-9a-f-]{36}$/i.test(session || '') || !/^[A-Za-z0-9_-]{1,80}$/.test(id || '')) throw new UserError('That work was not found.');
       const all = toItems(await runner.readHelper(session, id), true).map(i => i.kind === 'user' ? { ...i, kind: 'task' } : i); return { items: all.slice(-60), hidden: Math.max(0, all.length - 60) };
     },
-    'GET /api/agent': q => readProfile(store.project(q.get('project')), q.get('name')),
-    'POST /api/agent/save': b => { const p = store.project(b.projectId); saveProfile(p, b.name, b); runner.reload(p.id); return {}; },
-    'POST /api/agent/draft': b => { const p = store.project(b.projectId); return runner.draft(p, readProfile(p, b.name), b.request); },
+    'GET /api/agent': q => readProfile(home(q.get('project')), q.get('name')),
+    'POST /api/agent/save': b => { const p = home(b.projectId); saveProfile(p, b.name, b); runner.reload(p.id); return {}; },
+    'POST /api/agent/draft': b => { const p = home(b.projectId); return runner.draft(p, readProfile(p, b.name), b.request); },
     'GET /api/chat': async q => {
       const c = store.chat(q.get('id')); await runner.sync(c);
       let all = await runner.items(c), requests = runner.requests(c.id), via = false, mode = c.mode, model = c.model;
@@ -203,23 +205,26 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/projects': b => store.addProject(b.path, b.name, !!b.make),
     /* The owner has read what the project would run. The version makes sure it is still the same. */
     'POST /api/projects/trust': async b => {
-      const p = store.project(b.projectId), c = b.chatId && store.chat(b.chatId); if (c && c.projectId !== p.id) throw new UserError('That chat was not found.');
-      const items = await readCommands(c ? runner.dirOf(c) : p.path), v = versionOf(items); store.project(p.id); if (v !== b.version) throw new UserError('This changed since you opened it. Try again to see the new state.');
+      const p = store.project(b.projectId), c = b.chatId && store.chat(b.chatId); if (c && c.projectId !== p.id && !desk.linked.uses(c, p.id)) throw new UserError('That chat was not found.');
+      const items = await readCommands(!c ? p.path : c.work?.copies ? desk.linked.one(c, p.id).dir : runner.dirOf(c)), v = versionOf(items); store.project(p.id); if (v !== b.version) throw new UserError('This changed since you opened it. Try again to see the new state.');
       const yes = [versionOf(ownPart(items)), v]; p.trust = [...(p.trust || []).filter(x => !yes.includes(x)), ...new Set(yes)].slice(-20); store.save(); return {};
     },
     'POST /api/projects/remove': b => {
-      for (const c of store.data.chats) if (c.projectId === b.id && runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.');
-      store.project(b.id); for (const c of store.data.chats) if (c.projectId === b.id) { desk.cancel(c.id); runner.close(c.id); }   /* what waits must not begin for a project that is gone */
+      for (const c of store.data.chats) if ((c.projectId === b.id || desk.linked.uses(c, b.id)) && runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.');
+      if (store.project(b.id).linked && store.data.chats.some(c => c.projectId === b.id && c.work?.copies)) throw new UserError('These linked projects still have tasks with copies. Remove those tasks first.');
+      for (const c of store.data.chats) if (desk.linked.uses(c, b.id)) runner.close(c.id); for (const c of store.data.chats) if (c.projectId === b.id) { desk.cancel(c.id); runner.close(c.id); }   /* what waits must not begin for a project that is gone */
       store.removeProject(b.id); return {};
     },
     'POST /api/projects/edit': b => { store.editProject(b.id, b); return {}; },
-    'POST /api/projects/move': b => { for (const c of store.data.chats) if (c.projectId === b.id) { if (runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.'); runner.close(c.id); } return store.moveProject(b.id, b.path); },
+    'POST /api/projects/move': b => { for (const c of store.data.chats) if (c.projectId === b.id || desk.linked.uses(c, b.id)) { if (runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.'); runner.close(c.id); } return store.moveProject(b.id, b.path); },
+    'POST /api/linked': b => { const p = desk.linked.save(b); return { id: p.id }; },
+    'GET /api/linked/propose': q => desk.linked.propose((q.get('ids') || '').split(',').filter(Boolean).slice(0, 12)),
     'POST /api/projects/groups': b => { for (const [id, group] of Object.entries(b.groups || {})) store.editProject(id, { group: String(group || '') }); return {}; },
     'POST /api/agents': b => { const name = store.createAgent(b.projectId, { name: b.name, title: b.title, instructions: b.instructions, model: b.model }); runner.reload(b.projectId); return { name }; },
     'GET /api/library': () => ROLES.map(({ group, name, title }) => ({ group, name, title })),
-    'POST /api/team/suggest': b => runner.suggest(store.project(b.projectId), b.about),
+    'POST /api/team/suggest': b => runner.suggest(home(b.projectId), b.about),
     'POST /api/team/add': b => {
-      const p = store.project(b.projectId), have = new Set(store.agents(p).map(a => a.name)), roles = (b.roles || []).map(x => ({ ...ROLES.find(r => r.name === x.name), focus: x.focus })).filter(r => r.name && !have.has(r.name));
+      const p = home(b.projectId), have = new Set(store.agents(p).map(a => a.name)), roles = (b.roles || []).map(x => ({ ...ROLES.find(r => r.name === x.name), focus: x.focus })).filter(r => r.name && !have.has(r.name));
       if (!roles.length) throw new UserError('Choose at least one expert.');
       for (const r of roles) store.createAgent(p.id, { name: r.name, title: r.title, tools: r.tools, instructions: instructionsFor(r, { domain: b.domain, focus: r.focus }) });
       runner.reload(p.id); return { added: roles.map(r => r.name) };
@@ -270,7 +275,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/copy': b => { const c = store.chat(b.chatId); if (runner.connections.who(c.model) === 'codex') throw new UserError('A Codex chat cannot be copied. Start a new chat.'); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, title: c.title, ...carried(c), mode: c.mode, since: c.since, ...(c.model ? { model: c.model } : {}) })); },
     /* Hands the chat back to Claude Code. The process here ends first, so only one side writes to it. */
     'POST /api/handover': async b => {
-      const c = store.chat(b.chatId); if (!c.sessionId) throw new UserError('Send a message first. An empty chat has nothing to continue.');
+      const c = store.chat(b.chatId); if (c.work?.copies) desk.single(c); if (!c.sessionId) throw new UserError('Send a message first. An empty chat has nothing to continue.');
       if (runner.status(c.id) !== 'idle') throw new UserError('Wait until this is finished, or stop it first.');
       const who = runner.connections.who(c.model); if (who === 'codex' ? b.phone || !c.thread : who !== 'claude') throw new UserError(`This chat runs on ${runner.serviceName(c.model)}. It can only go on here.`);
       /* Claude Code opens an ordinary chat without a word when an organization has switched Remote Control off, so ask first. "--continue" starts nothing new. */
@@ -320,9 +325,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/studio/keep': b => { studio.keep(String(b.file), b.data); return {}; },
     'POST /api/studio/remove': async b => { if (runner.status(b.id) !== 'idle') await runner.stop(b.id); return studio.hide(b.id); },
     'POST /api/paper': b => { const f = within(store.project(b.projectId), b.path); if (!f || !PAPERS[path.extname(f).toLowerCase()]) throw new UserError('That file was not found, or it cannot be shown here.'); return { url: paper(f) }; },
-    'GET /api/market': () => { const ps = store.data.projects.filter(p => !p.studio && fs.existsSync(p.path)); return { skills: market.list(ps), apps: market.apps(), roles: ROLES.map(({ group, name, title }) => ({ group, name, title, in: ps.filter(p => store.agents(p).some(a => a.name === name)).map(p => p.id) })) }; },
+    'GET /api/market': () => { const ps = store.data.projects.filter(p => !p.studio && !p.linked && fs.existsSync(p.path)); return { skills: market.list(ps), apps: market.apps(), roles: ROLES.map(({ group, name, title }) => ({ group, name, title, in: ps.filter(p => store.agents(p).some(a => a.name === name)).map(p => p.id) })) }; },
     'GET /api/market/skill': q => ({ text: market.text(q.get('name')) }),
-    'POST /api/market/add': b => { const p = b.projectId ? store.project(b.projectId) : null, r = b.seen ? market.addSeen(p, b.seen) : market.add(p, String(b.name || '')); for (const x of store.data.projects) if (!p || x.id === p.id) runner.reload(x.id); return r; },
+    'POST /api/market/add': b => { const p = b.projectId ? home(b.projectId) : null, r = b.seen ? market.addSeen(p, b.seen) : market.add(p, String(b.name || '')); for (const x of store.data.projects) if (!p || x.id === p.id) runner.reload(x.id); return r; },
     'POST /api/market/look': b => market.look(b.link),
     'POST /api/market/app': b => { const a = market.app(b.id), command = steps(connectSteps(a, { quote, win: WIN })); terminal('app', command); return { command }; },
     'GET /api/limits': q => limits.get(q.get('now') === '1'),
@@ -381,7 +386,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/goon': () => ({ on: resume.on, light: !!store.data.light }),
     'POST /api/light': b => { store.data.light = !!b.on; store.save(); return {}; },
     'POST /api/goon': b => { if (b.chatId) resume.clear(store.chat(b.chatId)); else resume.turn(b.on); return {}; },
-    'GET /api/task/diff': q => desk.diff(q.get('id'), q.get('file')),
+    'GET /api/task/diff': q => desk.diff(q.get('id'), q.get('file'), q.get('project')),
     'POST /api/task/add': b => desk.add(b.id),
     'POST /api/task/undo': b => desk.undo(b.id),
     'POST /api/task/refresh': b => desk.refresh(b.id),
@@ -390,7 +395,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (r.elsewhere) throw new UserError(r.elsewhere.app === 'another BotMates' ? 'The earlier run of this chat is still closing. Press Continue again in about 20 seconds.' : `This chat is open in ${r.elsewhere.app}. Close it there, then press Continue.`); line.free(c); return r; },
     /* Claude Code itself starts the cloud session in Terminal, so its own login, checks and questions apply. What it prints is kept, because the link to the session is in it. */
     'POST /api/cloud': async b => {
-      const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.'); await mustTrust(p); store.project(p.id);
+      const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.'); if (p.linked) throw new UserError('This does not work for linked projects yet.'); await mustTrust(p); store.project(p.id);
       if (WIN) throw new UserError('Tasks in Claude\u2019s cloud can be started from a Mac or Linux only, for now. Here, start the task on this computer.');
       if (text.length > 8000) throw new UserError('That is too long for the cloud. Shorten it to 8,000 characters.');
       const git = (...a) => new Promise(r => execFile(gitProgram(), ['-C', p.path, ...a], (e, out) => r(e ? null : out)));
@@ -408,7 +413,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access(false) } : { available: false },
     'POST /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access(true) } : { available: false },
     'POST /api/mac/try': async () => { if (runner.atMac && runner.status(runner.atMac.chat.id) !== 'idle') throw new UserError('An agent is using the Mac right now.'); return runner.device.practice(); },
-    'POST /api/stop': async b => { if (desk.cancel(b.chatId)) line.drop(store.chat(b.chatId)); else { const c = store.chat(b.chatId), busy = runner.status(c.id) !== 'idle'; line.hold(c, 'stopped'); await runner.stop(c.id); if (busy && !c.agent) desk.halted(c); } return {}; },
+    'POST /api/stop': async b => { if (desk.cancel(b.chatId)) { const c = store.chat(b.chatId); if (c.work.state === 'removed') line.drop(c); else line.hold(c, 'stopped'); } else { const c = store.chat(b.chatId), busy = runner.status(c.id) !== 'idle'; line.hold(c, 'stopped'); await runner.stop(c.id); if (busy && !c.agent) desk.halted(c); } return {}; },
   };
 
   /* A file an agent shows: only inside the project, its tasks' copies or its proof folder. */

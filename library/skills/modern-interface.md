@@ -30,7 +30,7 @@ Put the values in variables first, and use nothing beside them.
 - **Font.** A page without a chosen font looks unfinished. Take a well-made current sans, see craft.md. One family is enough; headings 600 to 700.
 - **Sizes.** A page: text 17 to 18, small 15, headings 28 to 36, the main one 56 to 80. A tool: text 15 to 16, small 14, headings 20 to 28. Nothing below 14. Large headings: lines 1.05, letters -0.02em. Numbers in columns: tabular-nums.
 - **Space and width.** Steps 4, 8, 12, 16, 24, 32, 48, 72, 104. One content width, 1160 to 1280, and one left and right edge for everything: bar, heading, toolbar, table, footer. No half stays empty.
-- **Colour.** A quiet page (white or a very light tint), dark ink with a hint of the strong colour, one confident strong colour for the main action, and a light tint of it for one large surface. Good, warning and bad apart from it. Text 4.5:1, borders of fields 3:1.
+- **Colour.** A quiet page (white or a very light tint; for a tool white and cool neutral greys, never cream), dark ink, one confident strong colour for the main action, and on a page that sells a light tint of it for one large surface. Good, warning and bad apart from it. Text 4.5:1, borders of fields 3:1.
 - **Dark** is a second set of values: a deep tinted page, higher things lighter, the strong colour lighter and softer. Follow prefers-color-scheme and set color-scheme.
 - **Surfaces.** Corners 10 to 16, fields and buttons a little less, all of one height (44 to 48). A fine line or a soft wide shadow for what really lies on top. Not a box around everything.
 - **Answers.** Hover, press, focus ring and open or close for everything that can be used, 120 to 200 ms.

@@ -17,18 +17,45 @@ Read only the parts you need.
 - One main action with the same words everywhere, on a phone within reach of the thumb.
 
 ## Tools, lists and dashboards
-- First what needs somebody now, in one strip across the full width: who is next, how many wait, what is late. Each of them leads to its rows. Below it the list, which fills the width.
-- When people add something all day, the form stands open beside the list on a wide screen. On a phone it waits behind the main button, which stands at the top or in a bar of its own, never floating over rows.
-- Rows 48 to 56 px, letters 15 to 16. The name is the strongest thing. State is a word in a soft tint; the strong colour only for what needs somebody. What can be done stands in the row.
+- White and cool neutral greys, one accent for what can be pressed. No cream, no tinted cards.
+- First what needs somebody now, in one strip across the full width: who is next, how many wait. Below it the list. When people add something all day, the form stands open beside the list on a wide screen, 320 px at most, so that the rows keep their room.
+- State is a word with a small dot. A button stands in a row only where something is due.
 - Search and filters stand on the same edges as the list.
-- On a phone each row is two lines: time, name and state, then one or two facts, all starting at the same left edge. No label for each fact, no card for each row, eight rows on two screens. Never sideways scrolling.
+
+Build every list on this pattern: one line of 52 px on a wide screen, two lines on a phone, the same HTML. Change the columns to the facts you have.
+
+```html
+<ol class="rows">
+  <li class="row"><time>9:30</time><b>Ayesha Khan</b>
+    <span class="more"><span>Blood pressure review</span><span class="keep">Dr. Imran Qureshi</span></span>
+    <span class="state due">Waiting</span><button class="do">Mark arrived</button></li>
+</ol>
+<div class="bar"><button class="main">Add appointment</button></div>
+```
+```css
+.rows { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px }
+.row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; padding: 10px 16px }
+.row + .row { border-top: 1px solid var(--line) }
+.row time, .keep, .state, .do { white-space: nowrap; font-variant-numeric: tabular-nums }
+.more { grid-area: 2 / 2; display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--quiet); font-size: 14px }
+.row:not(:has(.do)) .more { grid-column: 2 / -1 }
+.state { grid-area: 1 / 3; justify-self: end; font-size: 14px; color: var(--quiet) }
+.state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: currentColor }
+.state.due { color: var(--warn) }
+.do { grid-area: 2 / 3; justify-self: end; min-height: 40px }
+.bar { position: sticky; bottom: 0; padding: 12px 16px; background: var(--page); border-top: 1px solid var(--line) } .bar .main { width: 100% }
+@media (min-width: 900px) {
+  .row { grid-template-columns: 60px minmax(150px, 1.2fr) minmax(0, 1.2fr) 150px 96px 124px; align-items: center; min-height: 52px; padding: 5px 16px }
+  .more { display: contents }
+  .state, .do { grid-area: auto; justify-self: start } .do { grid-column: 6; min-height: 36px } .bar { display: none }
+}
+```
+The bar is the last thing in the page, after the list, so it takes its own room and covers no row at the end.
 
 ## Forms
-- The label above the field, fields as wide as what goes in, two short ones side by side on a wide screen. Mark what may stay empty.
-- The button says what happens. On a phone full width. Native menus, radio buttons and fieldsets look like the rest.
+- The label above the field, two short ones side by side on a wide screen. Mark what may stay empty. The button says what happens, on a phone in full width.
 
 ## Faults nobody sees in the code
 - `hidden` loses against any `display` in a class: a drawer or message then stands open from the start. Put `[hidden] { display: none !important }` into the first lines of the styles.
-- A fixed bar covers the end of the page: give it room.
 - A flex or grid child is not narrower than its content without `min-width: 0`.
 - A colour written into a rule stays light in dark: search for values outside the variables.

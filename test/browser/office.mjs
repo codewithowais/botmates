@@ -15,7 +15,7 @@ const REPORT = `The coupon works in the cart.
 -const total = sum(items);
 +const total = applyCoupon(sum(items), code);
 \`\`\``;
-export const QUESTION = 'Which coupons should work?', CHOICE = 'One coupon for each order';
+export const LINKED = 'orderNote', QUESTION = 'Which coupons should work?', CHOICE = 'One coupon for each order';
 
 export const ASKS = [
   ['Bash', { command: 'rm -rf old-pictures', description: 'Look at the files', dangerouslyDisableSandbox: true }],
@@ -30,8 +30,13 @@ function team({ proof, pace = 0 }) {
       for await (const m of prompt) {
         again(); const text = String(m.message.content), id = randomUUID().slice(0, 8); yield { type: 'system', subtype: 'init', session_id: randomUUID() };
         if (/HOLD/.test(text)) { yield says([{ type: 'text', text: 'I am looking at it.' }]); await stopped; yield { type: 'result', subtype: 'success' }; continue; }
+        /* linked projects: first it asks for the copies, and when it has them it changes one line in each */
+        if (options.mcpServers?.projects) {
+          const copies = options.additionalDirectories.slice(1), all = f => copies.map(d => path.join(d, f)).filter(f => fs.existsSync(f)); if (!copies.length) { const r = await options.mcpServers.projects.instance._registeredTools.open.handler({ projects: ['shop', 'shop-api'] }, {}); yield says([{ type: 'text', text: `The request needs shop and shop-api. ${r.isError ? r.content[0].text : ''}` }]); } else { for (const f of [...all('src/total.js'), ...all('orders.js')]) fs.appendFileSync(f, `export const ${LINKED} = '';\n`); yield says([{ type: 'text', text: 'Both sides know the note now.' }]); }
+          yield { type: 'result', subtype: 'success' }; continue;
+        }
         /* asks for a yes to a few commands: one that deletes, one that is not understood, one that only looks */
-        if (/MAY I/.test(text)) { const got = []; for (const [i, [name, input]] of ASKS.entries()) { const toolUseID = `${id}-ask${i}`; await options.hooks.PreToolUse[0].hooks[0]({ tool_name: name, tool_input: input, tool_use_id: toolUseID, cwd: options.cwd }); got.push((await options.canUseTool(name, input, { signal: new AbortController().signal, suggestions: [], toolUseID })).behavior); } yield says([{ type: 'text', text: `Asked: ${got.join(', ')}` }]); yield { type: 'result', subtype: 'success' }; continue; }
+        if (/MAY I/.test(text)) { const got = [], off = new AbortController(); stopped.then(() => off.abort());   /* as Claude Code does it: who is stopped asks no more */ for (const [i, [name, input]] of ASKS.entries()) { const toolUseID = `${id}-ask${i}`; await options.hooks.PreToolUse[0].hooks[0]({ tool_name: name, tool_input: input, tool_use_id: toolUseID, cwd: options.cwd }); got.push((await options.canUseTool(name, input, { signal: off.signal, suggestions: [], toolUseID })).behavior); } yield says([{ type: 'text', text: `Asked: ${got.join(', ')}` }]); yield { type: 'result', subtype: 'success' }; continue; }
         for (const [i, [who, job, step]] of WALK.entries()) {
           const a = `${id}-${i}`, inside = content => ({ ...says(content), parent_tool_use_id: a });
           if (i === 2) { const ctl = new AbortController(); stopped.then(() => ctl.abort()); yield says([{ type: 'text', text: 'The plan is ready. One question before we build.' }]);

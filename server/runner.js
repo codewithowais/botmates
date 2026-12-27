@@ -37,6 +37,8 @@ const IDLE_CLOSE_MS = 30 * 60 * 1000, FLOW = 40;
    repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. */
 export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, then send your message again.';
 const LIMITS = { agents: 25, same: 8, repeat: 25, quiet: 15, pause: 1500 };
+/* With several projects a name alone does not say which one is meant */
+const inProject = (says, spot) => !spot || !says ? says : says.every(([, names]) => names.length) ? says.map(([what, names]) => [what, names.map(n => `${spot.key}/${n}`)]) : null;
 const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', isEdit = n => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n);
 
 /* The Claude Code of this computer, also when an app started from the Dock knows nothing of the Terminal's settings. */
@@ -143,6 +145,7 @@ export class Runner {
   /* A task works in its own copy of the project. */
   dirOf(chat) { return chat.work?.dir || chat.dir || this.store.project(chat.projectId).path; }
   proofDir(project) { return path.join(this.proofRoot, project.id); }
+  looksFile(chat, project) { return path.join(this.proofDir(project), `looks-${chat.id.slice(0, 8)}.html`); }   /* one for each task, so that two do not write over each other */
 
   /* Reads the project and says which experts it needs, and what they must know about its field. It adds nothing. */
   async suggest(project, about = '') {
@@ -207,36 +210,43 @@ export class Runner {
     const starting = this.starting ||= new Map();
     if (starting.has(chat.id)) return starting.get(chat.id);
     const job = (async () => {
-      const project = this.store.project(chat.projectId), dir = this.dirOf(chat), there = () => { this.store.project(chat.projectId);
+      const project = this.store.project(chat.projectId), dir = this.dirOf(chat), linked = project.linked ? this.linked : null; if (linked && !chat.work?.copies) throw new UserError('The agents of linked projects work in tasks. Start one on the page of the linked projects.');
+      const there = () => { this.store.project(chat.projectId);
       if (chat.dir && !fs.existsSync(dir)) throw new UserError('The folder of this app is gone.');
       if (chat.work && !(chat.work.dir && fs.existsSync(dir))) throw new UserError(chat.work.dir ? 'This task was removed. Its chat can still be read. Start a new task to go on.' : 'This task is still being prepared.'); };
-      there(); await mustTrust(project, dir, chat.id); there();   /* it may have been removed during the check */
+      there(); if (linked) await linked.trust(chat, there); else await mustTrust(project, dir, chat.id); there();   /* it may have been removed during the check */
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
-      const note = chat.work ? taskNote(project, dir) : '', computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio;
+      const note = linked ? linked.note(chat) : chat.work ? taskNote(project, dir) : '', computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio && (!linked || chat.work.copies.length > 0);
       const l = { chat, mode, way: JSON.stringify(way), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), where: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
+      if (way.codex && linked) throw new UserError('Tasks for linked projects need Claude Code for now. Choose another model.');
       if (way.codex) return this.startCodex(l, project, dir, way, note);
-      const screens = name => screenRules(project, name, { team: this.store.agents(project).map(a => a.name), dir }), atFence = fence(), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
-      const crew = this.store.agents(project), options = {
+      const crew = linked ? linked.team(chat) : this.store.agents(project), looks = this.looksFile(chat, project), team = crew.map(a => a.was || a.name);
+      /* an agent of linked projects may carry the name of its project in front ("web-backend-engineer"), so its own name counts */
+      const screens = name => { if (!linked) return screenRules(project, name, { team, dir, looks }); const a = crew.find(a => a.name === name); if (!a) return ''; const dirs = a.from.map(k => linked.one(chat, k).dir);
+        return screenRules(project, a.was || name, { team, dir: dirs[0], looks, list: dirs.flatMap(d => skillsFor({ path: d })).filter((x, i, all) => all.findIndex(y => y.name === x.name) === i) }); };
+      const atFence = fence(), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
+      const options = {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, env: { ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
-        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), screens(i.agent_type), this.lessons?.give(chat, project, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
+        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), screens(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
-          PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }, { matcher: 'Read', hooks: [mayRead(ownFolders(project))] }] },
+          PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }, { matcher: 'Read', hooks: [mayRead(ownFolders(linked ? { path: dir } : project))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
-        ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
+        ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
         allowedTools: [...(project.personal ? [`Edit(/${project.path}/memory.md)`] : []), ...(computer ? ['mcp__computer__look', 'mcp__computer__act'] : []), ...(photo ? ['mcp__app__picture'] : [])],
         ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}),
         /* a studio app is one file: no commands, so nothing waits for a yes */
         ...(project.studio ? { disallowedTools: ['Bash', 'Agent', 'Task'] } : {}),
         /* the words stand behind the agent's own instructions; a hook at the start of a session is not called for it */
-        ...(chat.agent ? { agent: chat.agent } : {}), systemPrompt: { type: 'preset', preset: 'claude_code', append: [chat.agent ? '' : project.studio ? STUDIO : managerPrompt(crew, this.store.hasSkill(project, 'build-feature')), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, chat.agent ? screens(chat.agent) : project.personal ? '' : crew.length ? screenPlan(crew) : screens('engineer'), taught, note].filter(Boolean).join('\n\n') },
+        ...(chat.agent ? { agent: chat.agent } : {}), systemPrompt: { type: 'preset', preset: 'claude_code', append: [chat.agent ? '' : project.studio ? STUDIO : managerPrompt(crew, this.store.hasSkill(project, 'build-feature')), linked?.prompt(chat), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, chat.agent ? screens(chat.agent) : project.personal ? '' : crew.length ? screenPlan(crew) : linked ? '' : screens('engineer'), taught, note].filter(Boolean).join('\n\n') },
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
       };
-      if (this.store.data.light && !project.personal && !project.studio && way.claude) Object.assign(options, lightOptions(dir, skillsFor(project).filter(s => s.where === 'project').map(s => s.name), path.join(path.dirname(this.store.file), 'light.json')));
+      if (linked) linked.options(chat, project, options, !!this.store.data.light && !!way.claude);
+      else if (this.store.data.light && !project.personal && !project.studio && way.claude) Object.assign(options, lightOptions(dir, skillsFor(project).filter(s => s.where === 'project').map(s => s.name), path.join(path.dirname(this.store.file), 'light.json')));
       l.priced = !!way.claude; l.resumed = !!options.resume; l.query = this.query({ prompt: l.inbox, options });
       this.live.set(chat.id, l);
       this.read(l);
@@ -248,7 +258,7 @@ export class Runner {
 
   /* Codex does the work alone. It cannot ask in the middle, so without the right to change files it only reads. */
   startCodex(l, project, dir, way, note) {
-    const { chat } = l; const screens = !project.personal && screenRules(project, chat.agent || 'engineer', { dir }); if (chat.copyOf) throw new UserError('Codex cannot go on with a chat from Claude Code. Start a new chat.');
+    const { chat } = l; const screens = !project.personal && screenRules(project, chat.agent || 'engineer', { dir, looks: this.looksFile(chat, project) }); if (chat.copyOf) throw new UserError('Codex cannot go on with a chat from Claude Code. Start a new chat.');
     const own = project.studio ? STUDIO : chat.agent ? readProfile(project, chat.agent).instructions : 'You do the whole request yourself: understand it, build it, review your own diff, and test it.';
     const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), !project.studio && this.lessons?.give(chat, project, chat.agent || '', !chat.agent), screens, note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
     const may = () => ['acceptEdits', 'auto'].includes(l.mode) && !Object.keys(this.taken(l)).length;
@@ -286,7 +296,8 @@ export class Runner {
   /* A task may not change the project itself, or the copy of another task. */
   outside(l, i, project, dir) {
     if (!l.chat.work) return {};
-    const f = placeOf(path.resolve(dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || ''))), under = d => { const p = placeOf(d); return f === p || f.startsWith(p + path.sep); };
+    const f = placeOf(path.resolve(dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || ''))), under = d => { const p = placeOf(d); return f === p || f.startsWith(p + path.sep); }, many = l.chat.work.copies;
+    if (many && !many.some(k => under(k.dir)) && !under(this.proofDir(project)) && (under(this.linked.copies.root) || this.store.data.projects.some(p => !p.personal && under(p.path)))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: this task works in its own copies. Use the same file inside one of them instead: ${many.map(k => `${k.key} is ${k.dir}`).join(', ') || 'ask for a copy with mcp__projects__open first'}.` } }; if (many) return {};
     if (under(dir) || !(under(project.path) || under(path.dirname(path.dirname(dir))))) return {};
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: this task works in its own copy. Use the same file inside ${dir} instead.` } };
   }
@@ -428,9 +439,9 @@ export class Runner {
 
   /* Asks the person. The promise stays open until they answer. */
   ask(l, name, input, { signal, suggestions = [], title, decisionReason, agentID, toolUseID } = {}) {
-    if (name === 'Bash' && l.chat.work && isLooking(this.dirOf(l.chat), input)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
+    const many = l.chat.work?.copies; if (name === 'Bash' && l.chat.work && (many ? many.some(k => isLooking(k.dir, input)) : isLooking(this.dirOf(l.chat), input))) return Promise.resolve({ behavior: 'allow', updatedInput: input });
     return new Promise(resolve => {
-      const id = randomUUID(), cwd = l.where?.get(toolUseID); l.where?.delete(toolUseID);
+      const id = randomUUID(), cwd = l.where?.get(toolUseID); l.where?.delete(toolUseID); const spot = many && this.linked.spot(l.chat, cwd, input), dir = many ? spot?.dir || '' : this.dirOf(l.chat);
       const question = name === 'AskUserQuestion';
       /* If the manager asks for approval without showing the plan, show the report it is based on. */
       const at = question && !agentID ? l.items.findLastIndex(i => i.who && i.status === 'done' && i.result) : -1;
@@ -440,7 +451,7 @@ export class Runner {
       const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null,
         detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0,
         /* what it is about in fixed words (web/asks.js), or null when that is not certain. The hook before each step says where the agent's shell stands. */
-        plain: question ? null : plainAsk(name, input, { dir: this.dirOf(l.chat), cwd })?.map(([what, names]) => [what, names.map(visible)]) || null, kinds: question ? null : kindsOf(name, input, { dir: this.dirOf(l.chat), cwd }), unboxed: unboxed(name, input) };
+        plain: question ? null : inProject(plainAsk(name, input, { dir, cwd }), spot)?.map(([what, names]) => [what, names.map(visible)]) || null, kinds: question ? null : kindsOf(name, input, { dir, cwd }), unboxed: unboxed(name, input) };
       const finish = r => { if (!l.pending.delete(id)) return; l.seen = Date.now(); signal?.removeEventListener('abort', onAbort); resolve(r); this.emit({ type: 'requests', chatId: l.chat.id, requests: this.requests(l.chat.id) }); this.changed(l); };
       const onAbort = () => finish({ behavior: 'deny', message: 'Cancelled.' });
       l.pending.set(id, { view, input, suggestions, finish });

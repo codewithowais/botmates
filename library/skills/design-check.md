@@ -16,11 +16,11 @@ With other screens there: put the new one beside an old one. Other colours, lett
 Each one with the place, what is seen, and what it should be:
 1. **Broken:** cut off, overlapping, open from the start, sideways scrolling, a button without effect, a picture that did not load.
 2. **Hard to read or press:** text below 4.5:1 (measure it if it looks pale) or below 14 px, targets below 40 px on a phone, no sign of keyboard focus.
-3. **Not modern,** only for a new look: a large part of the first screen is empty, only a headline and no content there, small letters in a wide page, the plain system font (see the styles), edges that do not meet, everything the same size or in boxes, emoji as pictures. Name the part and the repair, not a feeling.
+3. **Not modern,** only for a new look: a large part of the first screen is empty, only a headline and no content there, small letters in a wide page, the plain system font (see the styles), edges that do not meet, rows of a list over 60 px high, names or times broken into lines while there is room, emoji as pictures. Name the part and the repair, not a feeling.
 4. **Odd or unclear:** a stranger cannot say in three seconds what this is and what to press.
 5. **Missing state:** a form without messages, a list without an empty state, nothing seen after pressing.
 6. **Dark is only turned round:** white boxes left over, grey on grey, or no difference at all.
-7. **Not made for the phone:** a squeezed table, a card with labels for each row of a list, facts out of line, the main action far below.
+7. **Not made for the phone:** a squeezed table, a card with labels for each row of a list, a button floating over rows, facts out of line, the main action far below.
 8. **Untrue:** invented reviews, numbers, awards, addresses or contacts shown as facts.
 
 ## Not a reason
