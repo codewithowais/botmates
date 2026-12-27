@@ -1097,7 +1097,11 @@
       "No project needed": "Project zaroori nahi",
       "My assistant can use this computer and your browser too. Just tell it what to do.": "Mera assistant bhi yeh computer aur aap ka browser istemal kar sakta hai. Bas usay batayein kya karna hai.",
       "Open my assistant": "Mera assistant kholein",
-      "Windows needs no permission for this. Password fields and windows with administrator rights stay in your hands.": "Windows par is ke liye koi ijazat nahi chahiye. Password ke khane aur administrator wali windows aap ke hi haath mein rehti hain."
+      "Windows needs no permission for this. Password fields and windows with administrator rights stay in your hands.": "Windows par is ke liye koi ijazat nahi chahiye. Password ke khane aur administrator wali windows aap ke hi haath mein rehti hain.",
+      "Show the list": "List dikhayein",
+      "Hide the list": "List chhupayein",
+      "Hide the agents": "Agents chhupayein",
+      "Hide or show the list on the left": "Bayen taraf ki list chhupayein ya dikhayein"
     },
     "Steps in a chat": {
       "Read {n} {file|files}": "{n} files parhin",

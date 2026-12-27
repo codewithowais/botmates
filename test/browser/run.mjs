@@ -133,6 +133,14 @@ await step('Dates and times', async () => {
   same('Every turn says when', await p.run(`[...document.querySelectorAll('#thread .by time')].every(n => ${TIME}.test(n.textContent) && n.title.length > 12)`), true); same('So does every message', await p.run(`[...document.querySelectorAll('#thread .mine')].every(n => ${TIME}.test(n.dataset.at))`), true); same('The day once', await p.run(`[...document.querySelectorAll('#thread .day1')].map(n => n.textContent).join()`), 'Today');
   await show({ page: 'all' }, '.job .top'); same('Finished work', await p.run(`[...document.querySelectorAll('.job .top')].every(n => ${TIME}.test(n.innerText))`), true);
 });
+await step('An answer says when, as it comes', async () => {
+  await show({ page: 'all' }, '.job .top'); await go('#railbody button', 'assistant'); await p.until('its chat', `!document.querySelector('#composer').hidden`); await p.write('#text', 'What matters today?'); await p.click('#send'); await p.until('the time on the answer', `(t => t.length > 0 && t.every(n => /\\d{1,2}[:.]\\d{2}/.test(n.textContent)))([...document.querySelectorAll('#thread .by time')])`); await p.until('its model', `!!document.querySelector('#thread .by small').textContent`);
+});
+await step('The list on the left folds away', async () => {
+  const wide = () => p.run(`document.querySelector('#rail').offsetWidth`), names = () => p.run(`document.querySelectorAll('#railbody [data-k^="p:"]').length`), was = await wide(), all = await names();
+  await p.click('#fold'); await p.until('a narrow strip', `document.querySelector('#rail').offsetWidth === 76`); await p.still(); await look('folded'); same('Every face has a name', await p.run(`[...document.querySelectorAll('#railbody button')].filter(n => n.checkVisibility()).every(n => n.title && n.innerText)`), true); same('Nobody is lost', await names(), all);
+  await p.click('#fold'); await p.until('the list again', `document.querySelector('#rail').offsetWidth === ${was}`); await p.still(); await go('#railbody h3 button', 'Projects'); await p.until('folded projects', `document.querySelector('#railbody h3 button').getAttribute('aria-expanded') === 'false'`); await go('#railbody h3 button', 'Projects'); await p.until('the projects again', `document.querySelectorAll('#railbody [data-k^="p:"]').length === ${all}`);
+});
 await step('In another language', async () => {
   await p.size(1280, 800); await p.reload(); await show({ page: 'settings' }, '.sets nav'); await p.click('.sets nav button', 'General'); const box = `.pane select`; await p.run(`[...document.querySelectorAll('${box}')].find(s => [...s.options].some(o => o.value === 'ur-Latn')).id = 'tongue'`); await p.choose('#tongue', 'ur-Latn');
   await p.until('the page in Roman Urdu', `document.documentElement.lang === 'ur-Latn' && !document.querySelector('#boot') && document.querySelector('#rail').innerText.includes('Sara kaam')`);

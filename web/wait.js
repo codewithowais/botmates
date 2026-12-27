@@ -40,8 +40,16 @@ export const placeOf = n => { const r = n?.getBoundingClientRect(); return r?.wi
 export function grows(n, from) { if (calm() || !from || !n?.isConnected) return; const b = n.getBoundingClientRect(), z = zoom(), y = Math.max(-180, Math.min(180, (from.bottom - b.bottom) / z)), x = Math.max(-60, Math.min(60, (from.left - b.left) / z)) * .4; n.animate([{ transform: `translate3d(${x}px,${y}px,0) scale(.94)`, opacity: .2 }, { opacity: 1, offset: .45 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: OUT }); }
 export function goesBack(n, to) { if (calm() || !to || !n?.isConnected) return void n?.remove(); const b = n.getBoundingClientRect(), go = n.animate([{ transform: 'none', opacity: 1 }, { transform: `translate3d(0,${(to.bottom - b.bottom) / zoom()}px,0) scale(.94)`, opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' }); go.onfinish = go.oncancel = () => n.remove(); }
 /* the sign of BotMates goes from the middle of the screen to its place on the left, and the page is there */
-export function opens(boot) {
-  if (!boot) return; const sign = boot.querySelector('.f2'), home = document.querySelector('.brand img'), a = placeOf(sign), b = placeOf(home), seen = sign && Number(getComputedStyle(boot.querySelector('.friends')).opacity) > .2; boot.classList.add('gone'); setTimeout(() => boot.remove(), 400);
+/* The greeting takes less than two seconds and hides no waiting: the page is made below it meanwhile. A press or a key ends it. Then it closes like an iris into the sign at the top. */
+const GREETS = 1900; let hurry = () => {}; const pressed = new Promise(ok => { hurry = ok; }); for (const k of ['pointerdown', 'keydown']) addEventListener(k, () => hurry(), { once: true, capture: true });
+export async function opens(boot) {
+  if (!boot) return; const root = document.documentElement;
+  if (root.dataset.greet && !calm()) {
+    await Promise.race([pressed, new Promise(r => setTimeout(r, GREETS - performance.now()))]); const home = document.querySelector('.brand img'), b = placeOf(home), z = zoom(), x = (b ? b.left + b.width / 2 : innerWidth / 2) / z, y = (b ? b.top + b.height / 2 : innerHeight / 2) / z, far = Math.hypot(Math.max(x, innerWidth / z - x), Math.max(y, innerHeight / z - y));
+    boot.style.pointerEvents = 'none'; boot.animate([{ clipPath: `circle(${far}px at ${x}px ${y}px)` }, { clipPath: `circle(0px at ${x}px ${y}px)` }], { duration: 560, easing: 'cubic-bezier(.6,0,.2,1)', fill: 'forwards' }).finished.catch(() => {}).then(() => { boot.remove(); delete root.dataset.greet; });
+    document.getElementById('desk').animate([{ transform: 'scale(.975)' }, { transform: 'none' }], { duration: 640, easing: OUT }); if (b) home.animate([{ transform: 'none' }, { transform: 'scale(1.28) rotate(-8deg)', offset: .4 }, { transform: 'none' }], { duration: 620, delay: 430, easing: SPRING }); return;
+  }
+  const sign = boot.querySelector('.f2'), home = document.querySelector('.brand img'), a = placeOf(sign), b = placeOf(home), seen = sign && Number(getComputedStyle(boot.querySelector('.friends')).opacity) > .2; boot.classList.add('gone'); setTimeout(() => boot.remove(), 400);
   if (calm() || !seen || !a || !b) return; const z = zoom(); sign.getAnimations().forEach(x => x.cancel()); sign.animate([{ transform: 'none' }, { transform: `translate3d(${(b.left + b.width / 2 - a.left - a.width / 2) / z}px,${(b.top + b.height / 2 - a.top - a.height / 2) / z}px,0) scale(${b.width / a.width})` }], { duration: 380, easing: OUT, fill: 'forwards' }); home.animate([{ transform: 'scale(.8)' }, { transform: 'none' }], { duration: 420, delay: 260, easing: SPRING, fill: 'backwards' });
 }
 /* taken out again: the paper that went into the project comes back to its task, in a low bow */

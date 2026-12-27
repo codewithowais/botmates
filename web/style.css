@@ -20,7 +20,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
-body{display:grid;grid-template-columns:332px minmax(0,1fr);background:var(--rail);color:var(--ink);font-size:var(--t4);font-weight:450;line-height:1.5;font-family:Familjen,system-ui,sans-serif;overflow:hidden}
+body{display:grid;grid-template-columns:304px minmax(0,1fr);background:var(--rail);color:var(--ink);font-size:var(--t4);font-weight:450;line-height:1.5;font-family:Familjen,system-ui,sans-serif;overflow:hidden}
 h1,h2,p{margin:0}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -58,6 +58,8 @@ kbd{font:550 var(--t1) Familjen,system-ui;color:var(--soft);border:1px solid var
 @keyframes hop{0%,100%{transform:none}20%{transform:scale(1.1,.86)}50%{transform:translateY(-34%) scale(.94,1.08)}80%{transform:scale(1.06,.93)}}
 .burst{position:fixed;z-index:20;pointer-events:none}.burst i{position:absolute;width:9px;height:9px;margin:-4px;border-radius:3px;will-change:transform}
 
+/* the button that folds the list away; the narrow strip then holds the faces, so everybody is still one press away */
+#fold{grid-column:2;grid-row:1;align-self:center;justify-self:end;margin:4px 8px 0 0;width:36px;height:36px;color:var(--soft)}#rail #fold:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,transparent)}#fold .way{transform-box:view-box;transform-origin:12px 12px;transition:transform .3s var(--spring)}#rail #fold::before{content:none}
 /* ---------- left side: the areas as a narrow strip, and beside it who works on what, like a list of talks ---------- */
 #rail{display:grid;grid-template-columns:76px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;min-height:0;position:relative}
 .brand{grid-column:1;display:grid;place-items:center;padding:16px 0 12px}.brand img{width:32px;height:32px;border-radius:var(--r2)}.brand b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -66,9 +68,9 @@ kbd{font:550 var(--t1) Familjen,system-ui;color:var(--soft);border:1px solid var
 :is(#railtop,#railend)>button .ico{width:21px;height:21px;transition:transform var(--calm) var(--spring)}:is(#railtop,#railend)>button .name{max-width:100%;overflow:hidden;text-overflow:ellipsis}:is(#railtop,#railend)>button:hover{color:var(--ink)}:is(#railtop,#railend)>button:active .ico{transform:scale(.86)}
 #railtop .mark{position:absolute;top:0;left:calc(50% + 5px);min-width:19px;height:19px;line-height:19px;padding:0 5px;font-size:var(--t1);box-shadow:0 0 0 2px var(--rail)}
 #rail button::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:var(--r2)}#rail :is(#railtop,#railbody,#railend) button[aria-current=true]{color:var(--ink)}#rail button[aria-current=true]::before{background:var(--here)}#rail button[aria-current=true]>.ico{color:var(--link)}
-#search{grid-column:2;grid-row:1;align-self:center;display:flex;align-items:center;gap:8px;min-height:36px;margin:12px 10px 8px 4px;padding:0 12px;border:0;border-radius:18px;background:var(--raise);color:var(--soft);font-size:var(--t3);text-align:left;transition:color var(--quick)}#search span{flex:1}#search:hover{color:var(--ink)}#search .ico{width:17px;height:17px}#search kbd{border:0;padding:0}
+#search{grid-column:2;grid-row:1;align-self:center;display:flex;align-items:center;gap:8px;min-height:36px;margin:10px 48px 6px 4px;padding:0 12px;border:0;border-radius:18px;background:var(--raise);color:var(--soft);font-size:var(--t3);text-align:left;transition:color var(--quick)}#search span{flex:1}#search:hover{color:var(--ink)}#search .ico{width:17px;height:17px}#search kbd{border:0;padding:0}
 #railbody{grid-column:2;grid-row:2/5;min-height:0;overflow-y:auto;padding:0 10px 12px 4px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-#railbody button{position:relative;isolation:isolate;display:flex;align-items:center;gap:12px;width:100%;min-height:54px;border:0;background:none;text-align:left;padding:6px 10px;border-radius:var(--r2);font-size:var(--t3);font-weight:550;line-height:var(--lh);transition:background-color var(--quick)}#railbody button:hover:not([aria-current]){background:color-mix(in srgb,var(--raise) 34%,transparent)}
+#railbody button{position:relative;isolation:isolate;display:flex;align-items:center;gap:12px;width:100%;min-height:48px;border:0;background:none;text-align:left;padding:4px 10px;border-radius:var(--r2);font-size:var(--t3);font-weight:550;line-height:var(--lh);transition:background-color var(--quick)}#railbody button:hover:not([aria-current]){background:color-mix(in srgb,var(--raise) 34%,transparent)}
 #rail .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#railbody .name small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:var(--t2);font-weight:450;color:var(--soft)}#rail :is(.working,.busyrow) .name small{color:var(--busy)}#rail :is(.waiting,.asks) .name small{color:var(--stamp)}
 #railbody h3{margin:14px 10px 4px;font-size:var(--t1);font-weight:650;color:var(--soft)}
 #rail #railbody .soft{min-height:36px;color:var(--soft);font-weight:550}#rail #railbody .soft:hover{color:var(--ink)}#railbody .soft>.ico{width:18px;height:18px;margin:0 10px}
@@ -87,7 +89,7 @@ kbd{font:550 var(--t1) Familjen,system-ui;color:var(--soft);border:1px solid var
 .start .hints{bottom:auto;top:calc(100% + 8px)}
 
 /* ---------- the open page lies on the frame like a sheet ---------- */
-#desk{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;margin:8px 8px 8px 0;background:var(--desk);border:1px solid light-dark(var(--line),transparent);border-radius:var(--r3);overflow:hidden}
+#desk{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;margin:0;background:var(--desk);border:0 solid light-dark(var(--line),transparent);border-left-width:1px;border-radius:var(--r3) 0 0 var(--r3);overflow:hidden}
 #board{flex:1;overflow-y:auto;padding:0 32px 48px}
 #board>header{position:sticky;top:0;z-index:4;background:var(--desk);display:flex;align-items:center;gap:12px;padding:20px 0 14px;max-width:1080px;margin:0 auto}#board>header>div:not(.menu){flex:1;min-width:0}
 #board h1{font-size:var(--t7);letter-spacing:-.015em;line-height:1.2;font-weight:650;overflow-wrap:anywhere}#psub{color:var(--soft);font-size:var(--t4)}#psub:empty{display:none}
@@ -152,7 +154,7 @@ kbd{font:550 var(--t1) Familjen,system-ui;color:var(--soft);border:1px solid var
 .usage table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.usage :is(th,td){text-align:right;padding:9px 0 9px 14px;border-top:1px solid var(--line)}.usage :is(th,td):first-child{text-align:left;padding-left:0}.usage th{border-top:0;font-size:var(--t3);font-weight:550;color:var(--soft)}.fine{color:var(--soft);font-size:var(--t3)}
 
 /* ---------- chat ---------- */
-#chead{display:flex;align-items:center;gap:12px;padding:11px 18px;border-bottom:1px solid var(--line)}
+#chead{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line)}
 .who{flex:1;min-width:0}.who h2{font-size:var(--t5);line-height:var(--lh);font-weight:650}.who p{font-size:var(--t3);line-height:var(--lh);color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#chead.working .who p{color:var(--busy)}#chead.waiting .who p{color:var(--stamp);font-weight:650}#cseal .seal{width:38px;height:38px}
 #process{border-bottom:1px solid var(--line);overflow-x:auto;flex:none}
 #steps{list-style:none;margin:0;padding:14px 18px 10px;display:flex;min-width:max-content}
@@ -166,7 +168,7 @@ kbd{font:550 var(--t1) Familjen,system-ui;color:var(--soft);border:1px solid var
 #process li.running span{color:var(--busy)}#process li.waiting span:not(.seal){color:var(--stamp);font-weight:650}#process li.failed span:not(.seal){color:var(--bad)}#process .seal{color:#fff!important}
 #taskbar{display:flex;align-items:center;gap:8px;padding:7px 18px;border-bottom:1px solid var(--line);font-size:var(--t4);color:var(--soft)}#taskbar.waiting{color:var(--stamp);font-weight:650}#taskbar.working{color:var(--busy)}#taskbar button{padding:4px 11px;font-size:var(--t3);color:var(--ink)}#taskbar .main{color:var(--go-text)}
 #scroll{flex:1;overflow-y:auto;min-height:0}
-#thread{max-width:800px;margin:0 auto;padding:26px 24px 14px;display:flex;flex-direction:column;gap:12px}
+#thread{max-width:800px;margin:0 auto;padding:16px 20px 10px;display:flex;flex-direction:column;gap:12px}
 .mine{align-self:flex-end;max-width:80%;background:var(--mine);border-radius:var(--r4) var(--r4) var(--r1) var(--r4);padding:9px 16px;white-space:pre-wrap;overflow-wrap:anywhere}
 /* answers stand on the page itself, so long ones read like a document */
 .reply{position:relative;max-width:100%;align-self:stretch;overflow-wrap:anywhere;min-width:0;line-height:1.55}
@@ -203,7 +205,7 @@ summary::-webkit-details-marker{display:none}
 .deed>summary{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:44px;padding:8px 16px;cursor:pointer;list-style:none;overflow-wrap:anywhere}.deed>summary:hover{background:var(--column)}.deed>summary .dot{background:var(--good)}.deed.running>summary .dot{background:var(--busy)}.deed.stopped>summary .dot{background:var(--bad)}.deed>summary small{font-size:var(--t3);color:var(--soft)}
 .deed .steps{display:flex;flex-direction:column;gap:8px;padding:6px 16px 16px 36px;max-height:60vh;overflow-y:auto}.deed .steps:empty{display:none}.every>summary{cursor:pointer;color:var(--link);font-weight:650;padding:6px 0;list-style:none}.every[open]{display:grid;gap:8px}
 
-#composer{padding:4px 24px 18px;max-width:848px;width:100%;margin:0 auto}
+#composer{padding:4px 20px 12px;max-width:840px;width:100%;margin:0 auto}
 .box{position:relative;background:var(--sheet);border:1px solid var(--edge);border-radius:var(--r4);padding:12px 10px 8px 18px;transition:border-color var(--calm),box-shadow var(--calm);box-shadow:none}.box:focus-within{border-color:var(--link);box-shadow:0 0 0 4px color-mix(in srgb,var(--link) 16%,transparent)}
 #text{display:block;width:100%;border:0;outline:0;background:none;resize:none;max-height:220px;padding:2px 8px 8px 0}
 .bar{display:flex;gap:4px;align-items:center;margin-left:-10px}
@@ -280,8 +282,15 @@ ins,del{text-decoration:none;font-weight:650}ins{color:var(--good)}del{color:var
 .bones{display:grid;gap:12px;width:100%}.bones i{height:62px;border-radius:var(--r3);background:var(--column)}
 #boot{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--desk);transition:opacity .35s}#boot.gone{opacity:0;pointer-events:none}#boot{flex-direction:column;gap:16px}
 /* our friends come up behind the edge one after another; before a third of a second nothing is seen, a quick start needs no picture */
-.friends{overflow:hidden;animation:show .2s .3s ease-out backwards}.friends .f{animation:upfrom .5s .3s var(--spring) backwards}.friends .f1{animation-delay:.42s}.friends .f3{animation-delay:.54s}@keyframes upfrom{from{transform:translateY(80px)}}
-.friends .e{fill:#1d1b2b;transform-box:fill-box;transform-origin:center;animation:blinks 3.2s 1.2s steps(1) infinite}.friends .f1 .e{animation-delay:1.7s}.friends .f3 .e{animation-delay:2.3s}@keyframes blinks{0%{transform:scaleY(.12)}4%{transform:none}}.friends .s{fill:none;stroke:#1d1b2b;stroke-width:2.2;stroke-linecap:round}
+.friends{position:relative;display:flex;align-items:flex-end;justify-content:center}.friends .hues{position:absolute}.friends .f{position:relative;width:84px;margin:0 -7px;transform-origin:50% 92%;animation:upfrom .7s var(--fs,.3s) cubic-bezier(.2,1.5,.4,1) backwards,hops 2.1s calc(var(--fs,.3s) + 1.5s) cubic-bezier(.3,0,.3,1) infinite}.friends .f svg{display:block;width:100%;height:auto;overflow:visible}
+.friends .f>i{position:absolute;z-index:-1;left:20%;right:20%;bottom:1px;height:9px;border-radius:50%;background:radial-gradient(closest-side,rgb(20 20 50/.28),transparent)}.friends .f2{width:112px;z-index:1}.friends .f1{--n:1}.friends .f3{--n:2}.friends .f4{--n:3}.friends .f5{--n:4}.friends .f{--fs:calc(var(--t0,.3s) + var(--n,0)*.085s)}
+.friends .arm{transform-box:fill-box;transform-origin:50% 0;animation:waves1 .42s calc(var(--fs) + .75s) ease-in-out 3 alternate}.friends .arm.right{animation-name:waves2}.friends .joy{opacity:0;animation:glad1 1s calc(var(--fs) + .6s) steps(1)}.friends :is(.eyes,.mouth){transform-box:fill-box;transform-origin:center;animation:glad0 1s calc(var(--fs) + .6s) steps(1)}
+.pops{position:absolute;left:50%;top:58%}.pops i{position:absolute;width:11px;height:11px;margin:-5px;border-radius:50%;background:var(--pc);opacity:0;animation:popsout .9s calc(var(--t0,.3s) + .5s + var(--pd)) cubic-bezier(.1,.8,.3,1)}.pops i:nth-child(3n){border-radius:3px}.pops i:nth-child(4n){width:7px;height:16px;border-radius:4px}
+.pops i:nth-child(1){--px:-150px;--py:-18px;--pc:#fb8cbd;--pd:0.00s}.pops i:nth-child(2){--px:-184px;--py:-56px;--pc:#6f80ff;--pd:0.03s}.pops i:nth-child(3){--px:-197px;--py:-69px;--pc:#fbc540;--pd:0.06s}.pops i:nth-child(4){--px:-98px;--py:-120px;--pc:#5fdcb4;--pd:0.09s}.pops i:nth-child(5){--px:-80px;--py:-104px;--pc:#ff7d6b;--pd:0.00s}.pops i:nth-child(6){--px:-33px;--py:-152px;--pc:#b99bff;--pd:0.03s}.pops i:nth-child(7){--px:21px;--py:-112px;--pc:#fb8cbd;--pd:0.06s}.pops i:nth-child(8){--px:80px;--py:-141px;--pc:#6f80ff;--pd:0.09s}.pops i:nth-child(9){--px:153px;--py:-90px;--pc:#fbc540;--pd:0.00s}.pops i:nth-child(10){--px:126px;--py:-91px;--pc:#5fdcb4;--pd:0.03s}.pops i:nth-child(11){--px:184px;--py:-45px;--pc:#ff7d6b;--pd:0.06s}.pops i:nth-child(12){--px:234px;--py:-18px;--pc:#b99bff;--pd:0.09s}
+@keyframes upfrom{0%{transform:translateY(190px) scale(.6);opacity:0}30%{opacity:1}}@keyframes hops{0%,30%,100%{transform:none}5%{transform:scale(1.07,.91)}15%{transform:translateY(-16px) scale(.96,1.05)}24%{transform:scale(1.05,.94)}}@keyframes waves1{to{transform:rotate(120deg)}}@keyframes waves2{to{transform:rotate(-120deg)}}@keyframes glad1{0%,99%{opacity:1}}@keyframes glad0{0%,99%{opacity:0}}@keyframes popsout{0%{opacity:1;transform:scale(.2)}70%{opacity:1}100%{opacity:0;transform:translate(var(--px),var(--py)) rotate(200deg)}}
+/* the greeting when BotMates is opened: they jump up at once, one after another, look around, and the name comes letter by letter */
+.word1{display:none;overflow:hidden;font-size:34px;line-height:1.25;font-weight:700;letter-spacing:-.03em;margin-top:-2px}.word1 span{display:inline-block;animation:letter .55s var(--spring) backwards}@keyframes letter{from{transform:translateY(110%) rotate(14deg)}}.word1 span:nth-child(1){animation-delay:0.385s}.word1 span:nth-child(2){animation-delay:0.430s}.word1 span:nth-child(3){animation-delay:0.475s}.word1 span:nth-child(4){animation-delay:0.520s}.word1 span:nth-child(5){animation-delay:0.565s}.word1 span:nth-child(6){animation-delay:0.610s}.word1 span:nth-child(7){animation-delay:0.655s}.word1 span:nth-child(8){animation-delay:0.700s}
+[data-greet] .word1{display:block}@media (min-width:700px){[data-greet] .friends .f{width:116px;margin:0 -9px}[data-greet] .friends .f2{width:156px}[data-greet] .word1{font-size:46px}[data-greet] .pops{scale:1.3}}[data-greet] #boot{--t0:.03s;gap:14px;background:radial-gradient(60% 50% at 50% 46%,color-mix(in srgb,var(--link) 13%,transparent),transparent) var(--desk)}[data-greet] #boot .lineload{display:none}
 #boot .lineload{position:relative;width:168px;border-radius:2px;margin-top:-16px;height:3px;background:var(--raise);animation:show .2s .3s ease-out backwards}#boot p{margin:0;color:var(--soft);animation:show .3s ease-out}
 :is(.main,.quiet,.icon,.round,.starters button):active:not(:disabled){transform:scale(.95)}.main,.quiet,.icon{transition:background-color var(--quick),border-color var(--quick),opacity var(--quick),transform .16s cubic-bezier(.2,1.5,.4,1)}#send:not(:disabled):hover .ico{transform:translateY(-2px)}#send .ico{transition:transform var(--calm) cubic-bezier(.2,1.5,.4,1)}
 .job{transition:border-color var(--calm),box-shadow var(--calm)}.job:hover{box-shadow:var(--floats)}.mate:hover .bot,.results button:hover .bot,.given summary:hover .bot{transform:translateY(-6%) rotate(-4deg)}.bot{transition:transform .22s cubic-bezier(.2,1.5,.4,1)}
@@ -350,14 +359,22 @@ body.withpaper{grid-template-columns:minmax(320px,1fr) minmax(380px,1.15fr)}body
 body.withpaper #chead{padding-left:14px;padding-right:14px}
 #paper.big{position:fixed;inset:0;z-index:5;border:0}
 
-body.withpaper{grid-template-columns:minmax(340px,1fr) minmax(380px,1.15fr)}body.withpaper #rail{display:none}body.withpaper #desk{margin-left:8px}
-#paper{border:1px solid var(--line);border-radius:var(--r3);margin:8px 8px 8px 0;overflow:hidden}
+body.withpaper{grid-template-columns:minmax(340px,1fr) minmax(380px,1.15fr)}body.withpaper #rail{display:none}body.withpaper #desk{border-radius:0}
+#paper{border:1px solid var(--line);border-width:0 0 0 1px;margin:0;overflow:hidden}
 #paper.big{position:fixed;inset:0;z-index:5;border:0;margin:0;border-radius:0}
 @media (max-width:1240px){#page:not(.single):has(.team2){grid-template-columns:minmax(0,1fr) 300px;gap:24px 24px}#board{padding:0 24px 40px}}
 @media (max-width:980px){body.withpaper{grid-template-columns:minmax(0,1fr)}#paper{position:fixed;inset:0 0 0 auto;width:min(760px,100vw);z-index:5;margin:0;border-radius:0;box-shadow:0 0 40px var(--shade)}#paper.big{width:auto}}
 @media (max-width:1080px){#page:not(.single):has(.team2){grid-template-columns:minmax(0,1fr);grid-template-rows:none}#page:not(.single) .team2{grid-column:1;grid-row:auto}.crew{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}}
 #page.single .crew{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+@media (min-width:861px){
+  body.folded1:not(.withpaper){grid-template-columns:76px minmax(0,1fr)}.folded1 #rail{grid-template-columns:76px;grid-template-rows:auto auto auto minmax(0,auto) minmax(0,1fr) auto}.folded1 .brand{padding:14px 0 6px}
+  .folded1 #fold{grid-column:1;grid-row:2;justify-self:center;margin:0}.folded1 #fold .way{transform:translateX(5px) rotate(180deg) translateX(5px)}.folded1 #search{grid-column:1;grid-row:3;justify-self:center;margin:2px 0 6px;padding:0;width:40px;min-height:36px;justify-content:center}.folded1 #search{position:relative}.folded1 #search kbd{display:none}
+  .folded1 #railtop{grid-row:4}.folded1 #railend{grid-row:6}.folded1 #railbody{grid-column:1;grid-row:5;margin:6px 0 0;padding:6px 8px;border-top:1px solid var(--line);scrollbar-width:none}.folded1 #railbody button{justify-content:center;gap:0;padding:4px 0;min-height:48px}
+  .folded1 #railbody h3{display:none}:is(.folded1 #railbody .name,.folded1 #railbody .name small,.folded1 #search span){position:absolute;width:1px;height:1px;font-size:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)}.folded1 #railbody .soft>.ico{margin:0}.folded1 #railbody :is(.mark,.busy){position:absolute;top:2px;right:4px;margin:0}.folded1 #railbody .folds{display:none}
+}
+#railbody h3 button{display:inline-flex;min-height:24px;width:auto;gap:4px;padding:0 6px;margin-left:-6px;font:inherit;color:inherit}#railbody h3 .ico{width:14px;height:14px;transition:transform .2s var(--out)}#railbody h3 button[aria-expanded=false] .ico{transform:rotate(-90deg)}#rail #railbody .folds{min-height:32px;padding-left:22px;font-size:var(--t2)}
 @media (max-width:860px){
+  #fold{display:none}#search{margin-right:10px}
   body,body.withpaper{grid-template-columns:minmax(0,1fr)}#desk,body.withpaper #desk{margin:0;border:0;border-radius:0}
   body[data-view=staff] #desk,body[data-view=chat] #rail{display:none}body[data-view=staff]{background:var(--rail)}#board h1{font-size:var(--t7)}#past{padding:0 12px}
   .hatch,.why{grid-template-columns:minmax(0,1fr);gap:12px}.proof{padding-left:16px}.usual select{width:100%}
