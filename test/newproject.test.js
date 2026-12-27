@@ -89,6 +89,6 @@ test('the manager may not leave out a review or hide a step that did not happen'
 });
 test('the board says itself what nobody did', async () => {
   const { gaps } = await import('../web/board.js'), step = state => ({ who: 'x', state }), t = (...s) => ({ steps: s });
-  assert.equal(gaps(t(null, null, step('done'), null, step('done'), null)), '. Not reviewed'); assert.equal(gaps(t(null, null, step('done'), step('failed'), null, null)), '. Not reviewed and not tested');
+  assert.equal(gaps(t(null, null, step('done'), null, step('done'), null)), 'Not reviewed'); assert.equal(gaps(t(null, null, step('done'), step('failed'), null, null)), 'Not reviewed and not tested');
   assert.equal(gaps(t(null, null, step('done'), step('done'), step('done'), null)), ''); assert.equal(gaps(t(null, null, null, null, null, null)), ''); assert.equal(gaps({}), '');
 });

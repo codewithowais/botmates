@@ -15,14 +15,14 @@ export function says(t, label) {
     case 'failed': return 'Could not start';
     case 'interrupted': return t.budget ? 'Stopped at its limit' : t.limit ? t.goOnAt ? `Plan used up, goes on ${at2(t.goOnAt)}` : 'Plan used up' : `Stopped${at >= 0 ? ` at ${STAGES[at]}` : ''}${t.stopped ? '' : ' when BotMates closed'}`;
     case 'added': return t.files ? `${files} changed again` : 'Added to the project';
-    case 'ready': return t.files ? `Finished, ${files} to add${gaps(t)}` : 'Finished, no files changed';
+    case 'ready': return t.files ? `${gaps(t) || 'Finished'}, ${files} to add` : 'Finished, no files changed';
     default: return 'Finished';
   }
 }
 /* What the team did not do, from who really worked and not from what the report says. Only when an agent built something. */
 export function gaps(t) {
   const done = n => t.steps?.[n]?.state === 'done'; if (!done(2)) return '';
-  const left = [!done(3) && 'reviewed', !done(4) && 'tested'].filter(Boolean); return left.length ? `. Not ${left.join(' and not ')}` : '';
+  const left = [!done(3) && 'reviewed', !done(4) && 'tested'].filter(Boolean); return left.length ? `Not ${left.join(' and not ')}` : '';
 }
 export const live = t => ['queued', 'copying', 'working', 'waiting'].includes(t.state);
 export const rank = t => t.state === 'waiting' ? 0 : ['interrupted', 'failed'].includes(t.state) ? 1 : ['working', 'cloud'].includes(t.state) ? 2 : ['copying', 'queued'].includes(t.state) ? 3 : t.files ? 4 : 5;
