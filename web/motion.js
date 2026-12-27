@@ -1,6 +1,5 @@
 /* Movement. Only position, size and opacity change, so the graphics chip does the work and typing is never held up. Everything can be interrupted. */
 import { tr } from '/lang.js';
-import { together } from '/stream.js';
 const mq = matchMedia('(prefers-reduced-motion:reduce)');
 /* a hidden window does not run animations, so what comes in there must be complete at once */
 export const calm = () => document.hidden || mq.matches || document.documentElement.dataset.motion === 'calm';
@@ -52,12 +51,8 @@ export function tend(box, fresh) {
   if (moved) { const now = next.map(n => n.offsetTop); next.forEach((n, i) => { const a = was.get(n.dataset.k), d = a - now[i]; if (a === undefined) n.animate([{ opacity: 0, transform: 'translate3d(0,-8px,0)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: OUT }); else if (d) n.animate([{ transform: `translate3d(0,${d}px,0)` }, { transform: 'none' }], { duration: 280, easing: OUT }); }); }
   return next;
 }
-/* keeps the end of a chat in view while it grows, without jumps from line to line, in the same pictures in which new words appear (web/stream.js) */
-export function chaser(box, on) {
-  let last = 0;
-  function step(t) { const gap = box.scrollHeight - box.clientHeight - box.scrollTop; if (!on() || gap < 1) { last = 0; return; } const k = 1 - Math.exp(-Math.min(50, last ? t - last : 16) / 70); last = t; box.scrollTop += Math.max(1, gap * k); together(step); }
-  return () => { together(step); };
-}
+/* keeps the end of a chat in view while it grows, without jumps from line to line */
+export function chaser(box, on) { let frame = 0, last = 0; const step = t => { frame = 0; const gap = box.scrollHeight - box.clientHeight - box.scrollTop; if (!on() || gap < 1) return; const k = 1 - Math.exp(-Math.min(50, last ? t - last : 16) / 70); last = t; box.scrollTop += Math.max(1, gap * k); frame = requestAnimationFrame(step); }; return () => { if (!frame) { last = 0; frame = requestAnimationFrame(step); } }; }
 /* things that change place glide there, in every direction */
 export function slide(nodes, change) { if (calm()) return change(); const was = new Map([...nodes()].map(n => [n, n.getBoundingClientRect()])); change(); for (const n of nodes()) { const a = was.get(n); if (!a) { n.animate([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: OUT }); continue; } const b = n.getBoundingClientRect(), x = (a.left - b.left) / zoom(), y = (a.top - b.top) / zoom(); if (x || y) n.animate([{ transform: `translate3d(${x}px,${y}px,0)` }, { transform: 'none' }], { duration: 380, easing: OUT }); } }
 /* a choice among several: the marker moves to the new one */

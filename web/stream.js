@@ -26,3 +26,9 @@ export function writer(node, { lex, draw, grown = () => {}, calm = () => false, 
     write(text, atOnce) { text = text.replace(/\r\n?/g, '\n'); if (!text.startsWith(goal.slice(0, at))) reset(); goal = text; if (atOnce) { at = goal.length; paint(); } else if (at < goal.length) frame ||= soon(step); },
     stop() { drop(frame); frame = 0; } };
 }
+/* keeps the end of a chat in view while it grows, without jumps from line to line, in the same pictures in which new words appear */
+export function chaser(box, on) {
+  let last = 0;
+  function step(t) { const gap = box.scrollHeight - box.clientHeight - box.scrollTop; if (!on() || gap < 1) { last = 0; return; } const k = 1 - Math.exp(-Math.min(50, last ? t - last : 16) / 70); last = t; box.scrollTop += Math.max(1, gap * k); together(step); }
+  return () => { together(step); };
+}

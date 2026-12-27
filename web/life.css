@@ -9,8 +9,8 @@
 [data-does=type][data-beat="0"] .h1,[data-does=type][data-beat="1"] .h2,[data-does=phone][data-beat="1"] .h2{transform:translateY(-1.900px)}
 .seal[data-does=read] .look{translate:-2.400px 1.500px}.seal[data-does=read][data-beat="1"] .look{translate:-1.200px 1.500px}.seal[data-does=read][data-beat="2"] .look{translate:0 1.500px}.seal[data-does=read][data-beat="3"] .look{translate:1.200px 1.500px}.seal[data-does=read][data-beat="4"] .look{translate:2.400px 1.500px}
 .leaf{transform-origin:24px 40px;transform:scaleX(1)}[data-beat=turn] .leaf{transform:scaleX(-1);transition:transform .34s ease-in-out}
-.seal[data-does=test] .prop:not(.new){animation:sweep1 3s var(--soft24,ease-in-out) infinite;animation-delay:var(--at)}
-/* these times lie on the 40 ms of web/life.js, or it would ask for pictures of its own between those of the others */@keyframes sweep1{0%,17.3333%,100%{transform:none}49.3333%,68%{transform:translateX(-24%) rotate(-6deg)}}
+.seal[data-does=test] .prop:not(.new){animation:sweep1 3s var(--soft24,ease-in-out) infinite;animation-delay:var(--at)}.seal[data-does=test] .prop.new{animation:take .32s var(--spring,ease-out),sweep1 3s .32s var(--soft24,ease-in-out) infinite}
+@keyframes sweep1{0%,18%,100%{transform:none}50%,68%{transform:translateX(-24%) rotate(-6deg)}}
 .seal[data-does=phone] .look{translate:1.900px 1.600px}.s2{opacity:0}[data-beat=ok] .s2{opacity:1}[data-beat="0"] .s1{opacity:.45}
 .seal[data-does=think] .look{translate:1.500px -1.700px}.cloud1{fill:var(--soft)}.docked .cloud1{fill:#a9abb3}.cloud1 circle{opacity:.22}:is([data-beat="1"],[data-beat="2"],[data-beat="3"]) .cloud1 :nth-child(1),:is([data-beat="2"],[data-beat="3"]) .cloud1 :nth-child(2),[data-beat="3"] .cloud1 :nth-child(3){opacity:1}
 /* a question for you: the hand stays up and waves now and then; the eyes follow the pointer */

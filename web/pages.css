@@ -279,3 +279,6 @@ pre .line:focus-visible{outline:2px solid var(--link);outline-offset:-2px}:is(im
   :is(.dot,.busy,.mark,.dots i,.track i,.bars i,.legend i,.seal::after,.lane li+li.past::after,#process li+li::after,.accents button,.swatches i,.c-compare i){forced-color-adjust:none}
   :is(.main,.pop,dialog,#toast,.job,.slip,.mine,.asked,#paper){border:1px solid CanvasText}
 }
+/* one movement at a time on what a friend holds (web/moves.js), and its times on the 40 ms of web/life.js, or it would ask for pictures of its own between those of the others */
+html .seal[data-does=test] .prop.new{animation:take .32s var(--spring,ease-out)}html .seal[data-does=test] .prop:not(.new){animation:sweep2 3s var(--soft24,ease-in-out) infinite;animation-delay:var(--at)}
+@keyframes sweep2{0%,17.3333%,100%{transform:none}49.3333%,68%{transform:translateX(-24%) rotate(-6deg)}}
