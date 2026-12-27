@@ -94,6 +94,12 @@ await step('Settings', async () => {
   for (const [i, n] of parts.entries()) { await p.click('.sets nav button', n); await p.until(`the part ${n}`, `document.querySelectorAll('.sets nav button')[${i}].matches('.on, [aria-current], [aria-selected=true]') && !!document.querySelector('.pane').innerText.trim()`); await p.still(); const off = await p.fits(); if (off.length) bad(`Settings, ${n}`, off.join('\n')); if (/General|Appearance/.test(n)) await look(`settings-${n.toLowerCase()}`); }
   await p.click('.sets nav button', 'Appearance'); await p.click('.seg button', 'Dark'); await p.until('the dark page', `document.documentElement.dataset.theme === 'dark'`); await go('button', 'shop'); await p.wait('#pname', 'shop'); await look('dark');
 });
+await step('Computer use', async () => {
+  const d = o.runner.device, can = { see: false, control: false }, asked = [], was = { ...d }; Object.assign(d, { available: () => true, access: async () => ({ ...can }), allow: async w => { asked.push(w); return { ...can }; } });
+  await go('button', 'Settings'); await p.click('.sets nav button', 'Computer use'); await p.wait('.pane li', 'See the screen'); await p.still(); await p.click('.pane li:first-child button', 'Allow'); await p.wait('.pane [role=status]', 'System Settings is open'); same('Which one was asked for', asked.join(), 'see'); await p.still(); await look('computer-use');
+  can.see = true; await p.wait('.pane li:first-child.pass', 'Allowed'); can.control = true; await p.wait('.pane li:last-child.pass', 'Allowed'); await p.wait('.pane button', 'Test mouse and keyboard');
+  await p.click('.pane button', 'Open my assistant'); await p.until('the assistant', `!document.querySelector('#composer').hidden && !!document.querySelector('#text').offsetHeight && /assistant/i.test(document.querySelector('#ctitle').innerText)`); for (const k of Object.keys(d)) if (!(k in was)) delete d[k]; Object.assign(d, was);
+});
 const PAGES = [['all', '#pname'], ['market', '.tile'], ['studio', '.app'], ['models', '.kinds'], ['schedules', '.starters, .plans'], ['workflows', '#page'], ['dashboard', '#page'], ['library', '#page'], ['usage', '#page']];
 await step('Every page', async () => { for (const [id, sel] of PAGES) { await show({ page: id }, sel); await look(id); } });
 await step('Cards on the dashboard', async () => {

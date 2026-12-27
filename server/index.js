@@ -426,8 +426,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       const c = desk.task(b.id), link = desk.view(c).link; if (!link) throw new UserError('This task has no cloud session yet.');
       const command = steps([goTo(store.project(c.projectId).path), `claude --teleport ${quote(link.split('/').pop())}`]); terminal('cloud', command); return { command };
     },
-    'GET /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access(false) } : { available: false },
-    'POST /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access(true) } : { available: false },
+    'GET /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access() } : { available: false },
+    'POST /api/mac': async b => runner.device.available() ? { available: true, ...await runner.device.allow(b.what) } : { available: false },
     'POST /api/mac/try': async () => { if (runner.atMac && runner.status(runner.atMac.chat.id) !== 'idle') throw new UserError('An agent is using the Mac right now.'); return runner.device.practice(); },
     'POST /api/stop': async b => { if (desk.cancel(b.chatId)) { const c = store.chat(b.chatId); if (c.work.state === 'removed') line.drop(c); else line.hold(c, 'stopped'); } else { const c = store.chat(b.chatId), busy = runner.status(c.id) !== 'idle'; line.hold(c, 'stopped'); await runner.stop(c.id); if (busy && !c.agent) desk.halted(c); } return {}; },
   };

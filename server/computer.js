@@ -18,16 +18,25 @@ function helper(args, input = '') {
     p.on('close', () => { clearTimeout(late); let r; try { r = JSON.parse(out); } catch { return no(new Error('The action did not finish.')); } if (r.error) no(new Error(r.error)); else ok(r); }); p.stdin.on('error', () => {}); p.stdin.end(input);
   });
 }
+/* what the two permissions are called in System Settings */
+const PAGES = { see: 'ScreenCapture', control: 'Accessibility' }, APP = 'io.github.codewithowais.botmates';
 const rest = ms => new Promise(r => setTimeout(r, ms));
 export const mac = {
-  run: helper, seen: null,
+  run: helper, exec, pause: 700, seen: null,
   /* Remembers what the screen was like. The next step is only taken when it still is, so a click never lands in something the owner has just opened. */
   async note() { const s = await this.run(['check']); this.seen = { front: s.front, x: s.x, y: s.y }; return s; },
   forget() { this.seen = null; },
   available: () => process.platform === 'darwin' && fs.existsSync(HELPER),
-  access: ask => helper([ask ? 'ask' : 'check']),
+  access() { return this.run(['check']); },
+  /* macOS shows its own question only once, and an update of BotMates makes an earlier yes count no more, although its switch may still look on.
+     So a yes that does not count is taken back first, only for BotMates itself; then macOS asks again, and the page with the switch opens, whatever became of the question. */
+  async allow(what) {
+    if (!Object.hasOwn(PAGES, what)) throw new Error('Choose what BotMates may do.'); const was = await this.access(); if (was[what]) return was;
+    if (process.env.BOTMATES_PACKED === '1') await this.exec('/usr/bin/tccutil', ['reset', PAGES[what], APP]).catch(() => {});   /* never for a Terminal that BotMates was started from */
+    const now = await this.run(['ask', what]); await rest(this.pause); await this.exec('/usr/bin/open', [`x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_${PAGES[what]}`]); return now;
+  },
   async look() {
-    const s = await this.note(); if (!s.see) throw new Error('BotMates may not see the screen yet. The owner can allow it in System Settings, Privacy & Security, Screen Recording, and then start BotMates again.');
+    const s = await this.note(); if (!s.see) throw new Error('BotMates may not see the screen yet. The owner can allow it in BotMates under Settings, Computer use.');
     const f = path.join(os.tmpdir(), `botmates-${randomUUID()}.jpg`);
     try { await exec('/usr/sbin/screencapture', ['-x', '-m', '-t', 'jpg', f]); await exec('/usr/bin/sips', ['--resampleWidth', String(Math.min(WIDE, s.width)), f]); return { data: fs.readFileSync(f).toString('base64'), app: s.app, width: Math.min(WIDE, s.width), height: Math.round(s.height * Math.min(WIDE, s.width) / s.width) }; }
     finally { fs.rmSync(f, { force: true }); }
