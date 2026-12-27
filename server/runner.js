@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { query as sdkQuery, getSessionMessages, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
+import { keepNotice, withNotices } from './notices.js';
 import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
 import { usedUp } from './resume.js';
 import { lightOptions } from './light.js';
@@ -75,11 +76,11 @@ export class Runner {
     const live = this.live.get(chat.id);
     if (live) return live.items;
     const from = chat.sessionId || chat.copyOf;
-    if (!from) return [];
+    if (!from) return withNotices(chat, []);
     const items = toItems(await this.readSession(from));
     /* A stopped review must not look like a finished one after a restart. */
     await Promise.all(items.filter(i => i.unsure).map(async i => { delete i.unsure; const end = endOf(await this.readHelper(from, i.agentId).catch(() => [])); if (end === null) i.status = 'failed'; else if (end) i.result = end.slice(0, 12000); }));
-    return items;
+    return withNotices(chat, items);
   }
   /* What each agent did for this manager chat: agent name -> items */
   async work(chat) {
@@ -309,12 +310,12 @@ export class Runner {
   async read(l) {
     this.watch(l);
     try { for await (const m of l.query) { if (l.closed) break; l.seen = Date.now(); l.told = false; try { this.handle(l, m); this.budget?.hear(l, m); } catch (e) { console.error('A message of an agent could not be handled:', e); } } }   /* one bad message must not cut the owner off from work that goes on */
-    catch (e) { if (!l.stopping && !l.working) this.add(l, { kind: 'notice', id: randomUUID(), text: `Claude Code stopped: ${e.message}` }); }
+    catch (e) { if (!l.stopping && !l.working) this.say(l, `Claude Code stopped: ${e.message}`); }
     /* It ended in the middle of work: say so, never look finished */
     if (l.working && !l.stopping && !l.closed) {
       for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId: l.chat.id, item: t }); }
       if (!l.chat.agent) l.chat.interrupted = 'crashed';
-      this.add(l, { kind: 'notice', id: randomUUID(), text: 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.' }); this.store.save(); this.over?.(l.chat, 'crashed');
+      this.say(l, 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.'); this.over?.(l.chat, 'crashed');
     }
     this.end(l);
   }
@@ -381,8 +382,8 @@ export class Runner {
       const ended = l.failed ? 'error' : l.stopping ? !l.why || l.why === 'You stopped this.' ? 'stopped' : 'circle' : m.is_error ? 'error' : '';
       this.pour(l); l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
       for (const t of l.tools.values()) if (t.status === 'running' && (l.stopping || m.is_error && !t.who)) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
-      if (l.stopping) this.add(l, { kind: 'notice', id: randomUUID(), text: l.why || 'You stopped this.' });
-      else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? this.connections.explain(chat.model, m.result || (m.errors || []).join('\n'), m.api_error_status) || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
+      if (l.stopping) this.say(l, l.why || 'You stopped this.');
+      else if (m.is_error) this.say(l, this.connections.who(chat.model) !== 'claude' ? this.connections.explain(chat.model, m.result || (m.errors || []).join('\n'), m.api_error_status) || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).`);
       const full = m.is_error && !l.stopping && this.connections.who(chat.model) === 'claude' && usedUp(m.result || (m.errors || []).join(' ')); if (!m.is_error) this.finished?.(chat);
       if (!chat.agent && !l.working && (l.failed || m.is_error && !l.stopping)) chat.interrupted ||= 'error';   /* not finished, so it may not look finished */
       l.stopping = l.failed = false;
@@ -454,7 +455,7 @@ export class Runner {
     if (!this.team(chatId).length) return void await l.query.interrupt();
     /* Agents in the background would carry on, or wake the manager again. End them all; the next message picks the saved chat up. */
     for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId, item: t }); }
-    this.add(l, { kind: 'notice', id: randomUUID(), text: why });
+    this.say(l, why);
     await l.query.interrupt().catch(() => {}); if (l.failed && !l.chat.agent) l.chat.interrupted ||= 'error'; this.close(chatId); this.end(l); this.over?.(l.chat, l.failed ? 'error' : why === 'You stopped this.' ? 'stopped' : 'circle');
   }
   /* An edited agent takes effect with its next message. A chat that is working keeps going with the old version. */
@@ -462,6 +463,11 @@ export class Runner {
   close(chatId) { const l = this.live.get(chatId); if (!l) return; l.stopping = true; this.pictures.stop(chatId); this.live.delete(chatId); l.inbox.close(); l.query.close?.(); }
   closeAll() { for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); }
 
+  /* Why it stopped or failed. It stays in the chat, also after BotMates was closed. Claude Code may have sent the same words as an answer just before: then that line becomes the notice. */
+  say(l, text) {
+    const last = l.items.at(-1), twin = last?.kind === 'text' && last.text.trim() === text.trim() ? last : null, item = twin || { kind: 'notice', id: randomUUID(), text }; if (twin) { twin.kind = 'notice'; this.emit({ type: 'item', chatId: l.chat.id, item }); } else this.add(l, item);
+    keepNotice(l.chat, { ...item, at: Date.now() }); this.store.save();
+  }
   add(l, item) { item.at ||= Date.now(); l.items.push(item); this.emit({ type: 'item', chatId: l.chat.id, item }); }
   note(chat, text) { chat.preview = text.replace(/```ui-[\s\S]*?(```|$)/g, ' ').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140) || chat.preview;   /* a card alone leaves the line before it */ chat.updatedAt = Date.now(); this.store.save(); this.emit({ type: 'preview', chatId: chat.id, preview: chat.preview, updatedAt: chat.updatedAt }); }
   changed(l) { this.emit({ type: 'status', chatId: l.chat.id, status: this.status(l.chat.id), team: this.team(l.chat.id) }); }

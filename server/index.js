@@ -113,7 +113,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const issues = new Issues({ pulls, store, flows: workflows, create: (projectId, text, mode, model) => { runner.connections.resolve(model); return desk.create(projectId, text, mode, model || ''); } });
   const lessons = runner.lessons = desk.lessons = new Lessons({ store, runner });
   const report = new Report({ desk, dataDir, within: (p, f) => within(p, f) }), finder = new Finder({ rows: () => api['GET /api/chats'](), read: r => runner.codexChats.has(r.sessionId) ? runner.codexChats.read(r.sessionId) : null, ...findOptions });
-  const backup = new Backup({ store, studio, connections: runner.connections, dataDir, version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, busy: c => runner.status(c.id) !== 'idle', changed: () => { for (const type of ['schedules', 'workflows', 'pins', 'connections', 'budget']) send({ type }); } });
+  const backup = new Backup({ store, studio, connections: runner.connections, dataDir, version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, busy: c => runner.status(c.id) !== 'idle', changed: () => { for (const type of ['schedules', 'workflows', 'pins', 'connections', 'budget']) send({ type }); }, taught: list => lessons.saved(...list) });
   const assistant = () => { const p = store.data.projects.find(p => p.personal && !p.studio), a = p && fs.existsSync(p.path) && store.agents(p)[0]; if (!a) throw new UserError('Your assistant is not there any more.'); return store.chatFor(p.id, a.name) || store.newChat(p.id, a.name); };
   checkin = new CheckIn({ store, say: n => send({ type: 'nudge', ...n }),
     send: async text => { const c = assistant(); if (runner.status(c.id) !== 'idle') throw new UserError('Your assistant was busy at that time.'); checkin.wait = c.id; const r = await runner.send(c, text, 'default'); if (r?.elsewhere) { checkin.wait = null; throw new UserError(`The assistant\u2019s chat is open in ${r.elsewhere.app}.`); } },
@@ -376,7 +376,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/backup': b => { const r = backup.make(b.page); return b.keep ? { path: backup.keep(r.file, downloads), left: r.left } : r; },
     'GET /api/backup/last': () => backup.last() || {},
     'POST /api/backup/look': b => backup.look(b.text),
-    'POST /api/backup/restore': b => backup.restore(b.text, b.parts),
+    'POST /api/backup/restore': b => backup.restore(b.text, b.parts, b.lessons),
     'POST /api/backup/undo': () => backup.undo(),
     'GET /api/goon': () => ({ on: resume.on, light: !!store.data.light }),
     'POST /api/light': b => { store.data.light = !!b.on; store.save(); return {}; },

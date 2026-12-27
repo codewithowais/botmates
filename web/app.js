@@ -632,7 +632,7 @@ function draw(item) {
     /* a new step of the same work changes one line, not the whole card */
     n.patch = x => { if (x.status !== 'running' || item.status !== 'running' || x.who !== item.who) return false; item = x; words.textContent = x.now || x.job; act(who, 'running', x.now || x.job); return true; };
   }
-  else if (item.kind === 'notice') { n = el('p', { className: 'notice' }, item.text); if (/^Claude Code is signed out/.test(item.text)) n.append(el('br'), el('button', { type: 'button', className: 'main', onclick: guard(async () => { await post('/api/claude/login', {}); toast('Sign in in the window that opened, then send your message again.'); }) }, 'Sign in')); }
+  else if (item.kind === 'notice') { n = el('p', { className: 'notice' }, item.text); const at = chat?.items.indexOf(item) ?? -1; if (/^Claude Code is signed out/.test(item.text) && !(at >= 0 && chat.items.slice(at + 1).some(i => i.kind === 'user'))) n.append(el('br'), el('button', { type: 'button', className: 'main', onclick: guard(async () => { await post('/api/claude/login', {}); toast('Sign in in the window that opened, then send your message again.'); }) }, 'Sign in')); }
   else {
     n = el('details', { className: 'tool ' + item.status }, el('summary', {}, el('span', { className: 'dot' }), el('span', { className: 'say', dir: 'auto' }, item.summary, item.status === 'failed' && ` (${tr('did not work')})`, item.now && el('span', { className: 'now', dir: 'auto' }, item.now))));
     /* long output is only added when opened */

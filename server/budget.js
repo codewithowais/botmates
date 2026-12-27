@@ -89,7 +89,7 @@ export class Budget {
     if (pause && !runs && !l.pending.size) { const why = this.words(over); l.broke = l.held = false; this.mark(chat); this.runner.stop(chat.id, why).catch(() => {}).finally(() => this.mark(chat)); }
   }
   words(over) { return `${over.map(x => x.kind === 'task' ? `This task reached its limit of ${money(x.limit)}, with about ${money(x.used)} used.` : `The limit of ${money(x.limit)} for one day is reached, with about ${money(x.used)} used.`).join(' ')} The last step was finished, and everything done so far is saved.`; }
-  stopped(l, over) { this.runner.add(l, { kind: 'notice', id: crypto.randomUUID(), text: this.words(over) }); this.mark(l.chat); }
+  stopped(l, over) { this.runner.say(l, this.words(over)); this.mark(l.chat); }
   /* only the owner starts it again */
   mark(chat) { chat.interrupted = 'budget'; delete chat.goOnAt; this.store.save(); this.changed(chat); }
   refuse(l) { if (!l.broke) return ''; l.held = true; return 'The owner\u2019s limit in dollars is reached. Start no further step. Stop now; the owner decides whether this goes on.'; }
