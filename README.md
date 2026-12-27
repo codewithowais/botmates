@@ -122,6 +122,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
 - **Rich answers.** Check lists, charts, before and after pictures, coloured changes and small working pages.
 - **Search with ⌘K** (Ctrl+K) across projects, agents, tasks and past Claude Code chats.
+- **Fold the list on the left away** with ⌘B (Ctrl+B). A narrow strip of faces stays, so every project is one press away.
 - **Same chats as Claude Code.** Continue here what you began in Terminal, and the other way round.
 - **Yours.** The server listens only on your computer. Your chats and project list stay in the `data/` folder; what agents work on goes only to the AI service you choose.
 

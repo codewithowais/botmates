@@ -1,3 +1,10 @@
+### New in 0.21
+
+- **The list on the left folds away.** Press the button beside the search, or ⌘B (Ctrl+B on Windows and Linux). A narrow strip stays, with your assistant and your projects one press away. "Projects" and the agents of the open project fold too, and BotMates remembers it. An agent that needs you stays in sight.
+- **Fixed: answers say when they were written, as they come.** Until now the time and the model appeared only after the chat was opened again.
+- **The bots greet you** when you open BotMates. It takes about two seconds, and a press or a key ends it. With calm movement they stay still.
+- **More room for the chat.** The empty frame around the page is gone, and the list, the title and the message box take less space.
+
 ### New in 0.20
 
 - **Free models without an account.** Connect Kilo under Models: about a dozen free models, no key needed, within an hourly limit. Some of them may learn from what you send.
