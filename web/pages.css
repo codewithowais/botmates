@@ -299,3 +299,13 @@ dialog .lesson p{color:var(--ink)}.lessons{border:1px solid var(--line);border-r
 .learned{border:1px solid var(--line);border-radius:12px;margin:0 0 12px;background:var(--desk)}.learned summary{padding:9px 13px;cursor:pointer;font-weight:600}.learned ul{list-style:none;margin:0;padding:0 13px}.learned li{padding:7px 0;overflow-wrap:anywhere}.learned li+li{border-top:1px solid var(--line)}.learned small{display:block;margin-top:3px;font-size:14px;color:var(--soft)}.learned>.fine{padding:4px 13px 11px;margin:0}
 /* the chosen line of a list can be read in full, also in a language with longer words */
 @media (min-width:861px){.set select{flex:none;max-width:300px}}
+
+/* the lessons of a backup, each with its switch */
+dialog .readme{font-size:16px;margin:16px 0 4px}dialog label.lesson.line2{align-items:start;margin:0;font-weight:400;padding:11px 14px;cursor:pointer}label.lesson input{flex:none;margin-top:4px}label.lesson>span{min-width:0;overflow-wrap:anywhere}label.lesson span{flex:none}label.lesson>span{flex:1}label.lesson .odd{color:var(--stamp)}
+/* a small thing a friend gets for a moment (web/moments.js); the friend's own state dot stays free */
+.seal>.gift{position:absolute;right:-12%;top:-14%;width:46%;height:46%;pointer-events:none;z-index:1}.seal>.gift svg{display:block;width:100%;height:100%;overflow:visible}
+/* ---------- a request for a yes, in plain words ---------- */
+.slip .ask{display:block}.slip .ask+.ask{margin-top:6px}.slip .ask code{font-size:14.5px;font-weight:500;background:var(--code);border-radius:6px;padding:1px 6px;overflow-wrap:anywhere;white-space:pre-wrap;unicode-bidi:isolate;direction:ltr}
+.slip .loose,.slip .unsure{color:var(--ink);font-weight:600}.slip .exact{margin:8px 0 12px}.slip .exact summary{cursor:pointer;font-size:14.5px;color:var(--soft)}.slip .exact pre{margin:8px 0}.slip .means{margin:10px 0 0;font-size:14px}
+/* on a phone the menus below the message are read in full: what does not fit goes to a second line */
+@media (max-width:480px){.bar{flex-wrap:wrap}.bar .perm{flex:none}.bar .perm select{max-width:210px}.bar #send{margin-left:auto}}

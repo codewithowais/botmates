@@ -104,7 +104,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Go back.** Set the files of a task back to before any of your last 30 messages, and undo that if you change your mind.
 - **A limit in dollars** for one task or one day. The team finishes its step, stops and asks you. The price is an estimate, so it can go a little over.
 - **Updates inside the app.** The downloaded app looks for a new version once a day and tells you. You decide when to install it, and it never restarts while an agent works. On a Mac and with the AppImage the old version comes back by itself if the new one does not start. Version 0.5.0 and older cannot do this yet: download the next version once.
-- **Backup** of what you made in one file, without keys and sign-ins. Restore only the parts you choose.
+- **Backup** of what you made in one file, without keys and sign-ins. Restore only the parts you choose, and read each lesson of your agents before it comes back.
 - **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. Switch it off under Settings, General.
 - **The cost of each task**, in tokens and as Claude Code's own estimate.
 - **A light start for teams** (Settings, General) leaves your own plugins and skills out of team chats. On a computer with many of them each chat began with about 45,000 instead of 57,000 tokens. Your other settings and permission rules stay as they are.
@@ -164,7 +164,7 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - **Manager** is the main Claude Code session of a project. It can give work to the other agents and run project skills.
 - **Team process**: give the manager one request. It passes the work through the team, asks you to approve the plan, and shows who is working at the top of the chat.
 - **Each agent's own chat** also shows what it does for the manager. Write there at any time: the manager passes it to that agent, so its memory and its work stay in one place.
-- **Auto: keep working** lets Claude Code's auto mode check each step, so agents stop only for real decisions such as approving the plan.
+- **Work without asking** lets Claude Code's auto mode check each step. You are only asked when something looks risky, or for real decisions such as approving the plan.
 - **One chat, two places**: past Claude Code chats go on here in the same chat. "Continue in Claude Code" takes a chat back to Terminal. A chat that is open in both places is not written to until you choose what to do.
 - **New agent** makes one of your own, with a look, a job and a model. **Add experts** has 17 experts, such as backend, database, queue, AI, DevOps and security. "Suggest a team" reads the project and picks the right ones with knowledge of its field.
 - **How teams work** is in `server/standards.js` and applies to every project: engineers check every use of what they change and touch only what is needed, QA runs the tests that fit the change and adds screenshots, and product checks the result and QA's proof at the end.
@@ -210,7 +210,7 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - The server listens on this computer only and refuses requests from other websites.
 - Every request needs the private key in `data/key`. Programs you run under your own user can read that file, as they can read all your files.
 - A project can bring its own hooks, permissions and tool servers. BotMates shows them and asks before it uses them, unless you already trusted the folder in Claude Code.
-- "Ask me first" follows Claude Code's own rules: commands already allowed in your Claude settings run without asking.
+- "Ask me first" follows Claude Code's own rules: commands already allowed in your Claude settings run without asking. BotMates says in plain words what a simple command does. When it is not sure, it says so and shows the whole command. Only its own command that shows what a task changed is not asked.
 - Each task has a Git folder of its own that only BotMates writes. BotMates never runs Git with settings an agent has written.
 - QA can take pictures of plain web pages while Claude Code's sandbox stays on. No program an agent wrote is started for that, and the page reaches nothing but itself.
 - Keys for other services are in `data/connections.json`, which only your user can read. A key is sent only to the address you connected it to.

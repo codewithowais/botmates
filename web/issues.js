@@ -1,12 +1,13 @@
 /* Bringing in issues from GitHub: a list, the text of each one to read first, and a task for each one that is marked. */
 import { tr, own } from '/lang.js';
+import { meansLine } from '/asks.js';
 export function issues({ el, api, post, guard, toast, dialog, field, when, hub, models, refresh }) {
   const there = new Map(), some = (n, w) => `${n} ${n === 1 ? w : `${w}s`}`;
   /* only for a project that has a repository on GitHub */
   function button(p) { const b = el('button', { type: 'button', className: 'quiet', hidden: !there.get(p.id), onclick: guard(async () => { const was = b.textContent; b.disabled = true; b.textContent = tr('Asking GitHub…'); try { await open(p.id); } finally { b.disabled = false; b.textContent = was; } }) }, 'Bring in issues'); api('GET', `/api/issues/there?project=${p.id}`).then(r => { there.set(p.id, r.repo); b.hidden = !r.repo; }).catch(() => {}); return b; }
   async function open(projectId) {
     const [d, flows] = await Promise.all([api('GET', `/api/issues?project=${projectId}`), api('GET', '/api/workflows')]); if (d.gh !== 'ready') return hub.signIn(d, () => open(projectId)); if (!d.rows.length) return toast(`${d.repo} has no open issues.`);
-    const mine = flows.filter(w => w.projectId === projectId), how = el('select', {}, el('option', { value: '' }, 'Plain task: the team decides the steps'), ...mine.map(w => el('option', { value: w.id }, `Workflow: ${own(w.name)}`))), mode = document.getElementById('mode').cloneNode(true), model = el('select'), modeRow = field('Permissions', mode); mode.removeAttribute('id'); mode.value = document.getElementById('mode').value; models.fill(model, '', { add: false }); how.onchange = () => { modeRow.hidden = !!how.value; };
+    const mine = flows.filter(w => w.projectId === projectId), how = el('select', {}, el('option', { value: '' }, 'Plain task: the team decides the steps'), ...mine.map(w => el('option', { value: w.id }, `Workflow: ${own(w.name)}`))), mode = document.getElementById('mode').cloneNode(true), model = el('select'), modeRow = el('div', {}, field('Permissions', mode), meansLine(el, mode)); mode.removeAttribute('id'); mode.value = document.getElementById('mode').value; models.fill(model, '', { add: false }); how.onchange = () => { modeRow.hidden = !!how.value; };
     const rows = d.rows.map(i => {
       const tick = el('input', { type: 'checkbox' }), text = el('div', { className: 'issue' }), more = el('details', {}, el('summary', {}, 'Show the text'), text), x = { i, tick, more, got: null };
       x.load = () => x.job ||= (async () => {

@@ -11,7 +11,7 @@ import { budgetSettings } from '/budget.js';
 import { backupSettings } from '/backup.js';
 import { tr, LANGUAGES, language, setLanguage } from '/lang.js';
 
-export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, state, rich, restart }) {
+export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, state, rich, restart, label }) {
   const updates = updatesPart({ el, api, post, guard, toast, dialog, mac, rich });
   let open = 'general'; const button = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words);
   const pick = (opts, value, fn, name) => { const s = el('select', {}, ...opts.map(([v, t]) => el('option', { value: v }, t))); s.value = value; s.onchange = () => fn(s.value); s.setAttribute('aria-label', tr(name)); return s; };
@@ -43,7 +43,7 @@ export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, sta
   }
   async function goOn(b) { const r = await api('GET', '/api/goon'); b.replaceChildren(box(row('Go on when the plan is full again', 'If your Claude plan is used up in the middle of a task, it continues by itself at the reset time, up to three times. BotMates must be open.', el('input', { type: 'checkbox', className: 'switch', checked: r.on, onchange: guard(e => post('/api/goon', { on: e.target.checked })) })), row('Light start for teams', 'Your own plugins and skills stay out of team chats, so each chat begins shorter and your plan lasts longer. The project\u2019s own ones, your instructions and your permission rules stay. It counts from the next start of a chat.', el('input', { type: 'checkbox', className: 'switch', checked: r.light, onchange: guard(e => post('/api/light', { on: e.target.checked })) })))); }
   const wait = fill => { const b = el('div', { className: 'later' }, el('div', { className: 'bones' }, el('i'), el('i'))); fill(b).catch(e => b.replaceChildren(el('p', { className: 'err' }, e.message))); return b; };
-  const budget = budgetSettings({ el, api, post, guard, toast, row, box }), backup = backupSettings({ el, api, post, guard, toast, dialog, row, box, button, refresh: go.refresh });
+  const budget = budgetSettings({ el, api, post, guard, toast, row, box }), backup = backupSettings({ el, api, post, guard, toast, dialog, row, box, button, refresh: go.refresh, label });
   const tellDock = () => mac.dock(), starts = [['', 'The project I used last'], ['all', 'All work'], ['dashboard', 'Dashboard'], ['studio', 'App Studio']];
   const PARTS = [
     ['general', 'General', 'settings', () => [box(row('Language', 'Of the buttons and texts of BotMates. What you and the agents write stays as it is.', pick([['', 'English'], ...LANGUAGES], language(), v => { setLanguage(v); restart(); }, 'Language'))), box(row('Send messages with', 'The other one makes a new line.', seg(el, [['enter', 'Enter'], ['cmd', `${CMD}Enter`]], pref('send'), v => setPref('send', v), 'Send messages with')), row('Start with', 'What you see when BotMates opens.', pick(starts, pref('start'), v => setPref('start', v), 'Start with')), turn('Show each step in chats', 'Which files an agent reads and which commands it runs. Reports and answers always stay.', 'steps')),

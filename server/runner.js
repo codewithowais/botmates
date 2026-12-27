@@ -6,15 +6,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { query as sdkQuery, getSessionMessages, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
+import { keepNotice, withNotices } from './notices.js';
 import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
 import { usedUp } from './resume.js';
 import { lightOptions } from './light.js';
 import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
+import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
 import { fence } from './fence.js';
-import { taskNote } from './tasks.js';
+import { taskNote, isLooking } from './tasks.js';
 import { computerServer, mac } from './computer.js';
 import { Pictures, pictureServer } from './pictures.js';
 import { ROLES } from './library.js';
@@ -75,11 +77,11 @@ export class Runner {
     const live = this.live.get(chat.id);
     if (live) return live.items;
     const from = chat.sessionId || chat.copyOf;
-    if (!from) return [];
+    if (!from) return withNotices(chat, []);
     const items = toItems(await this.readSession(from));
     /* A stopped review must not look like a finished one after a restart. */
     await Promise.all(items.filter(i => i.unsure).map(async i => { delete i.unsure; const end = endOf(await this.readHelper(from, i.agentId).catch(() => [])); if (end === null) i.status = 'failed'; else if (end) i.result = end.slice(0, 12000); }));
-    return items;
+    return withNotices(chat, items);
   }
   /* What each agent did for this manager chat: agent name -> items */
   async work(chat) {
@@ -211,7 +213,7 @@ export class Runner {
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
       const note = chat.work ? taskNote(project, dir) : '', computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio;
-      const l = { chat, mode, way: JSON.stringify(way), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
+      const l = { chat, mode, way: JSON.stringify(way), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), where: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
       if (way.codex) return this.startCodex(l, project, dir, way, note);
@@ -221,7 +223,7 @@ export class Runner {
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), this.lessons?.give(chat, project, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }], ...(chat.agent ? { SessionStart: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, taught, note].filter(Boolean).join('\n\n') } })] }] } : {}),
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
-          PreToolUse: [{ hooks: [async i => this.limit(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }] },
+          PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
@@ -309,12 +311,12 @@ export class Runner {
   async read(l) {
     this.watch(l);
     try { for await (const m of l.query) { if (l.closed) break; l.seen = Date.now(); l.told = false; try { this.handle(l, m); this.budget?.hear(l, m); } catch (e) { console.error('A message of an agent could not be handled:', e); } } }   /* one bad message must not cut the owner off from work that goes on */
-    catch (e) { if (!l.stopping && !l.working) this.add(l, { kind: 'notice', id: randomUUID(), text: `Claude Code stopped: ${e.message}` }); }
+    catch (e) { if (!l.stopping && !l.working) this.say(l, `Claude Code stopped: ${e.message}`); }
     /* It ended in the middle of work: say so, never look finished */
     if (l.working && !l.stopping && !l.closed) {
       for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId: l.chat.id, item: t }); }
       if (!l.chat.agent) l.chat.interrupted = 'crashed';
-      this.add(l, { kind: 'notice', id: randomUUID(), text: 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.' }); this.store.save(); this.over?.(l.chat, 'crashed');
+      this.say(l, 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.'); this.over?.(l.chat, 'crashed');
     }
     this.end(l);
   }
@@ -381,8 +383,8 @@ export class Runner {
       const ended = l.failed ? 'error' : l.stopping ? !l.why || l.why === 'You stopped this.' ? 'stopped' : 'circle' : m.is_error ? 'error' : '';
       this.pour(l); l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
       for (const t of l.tools.values()) if (t.status === 'running' && (l.stopping || m.is_error && !t.who)) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
-      if (l.stopping) this.add(l, { kind: 'notice', id: randomUUID(), text: l.why || 'You stopped this.' });
-      else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? this.connections.explain(chat.model, m.result || (m.errors || []).join('\n'), m.api_error_status) || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
+      if (l.stopping) this.say(l, l.why || 'You stopped this.');
+      else if (m.is_error) this.say(l, this.connections.who(chat.model) !== 'claude' ? this.connections.explain(chat.model, m.result || (m.errors || []).join('\n'), m.api_error_status) || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).`);
       const full = m.is_error && !l.stopping && this.connections.who(chat.model) === 'claude' && usedUp(m.result || (m.errors || []).join(' ')); if (!m.is_error) this.finished?.(chat);
       if (!chat.agent && !l.working && (l.failed || m.is_error && !l.stopping)) chat.interrupted ||= 'error';   /* not finished, so it may not look finished */
       l.stopping = l.failed = false;
@@ -421,9 +423,10 @@ export class Runner {
   busy(l) { clearTimeout(l.idle); if (!l.working) { l.working = true; l.since = Date.now(); this.changed(l); } }
 
   /* Asks the person. The promise stays open until they answer. */
-  ask(l, name, input, { signal, suggestions = [], title, decisionReason, agentID } = {}) {
+  ask(l, name, input, { signal, suggestions = [], title, decisionReason, agentID, toolUseID } = {}) {
+    if (name === 'Bash' && l.chat.work && isLooking(this.dirOf(l.chat), input)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
     return new Promise(resolve => {
-      const id = randomUUID();
+      const id = randomUUID(), cwd = l.where?.get(toolUseID); l.where?.delete(toolUseID);
       const question = name === 'AskUserQuestion';
       /* If the manager asks for approval without showing the plan, show the report it is based on. */
       const at = question && !agentID ? l.items.findLastIndex(i => i.who && i.status === 'done' && i.result) : -1;
@@ -431,7 +434,9 @@ export class Runner {
       /* "the plan above" is in the chat; the board shows only the question, so the text comes with it */
       const from = l.items.findLastIndex(i => i.kind === 'user'), said = question && !agentID ? l.items.slice(from + 1).findLast(i => i.kind === 'text')?.text || '' : '';
       const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null,
-        detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0 };
+        detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0,
+        /* what it is about in fixed words (web/asks.js), or null when that is not certain. The hook before each step says where the agent's shell stands. */
+        plain: question ? null : plainAsk(name, input, { dir: this.dirOf(l.chat), cwd })?.map(([what, names]) => [what, names.map(visible)]) || null, kinds: question ? null : kindsOf(name, input, { dir: this.dirOf(l.chat), cwd }), unboxed: unboxed(name, input) };
       const finish = r => { if (!l.pending.delete(id)) return; l.seen = Date.now(); signal?.removeEventListener('abort', onAbort); resolve(r); this.emit({ type: 'requests', chatId: l.chat.id, requests: this.requests(l.chat.id) }); this.changed(l); };
       const onAbort = () => finish({ behavior: 'deny', message: 'Cancelled.' });
       l.pending.set(id, { view, input, suggestions, finish });
@@ -454,7 +459,7 @@ export class Runner {
     if (!this.team(chatId).length) return void await l.query.interrupt();
     /* Agents in the background would carry on, or wake the manager again. End them all; the next message picks the saved chat up. */
     for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId, item: t }); }
-    this.add(l, { kind: 'notice', id: randomUUID(), text: why });
+    this.say(l, why);
     await l.query.interrupt().catch(() => {}); if (l.failed && !l.chat.agent) l.chat.interrupted ||= 'error'; this.close(chatId); this.end(l); this.over?.(l.chat, l.failed ? 'error' : why === 'You stopped this.' ? 'stopped' : 'circle');
   }
   /* An edited agent takes effect with its next message. A chat that is working keeps going with the old version. */
@@ -462,6 +467,11 @@ export class Runner {
   close(chatId) { const l = this.live.get(chatId); if (!l) return; l.stopping = true; this.pictures.stop(chatId); this.live.delete(chatId); l.inbox.close(); l.query.close?.(); }
   closeAll() { for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); }
 
+  /* Why it stopped or failed. It stays in the chat, also after BotMates was closed. Claude Code may have sent the same words as an answer just before: then that line becomes the notice. */
+  say(l, text) {
+    const last = l.items.at(-1), twin = last?.kind === 'text' && last.text.trim() === text.trim() ? last : null, item = twin || { kind: 'notice', id: randomUUID(), text }; if (twin) { twin.kind = 'notice'; this.emit({ type: 'item', chatId: l.chat.id, item }); } else this.add(l, item);
+    keepNotice(l.chat, { ...item, at: Date.now() }); this.store.save();
+  }
   add(l, item) { item.at ||= Date.now(); l.items.push(item); this.emit({ type: 'item', chatId: l.chat.id, item }); }
   note(chat, text) { chat.preview = text.replace(/```ui-[\s\S]*?(```|$)/g, ' ').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140) || chat.preview;   /* a card alone leaves the line before it */ chat.updatedAt = Date.now(); this.store.save(); this.emit({ type: 'preview', chatId: chat.id, preview: chat.preview, updatedAt: chat.updatedAt }); }
   changed(l) { this.emit({ type: 'status', chatId: l.chat.id, status: this.status(l.chat.id), team: this.team(l.chat.id) }); }

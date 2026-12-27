@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { UserError, textOf } from './store.js';
-import { WIN, copyFolder, git as program } from './platform.js';
+import { MAC, WIN, cloneWhole, copyFolder, git as program } from './platform.js';
 
 /* No Git command may hold a project for ever, for example because a pipe lies where a file should be. First asked to end, so it can tidy up. */
 export const patience = { ms: 5 * 60e3 };
@@ -44,6 +44,13 @@ async function git(copy, tree, args, { index, ok, input, same } = {}) {
 async function gather(from, to, link, skip = []) {
   if (!real(from)) return; fs.mkdirSync(to, { recursive: true }); const all = (await fs.promises.readdir(from, { withFileTypes: true })).filter(e => !skip.includes(e.name)), one = async f => { const a = path.join(from, f), b = path.join(to, f); if (link) try { return await fs.promises.link(a, b); } catch { /* another disk, or too many names */ } await fs.promises.copyFile(a, b, fs.constants.COPYFILE_FICLONE); };
   const files = all.filter(e => e.isFile()).map(e => e.name); for (let i = 0; i < files.length; i += 64) await Promise.all(files.slice(i, i + 64).map(one)); for (const e of all) if (e.isDirectory()) await gather(path.join(from, e.name), path.join(to, e.name), link);
+}
+/* The same for a whole folder, for a new task. A second name for each of 6,000 loose objects takes a Mac over a second; its disk copies all of them in one step. That step takes everything as it is, links and pipes too.
+   So it goes under a name nobody uses yet, beside the place it is for and out of the agent's reach, and what is neither a folder nor a normal file is taken out before Git gets it; a folder that nobody may write in gets that right, as a new one has. Whatever does not work ends in the way above. */
+export async function gatherAll(from, to, skip = [], clone = MAC && cloneWhole) {
+  if (!real(from)) return; const all = `${to}-${randomUUID()}`, sift = d => { fs.chmodSync(d, 0o755); for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) sift(path.join(d, e.name)); else if (!e.isFile()) fs.unlinkSync(path.join(d, e.name)); };
+  if (clone) try { if (await clone(from, all, true) && real(all)) { sift(all); for (const n of skip) fs.rmSync(path.join(all, n), { recursive: true, force: true }); fs.rmSync(to, { recursive: true, force: true }); fs.renameSync(all, to); return; } } catch { /* one by one */ } finally { fs.rmSync(all, { recursive: true, force: true }); }
+  await gather(from, to, !WIN, skip);
 }
 /* Made under another name and then renamed, so a half one is never used. */
 async function build(copy, format, fill) {
@@ -217,7 +224,7 @@ export class Copies {
       for (const f of ['exclude', 'attributes']) { const t = textOf(path.join(g, 'info', f), 1e6); if (t) fs.writeFileSync(path.join(half, 'info', f), t); }
       for (const f of fs.readdirSync(g).filter(f => f === 'index' || /^sharedindex\.[0-9a-f]+$/.test(f))) { const at = path.join(g, f); if (fs.lstatSync(at).isFile()) takeIndex(at, path.join(half, f)); }
       /* the objects come last, so none that the index names is missing */
-      if (!real(theirs)) return; const own = path.join(theirs, 'objects'); await gather(own, path.join(half, 'objects'), !WIN, ['info']); await gather(path.join(theirs, 'lfs', 'objects'), path.join(half, 'lfs', 'objects'), !WIN);
+      if (!real(theirs)) return; const own = path.join(theirs, 'objects'); await gatherAll(own, path.join(half, 'objects'), ['info']); fs.mkdirSync(path.join(half, 'objects', 'info'), { recursive: true }); fs.mkdirSync(path.join(half, 'lfs'), { recursive: true }); await gatherAll(path.join(theirs, 'lfs', 'objects'), path.join(half, 'lfs', 'objects'));
       const lent = String(plainFile(path.join(own, 'info', 'alternates')) ?? '').split('\n').filter(l => l && !l.startsWith('#')); if (lent.length) fs.writeFileSync(path.join(half, 'objects', 'info', 'alternates'), lent.map(l => path.resolve(own, l).replaceAll('\\', '/')).join('\n') + '\n');
     });
   }
@@ -327,6 +334,17 @@ export const copiesRoot = dataDir => process.env.BOTMATES_COPIES || path.join(os
 
 /* What the agents ask the Git folder of their task, quoted for the shell. No rule allows it without a question: a rule matches by the beginning, and "git diff" can write files (--output). They run it themselves, inside their sandbox. Reviewer and QA look at the same moment, so looking writes nothing: --no-optional-locks. */
 export const looking = dir => { const word = p => `'${p.replaceAll('\\', '/').replaceAll("'", `'\\''`)}'`, g = `git --git-dir=${word(roomOf(dir))} --work-tree=${word(dir)} --no-optional-locks`; return [`${g} diff ${IGNORE} ${BASE}`, `${g} ls-files --others --exclude-standard`]; };
+/* Is this one of the two commands above, letter by letter? They only show what the task changed, and BotMates itself told the agent to use them, so nobody has to say yes to them.
+   Around them only: going to the task's own folder first, both in a row, a shorter list, and fewer lines of it. Anything else is asked as always, and so is a command that wants out of the sandbox. */
+export function isLooking(dir, input) {
+  let c = input?.command; if (typeof c !== 'string' || input.dangerouslyDisableSandbox || Object.keys(input).some(k => !['command', 'description', 'timeout'].includes(k))) return false;
+  const at = dir.replaceAll('\\', '/'); c = c.trim(); for (const d of [`'${at}'`, `"${at}"`, at]) if (/^[\w./:-]+$/.test(at) && c.startsWith(`cd ${d} && `)) { c = c.slice(d.length + 7); break; }
+  const one = looking(dir); for (;;) {
+    const own = one.find(x => c.startsWith(x)); if (!own) return false; c = c.slice(own.length);
+    if (own === one[0]) c = c.replace(/^ --(stat|name-only|name-status)(?=$|[ ;\n])/, ''); c = c.replace(/^ \| (head|tail) (-n ?)?-?\d{1,5}(?=$|[ ;\n])/, ''); if (!c) return true;
+    const next = /^( && |; ?|\n)/.exec(c); if (!next) return false; c = c.slice(next[0].length);
+  }
+}
 export const taskNote = (project, dir) => `This task has its own copy of the project: ${dir}
 Work only inside this copy. Never read or change ${project.path}; other tasks may be running at the same time in their own copies.
 - To see only what this task changed: ${looking(dir)[0]}
