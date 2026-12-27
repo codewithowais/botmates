@@ -365,7 +365,7 @@
       "Go to latest": "Sab se naye par jayein",
       "Permissions": "Ijazatein",
       "Model": "Model",
-      "Ask me first": "Pehle mujh se poochein",
+      "Ask me first": "Poochein",
       "May change files": "Files badal sakta hai",
       "Work without asking": "Bina pooche kaam kare",
       "Plan only": "Sirf plan",
@@ -613,7 +613,6 @@
       "Monday to Friday": "Peer se Jumma",
       "Once a week": "Hafte mein aik baar",
       "Only when I press Run now": "Sirf jab main \"Abhi chalayein\" dabaun",
-      "Only when you press Run now": "Sirf jab aap \"Abhi chalayein\" dabayein",
       "Sunday": "Itwar",
       "Monday": "Peer",
       "Tuesday": "Mangal",
@@ -1003,7 +1002,12 @@
       "Last tasks": "Pichle kaam",
       "What to do": "Kya karna hai",
       "Open Terminal and run:": "Terminal khol kar yeh chalayein:",
-      "Remove {name}": "{name} hatayein"
+      "Remove {name}": "{name} hatayein",
+      "every day at {time}": "har roz {time} par",
+      "every {+day} at {time}": "har {day} {time} par",
+      "Monday to Friday at {time}": "Peer se Jumma, {time} par",
+      "every hour, {n} minutes past": "har ghante, {n} minute guzarne par",
+      "only when you press Run now": "sirf jab aap \"Abhi chalayein\" dabayein"
     }
   }
 }
