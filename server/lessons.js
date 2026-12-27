@@ -6,6 +6,7 @@ import { UserError } from './store.js';
 import { kindOf } from './standards.js';
 import { nameForModel, titleFrom } from './messages.js';
 import { countAside } from './extras.js';
+import { kit } from './kit.js';
 
 export const MOST = 8, LONG = 300; const SAID = 2000, WAIT = 40000, UNUSED = 6, OLD = 180 * 864e5;
 /* Signs nobody can see. Two of them join or part letters in Urdu and some other scripts, and stay there, between such letters only. */
@@ -96,7 +97,7 @@ Do not repeat them to the agents. When you plan or decide a detail, let it fit t
   }
   /* A small job with a small model. It gets the owner's own sentence and names, nothing that others wrote. */
   async ask(p, { said, c, team, agent, near }) {
-    const r = this.runner; if (r.budget?.full()) return null; team = team.filter(n => clean(n, 64) === n); if (!team.includes(agent)) agent = '';   /* names come from files of the project */ const usual = r.usual(), way = r.connections.resolve(r.connections.who(usual) === 'codex' ? '' : usual), titles = new Map(this.store.agents(p).map(a => [a.name, clean(a.title, 120)]));
+    await kit(); const r = this.runner; if (r.budget?.full()) return null; team = team.filter(n => clean(n, 64) === n); if (!team.includes(agent)) agent = '';   /* names come from files of the project */ const usual = r.usual(), way = r.connections.resolve(r.connections.who(usual) === 'codex' ? '' : usual), titles = new Map(this.store.agents(p).map(a => [a.name, clean(a.title, 120)]));
     const schema = { type: 'object', additionalProperties: false, required: ['lesson', 'names', 'joins'], properties: { lesson: { type: 'string' }, names: { type: 'array', items: { type: 'string', enum: [...new Set([...team, 'manager'])] } }, joins: { type: 'string', enum: ['', ...near.map(l => `L${l.n}`)] } } };
     const q = r.query({ prompt: `The complaint, in the owner's words:\n"""\n${said}\n"""\n\n${c?.title ? `It is about the task "${clean(nameForModel(c), 160)}".\n` : ''}${agent ? `The owner is unhappy with ${agent}.\n` : ''}\nThe team:\n${team.map(n => `- ${n}: ${titles.get(n)}`).join('\n') || '- manager: works alone'}\n\nEarlier lessons:\n${near.map(l => `- L${l.n}: ${l.text}`).join('\n') || '- none'}`,
       options: { cwd: p.path, ...r.aside(), ...(way.claude ? { model: 'haiku' } : {}), tools: [], settingSources: [], persistSession: false, maxTurns: 4, ...(r.claude ? { pathToClaudeCodeExecutable: r.claude } : {}), outputFormat: { type: 'json_schema', schema }, systemPrompt: SYSTEM } });

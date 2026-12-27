@@ -5,8 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
-import { z } from 'zod';
+import { sdk, z } from './kit.js';
 import { guess, pageIn, pages } from './preview.js';
 import { copyFolder, placeOf } from './platform.js';
 import { findBrowser, snap } from './camera.js';
@@ -66,8 +65,8 @@ export class Pictures {
 /* The tool the agents see. job() describes this task; it is asked each time, because the project's settings may have changed. */
 /* projects: their names, when the task has a copy of several (server/linked.js) */
 export function pictureServer(pictures, job, projects) {
-  return createSdkMcpServer({ name: 'app', version: '1.0.0', alwaysLoad: true, tools: [
-    tool('picture', 'Takes a screenshot of one page of the app in this task\'s copy, in a real browser, and saves it as proof, also when the sandbox stops your own browser. Only for plain pages (an index.html with its scripts and styles); an app that needs a server or a start command is refused. It cannot click, type or sign in, and the page starts with empty data. Look at the picture with Read before you use it.',
+  return sdk.createSdkMcpServer({ name: 'app', version: '1.0.0', alwaysLoad: true, tools: [
+    sdk.tool('picture', 'Takes a screenshot of one page of the app in this task\'s copy, in a real browser, and saves it as proof, also when the sandbox stops your own browser. Only for plain pages (an index.html with its scripts and styles); an app that needs a server or a start command is refused. It cannot click, type or sign in, and the page starts with empty data. Look at the picture with Read before you use it.',
       { ...(projects ? { project: z.enum(projects).describe('the project the page belongs to') } : {}), path: z.string().optional().describe('page in the app, such as /about.html; the start page if left out'), width: z.number().optional().describe('320 to 1920, usually 1280, or 390 for a phone'), height: z.number().optional().describe('320 to 3000, usually 800'), from: z.number().optional().describe('for a long page: how many pixels from the top the picture begins, usually 0'), dark: z.boolean().optional().describe('true shows the page as somebody with a dark screen sees it') },
       async a => {
         try {

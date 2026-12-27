@@ -5,8 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
-import { z } from 'zod';
+import { sdk, z } from './kit.js';
 import { UserError, namesIn, slug, textOf, unite } from './store.js';
 import { WIN } from './platform.js';
 import { mustTrust } from './access.js';
@@ -197,7 +196,7 @@ ${c.work.copies.map(k => { const [changes, fresh] = looking(k.dir); return `- ${
     const file = path.join(home, '.settings.json'), skills = [...new Set(w.copies.flatMap(k => skillsFor({ path: k.dir }).filter(s => s.where === 'project').map(s => s.name)))], more = {};
     if (light) for (const k of w.copies.length ? w.copies : [{ dir: room }]) { const o = lightOptions(k.dir, skills, file); more.skills = o.skills; const s = o.settings ? Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).enabledPlugins) : []; off = off ? off.filter(x => s.includes(x)) : s; }
     fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify({ permissions: { deny: [...new Set(deny)], ask: [...new Set(ask)], ...modes }, ...top, ...brief(), ...(box && Object.keys(box).length ? { sandbox: box } : {}), ...(off?.length ? { enabledPlugins: Object.fromEntries(off.map(p => [p, false])) } : {}) }), { mode: 0o600, flag: 'wx' });
-    const server = createSdkMcpServer({ name: 'projects', version: '1.0.0', alwaysLoad: true, tools: [tool('open', 'Asks BotMates for copies of linked projects, so that this task can work in them. Give all names you need at once, then end your turn.', { projects: z.array(z.string()).describe('names from the list of linked projects') }, async a => { try { return { content: [{ type: 'text', text: this.want(c, a.projects) }] }; } catch (e) { return { isError: true, content: [{ type: 'text', text: e.message }] }; } })] });
+    const server = sdk.createSdkMcpServer({ name: 'projects', version: '1.0.0', alwaysLoad: true, tools: [sdk.tool('open', 'Asks BotMates for copies of linked projects, so that this task can work in them. Give all names you need at once, then end your turn.', { projects: z.array(z.string()).describe('names from the list of linked projects') }, async a => { try { return { content: [{ type: 'text', text: this.want(c, a.projects) }] }; } catch (e) { return { isError: true, content: [{ type: 'text', text: e.message }] }; } })] });
     return Object.assign(options, more, { cwd: room, settings: file, additionalDirectories: [...options.additionalDirectories, ...w.copies.map(k => k.dir)], env: { ...options.env, CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' }, mcpServers: { ...options.mcpServers, projects: server }, allowedTools: [...options.allowedTools, 'mcp__projects__open'],
       agents: Object.fromEntries(this.team(c).map(a => [a.name, { description: a.description || a.title || a.name, prompt: `You belong to the team of ${and(a.from)}, one of several linked projects. ${a.from.map(k => `The copy of ${k} is ${this.one(c, k).dir}.`).join(' ')} Go there first; paths in these instructions mean that folder.\n\n${a.instructions}`, ...(a.tools ? { tools: a.tools } : {}), ...(a.not.length ? { disallowedTools: a.not } : {}), ...(a.skills.length ? { skills: a.skills } : {}), ...(a.model ? { model: a.model } : {}), ...(a.turns ? { maxTurns: a.turns } : {}), ...(a.effort ? { effort: a.effort } : {}) }])) });
   }

@@ -1,5 +1,6 @@
 /* How much of the Claude plan is left. Claude Code is asked for it, without sending a message, so asking uses nothing up. */
 import os from 'node:os';
+import { kit } from './kit.js';
 
 const FRESH = 4 * 60000, NAMES = { five_hour: 'This session', seven_day: 'This week', seven_day_opus: 'Opus this week', seven_day_sonnet: 'Sonnet this week' };
 export function readLimits(u) {
@@ -16,6 +17,7 @@ export class Limits {
     this.job = this.ask().then(r => { if (r.available || !this.last?.available) this.last = { ...r, at: Date.now() }; else this.last = { ...this.last, old: true, at: Date.now() }; return this.last; }).finally(() => { this.job = null; }); return this.job;
   }
   async ask() {
+    try { await kit(); } catch { return { available: false }; }
     let open, timer; const hold = new Promise(r => { open = r; }), q = this.query({ prompt: (async function* () { await hold; })(), options: { cwd: os.tmpdir(), settingSources: [], persistSession: false, tools: [], ...this.options() } });
     try {
       const f = q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET; if (typeof f !== 'function') return { available: false };

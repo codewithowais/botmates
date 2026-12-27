@@ -13,7 +13,11 @@ export const LEAVE = 75;
 /* The downloaded app writes here whether it starts: "begun", then "open" or "failed". After an update the helper waits for "open" and else brings the old version back, so every version has to write this. */
 export function mark(word, data = process.env.BOTMATES_DATA) {
   if (word === 'open') mark.open = true;
-  try { const dir = path.join(data, 'updates'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(dir, 'started'), `${JSON.parse(fs.readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version} ${word}\n`); } catch { /* only updates need it */ }
+  try {
+    const dir = path.join(data, 'updates'), file = path.join(dir, 'started'), { version } = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'));
+    if (word === 'begun') { mark.proven = false; try { mark.proven = fs.readFileSync(file, 'utf8') === `${version} open\n`; } catch { /* the first start */ } }   /* this version was open before */
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(file, `${version} ${word}\n`);
+  } catch { /* only updates need it */ }
 }
 
 /* Mac and Linux. The new server writes "begun", then "open" or "failed" into the mark. */
