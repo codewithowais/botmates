@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { Hand, keysOf, stepOf } from '../server/winhand.js';
-import { windows } from '../server/computer.js';
+import { windows, mac } from '../server/computer.js';
 
 test('keys and steps are read the same way as on a Mac', () => {
   assert.deepEqual([keysOf('ctrl+s'), keysOf('cmd+shift+p'), keysOf('Return'), keysOf('win'), keysOf('alt+f4')], [[17, 83], [17, 16, 80], [13], [91], [18, 115]]);
@@ -25,4 +25,14 @@ test('the real mouse, keyboard and screen of Windows', { skip: process.platform 
   const p = await windows.look(), b = Buffer.from(p.data, 'base64'); assert.deepEqual([b[0], b[1]], [0xff, 0xd8]); assert.ok(b.length > 2000, String(b.length));
   const r = await windows.practice(); assert.deepEqual(r, { ok: true, why: '' }); await assert.rejects(windows.open('no such app at all'), /Start menu/); await assert.rejects(windows.run(['click', 99999, 5]), /outside/);
   const from = Date.now(); await windows.access(); assert.ok(Date.now() - from < 1500, 'a step takes no new start');
+});
+test('trying the mouse and keyboard waits for its window, also when that comes late', async () => {
+  let front = 1, text = '', end, ready = false; const did = [], started = Date.now() + 1200;
+  const run = async ([verb], input) => {
+    if (!ready) { ready = true; await new Promise(r => setTimeout(r, started - Date.now())); }   /* the tool starts with its first step */
+    if (verb === 'check') return { see: true, control: true, width: 1000, height: 800, front, x: 5, y: 5, app: '' };
+    if (verb === 'practice') { setTimeout(() => { front = 2; }, 2000); return new Promise(ok => { end = ok; }); }
+    did.push(`${verb} ${front}`); if (verb === 'type') text = input; if (verb === 'click' && text) end({ saved: text }); return {};
+  };
+  assert.deepEqual(await { ...mac, run }.practice(), { ok: true, why: '' }); assert.deepEqual(did, ['click 2', 'type 2', 'click 2']);
 });

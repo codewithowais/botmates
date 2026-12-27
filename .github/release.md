@@ -2,6 +2,7 @@
 
 - **A new, light app for Windows.** The download is about 27 MB instead of 108 MB, and the app takes about 94 MB on the disk. It shows BotMates with WebView2, the browser engine that is part of Windows, instead of bringing a whole browser. Your chats, settings and window stay. BotMates updates itself to it like to any other version.
 - On the few Windows 10 computers without WebView2, BotMates offers Microsoft’s download, or opens in your browser.
+- **Fixed:** "Test mouse and keyboard" could fail the first time on Windows, because it did not wait until its own window was there.
 
 ### New in 0.18.1
 

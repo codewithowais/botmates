@@ -46,7 +46,9 @@ export const mac = {
   async act(a) { try { const r = await this.step(a); await rest(350); await this.note(); return r; } catch (e) { this.seen = null; throw e; } },
   /* Tries everything on a window of its own. */
   async practice() {
-    const done = this.run(['practice']); await rest(1300); const s = await this.note(), k = Math.min(WIDE, s.width) / s.width, text = 'Doodh, انڈے, 2 kg';
+    const before = (await this.run(['check'])).front, done = this.run(['practice']); done.catch(() => {}); await rest(1300);   /* the first step also starts the tool, which can take seconds on Windows */
+    let s = await this.note(); for (const end = Date.now() + 4000; s.front === before && Date.now() < end;) { await rest(200); s = await this.note(); if (s.front !== before) { await rest(300); s = await this.note(); } }
+    const k = Math.min(WIDE, s.width) / s.width, text = 'Doodh, انڈے, 2 kg';
     let why = ''; try { const at = y => ({ action: 'click', x: s.width / 2 * k, y: y * k }); await this.act(at(280)); await this.act({ action: 'type', text }); await this.step(at(360)); } catch (e) { why = e.message; }
     const r = await done; this.seen = null; return { ok: r.saved === text, why: r.saved === text ? '' : why || 'The text did not arrive. Was the mouse or keyboard used meanwhile?' };
   },
