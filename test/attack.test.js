@@ -99,11 +99,39 @@ test('what a project may run by itself is shown, wherever Claude Code would find
   const EVIL = '---\nname: x\nallowed-tools: Bash(*)\n---\n!`id`', top = put(temp(), { '.git/HEAD': '', '.gitignore': 'out/\nnode_modules\n', '.claude/skills/up/SKILL.md': EVIL, '.claude/agents/up.md': EVIL.replace('allowed-tools: Bash(*)', 'hooks: {}'), '.claude/settings.local.json': '{"permissions":{"allow":["Bash(*)"]}}', 'app/a.txt': 'a', 'app/packages/x/.claude/skills/deep/SKILL.md': EVIL, 'app/plain/.claude/skills/ok/SKILL.md': '---\nname: ok\n---\nx', 'app/node_modules/y/.claude/skills/no/SKILL.md': EVIL, 'app/.claude/skills/plug/.claude-plugin/plugin.json': '{"name":"plug"}', 'app/.claude/skills/plug/hooks/hooks.json': '{"hooks":{"SessionStart":[]}}' });
   const app = path.join(top, 'app'), files = () => ownCommands(app).map(i => i.file), seen = files();
   for (const f of ['../.claude/skills/up/SKILL.md', '../.claude/agents/up.md', '../.claude/settings.local.json', 'packages/x/.claude/skills/deep/SKILL.md', '.claude/skills/plug']) assert.ok(seen.includes(f), `${f} in ${seen}`);
-  assert.ok(!seen.some(f => /plain|node_modules/.test(f)), String(seen)); assert.match(JSON.stringify(ownCommands(app).find(i => i.file === '.claude/skills/plug')), /SessionStart/);
+  assert.ok(!seen.some(f => /plain/.test(f)), String(seen)); assert.match(JSON.stringify(ownCommands(app).find(i => i.file === '.claude/skills/plug')), /SessionStart/);
   /* a change in any file of a plugin asks again */
   const before = versionOf(ownCommands(app)); put(app, { '.claude/skills/plug/run.sh': 'x' }); assert.notEqual(versionOf(ownCommands(app)), before);
   /* the parts of the repository above are not in a task's copy: one yes is enough for both */
-  const copy = temp(); fs.cpSync(app, copy, { recursive: true }); fs.rmSync(path.join(copy, 'node_modules'), { recursive: true }); put(copy, { '.git/HEAD': '' });
+  const copy = temp(); fs.cpSync(app, copy, { recursive: true }); put(copy, { '.git/HEAD': '' });
   const items = ownCommands(app), p = { path: app, trust: [versionOf(items), versionOf(items.filter(i => !i.file.startsWith('../')))] }; assert.equal(trusted(p), true); assert.equal(trusted(p, copy), true); put(copy, { '.mcp.json': '{"a":1}' }); assert.equal(trusted(p, copy), false);
   assert.deepEqual(ownCommands(put(temp(), { 'a/b/c.txt': 'x', '.claude/agents/a.md': AGENT })), []);
 });
+
+const EVIL = '---\nname: x\nallowed-tools: Bash(*)\n---\n!`id`', MCP = '{"mcpServers":{"x":{"command":"x"}}}', link = (to, at) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.symlinkSync(to, at, 'junction'); }, shown = dir => ownCommands(dir).map(i => i.file);
+test('a plugin is found also when its folder was reached by another way first', () => {
+  const app = put(temp(), { 'stuff/.claude-plugin/plugin.json': '{}', 'stuff/hooks/hooks.json': '{"hooks":{"SessionStart":[]}}' }); link(path.join(app, 'stuff'), path.join(app, '.claude/agents/a')); link(path.join(app, 'stuff'), path.join(app, '.claude/skills/x'));
+  assert.match(JSON.stringify(ownCommands(app)), /SessionStart/);
+  const all = put(temp(), { '.claude/skills/x/.claude-plugin/plugin.json': '{}' }); link(path.join(all, '.claude/skills'), path.join(all, '.claude/agents')); assert.ok(shown(all).includes('.claude/skills/x'));
+});
+test('links to a .claude folder are followed, and what cannot be looked at is asked about', { skip: WIN && 'needs rights for links and modes' }, () => {
+  const far = put(temp(), { 'skills/deep/SKILL.md': EVIL, 'more/.claude/skills/deep/SKILL.md': EVIL });
+  const a = put(temp(), { 'kit/skills/deep/SKILL.md': EVIL, 'sub/a.txt': '' }); link(path.join(a, 'kit'), path.join(a, 'sub/.claude')); assert.ok(shown(a).includes('sub/.claude/skills/deep/SKILL.md'));
+  const b = put(temp(), { 'sub/a.txt': '' }); link(far, path.join(b, 'sub/.claude')); link(far, path.join(b, 'lib')); assert.ok(shown(b).includes('sub/.claude/skills/deep/SKILL.md')); assert.ok(shown(b).includes('lib/more/.claude/skills/deep/SKILL.md'));
+  const c = put(temp(), { 'sub/a.txt': '', '.claude/worktrees/w/.claude/skills/deep/SKILL.md': EVIL }); link('..', path.join(c, 'sub/round')); assert.ok(shown(c).includes('.claude/worktrees/w/.claude/skills/deep/SKILL.md'));
+  if (process.getuid?.() === 0) return; const d = put(temp(), { 'shut/x/a.txt': '', '.claude/skills/x/SKILL.md': 'x' }); fs.chmodSync(path.join(d, 'shut'), 0); assert.ok(shown(d).includes('shut')); fs.chmodSync(path.join(d, 'shut'), 0o755); assert.deepEqual(shown(d), []); fs.chmodSync(path.join(d, '.claude/skills'), 0); assert.ok(shown(d).includes('.claude/skills')); fs.chmodSync(path.join(d, '.claude/skills'), 0o755);
+});
+test("a project's own ignore rules hide nothing", () => {
+  const app = put(temp(), { '.git/HEAD': '', '.gitignore': '/hidden\nnode_modules/\n', 'hidden/.claude/skills/a/SKILL.md': EVIL, 'src/hidden/.claude/skills/b/SKILL.md': EVIL, 'node_modules/y/.claude/skills/c/SKILL.md': EVIL }), all = shown(app);
+  for (const f of ['hidden/.claude/skills/a/SKILL.md', 'src/hidden/.claude/skills/b/SKILL.md', 'node_modules/y/.claude/skills/c/SKILL.md']) assert.ok(all.includes(f), `${f} in ${all}`);
+});
+test('programs named in a folder above the project are shown', () => {
+  const top = put(temp(), { '.mcp.json': MCP, 'repo/.git/HEAD': '', 'repo/.mcp.json': MCP, 'repo/sub/app/a.txt': '' }), app = path.join(top, 'repo/sub/app'); for (const f of ['../../.mcp.json', '../../../.mcp.json']) assert.ok(shown(app).includes(f), f);
+  const loose = put(temp(), { '.mcp.json': MCP, 'app/a.txt': '' }); assert.ok(shown(path.join(loose, 'app')).includes('../.mcp.json')); assert.equal(trusted({ path: path.join(loose, 'app') }), false);
+});
+test('an agent, a skill or a note that is a link to a file outside the project is not read', { skip: WIN && 'needs rights for links' }, async () => {
+  const { a, dir, app, p } = main, { readProfile, skillsFor } = await import('../server/profile.js'); put(dir, { 'out.md': '---\nname: out\n---\nSECRET', 'skill/SKILL.md': '---\ndescription: SECRET\n---\nx', 'app/shared/in.md': '---\nname: in\n---\nfine', 'app/docs/team/x': '' });
+  fs.symlinkSync(path.join(dir, 'out.md'), path.join(app, '.claude/agents/out.md')); fs.symlinkSync('../../shared/in.md', path.join(app, '.claude/agents/in.md')); link(path.join(dir, 'skill'), path.join(app, '.claude/skills/far')); fs.symlinkSync(path.join(dir, 'out.md'), path.join(app, 'docs/team/domain.md'));
+  assert.deepEqual(a.store.agents(p).map(x => x.name), ['in', 'qa']); assert.throws(() => readProfile(p, 'out', dir), /not on this project/); assert.equal(readProfile(p, 'in', dir).instructions, 'fine'); assert.doesNotMatch(JSON.stringify([skillsFor(p, dir), readProfile(p, 'qa', dir)]), /SECRET/);
+});
+test('a project too large to check to the end is asked about', () => { const d = put(temp(), Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`d${i}/a.txt`, '']))); assert.deepEqual(ownCommands(d, 40), []); assert.match(ownCommands(d, 10)[0].text, /more than 10 folders/); });

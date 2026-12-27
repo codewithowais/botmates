@@ -8,6 +8,8 @@ export class UserError extends Error {}
 
 /* The text of a file somebody else may have made: never a pipe or a device, which would hold everything up for ever, and never too much. null when there is none to read. */
 export function textOf(file, most = 5e6) { try { const s = fs.statSync(file); return s.isFile() && s.size <= most ? fs.readFileSync(file, 'utf8') : null; } catch { return null; } }
+/* The same for a file that must belong to a project: a link may lead to another place in it, never out of it. */
+export function ownText(root, file) { try { return fs.realpathSync.native(file).startsWith(fs.realpathSync.native(root) + path.sep) ? textOf(file) : null; } catch { return null; } }
 export const namesIn = dir => { try { return fs.readdirSync(dir).sort(); } catch { return []; } };
 
 export function parseAgent(source, fallbackName) {
@@ -117,7 +119,7 @@ export class Store {
     return namesIn(dir).filter(f => f.endsWith('.md')).flatMap(f => {
       const file = path.join(dir, f); let s; try { s = fs.statSync(file); } catch { return []; }
       const mark = `${s.mtimeMs} ${s.ctimeMs} ${s.size} ${s.ino}`; let k = this.read.get(file);
-      if (k?.mark !== mark) { const text = textOf(file); if (text === null) return []; this.read.set(file, k = { mark, agent: parseAgent(text, f.slice(0, -3)) }); }
+      if (k?.mark !== mark) { const text = ownText(project.path, file); if (text === null) return []; this.read.set(file, k = { mark, agent: parseAgent(text, f.slice(0, -3)) }); }
       return [{ ...k.agent }];
     });
   }

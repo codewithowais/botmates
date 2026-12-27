@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { UserError, textOf as read, namesIn } from './store.js';
+import { UserError, textOf as read, ownText, namesIn } from './store.js';
 
 const hash = s => createHash('sha256').update(s).digest('hex').slice(0, 16);
 const write = (f, text) => { const tmp = `${f}.botmates-tmp`; fs.writeFileSync(tmp, text); fs.renameSync(tmp, f); };
@@ -37,24 +37,22 @@ function set(head, key, text) {
 function agentFile(project, name) {
   const dir = path.join(project.path, '.claude', 'agents');
   for (const f of namesIn(dir).filter(f => f.endsWith('.md'))) {
-    const file = path.join(dir, f), text = read(file); if (text === null) continue; const head = parseHead(text);
+    const file = path.join(dir, f), text = ownText(project.path, file); if (text === null) continue; const head = parseHead(text);
     if ((value(head, 'name') || f.slice(0, -3)) === name) return file;
   }
   throw new UserError('That agent is not on this project any more.');
 }
-/* a link in a stranger's project must not show or change a file somewhere else */
-const inside = (dir, f) => fs.realpathSync.native(f).startsWith(fs.realpathSync.native(dir) + path.sep);
 const knowledgeFiles = (project, name) => [
   { key: 'domain', label: 'What the whole team knows', file: path.join(project.path, 'docs/team/domain.md') },
   { key: 'lessons', label: 'Lessons it has learned', file: path.join(project.path, 'docs/team/lessons', name + '.md') },
   { key: 'memory', label: 'What it remembers about you', file: project.personal ? path.join(project.path, 'memory.md') : null },
-].filter(k => k.file && read(k.file) !== null && inside(project.path, k.file));
+].filter(k => k.file && ownText(project.path, k.file) !== null);
 
 export function skillsFor(project, home = os.homedir()) {
   const out = new Map();
   for (const [where, dir] of [['project', path.join(project.path, '.claude/skills')], ['you', path.join(home, '.claude/skills')]]) {
     for (const d of namesIn(dir)) {
-      const text = read(path.join(dir, d, 'SKILL.md')); if (!text || out.has(d)) continue;
+      const f = path.join(dir, d, 'SKILL.md'), text = where === 'project' ? ownText(project.path, f) : read(f);   /* the owner's own skills may lie anywhere */ if (!text || out.has(d)) continue;
       out.set(d, { name: d, where, about: value(parseHead(text), 'description').slice(0, 220) });
     }
   }

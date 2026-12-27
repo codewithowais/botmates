@@ -102,18 +102,25 @@ function told(f) {
   try { const s = fs.statSync(f); if (s.isFile() && s.size > 5e6) throw new UserError(`${path.basename(f)} of this project is too large to check, so nothing was started. Make it smaller first.`); return { odd: s.isFile() ? 'This file cannot be read' : 'Not a normal file' }; }
   catch (e) { if (e instanceof UserError) throw e; return ['ENOENT', 'ENOTDIR'].includes(e.code) ? { text: '' } : { odd: 'This file cannot be read' }; }
 }
-/* Skills in a folder further down begin to count when an agent opens a file there. Folders that Git leaves out by name do not count for Claude Code either. */
+const missing = e => ['ENOENT', 'ENOTDIR'].includes(e.code), DARK = 'This folder cannot be read, so what is in it was not checked';
+/* Skills in a folder further down begin to count when an agent opens a file there. Claude Code leaves out what Git ignores, but the project writes those rules, so nothing is skipped for them:
+   packages only come last. Links are followed, each place once. */
 const MOST = 20000;
-function further(dir) {
-  const lines = upward(dir).flatMap(d => (textOf(path.join(d, '.gitignore')) || '').split(/\r?\n/).map(l => l.trim())), kept = lines.filter(l => l.startsWith('!')), out = [], queue = [''];
-  const skip = new Set(['.git', ...lines.map(l => l.match(/^\/?([\w.-]+)\/?$/)?.[1]).filter(n => n && n !== '.claude' && !kept.some(k => k.includes(n)))]);
-  for (let i = 0; i < queue.length; i++) {
-    if (i >= MOST) return { out, more: true }; const at = queue[i]; let l; try { l = fs.readdirSync(path.join(dir, at), { withFileTypes: true }); } catch { continue; }
-    for (const e of l) { if (!e.isDirectory() || skip.has(e.name)) continue; const f = at ? `${at}/${e.name}` : e.name; if (e.name.toLowerCase() !== '.claude') queue.push(f); else if (at) out.push(f); }
-  }
-  return { out: out.sort(), more: false };
+function further(dir, most = MOST) {
+  const out = [], dark = [], queue = [], last = [], seen = new Set(); let count = 0;
+  const visit = ([at, real]) => {
+    if (seen.has(real)) return; seen.add(real); count++; let l; try { l = fs.readdirSync(real, { withFileTypes: true }); } catch (e) { if (!missing(e)) dark.push(at); return; }
+    for (const e of l) {
+      const linked = e.isSymbolicLink(); if (e.name === '.git' || !linked && !e.isDirectory()) continue; const f = at ? `${at}/${e.name}` : e.name; let to = path.join(real, e.name);
+      if (linked) try { to = fs.realpathSync.native(to); if (!fs.statSync(to).isDirectory()) continue; } catch (e) { if (!missing(e) && e.code !== 'ELOOP') dark.push(f); continue; }
+      if (at && e.name.toLowerCase() === '.claude') out.push(f); (e.name === 'node_modules' ? last : queue).push([f, to]);
+    }
+  };
+  try { queue.push(['', fs.realpathSync.native(dir)]); } catch { return { out, dark, more: false }; }
+  for (let i = 0, j = 0; ; ) { const next = i < queue.length ? queue[i++] : last[j++]; if (!next) break; if (count >= most) return { out: out.sort(), dark: dark.sort(), more: true }; visit(next); }
+  return { out: out.sort(), dark: dark.sort(), more: false };
 }
-export function ownCommands(dir) {
+export function ownCommands(dir, most) {
   const out = [], add = (file, what, text) => out.push({ file, what, text: typeof text === 'string' ? text : JSON.stringify(text, null, 1) }), above = upward(dir), up = i => '../'.repeat(i);
   /* the owner's own settings of a repository are read from its top as well */
   for (const file of ['.claude/settings.json', '.claude/settings.local.json', ...(above.length > 1 ? [`${up(above.length - 1)}.claude/settings.local.json`] : [])]) {
@@ -125,7 +132,8 @@ export function ownCommands(dir) {
     if (Object.keys(rights).length) add(file, 'Allowed without asking', rights);
     const more = Object.fromEntries(Object.entries(s).filter(([k]) => !HARMLESS.has(k))); if (Object.keys(more).length) add(file, 'Other settings', more);
   }
-  const mcp = told(path.join(dir, '.mcp.json')); if (mcp.odd || mcp.text.trim()) add('.mcp.json', 'Programs that start with Claude Code', mcp.odd || mcp.text);
+  /* Claude Code takes these from every folder above, also outside the repository. The one in the owner's home is the owner's own. */
+  for (let d = dir, i = 0; !i || d !== os.homedir(); d = path.dirname(d), i++) { const mcp = told(path.join(d, '.mcp.json')); if (mcp.odd || mcp.text.trim()) add(`${up(i)}.mcp.json`, 'Programs that start with Claude Code', mcp.odd || mcp.text); if (d === path.dirname(d)) break; }
   let home = dir; try { home = fs.realpathSync.native(above.at(-1)); } catch { /* gone */ }
   const seen = new Set(), look = f => { const { text, odd } = told(path.join(dir, f)), head = odd || rights(text); if (head) add(f, 'Rights of an agent, skill or command', head); };
   /* a skill folder can be a whole plugin, with programs that start by themselves */
@@ -134,8 +142,7 @@ export function ownCommands(dir) {
     add(d, 'A plugin with its own commands', `${files.length} files. Fingerprint: ${print(JSON.stringify(files.map(f => [f.n, print(f.data)])))}\n${files.slice(0, 60).map(short).join('\n')}${first.map(f => `\n\n${short(f)}\n${f.data.toString('utf8').slice(0, 20000)}`).join('')}`);
   };
   const walk = d => {
-    let real, l; try { real = fs.realpathSync.native(path.join(dir, d)); if (seen.has(real)) return; seen.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch { return; }
-    if (d.startsWith('.claude/skills/') && l.some(e => e.name.toLowerCase() === '.claude-plugin')) plugin(d);
+    let real, l; try { real = fs.realpathSync.native(path.join(dir, d)); if (seen.has(real)) return; seen.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch (e) { if (!missing(e) && e.code !== 'ELOOP') add(d, 'Not everything was checked', DARK); return; }
     for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) {
       const f = `${d}/${e.name}`; let folder = e.isDirectory();
       if (e.isSymbolicLink()) {
@@ -146,8 +153,16 @@ export function ownCommands(dir) {
     }
   };
   for (let i = 0; i < above.length; i++) for (const d of ['agents', 'skills', 'commands']) walk(`${up(i)}.claude/${d}`);
-  const deep = further(dir); for (const d of deep.out) for (const k of ['skills', 'commands']) walk(`${d}/${k}`);
-  if (deep.more) add('.', 'Not everything was checked', `This project has more than ${MOST.toLocaleString('en')} folders. Skills in the others are not shown here.`);
+  /* looked for apart from the walk above, which goes to each place once, by whichever name comes first */
+  const places = new Set(), plugins = d => {
+    let real, l; try { real = fs.realpathSync.native(path.join(dir, d)); if (places.has(real)) return; places.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch { return; }
+    if (d !== '.claude/skills' && l.some(e => e.name.toLowerCase() === '.claude-plugin')) plugin(d);
+    for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) if (e.isDirectory() || e.isSymbolicLink()) plugins(`${d}/${e.name}`);
+  };
+  plugins('.claude/skills');
+  const deep = further(dir, most); for (const d of deep.out) for (const k of ['skills', 'commands']) walk(`${d}/${k}`);
+  for (const d of deep.dark) add(d, 'Not everything was checked', DARK);
+  if (deep.more) add('.', 'Not everything was checked', `This project has more than ${(most || MOST).toLocaleString('en')} folders. Skills in the others are not shown here.`);
   for (const [file, text] of codexFiles(dir)) add(file, 'Settings and programs for Codex', text);
   return out;
 }
