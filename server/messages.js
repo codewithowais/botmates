@@ -3,9 +3,56 @@
 const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 
+/* Friendly names for commands, for steps in the feed only. A request for a yes never uses them: it shows the command itself (askTitle).
+   This knows a short list of harmless commands. Whatever is not on it, in any part, is shown as it was written. */
+const PATH = /^[\w./@][\w./@+,=-]*$/, KNOWN = {
+  cat: ['read', /^$/], head: ['read', /^-(n\d*|c\d*|\d+)$/], tail: ['read', /^-(n\d*|c\d*|\d+)$/], sed: ['read', /^-n$/],
+  ls: ['files', /^-[1aAhlrRtSd]+$/], tree: ['files', /^-(a|d|L\d*)$/], wc: ['count', /^-[lwc]$/],
+  'git status': ['changes', /^(-s|-b|--short|--branch|--porcelain)$/], 'git diff': ['changes', /^--(stat|name-only|name-status|cached|staged)$/], 'git log': ['changes', /^(--oneline|--stat|-n|-n?\d+)$/], 'git show': ['changes', /^--(stat|name-only|name-status|oneline)$/],
+};
+function partOf(words) {
+  const name = words[0] === 'git' ? words.slice(0, 2).join(' ') : words[0], [kind, flag] = Object.hasOwn(KNOWN, name) ? KNOWN[name] : []; if (!kind) return null;
+  const args = words.slice(name.split(' ').length), files = []; let script = name === 'sed';
+  if (script && args[0] !== '-n') return null;
+  for (const [i, a] of args.entries()) {
+    if (a.startsWith('-')) { if (!flag.test(a)) return null; }
+    else if (script) { if (!/^\d+(,\d+)?p$/.test(a)) return null; script = false; }
+    else if (/^-[ncL]$/.test(args[i - 1] || '') && name !== 'sed') { if (!/^\d+$/.test(a)) return null; }
+    else if (PATH.test(a)) files.push(a); else return null;
+  }
+  if (script || (name === 'cat' && !files.length)) return null; return { kind: files.length || !['read', 'count'].includes(kind) ? kind : 'filter', files };
+}
+export function plainCommand(command) {
+  const raw = String(command || '').trim(), lines = raw.split('\n'), parts = [], wrote = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i]; const doc = line.match(/(^|&& *|; *)cat >>? ?([\w./-]+) <<'(\w+)'$/);
+    /* a file written this way ends at the first line that is only its end word, also when that is the very next one */
+    if (doc) { const end = lines.indexOf(doc[3], i + 1); if (end < 0) return raw; wrote.push(doc[2]); line = line.slice(0, doc.index); i = end; }
+    for (const p of line.replace(/ 2>(&1|\/dev\/null)(?=[ ;|]|$)/g, '').split(/&&|\|\||[;|]/)) { if (/^[ \t]*$/.test(p)) continue; const words = p.replace(/ '(\d+(,\d+)?p)'(?= |$)/g, ' $1').trim().split(/[ \t]+/); if (!words.every(w => /^[\w./@+,=:-]+$/.test(w))) return raw; parts.push(words); }
+  }
+  if (wrote.length) return parts.every(w => w[0] === 'mkdir' && w.slice(1).every(a => a === '-p' || PATH.test(a))) ? `Write ${names(wrote)}` : raw;
+  const known = parts.map(partOf); if (!parts.length || known.includes(null)) return raw;
+  const kinds = new Set(known.map(k => k.kind).filter(k => k !== 'filter')), all = known.flatMap(k => k.files); if (kinds.size !== 1) return raw;
+  return kinds.has('read') ? `Read ${names(all)}` : kinds.has('files') ? 'Look at the files' : kinds.has('changes') ? 'Look at the changes' : raw;
+}
+const names = list => [...new Set(list.map(base))].join(', ');
+/* ---- the slip that asks the owner for a yes ---- */
+const SHELL = new Set(['Bash', 'PowerShell', 'Monitor']), FAMILIAR = new Set(['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Task', 'Agent', 'SendMessage', 'Skill', 'AskUserQuestion', 'Computer']);
+/* What runs a command on this computer is always asked with the same words, and the command stands below them, whole. A tool of an app, or one BotMates does not know, is always named. */
+export function askTitle(name, input = {}) {
+  if (SHELL.has(name)) return typeof input.command === 'string' ? 'Run this command?' : name === 'Monitor' ? 'Listen to this address?' : `Allow the tool ${name}?`;
+  const app = name.match(/^mcp__(.+?)__(.+)$/); return app ? `Allow the tool ${app[2]} of the app ${app[1]}?` : FAMILIAR.has(name) ? '' : `Allow the tool ${name}?`;
+}
+/* What the agent says about its own command, only when all of it can be shown beside the command. Otherwise it stays in the detail. */
+export const ownWords = (name, input = {}) => SHELL.has(name) && typeof input.command === 'string' && typeof input.description === 'string' && input.description.length <= 400 ? input.description : '';
+/* what a question holds besides the words the page draws */
+export function restOfQuestion(input = {}) {
+  const { questions, ...more } = input, odd = (Array.isArray(questions) ? questions : []).map(({ question, header, multiSelect, options, ...q }) => { const o = (options || []).map(({ label, description, ...o }) => Object.keys(o).length ? { label, ...o } : null).filter(Boolean); return Object.keys(q).length || o.length ? { question, ...q, ...(o.length ? { options: o } : {}) } : null; }).filter(Boolean);
+  return Object.keys(more).length || odd.length ? JSON.stringify({ ...more, ...(odd.length ? { questions: odd } : {}) }, null, 2) : '';
+}
 export function describeTool(name, input = {}) {
   switch (name) {
-    case 'Bash': return cut(input.description || input.command || 'Run a command', 140);
+    case 'Bash': return cut(input.description || plainCommand(input.command) || 'Run a command', 140);
     case 'Read': return `Read ${base(input.file_path)}`;
     case 'Edit': case 'MultiEdit': return `Edit ${base(input.file_path)}`;
     case 'Write': return `Write ${base(input.file_path)}`;
@@ -20,15 +67,20 @@ export function describeTool(name, input = {}) {
     case 'mcp__computer__look': return 'Look at the screen';
     case 'mcp__computer__act': return cut({ click: 'Click', double_click: 'Double-click', right_click: 'Right-click', move: 'Move the mouse', drag: 'Drag', scroll: 'Scroll', type: 'Type text', key: `Press ${input.key}`, open: `Open ${input.app}` }[input.action] || 'Use the Mac', 80);
     case 'AskUserQuestion': return 'Question for you';
+    case 'ToolSearch': return 'Look for the right tool'; case 'TaskStop': case 'KillShell': return 'End something it started'; case 'TaskOutput': case 'BashOutput': return 'Wait for something it started';
+    /* it runs a command of its own, or listens to an address: always say which */
+    case 'Monitor': return cut(input.command ? `Run and watch: ${input.command}` : `Listen to ${input.ws?.url || 'an address'}`, 140); case 'TaskList': case 'TaskGet': return 'Look at its task list'; case 'SubagentHandback': return 'Hand in its report';
     default: return name.replace(/^mcp__(.+?)__/, '$1: ').replace(/_/g, ' ');
   }
 }
 
 /* A permission slip passes a high max: nobody should allow something they cannot see in full. */
 export function toolDetail(name, input = {}, max = 6000) {
-  if (name === 'Bash') return cut(input.command, max);
-  if (name === 'Edit') return cut(`${input.file_path}\n\n- ${String(input.old_string ?? '').split('\n').join('\n- ')}\n+ ${String(input.new_string ?? '').split('\n').join('\n+ ')}`, max);
-  if (name === 'Write') return cut(`${input.file_path}\n\n${input.content ?? ''}`, max);
+  /* the main thing first, and below it whatever else goes along with it: nothing is left out */
+  const all = (text, more) => cut(text + (Object.keys(more).length ? `\n\n${JSON.stringify(more, null, 2)}` : ''), max), text = v => typeof v === 'string';
+  if (SHELL.has(name) && text(input.command)) { const { command, ...more } = input; if (ownWords(name, input)) delete more.description; return all(command, more); }
+  if (name === 'Edit' && text(input.file_path) && text(input.old_string) && text(input.new_string)) { const { file_path, old_string, new_string, ...more } = input; if (more.replace_all === false) delete more.replace_all; return all(`${file_path}\n\n- ${old_string.split('\n').join('\n- ')}\n+ ${new_string.split('\n').join('\n+ ')}`, more); }
+  if (name === 'Write' && text(input.file_path) && text(input.content)) { const { file_path, content, ...more } = input; return all(`${file_path}\n\n${content}`, more); }
   return cut(JSON.stringify(input, null, 2), max);
 }
 
@@ -89,19 +141,29 @@ export function toItems(messages, helper = false) {
     for (const i of items.slice(from)) i.at = at;
   }
   /* A saved chat is not running, so nothing in it is still in progress. */
-  for (const t of tools.values()) if (t.status === 'running') t.status = 'done';
+  for (const t of tools.values()) { if (t.status === 'done' && t.who && t.agentId && !t.result) t.unsure = true; if (t.status === 'running') { t.status = 'done'; if (t.who && t.agentId) t.unsure = true; } }   /* sent off, and nothing says how it ended: Runner.items looks in its own chat */
   return items;
 }
 
+/* Whether an agent came to an end by itself, from its own saved chat: its report, or null when it was cut off. Undefined when there is nothing to read. */
+export function endOf(messages) {
+  const last = messages.findLast(m => m.type === 'assistant' && Array.isArray(m.message?.content)); if (!last) return undefined;
+  const hand = last.message.content.find(b => b.type === 'tool_use' && b.name === 'SubagentHandback'); if (hand) return String(hand.input?.message || '');
+  const at = messages.lastIndexOf(last); if (last.message.content.some(b => b.type === 'tool_use') || messages.slice(at + 1).some(m => m.type === 'user')) return null;
+  return last.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n') || null;
+}
 /* A saved notice that an agent working in the background has finished */
 function noticed(text, tools) {
   const get = tag => text.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1], t = tools.get(get('tool-use-id'));
-  if (t?.who) { t.status = get('status') === 'completed' ? 'done' : 'failed'; t.result = cut(get('result') || get('summary'), 12000); }
+  if (t?.who) { t.status = get('status') === 'completed' ? 'done' : 'failed'; t.result = cut(realReport(get('result')) || realReport(get('summary')) || t.result, 12000); }
 }
 
 export const toolItem = b => ({ kind: 'tool', id: b.id, name: b.name, summary: describeTool(b.name, b.input), detail: toolDetail(b.name, b.input), status: 'running',
   /* work given to another agent */
   ...(b.name === 'Agent' || b.name === 'Task' ? { who: b.input?.subagent_type || 'helper', job: cut(b.input?.description, 140), detail: cut(b.input?.prompt, 6000) } : {}) });
+/* Newer Claude Code hands the report over on its own way and leaves only this note in its place. The report itself is in the agent's last step. */
+const ELSEWHERE = /^\s*This agent's report was delivered to you as a message/;
+export const realReport = t => t && !ELSEWHERE.test(t) ? t : '';
 const LAUNCHED = /^\s*Async agent launched|"resumedAgentId"/;
 /* The final report often repeats the last message. Keep one of them. */
 export function handback(items, text) { const last = items.at(-1); if (last?.kind !== 'text' || !text.trim().startsWith(last.text.trim())) return null; last.text = text; return last; }
@@ -114,6 +176,6 @@ export function finishTool(item, block) {
   /* An agent sent off in the background is still working. A later notice says when it finishes. */
   if (item.who && LAUNCHED.test(text)) return item;
   item.status = block.is_error ? 'failed' : 'done';
-  item.result = item.who ? cut(report(text.replace(/\n?agentId: [\s\S]*$/, '')).trim(), 12000) : cut(text, 4000);
+  item.result = item.who ? cut(realReport(report(text.replace(/\n?agentId: [\s\S]*$/, '')).trim()), 12000) || item.result || '' : cut(text, 4000);
   return item;
 }

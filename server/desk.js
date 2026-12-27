@@ -35,9 +35,11 @@ export class Desk {
   proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items) : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
-    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: c.used || null, canTry: !!c.work?.dir, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), since: s !== 'idle' ? l?.since || 0 : 0,
-      now: s === 'idle' ? null : { who: t?.who || null, text: l?.retrying ? l.retrying.text : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
+    return { state: s !== 'idle' ? s : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), canTry: !!c.work?.dir, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), since: s !== 'idle' ? l?.since || 0 : 0,
+      now: s === 'idle' ? null : { who: t?.who || null, text: l?.retrying ? l.retrying.text : s === 'waiting' ? '' : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
   }
+  /* A turn can take half an hour, and its real price comes at the end: until then the estimate is shown, in whole cents. */
+  usedNow(c, s) { const n = s !== 'idle' && this.budget?.running(c) || 0; return n ? { input: 0, output: 0, ...c.used, cost: Math.round(100 * this.budget.spent(c)) / 100 } : c.used || null; }
   dirs(projectId) { return this.store.data.chats.filter(c => c.projectId === projectId && c.work?.dir).map(c => c.work.dir); }
   /* the place in the project that belongs to a file of a task's copy */
   home(project, file) { const r = path.relative(this.copies.root, file).split(path.sep); return this.copies.inside(file) ? path.join(project.path, ...r.slice(2)) : file; }
@@ -127,7 +129,9 @@ export class Desk {
   /* What is going on inside a task right now, for a look without opening the chat */
   async peek(id) {
     const c = this.store.chat(id), v = this.view(c), who = v.now?.who || null, work = who ? (await this.runner.work(c)).get(who) || [] : await this.runner.items(c);
-    return { who, lines: work.filter(i => ['tool', 'text', 'notice', 'user'].includes(i.kind) && !i.who).slice(-6).map(i => ({ id: i.id, kind: i.kind, status: i.status || '', text: String(i.kind === 'tool' ? i.summary : i.text).slice(i.kind === 'text' ? -900 : 0).slice(0, 900) })), requests: this.runner.requests(id) };
+    const lines = work.filter(i => ['tool', 'text', 'notice', 'user'].includes(i.kind) && !i.who).slice(-6), short = (t, n) => t.length > n ? t.slice(0, n).trimEnd() + '\u2026' : t;
+    /* while somebody writes, the newest words; when it is finished, the answer from its beginning */
+    return { who, lines: lines.map((i, n) => ({ id: i.id, kind: i.kind, status: i.status || '', text: i.kind === 'text' && v.now ? i.text.slice(-900) : short(String(i.kind === 'tool' ? i.summary : i.text), i.kind === 'text' && n === lines.length - 1 ? 3000 : 900) })).concat(v.state === 'interrupted' && v.budget?.words ? [{ id: 'budget', kind: 'notice', status: '', text: `${v.budget.words} Everything done so far is saved.` }] : []), requests: this.runner.requests(id) };
   }
   async count(c) {
     if (!c.work.dir || !fs.existsSync(c.work.dir)) return [];

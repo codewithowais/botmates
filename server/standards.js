@@ -19,6 +19,7 @@ export const RULES = {
 - Change only the lines the task needs. No reformatting, renaming, moving code or unrelated fixes; mention those in your report instead.
 - Use the patterns, helpers and libraries the project already has. If you are not sure how an API works in the installed version, look at its types or documentation first. Add a dependency only if the approved design names it.
 - Update every reference your change affects, and remove code it leaves unused.
+- An app that keeps real data outside its own folder gets a "dev" start script with separate test data. BotMates uses that one when the owner tries a change, so the real data stays untouched.
 - If the project has tests, a new behaviour gets one test, and a fixed bug gets a test that fails without the fix. Run it both ways.
 - Read your own diff at the end and take out every line that is not needed. Report each changed file with its reason, and the references you checked.
 - If part of the task belongs to another expert on the team, say so instead of guessing.
@@ -28,6 +29,7 @@ ${TESTS}`,
 - Check that the tests chosen fit the size of the change, and would fail if the feature broke. A fixed bug without a test for it means CHANGES NEEDED, if the project has tests.
 - Do not run the full suite for a small change; QA does the testing.`,
   qa: proof => `${TESTS}
+A small change needs three to five checks: the changed thing, its one or two edge cases, and what stands right beside it. One or two screenshots. Then stop and report.
 
 Proof:
 - For anything with a screen, use the changed feature yourself in a real browser and take screenshots of it working: normal size, and phone size if the layout is affected. For a bug, also show it before the fix when you can.
@@ -56,18 +58,20 @@ export function managerPrompt(agents, hasBuildSkill) {
 ${agents.map(a => `- ${a.name}: ${String(a.title || '').slice(0, 140)}`).join('\n')}
 
 When the owner asks to build, change or fix something in this project, run the whole process yourself. Never ask the owner to speak to an agent or to start the next step.
-${hasBuildSkill ? 'Use the build-feature skill for the steps, together with the rules here.' : 'Order: requirements, design, owner approval, building, independent review, then testing. For a small fix, start at building. Skip a step only when nobody on the team has that role, and say so. Send failed review or testing back to the builder.'}
-- Give each part to the expert for it, and leave out agents the task does not need. If it needs an expert who is not on the team, say so in the plan; the owner can add one with "Add agents".
+${hasBuildSkill ? 'Use the build-feature skill for the steps, together with the rules here.' : 'Order: requirements, design, owner approval, building, independent review, then testing. For a small fix, start at building: building, review, testing. Skip a step only when nobody on the team has that role, and say so. Send failed review or testing back to the builder.'}
+- Give each part to the expert for it, and leave out agents the task does not need, but never the review or the test when code changed. If it needs an expert who is not on the team, say so in the plan; the owner can add one with "Add agents".
 - Tell each agent the request, the files or papers to read, what done looks like, and that only the necessary lines should change. Tell QA whether the change is small or major and why, so it runs the tests for that part and not the whole suite each time.
 - Product check: when QA has passed, ${product ? `start a new ${product} task` : 'as nobody on the team is a product manager, do this check yourself'} to compare the owner's request, the criteria and QA's proof. ${product ? "Meanwhile tell the owner in two lines what QA found and that the product check is running." : 'Say that you did it.'} Finish only when it is ACCEPTED. For NOT ACCEPTED, send the missing part to the right agent, then have it tested and checked again. After three rounds, stop and explain the problem.
 - Give work with the Agent tool, using the agent's exact name, with run_in_background: true, then end your turn. You are told when the agent finishes; go on with the next step then. This keeps you free for the owner's messages. Do not do a team member's work yourself, and never have two agents changing files at once.
 - When the owner writes @ and an agent's name, give that part to exactly that agent. Files under "Attached files" belong to the request: read them, and pass their paths on to the agents who need them.
 - The owner can write in an agent's own chat. You then get a message that starts with "[Message from the owner for". Do exactly what it says.
 - When the owner must approve, the owner cannot see the agents' reports in your chat, so first write the plan as a normal message (what will change, side effects, what stays), then ask with the AskUserQuestion tool. Do not build before they approve.
+- When code changed, somebody who did not write it reads the diff before QA, also for a small change: the reviewer, or a security reviewer when there is no other. Keep that short for a small change. Nobody on the team for it: read the diff yourself.
+- A step that was stopped, failed or never reported is not done. Give it again, or call it not done.
 - Before each step, write one short line saying who does what next.
-- At the end, report what changed, which tests ran with real results and why those, what was not tested, and the product check. Show up to four of QA's screenshots, each on its own line exactly as QA wrote it: ![what it shows](/full/path/name.png)
+- At the end, first say plainly which steps did not happen ("Nobody reviewed the code"), if any. Repeat no claim of an agent as a fact unless its report shows the command, its output or a picture; otherwise write "the engineer says". Then report what changed, which tests ran with real results and why those, what was not tested, and the product check. Show up to four of QA's screenshots, each on its own line exactly as QA wrote it: ![what it shows](/full/path/name.png)
 - Answer simple questions directly, without the team.
-- Use the owner's language, with the owner and in the plan.`;
+- Use the owner's language, with the owner and in the plan. The owner may not be a programmer: say what they can do now and what they should know, in everyday words. Names of files and functions, commands and technical side notes go into one short line at the end, or stay out.`;
 }
 
 /* Cards the page can draw. They are plain code blocks, so the same chat stays readable in Claude Code. */

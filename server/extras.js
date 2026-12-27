@@ -98,6 +98,11 @@ export function countUse(store, chat, m, now = Date.now()) {
   chat.spent = (chat.spent ?? was.cost) + cost;
   chat.used = t; store.save();
 }
+/* Small questions outside a chat, for example which experts a project needs. They count for the day too. */
+export function countAside(store, projectId, m, now = Date.now()) {
+  const p = ((store.data.usage ||= {})[dayOf(now)] ||= {})[projectId] ||= { cost: 0, input: 0, output: 0, turns: 0 }; p.cost += m.total_cost_usd || 0; p.turns++;
+  for (const u of Object.values(m.modelUsage || {})) { p.input += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheCreationInputTokens || 0); p.output += u.outputTokens || 0; } store.save();
+}
 export function usage(store, days = 14, now = Date.now()) {
   const list = Array.from({ length: days }, (_, i) => { const d = new Date(now); d.setDate(d.getDate() - (days - 1 - i)); return dayOf(d.getTime()); }), all = store.data.usage || {}, add = (a, b) => { for (const k of ['cost', 'input', 'output', 'turns']) a[k] = (a[k] || 0) + (b?.[k] || 0); return a; }, by = {};
   const each = list.map(day => ({ day, ...Object.entries(all[day] || {}).reduce((sum, [id, u]) => { add(by[id] ||= {}, u); return add(sum, u); }, add({}, {})) }));

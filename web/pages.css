@@ -185,3 +185,5 @@ kbd{font-size:13px}.c-artifact .sheet{font-size:13px}
 /* calm means calm: also for what asks for its movement with more weight */
 [data-motion=calm] :is(*,#_),[data-motion=calm] :is(*,#_)::before,[data-motion=calm] :is(*,#_)::after{animation:none!important;transition:none!important}
 @media (prefers-reduced-motion:reduce){:is(*,#_),:is(*,#_)::before,:is(*,#_)::after{animation:none!important;transition:none!important}}
+/* slips on the board: the word above a question and the buttons stand at the edge */
+.slip legend small{padding:0;font-weight:500}.job .slip .acts{padding:0}

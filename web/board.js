@@ -15,9 +15,14 @@ export function says(t, label) {
     case 'failed': return 'Could not start';
     case 'interrupted': return t.budget ? 'Stopped at its limit' : t.limit ? t.goOnAt ? `Plan used up, goes on ${at2(t.goOnAt)}` : 'Plan used up' : `Stopped${at >= 0 ? ` at ${STAGES[at]}` : ''}${t.stopped ? '' : ' when BotMates closed'}`;
     case 'added': return t.files ? `${files} changed again` : 'Added to the project';
-    case 'ready': return t.files ? `Finished, ${files} to add` : 'Finished, no files changed';
+    case 'ready': return t.files ? `${gaps(t) || 'Finished'}, ${files} to add` : 'Finished, no files changed';
     default: return 'Finished';
   }
+}
+/* What the team did not do, from who really worked and not from what the report says. Only when an agent built something. */
+export function gaps(t) {
+  const done = n => t.steps?.[n]?.state === 'done'; if (!done(2)) return '';
+  const left = [!done(3) && 'reviewed', !done(4) && 'tested'].filter(Boolean); return left.length ? `Not ${left.join(' and not ')}` : '';
 }
 /* the same in one plain sentence, for the team room */
 const DOES = [w => `${w} writes down what must be right in the end`, w => `${w} decides which parts to change`, w => `${w} builds it`, w => `${w} reads the changes and looks for mistakes`, w => `${w} tries out the result`, w => `${w} compares the result with your request`];
@@ -27,7 +32,7 @@ export function tells(t, label) {
   return t.now?.who && at >= 0 ? DOES[at](label(t.steps[at].who)) : at < 0 ? 'The manager reads your request' : 'The manager passes the work on';
 }
 /* what really happened to it, never more */
-export function proud(t) { const did = [[2, 'built'], [3, 'reviewed'], [4, 'tested']].filter(([i]) => t.steps?.[i]?.state === 'done').map(x => x[1]), s = did.length > 1 ? `${did.slice(0, -1).join(', ')} and ${did.at(-1)}` : did[0] || 'finished'; return s[0].toUpperCase() + s.slice(1); }
+export function proud(t) { const did = [[2, 'built'], [3, 'reviewed'], [4, 'tested']].filter(([i]) => t.steps?.[i]?.state === 'done').map(x => x[1]), s = did.length > 1 ? `${did.slice(0, -1).join(', ')} and ${did.at(-1)}` : did[0] || 'finished', g = gaps(t); return s[0].toUpperCase() + s.slice(1) + (g ? `. ${g}` : ''); }
 /* The one task whose room is open: a question first, then the one that is shown already, so the page does not jump. */
 export const stands = (list, now) => (list.find(t => t.state === 'waiting') || list.find(t => t.id === now && ['copying', 'working'].includes(t.state)) || list.find(t => ['working', 'copying'].includes(t.state)))?.id || null;
 /* How far a small app is, read from what its maker really did. It never goes back. */

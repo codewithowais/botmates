@@ -7,7 +7,8 @@ export function progress(items) {
     /* a new request after a finished round starts a new line */
     if (i.kind === 'user' && !/^To [\w-]+: /.test(i.text) && steps[4] && steps.every(s => !s || s.state !== 'running')) steps = [];
     if (!i.who) continue;
-    const at = stageOf(i.who) === 0 && steps[4] ? 5 : stageOf(i.who), s = steps[at] ||= { who: i.who, n: 0 };
+    /* a team without a reviewer gives the review to somebody else who did not build it */
+    const own = stageOf(i.who), at = own === 0 && steps[4] ? 5 : own < 2 && steps[2] && /^(re-?|independent |code )?review/i.test(i.job || '') ? 3 : own, s = steps[at] ||= { who: i.who, n: 0 };
     s.who = i.who; s.n++; s.state = i.status;
   }
   return Array.from({ length: 6 }, (_, n) => steps[n] || null);
@@ -17,4 +18,9 @@ export function proofOf(items) {
   const from = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), now = items.slice(Math.max(0, from)), find = t => [...String(t || '').matchAll(/!\[([^\]\n]*)\]\(((?:\/|[A-Za-z]:[\\/])[^)\n]+?\.(?:png|jpe?g|webp|gif))\)/gi)].map(m => ({ alt: m[1].slice(0, 120), path: m[2] }));
   const qa = now.findLast(i => i.who && stageOf(i.who) === 4 && i.status === 'done' && find(i.result).length), all = qa ? find(qa.result) : find(now.findLast(i => i.kind === 'text' && find(i.text).length)?.text);
   return [...new Map(all.map(p => [p.path, p])).values()].slice(0, 8);
+}
+/* After a stop: whose work was cut off. Without this the manager may go on as if a review had been done. */
+export function cutOff(items) {
+  const last = new Map(items.slice(Math.max(0, items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: |^The (owner stopped|limit in dollars|usage limit)|^(Claude Code stopped|BotMates was closed)/.test(i.text)))).filter(i => i.who).map(i => [i.who, i])), left = [...last.values()].filter(i => i.status === 'failed' || i.status === 'running');
+  return left.length ? `These agents were stopped before they handed in a report: ${left.map(i => `${i.who}${i.job ? ` (${i.job})` : ''}`).join(', ')}. That work is not done. If it is still needed, give it to them again before the next step, and never report it as done.` : '';
 }
