@@ -454,3 +454,4 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 .choose>input[type=search]{appearance:none;border:1px solid var(--line);border-radius:var(--r2);background:var(--raise);color:var(--ink);font:inherit;font-size:var(--t3);padding:9px 12px;outline-offset:1px}.choose>input[type=search]:focus-visible{outline:2px solid var(--link)}
 .choose .models summary{list-style:none;justify-content:flex-start;gap:8px}.choose .models summary::-webkit-details-marker{display:none}.choose .models summary::after{content:"";width:7px;height:7px;margin:0 6px 3px auto;border:solid currentColor;border-width:0 1.5px 1.5px 0;rotate:45deg;transition:rotate var(--quick)}.choose .models details[open]>summary::after{rotate:225deg;margin-bottom:-3px}
 .models .modelhead{display:flex;align-items:center;justify-content:space-between;width:100%;margin:22px 0 10px}.models .modelhead h2{margin:0}
+.models .modelhead button{width:auto;flex:none}
