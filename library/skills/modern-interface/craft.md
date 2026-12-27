@@ -50,7 +50,7 @@ Build every list on this pattern: one line of 52 px on a wide screen, two lines 
   .state, .do { grid-area: auto; justify-self: start } .do { grid-column: 6; min-height: 36px } .bar { display: none }
 }
 ```
-The bar is the last thing in the page, after the list, so it takes its own room and covers no row at the end.
+The bar comes last in the page, so it covers no row at the end. A name is never cut with dots: it wraps. One action in a row; a second one, such as Cancel, opens with the row.
 
 ## Forms
 - The label above the field, two short ones side by side on a wide screen. Mark what may stay empty. The button says what happens, on a phone in full width.
