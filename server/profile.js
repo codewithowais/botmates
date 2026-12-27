@@ -44,7 +44,7 @@ function agentFile(project, name) {
 }
 const knowledgeFiles = (project, name) => [
   { key: 'domain', label: 'What the whole team knows', file: path.join(project.path, 'docs/team/domain.md') },
-  { key: 'lessons', label: 'Lessons it has learned', file: path.join(project.path, 'docs/team/lessons', name + '.md') },
+  { key: 'lessons', label: 'Lessons in the project\u2019s own files', file: path.join(project.path, 'docs/team/lessons', name + '.md') },
   { key: 'memory', label: 'What it remembers about you', file: project.personal ? path.join(project.path, 'memory.md') : null },
 ].filter(k => k.file && ownText(project.path, k.file) !== null);
 

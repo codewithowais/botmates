@@ -40,6 +40,7 @@ import { Line } from './line.js';
 import { Issues } from './issues.js';
 import { Report } from './report.js';
 import { Finder } from './find.js';
+import { Lessons } from './lessons.js';
 import { fields, address } from './shape.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,7 +52,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -110,6 +111,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const line = desk.line = new Line({ store, runner, closing: () => desk.closing, ...(linePause === undefined ? {} : { pause: linePause }), changed: c => { send({ type: 'line', chatId: c.id, line: line.view(c) }); if (c.work) desk.tick(c.id); },
     send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => line.over(c, why);
   const issues = new Issues({ pulls, store, flows: workflows, create: (projectId, text, mode, model) => { runner.connections.resolve(model); return desk.create(projectId, text, mode, model || ''); } });
+  const lessons = runner.lessons = desk.lessons = new Lessons({ store, runner });
   const report = new Report({ desk, dataDir, within: (p, f) => within(p, f) }), finder = new Finder({ rows: () => api['GET /api/chats'](), read: r => runner.codexChats.has(r.sessionId) ? runner.codexChats.read(r.sessionId) : null, ...findOptions });
   const backup = new Backup({ store, studio, connections: runner.connections, dataDir, version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, busy: c => runner.status(c.id) !== 'idle', changed: () => { for (const type of ['schedules', 'workflows', 'pins', 'connections', 'budget']) send({ type }); } });
   const assistant = () => { const p = store.data.projects.find(p => p.personal && !p.studio), a = p && fs.existsSync(p.path) && store.agents(p)[0]; if (!a) throw new UserError('Your assistant is not there any more.'); return store.chatFor(p.id, a.name) || store.newChat(p.id, a.name); };
@@ -138,7 +140,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
     projects: store.data.projects.filter(p => !p.studio && (!only || only.has(p.id))).map(p => {
       const missing = !fs.existsSync(p.path);
-      return { ...p, missing, fresh: !missing && isFresh(p.path), tasks: desk.list(p.id), feedback: !missing && store.hasSkill(p, 'team-feedback'),
+      return { ...p, missing, fresh: !missing && isFresh(p.path), tasks: desk.list(p.id),
         agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(({ instructions, ...a }) => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
     }),
   });
@@ -254,8 +256,15 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/issues/one': q => issues.one(q.get('project'), q.get('number')),
     'POST /api/issues/start': b => issues.start(b.projectId, b),
     /* The page shows the report first. In the Mac app the server writes the file, everywhere else the browser saves it. */
-    'POST /api/task/report': b => report.make(b.id, { money: b.money !== false, lines: b.lines !== false, pictures: b.pictures !== false }),
+    'POST /api/task/report': b => report.make(b.id, { money: b.money !== false, lines: b.lines !== false, pictures: b.pictures !== false, lessons: b.lessons !== false }),
     'POST /api/task/report/keep': b => report.keep(b.word, downloads),
+    /* What was missed becomes a lesson only here, with the owner's press. */
+    'GET /api/lessons': q => lessons.list(q.get('project'), q.get('name')),
+    'POST /api/lessons/propose': b => lessons.propose(b.projectId, b),
+    'POST /api/lessons/keep': b => lessons.keep(b.projectId, b),
+    'POST /api/lessons/edit': b => lessons.edit(b.id, b),
+    'POST /api/lessons/remove': b => { lessons.remove(b.id); return {}; },
+    'POST /api/lessons/fix': b => lessons.fix(b.projectId, b, { desk, line }),
     'GET /api/find': q => finder.find(q.get('q')),
     'POST /api/mode': async b => { await runner.setMode((await target(store.chat(b.chatId))).chat, b.mode); return {}; },
     'POST /api/copy': b => { const c = store.chat(b.chatId); if (runner.connections.who(c.model) === 'codex') throw new UserError('A Codex chat cannot be copied. Start a new chat.'); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, title: c.title, ...carried(c), mode: c.mode, since: c.since, ...(c.model ? { model: c.model } : {}) })); },
@@ -459,7 +468,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}), ...(e.missing ? { missing: true } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup, line, issues, report, finder };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup, line, issues, report, finder, lessons };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

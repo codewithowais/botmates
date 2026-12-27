@@ -212,11 +212,11 @@ export class Runner {
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
       if (way.codex) return this.startCodex(l, project, dir, way, note);
-      const atFence = fence();
+      const atFence = fence(), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
       const options = {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, env: { ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
-        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }], ...(chat.agent ? { SessionStart: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, note].filter(Boolean).join('\n\n') } })] }] } : {}),
+        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), this.lessons?.give(chat, project, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }], ...(chat.agent ? { SessionStart: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, taught, note].filter(Boolean).join('\n\n') } })] }] } : {}),
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
           PreToolUse: [{ hooks: [async i => this.limit(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
@@ -226,7 +226,7 @@ export class Runner {
         ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}),
         /* a studio app is one file: no commands, so nothing waits for a yes */
         ...(project.studio ? { disallowedTools: ['Bash', 'Agent', 'Task'] } : {}),
-        ...(chat.agent ? { agent: chat.agent } : { systemPrompt: { type: 'preset', preset: 'claude_code', append: [project.studio ? STUDIO : managerPrompt(this.store.agents(project), this.store.hasSkill(project, 'build-feature')), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, note].filter(Boolean).join('\n\n') } }),
+        ...(chat.agent ? { agent: chat.agent } : { systemPrompt: { type: 'preset', preset: 'claude_code', append: [project.studio ? STUDIO : managerPrompt(this.store.agents(project), this.store.hasSkill(project, 'build-feature')), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, taught, note].filter(Boolean).join('\n\n') } }),
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
       };
       if (this.store.data.light && !project.personal && !project.studio && way.claude) Object.assign(options, lightOptions(dir, skillsFor(project).filter(s => s.where === 'project').map(s => s.name), path.join(path.dirname(this.store.file), 'light.json')));
@@ -243,7 +243,7 @@ export class Runner {
   startCodex(l, project, dir, way, note) {
     const { chat } = l; if (chat.copyOf) throw new UserError('Codex cannot go on with a chat from Claude Code. Start a new chat.');
     const own = project.studio ? STUDIO : chat.agent ? readProfile(project, chat.agent).instructions : 'You do the whole request yourself: understand it, build it, review your own diff, and test it.';
-    const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
+    const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), !project.studio && this.lessons?.give(chat, project, chat.agent || '', !chat.agent), note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
     const may = () => ['acceptEdits', 'auto'].includes(l.mode) && !Object.keys(this.taken(l)).length;
     if (!may()) this.add(l, { kind: 'notice', id: randomUUID(), text: 'Codex cannot ask you in the middle of its work. With this permission it only reads. Choose "May change files" to let it change files in this folder.' });
     l.resumed = false; l.query = this.codex({ prompt: l.inbox, chats: this.codexChats, sessionId: chat.sessionId, thread: chat.thread, onThread: t => { chat.thread = t; this.store.save(); }, dir, extra: [this.proofDir(project)], write: may, model: way.model, rules, env: childEnv(), used: chat.used });

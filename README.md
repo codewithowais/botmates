@@ -175,7 +175,8 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - **Profile and skills**, in an agent's menu, shows an agent's skills, instructions and lessons. Edit them, or describe the change and check the draft before saving.
 - **All past chats**, under Settings, lists every Claude Code chat on this computer, including chats whose folder is gone. **Add project** can add all known folders at once.
 - **Past chats**, in a project's menu, are the Claude Code chats saved on this computer.
-- **Say what went wrong**, in an agent's menu, appears when a project has a `team-feedback` skill.
+- **Agents learn from what was missed.** Say it in one sentence. BotMates proposes a short rule, you change or keep it, and the right agents get it before their next work, in this project or in all.
+- **What it learned**, in an agent's menu, lists its lessons to edit or remove. A lesson is a reminder and never gives an agent more rights.
 - **Personal** is a private space in `data/personal/`. The assistant keeps its notes in `memory.md`.
 
 - **Models**: a chat stays with the service it began with, because its history belongs there. To change the service, BotMates offers a new chat.
