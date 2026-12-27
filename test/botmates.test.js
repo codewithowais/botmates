@@ -303,7 +303,7 @@ test('the assistant can use the computer without a project, after the same quest
   const { dir, store } = setup(), seen = []; fs.mkdirSync(path.join(dir, 'own')); const p = store.addProject(path.join(dir, 'own'), 'Personal'); p.personal = true; store.createAgent(p.id, { name: 'assistant', title: 'Helps' });
   const r = new Runner(store, () => {}, { elsewhere: () => null, readSession: async () => [], readHelper: async () => [], device: { available: () => true, forget() {} }, query: ({ options }) => { seen.push(options); return Object.assign((async function* () { yield { type: 'system', subtype: 'init', session_id: crypto.randomUUID() }; await new Promise(() => {}); })(), { interrupt: async () => {}, close() {} }); } });
   const c = store.newChat(p.id, 'assistant'); await r.send(c, 'Open my browser', 'default'); assert.ok(seen[0].mcpServers.computer); assert.ok(seen[0].allowedTools.includes('mcp__computer__act')); assert.match(seen[0].systemPrompt.append, /open the owner's browser app/);
-  const l = r.live.get(c.id), may = r.useMac(l); await new Promise(r => setTimeout(r, 20)); assert.match(r.requests(c.id)[0].title, /Use this Mac/); r.close(c.id); void may;
+  const l = r.live.get(c.id), may = r.useMac(l); await new Promise(r => setTimeout(r, 20)); assert.match(r.requests(c.id)[0].title, /Use this computer/); r.close(c.id); void may;
 });
 test('a cloud task keeps its link, and the project is checked first', notHere, async () => {
   const { dir, project: { path: folder } } = setup(), opened = [], { server, store, desk } = createApp({ dataDir: path.join(dir, 'd'), sessions: async () => [], open: f => opened.push(fs.readFileSync(f, 'utf8')) }), p = store.addProject(folder);
