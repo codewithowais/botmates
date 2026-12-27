@@ -24,6 +24,8 @@ import { diffView } from '/diff.js';
 import { guide, guiding, begin } from '/guide.js';
 import { dressing, ideaFor } from '/dress.js';
 import { lineBox, lineShort } from '/line.js';
+import { stepLines } from '/steps.js';
+import { arrives, walkIn } from '/moves.js';
 import { issues } from '/issues.js';
 import { reports } from '/report.js';
 import { mic, read, stopListening, wasSpoken } from '/voice.js';
@@ -111,7 +113,7 @@ $('desk').addEventListener('error', e => { if (e.target.tagName === 'IMG') e.tar
 /* a place in a chat, found by the search */
 function toSpot(s) {
   const same = t => String(t || '').normalize('NFC').startsWith(s.begins.slice(0, 80)), items = chat?.items || [], item = items.find(i => i.id.startsWith(`${s.id}:`) && same(i.text)) || items.find(i => i.id === s.id || i.id.startsWith(`${s.id}:`)) || items.find(i => same(i.text) || same(i.result)), n = item && nodes.get(item.id);
-  if (!n) return toast('This place is not in the chat any more.'); stay = false; if (n.tagName === 'DETAILS') n.open = true; setTimeout(() => { stay = false; n.scrollIntoView({ block: n.offsetHeight > innerHeight / 2 ? 'start' : 'center' }); n.classList.add('found'); setTimeout(() => n.classList.remove('found'), 2700); }, 60);
+  if (!n) return toast('This place is not in the chat any more.'); stay = false; if (n.hidden) [...$('thread').querySelectorAll('.steps1')].find(l => l.run.includes(n))?.click(); if (n.tagName === 'DETAILS') n.open = true; setTimeout(() => { stay = false; n.scrollIntoView({ block: n.offsetHeight > innerHeight / 2 ? 'start' : 'center' }); n.classList.add('found'); setTimeout(() => n.classList.remove('found'), 2700); }, 60);
 }
 /* a picture that loads late must not push the end of the chat out of view */
 $('desk').addEventListener('load', e => { if (e.target.tagName === 'IMG' && stay) toEnd(); }, true);
@@ -123,10 +125,10 @@ function showPicture(src, alt) { $('dlg').className = 'picture'; $('dlg').oncanc
 let chatFiles = { any: () => false, take: t => t, clear() {} };
 const extra = more({ el, api, post, guard, toast, label, seal, dialog: (...a) => dialog(...a), field: (...a) => field(...a), seat, when, state: () => state, project: () => project(), go: {
   actions: () => [...PLACES.map(([id, name, sign]) => [name, sign, () => showBoard(id)]), ['Add project', 'plus', addProject], ['All past chats', 'chat', showAll], ['Settings', 'settings', () => showBoard('settings')]],
-  page: async name => showBoard(name), project: id => pickProject(id), task: t => openIn(t), agent: async (id, name) => { projectId = id; saved.set('project', id); await openAgent(name); }, chat: async h => h.projectId ? showChat(await post('/api/history/open', { ...h, projectId: h.projectId })) : showSaved(h),
+  page: async name => board === name ? drawPage() : showBoard(name), project: id => pickProject(id), task: t => openIn(t), agent: async (id, name) => { projectId = id; saved.set('project', id); await openAgent(name); }, chat: async h => h.projectId ? showChat(await post('/api/history/open', { ...h, projectId: h.projectId })) : showSaved(h),
   place: async h => { const own = { projectId: h.projectId, sessionId: h.sessionId, chatId: h.chatId, title: h.title, folder: h.folder }; if (h.projectId) await showChat(await post('/api/history/open', own), true); else await showSaved(own, true); toSpot(h.spot); } } });
 const models = modelPicker({ el, api, post, guard, toast, dialog: (...a) => dialog(...a), field: (...a) => field(...a), state: () => state }); extra.models = models.page;
-const ways = { page: async name => showBoard(name), open: async c => { projectId = c.projectId; await showChat(c); }, agent: async (id, name) => { projectId = id; saved.set('project', id); await openAgent(name); }, refresh: () => refresh(), chats: () => showAll(), groups: () => organize(), paper: (f, name, id) => openPaper(f, name, id), picture: showPicture, models: select => models.fill(select, ''),
+const ways = { page: async name => board === name ? drawPage() : showBoard(name), open: async c => { projectId = c.projectId; await showChat(c); }, agent: async (id, name) => { projectId = id; saved.set('project', id); await openAgent(name); }, refresh: () => refresh(), chats: () => showAll(), groups: () => organize(), paper: (f, name, id) => openPaper(f, name, id), picture: showPicture, models: select => models.fill(select, ''),
   hint: (text, ideas = []) => { const t = $('text'), box = $('thread').querySelector('.starters'); if (text) t.value = text; if (box) box.replaceChildren(...ideas.map(x => el('button', { type: 'button', className: 'quiet', onclick: () => { t.value = x; grow(); t.focus(); } }, x))); t.focus(); grow(); }, hatch: id => { projectId = id; $('newagent').click(); }, tryIt: (id, text) => { showBoard(id); const t = $('ask'); if (!t) return; t.value = text; t.oninput(); t.focus(); t.closest('.start').animate(calm() ? [] : [{ transform: 'scale(.98)' }, { transform: 'none' }], { duration: 380, easing: OUT }); } };
 /* the Mac around this page */
 const mac = { here: inApp, canDock, on: null, tell: tellMac, dock: () => { if (canDock) tellMac({ dock: { on: pref('dock') === 'on', island: pref('island') === 'on', edge: pref('dock-edge'), idle: pref('dock-idle') === 'on', top: pref('dock-top') === 'on' } }); } };
@@ -201,9 +203,10 @@ function drawTeam() {
   if (box.dataset.of !== p.id) { box.dataset.of = p.id; box.replaceChildren(); seats.clear(); }
   const all = p.agents.map(a => [a, doing(p, a)]); drawPeek(all); const many = all.length > 14 && wholeTeam !== p.id, now = many ? all.filter(([, d], i) => i < 12 || ['working', 'waiting'].includes(d.state)) : all;
   for (const [n, m] of seats) if (!now.some(([a]) => a.name === n)) { m.node.remove(); seats.delete(n); }
+  const here = seats.size; let come2 = 0;
   now.forEach(([a, d], i) => {
     let m = seats.get(a.name);
-    if (!m) { m = { say: el('span', { className: 'does', dir: 'auto' }), under: el('small', { dir: 'auto' }) }; m.time = el('time'); m.node = el('button', { type: 'button', onclick: guard(() => m.d.open ? m.d.open() : openAgent(a.name)) }, m.face = seal(a.name), el('span', { className: 'words' }, el('span', { className: 'top' }, el('b', {}, label(a.name)), m.time), m.say, m.under)); seats.set(a.name, m); }
+    if (!m) { if (here) requestAnimationFrame(() => walkIn(m.face, come2++)); m = { say: el('span', { className: 'does', dir: 'auto' }), under: el('small', { dir: 'auto' }) }; m.time = el('time'); m.node = el('button', { type: 'button', onclick: guard(() => m.d.open ? m.d.open() : openAgent(a.name)) }, m.face = seal(a.name), el('span', { className: 'words' }, el('span', { className: 'top' }, el('b', {}, label(a.name)), m.time), m.say, m.under)); seats.set(a.name, m); }
     const busy = d.state === 'working' || d.state === 'waiting', was = m.d?.state; m.d = d;
     if (was !== d.state) { m.node.className = 'mate ' + d.state + (was === 'working' && d.state === 'idle' && !d.leads ? ' finished' : ''); if (busy || was === 'working') { clearTimeout(m.rest); m.happy = !busy && !d.leads; if (m.happy) { act(m.face, 'done'); m.rest = setTimeout(() => { m.happy = false; act(m.face, m.d.state, m.d.text); }, 5000); } } }
     /* what it does for a task is shown in the room of that task, so here one word is enough */
@@ -293,7 +296,7 @@ function showBoard(id) {
 /* the outline of a page while it loads, about as large as what comes */
 const FORMS = { dashboard: 'line card card', market: 'seg line tile tile tile tile tile tile', library: 'seg tall tall tall tall', studio: 'gap mid big tall tall tall', settings: 'side', models: 'line tile tile tile', schedules: 'row row row', workflows: 'big big', usage: 'line big' };
 const bones = what => el('div', { className: 'bones', ariaLabel: 'Loading' }, ...(FORMS[what]?.split(' ') || Array(Number(what) || 4).fill('row')).map(c => el('i', { className: c })));
-const drawPage = guard(async first => { const name = board, box = el('div', { className: name }), wait = !$('page').firstChild && setTimeout(() => { if (board === name && !$('page').firstChild) $('page').append(bones(name)); }, 120); try { await extra[name](box); } finally { clearTimeout(wait); } if (board === name && box.firstChild) { $('page').replaceChildren(box); if (first === true) come(box, $('page').way); } });
+const drawPage = guard(async first => { const name = board, box = el('div', { className: name }), wait = !$('page').firstChild && setTimeout(() => { if (board === name && !$('page').firstChild) $('page').append(bones(name)); }, 120); try { await extra[name](box, first === true); } finally { clearTimeout(wait); } if (board === name && box.firstChild) { $('page').replaceChildren(box); if (first === true) come(box, $('page').way); } });
 function drawBoard() {
   if (ABOUT[board]) { [$('pname').textContent, $('psub').textContent] = ABOUT[board]; $('pmore').hidden = true; return; }
   const every = board === 'all', p = project(), box = $('page'), list = (every ? state.projects.flatMap(q => q.tasks) : p?.tasks || []).slice().sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
@@ -310,7 +313,9 @@ function drawBoard() {
   const older = list.filter(t => rank(t) === 5), hide = box.dataset.older === board ? [] : older.slice(every ? 5 : 3), rows = list.filter(t => !hide.includes(t));
   const away = []; for (const [id, j] of jobs) if (!rows.some(t => t.id === id)) { away.push(j.node); jobs.delete(id); }
   const rests = list.find(waitsForFiles); if (fresh && !rests && list.some(t => t.id === fresh)) setTimeout(cheer, 260);
-  roomOf = every ? null : rests?.id || stands(rows, roomOf); if (roomOf) rows.unshift(...rows.splice(rows.findIndex(t => t.id === roomOf), 1)); prize = rows.filter(t => t.state === 'ready' && t.files > 0 && !t.pull?.pr && (!t.line || t.line.held)).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null;
+  roomOf = every ? null : rests?.id || stands(rows, roomOf); if (roomOf) rows.unshift(...rows.splice(rows.findIndex(t => t.id === roomOf), 1)); const best = rows.filter(t => t.state === 'ready' && t.files > 0 && !t.pull?.pr && (!t.line || t.line.held)).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null, down = $('board').scrollTop > 60;
+  /* somebody who has scrolled down reads something: the panel that was finished before does not close under their eyes, only when they are at the top again */
+  held = !down || held?.at !== board ? null : held; if (down && prize && best !== prize && jobs.has(prize)) held = { id: prize, at: board }; prize = best;
   const want = rows.map(t => job(t, every)), holder = box.querySelector('.jobs');
   const put = () => { for (const n of away) n.remove(); want.forEach((w, i) => { if (holder.children[i] !== w) holder.insertBefore(w, holder.children[i] || null); }); }; if (away.length || want.some((w, i) => holder.children[i] !== w)) glide(() => [...holder.children], put);
   const none = box.querySelector('.none'), left = [!list.length, hide.length, ...older.map(t => t.id + t.state + t.files), board].join(); box.classList.toggle('single', every || !!p.personal);
@@ -347,7 +352,7 @@ const ideas = () => (project()?.fresh ? FIRST : IDEAS).map(([name, text]) => el(
 /* the changed files are counted a moment after the last word: the room stays until then, so it does not close and open again */
 let ended = null; const waitsForFiles = t => t.id === ended?.id && t.state === 'ready' && !t.files && Date.now() < ended.until;
 /* the task whose team room is open, the finished one that waits for the owner, and the one that finished just now */
-let roomOf = null, prize = null, fresh = null;
+let roomOf = null, prize = null, held = null, fresh = null;
 /* a short proud moment, also when the owner comes back to the window later */
 function cheer() {
   const j = jobs.get(fresh); if (!j?.node.isConnected || document.hidden) return; fresh = null; if (j.win.hidden) return celebrate(j.top); if (calm()) return; const faces = [...j.faces.children];
@@ -365,7 +370,7 @@ function job(t, every) {
     const faces = el('div', { className: 'faces' }), praise = el('div', { className: 'praise' }), next = el('div', { className: 'acts next' }), win = el('div', { className: 'win', hidden: true }, el('div', { className: 'cheer' }, faces, praise), shots = el('div', { className: 'proof', hidden: true }), next), tell = el('p', { className: 'tell' }), scene = el('div', { className: 'scene', hidden: true }, line, tell), body = el('div', { className: 'body', hidden: true }, slips, pull, trial, feed, queue, form, more), inner = el('div', { className: 'inner', hidden: true }, win, scene, body);
     j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), inner), inner, win, faces, praise, next, scene, tell, body, queue, after2, title, sub, when2, top, acts, more, line, way, shots, trial, pull, feed, slips, text, who, form, key: '' }; jobs.set(t.id, j);
   }
-  j.t = t; const best = t.id === prize, mine = t.id === roomOf, key = JSON.stringify([best, t.fetching, t.title, t.state, t.link, t.files, t.undo, t.steps, t.now?.who, t.error, t.asks, t.goOnAt, t.budget, t.retry, t.back, t.app, t.pull, t.used, t.canTry, t.line]);
+  j.t = t; const best = t.id === prize || t.id === held?.id && t.state === 'ready' && t.files > 0, mine = t.id === roomOf, key = JSON.stringify([best, t.fetching, t.title, t.state, t.link, t.files, t.undo, t.steps, t.now?.who, t.error, t.asks, t.goOnAt, t.budget, t.retry, t.back, t.app, t.pull, t.used, t.canTry, t.line]);
   const open = !closedJobs.has(t.id) && (openJobs.has(t.id) || t.state === 'waiting'), stop = $('page').querySelector('.work2');
   if (j.key !== key) {
     j.key = key; j.node.className = `job ${t.state}${j.marks || ''}`;
@@ -563,23 +568,25 @@ function drawProcess() {
 }
 /* A long chat: the end is there at once, the older part follows in small pieces above it. */
 function earlier(first) {
-  const mine = chat; let timer = 0; const piece = n => { if (chat !== mine || !first) return; const a = Math.max(0, first - n), made = mine.items.slice(a, first).map(draw), s = $('scroll'), rest = s.scrollHeight - s.scrollTop; nodes.get(mine.items[first].id).before(...made); s.scrollTop = s.scrollHeight - rest; first = a; }, step = () => { piece(12); if (chat === mine && first) timer = setTimeout(step, 20); else earlier.all = null; };
+  const mine = chat; let timer = 0; const piece = n => { if (chat !== mine || !first) return; const a = Math.max(0, first - n), made = mine.items.slice(a, first).map(draw), s = $('scroll'), rest = s.scrollHeight - s.scrollTop; nodes.get(mine.items[first].id).before(...made); tidy($('thread')); s.scrollTop = s.scrollHeight - rest; first = a; }, step = () => { piece(12); if (chat === mine && first) timer = setTimeout(step, 20); else earlier.all = null; };
   earlier.all = () => { clearTimeout(timer); piece(first); earlier.all = null; }; timer = setTimeout(step, 60); earlier.stop = () => { clearTimeout(timer); first = 0; earlier.all = null; };
 }
 /* The whole of a long chat: its start is there at once, and the rest follows below in pieces short enough that nothing stands still. */
 function below(from) {
   const mine = chat, to = mine.items.length, end = document.createComment(''); let timer = 0; $('thread').append(end);
-  const piece = long => { if (chat !== mine || !end.isConnected) return; const t = performance.now(), made = []; while (from < to && performance.now() - t < long) made.push(draw(mine.items[from++])); end.before(...made); if (stay) toEnd(); if (from >= to) { end.remove(); earlier.all = null; } else timer = setTimeout(piece, 0, 8); };
+  const piece = long => { if (chat !== mine || !end.isConnected) return; const t = performance.now(), made = []; while (from < to && performance.now() - t < long) made.push(draw(mine.items[from++])); end.before(...made); tidy($('thread')); if (stay) toEnd(); if (from >= to) { end.remove(); earlier.all = null; } else timer = setTimeout(piece, 0, 8); };
   earlier.all = () => { clearTimeout(timer); piece(Infinity); }; earlier.stop = () => { clearTimeout(timer); end.remove(); earlier.all = null; }; timer = setTimeout(piece, 0, 8);
 }
 function drawThread(whole = false) {
   dropPen(); earlier.stop?.(); nodes.clear(); drawProcess();
   if (!chat.items.length) {
     const a = project()?.agents.find(a => a.name === (chat.agent || null));
-    return void ($('thread').replaceChildren(el('div', { className: 'hello' }, seal(chat.agent), el('h3', {}, whose(chat.agent)), el('p', {}, studioIs(chat.projectId) ? 'The app is beside this chat. Tell me what should be different, and I change it.' : chat.agent ? `${a?.title || ''}${project()?.personal || works.get(chat.projectId)?.[chat.agent]?.length ? '' : '. No work yet.'}` : 'Tell me what you need. I give it to the right agents and check the result.'), el('div', { className: 'starters' }, ...tries(chat.agent).map(t => el('button', { type: 'button', className: 'quiet', onclick: () => { $('text').value = t; grow(); $('text').focus(); } }, t))))), drawPastWork());
+    return void ($('thread').replaceChildren(el('div', { className: 'hello' }, newcomer(seal(chat.agent)), el('h3', {}, whose(chat.agent)), el('p', {}, studioIs(chat.projectId) ? 'The app is beside this chat. Tell me what should be different, and I change it.' : chat.agent ? `${a?.title || ''}${project()?.personal || works.get(chat.projectId)?.[chat.agent]?.length ? '' : '. No work yet.'}` : 'Tell me what you need. I give it to the right agents and check the result.'), el('div', { className: 'starters' }, ...tries(chat.agent).map(t => el('button', { type: 'button', className: 'quiet', onclick: () => { $('text').value = t; grow(); $('text').focus(); } }, t))))), drawPastWork());
   }
-  $('thread').replaceChildren(...(chat.hidden ? [el('button', { className: 'quiet more', onclick: guard(() => chat.old ? showSaved(chat.old, true) : showChat(chat, true)) }, `Show ${chat.hidden} earlier messages`)] : []), ...(whole ? chat.items.slice(0, 40) : chat.items.slice(-24)).map(draw)); drawPastWork(); if (whole) { if (chat.items.length > 40) below(40); } else if (chat.items.length > 24) earlier(chat.items.length - 24);
+  $('thread').replaceChildren(...(chat.hidden ? [el('button', { className: 'quiet more', onclick: guard(() => chat.old ? showSaved(chat.old, true) : showChat(chat, true)) }, `Show ${chat.hidden} earlier messages`)] : []), ...(whole ? chat.items.slice(0, 40) : chat.items.slice(-24)).map(draw)); tidy($('thread')); drawPastWork(); if (whole) { if (chat.items.length > 40) below(40); } else if (chat.items.length > 24) earlier(chat.items.length - 24);
 }
+/* somebody who has just joined walks in */
+const newcomer = n => { if (arrives(chat.agent)) requestAnimationFrame(() => walkIn(n)); return n; };
 /* what an agent reported, in one line; the whole report opens below it */
 const firstWords = t => t.replace(/```[\s\S]*?(```|$)/g, '').split('\n').map(l => l.replace(/^[\s#>*\-\d.|]+/, '').replace(/[*_`|]/g, '').trim()).find(l => l.length > 12)?.slice(0, 180) || '';
 const tries = name => !name && studioIs(chat?.projectId) ? ['Use warmer colours', 'Add a dark mode'] : name === 'assistant' ? ['Help me plan my day', 'Write a short, kind message for me'] : !name ? ['What is the state of this project?', 'What should be done next?'] : [['What should we build next?'], ['Explain in simple words how this app is built'], ['Find one small bug and fix it'], ['Check the last changes'], ['Test the main parts and show me pictures']][Math.floor(place(name))] || ['What can you do for me?'];
@@ -608,8 +615,10 @@ function draw(item) {
     /* long output is only added when opened */
     n.addEventListener('toggle', () => { if (n.open && n.children.length === 1) n.append(el('pre', { textContent: item.detail }), ...(item.result ? [el('pre', { textContent: item.result })] : [])); });
   }
-  nodes.set(item.id, n); return n;
+  n.item = item; nodes.set(item.id, n); return n;
 }
+/* one calm line for the steps between two words, and a face where a turn begins: web/steps.js */
+const tidy = stepLines({ el, seal: () => seal(chat?.agent || null), name: () => whose(chat?.agent) });
 const atEnd = (near = 90) => { const s = $('scroll'); return s.scrollHeight - s.scrollTop - s.clientHeight < near; };
 const toEnd = () => { stay = true; $('scroll').scrollTop = $('scroll').scrollHeight; $('latest').hidden = true; };
 const chase = chaser($('scroll'), () => stay), follow = () => { if (calm()) return toEnd(); stay = true; $('latest').hidden = true; chase(); };
@@ -623,14 +632,14 @@ function write(item, node) {
 const dirty = new Map(); let frame = 0;
 function putItem(item) { dirty.set(item.id, item); frame ||= requestAnimationFrame(flush); }
 function flush() {
-  frame = 0; const stick = stay || atEnd(), busy = chat.status === 'working', lastId = [...dirty.keys()].findLast(id => !chat.items.some(x => x.id === id)) || chat.items.at(-1)?.id;
+  let order = false; frame = 0; const stick = stay || atEnd(), busy = chat.status === 'working', lastId = [...dirty.keys()].findLast(id => !chat.items.some(x => x.id === id)) || chat.items.at(-1)?.id;
   for (const item of dirty.values()) {
     const i = chat.items.findIndex(x => x.id === item.id), old = nodes.get(item.id), mine = busy && item.kind === 'text' && item.id === lastId;
-    if (i < 0) { if (!chat.items.length) $('thread').querySelector('.hello')?.remove(); chat.items.push(item); const n = mine ? write(item) : draw(item); n.classList.add('new'); $('thread').append(n); }
-    else { chat.items[i] = item; if (old?.patch?.(item)) continue; if (mine && old?.isConnected) { write(item, old); continue; } if (pen?.id === item.id) dropPen(); const n = draw(item); if (old?.open) n.open = true; old?.replaceWith(n); }
+    if (i < 0) { if (!chat.items.length) $('thread').querySelector('.hello')?.remove(); chat.items.push(item); const n = mine ? write(item) : draw(item); n.classList.add('new'); $('thread').append(n); order = true; }
+    else { chat.items[i] = item; if (old?.patch?.(item)) continue; if (mine && old?.isConnected) { write(item, old); continue; } if (pen?.id === item.id) dropPen(); const n = draw(item); if (old?.open) n.open = true; old?.replaceWith(n); order = true; }
   }
-  if (pen && pen.id !== chat.items.at(-1)?.id) closePen();
-  drawProcess(); dirty.clear(); drawNow(); if (stick) follow(); else $('latest').hidden = false;
+  if (pen && pen.id !== chat.items.at(-1)?.id) closePen(), order = true;
+  if (order) tidy($('thread')); drawProcess(); dirty.clear(); drawNow(); if (stick) follow(); else $('latest').hidden = false;
 }
 
 /* ---------- permission slips ---------- */
@@ -768,7 +777,7 @@ $('newagent').onclick = () => {
 };
 $('stop').onclick = guard(() => post('/api/stop', { chatId: chat.id }));
 $('newchat').onclick = guard(async () => { const c = await post('/api/new', { projectId: chat.projectId, agent: chat.agent }); await refresh(); await showChat(c); });
-$('latest').onclick = toEnd; $('scroll').onscroll = () => { if (atEnd(24)) { $('latest').hidden = true; stay = true; } };
+$('latest').onclick = () => { const s = $('scroll'), far = s.scrollHeight - s.clientHeight * 2.5; if (!calm() && s.scrollTop < far) s.scrollTop = far; follow(); }; $('scroll').onscroll = () => { if (atEnd(24)) { $('latest').hidden = true; stay = true; } };
 $('back').onclick = () => { if (chat?.old) return guard(showAll)(); showBoard(projectId); }; $('bback').onclick = () => { document.body.dataset.view = 'staff'; };
 $('pback').onclick = () => showBoard(all ? null : projectId); $('tab-history').onclick = guard(loadHistory);
 /* small menus */
