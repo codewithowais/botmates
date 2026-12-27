@@ -140,8 +140,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
     projects: store.data.projects.filter(p => !p.studio && (!only || only.has(p.id))).map(p => {
       const missing = !fs.existsSync(p.path);
-      return { ...p, missing, fresh: !missing && !p.linked && isFresh(p.path), tasks: desk.list(p.id),
-        agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(({ instructions, ...a }) => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
+      return { ...p, missing, fresh: !missing && !p.linked && isFresh(p.path), tasks: desk.list(p.id), ...(p.linked && !missing ? { left: desk.linked.left(p) } : {}),
+        agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(({ instructions, file, ...a }) => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
     }),
   });
   /* The same folder can be written in different ways, for example ~/projects and ~/Projects. */

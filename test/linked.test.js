@@ -12,7 +12,9 @@ import { Desk } from '../server/desk.js';
 import { factsOf, usesOf } from '../server/facts.js';
 import { ruleFor, forbids, linkedPrompt } from '../server/linked.js';
 import { keep, readNote } from '../server/together.js';
-import { Copies, show, patience } from '../server/tasks.js';
+import { borrow } from '../server/borrow.js';
+import { known } from '../server/known.js';
+import { Copies, show } from '../server/tasks.js';
 
 const WIN = process.platform === 'win32', temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
 const put = (dir, files) => { for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), typeof t === 'string' ? t : JSON.stringify(t)); } }, read = (dir, f) => fs.readFileSync(path.join(dir, f), 'utf8');
@@ -106,7 +108,7 @@ test('when the second project cannot be written, the first goes back', async () 
 });
 /* The computer goes off after each single step. At the next start everything is as before, or all of it is done. */
 for (const kind of ['add', 'undo']) test(`power loss in the middle, ${kind}: the next start puts all projects right`, async () => {
-  for (const step of [1, 2, 'half', 'owner', 'last']) {
+  await Promise.all([1, 2, 'half', 'owner', 'last'].map(async step => {
     const s = asking(['api', 'web']), c = await task(s), work = n => LINES.replace('line 3', n), whole = { before: n => kind === 'add' ? LINES : work(n), after: n => kind === 'add' ? work(n) : LINES }; for (const n of ['api', 'web']) put(c.dir(n), { 'index.js': work(n) }); if (kind === 'undo') await s.desk.add(c.id);
     const file = s.desk.linked.file(c.id), dead = path.join(s.dir, 'dead.json'); let n = 0;
     /* the test keeps the note as it was on the disk at that moment, and never lets the program end the step */
@@ -120,7 +122,7 @@ for (const kind of ['add', 'undo']) test(`power loss in the middle, ${kind}: the
     assert.equal(c2.work.state, (step === 'last') === (kind === 'add') ? 'added' : 'ready', `${kind} ${step}`); if (step !== 'last') assert.match(c2.work.notes.at(-1).text, /BotMates was closed while it/);
     /* and from there it works as always */
     if (step === 2) { assert.deepEqual((await again.desk[kind](c.id)).conflicts, []); for (const x of ['api', 'web']) assert.equal(read(s.at(x), 'index.js'), whole.after(x)); }
-  }
+  }));
 });
 test('a note that cannot be read, and a project that is away, stop everything instead of guessing', async () => {
   const s = asking(['api', 'web']), c = await task(s), file = s.desk.linked.file(c.id); put(c.dir('api'), { 'index.js': 'x' }); fs.mkdirSync(path.dirname(file), { recursive: true }); for (const t of ['{', '{}', '{"kind":"add","phase":"going","moves":[{"id":"x"}]}']) { fs.writeFileSync(file, t); assert.throws(() => readNote(file), /cannot be read/); await assert.rejects(s.desk.add(c.id), /cannot be read/); await assert.rejects(s.desk.remove(c.id), /cannot be read/); await assert.rejects(s.runner.send(c, 'go on'), /cannot be read/); } fs.rmSync(file); assert.equal(read(s.at('api'), 'index.js'), LINES);
@@ -156,4 +158,36 @@ test('small parts: rules, names of a team, the map in words, the note on the dis
   const at = WIN ? 'C:\\w\\api' : '/w/api', a = `/${WIN ? '/c/w/api' : '/w/api'}`; assert.equal(ruleFor('Bash(rm *)', at), 'Bash(rm *)'); assert.equal(ruleFor('Read(//etc/**)', at), 'Read(//etc/**)'); assert.equal(ruleFor('Read(~/x)', at), 'Read(~/x)'); assert.equal(ruleFor('WebFetch', at), 'WebFetch'); for (const [r, to] of [['Read(./a)', 'a'], ['Read(/a/**)', 'a/**'], ['Read(a.txt)', '**/a.txt'], ['Edit(src/b)', 'src/b'], ['Read(keys/)', '**/keys/']]) assert.match(ruleFor(r, at), new RegExp(`\\(${a.replace(/^\/\//, WIN ? '//?.*' : '//')}/${to.replace(/[*.]/g, '\\$&')}\\)$`), r);
   const x = { name: 'qa', title: 't', description: 'd', instructions: 'i' }; assert.deepEqual(unite([{ key: 'a', agents: [x] }, { key: 'b', agents: [x] }]).map(u => [u.name, u.from]), [['qa', ['a', 'b']]]); assert.deepEqual(unite([{ key: 'a', agents: [x] }, { key: 'b', agents: [{ ...x, instructions: 'other' }] }]).map(u => [u.name, u.was]), [['qa-of-a', 'qa'], ['qa-of-b', 'qa']]);
   const words = linkedPrompt('S', [{ key: 'a', about: 'A', uses: [], dir: '/c/a' }, { key: 'b', uses: [], gone: true }]); assert.match(words, /Copy: \/c\/a[\s\S]*not on this computer/); assert.match(words, /contract first/i); const f = path.join(temp(), 'n', 'x.json'); assert.equal(readNote(f), null); keep(f, { kind: 'add', phase: 'done', moves: [] }); assert.equal(readNote(f).phase, 'done'); assert.ok(!fs.existsSync(`${f}.new`));
+});
+
+/* ---- what limits an agent goes along with it ---- */
+const agentFile = head => `---\nname: x\ndescription: d\n${head}\n---\nWork`;
+test('what an agent may not use is taken over from every way to write it, or the agent stays out', () => {
+  const not = h => borrow(agentFile(h), 'x').not, may = h => borrow(agentFile(h), 'x').tools;
+  for (const h of ['disallowedTools: Bash, Write', 'disallowedTools: [Bash, Write]', 'disallowedTools: ["Bash", \'Write\']', 'disallowedTools: "Bash, Write"', 'disallowedTools:\n  - Bash\n  - "Write"', 'disallowedTools:\n- Bash\n- Write', 'disallowedTools: [Bash,\n  Write]', 'disallowedTools: Bash\ndisallowed-tools: Write']) assert.deepEqual(not(h), ['Bash', 'Write'], h);
+  for (const h of ['disallowedTools: Bash(git add:*, git commit:*), Write', 'disallowedTools: ["Bash(git add:*, git commit:*)", Write]', 'disallowedTools:\n  - Bash(git add:*, git commit:*)\n  - Write']) assert.deepEqual(not(h), ['Bash(git add:*, git commit:*)', 'Write'], h);
+  assert.deepEqual(may('tools: [Read, Grep]'), ['Read', 'Grep']); assert.deepEqual(may('tools:\n  - Read\n  - mcp__a__*'), ['Read', 'mcp__a__*']); assert.equal(may('tools: "*"'), null); assert.equal(may('model: haiku'), null);
+  /* more than one possible meaning */
+  for (const h of ['tools:', 'tools: []', 'tools: Read Edit', 'tools: [Read', 'tools: Read]', 'tools: [Bash(git add:*, git commit:*)]', 'tools: Read # and more', 'tools: &a [Read]', 'tools: |\n  Read', 'tools: {a: b}', 'tools: Read\ntools: Bash', 'disallowedTools: Bash(rm *', 'disallowedTools: "Bash, Write', 'disallowedTools:\n  - [Bash]', 'disallowedTools: Read\n  - Bash', 'skills: [a b]', 'maxTurns: many', 'effort: huge']) assert.deepEqual(borrow(agentFile(h), 'x'), { name: 'x', left: true }, h);
+});
+test('an agent with rights or hooks of its own stays out, and its other limits go along', () => {
+  for (const h of ['permissionMode: plan', 'permissionMode: bypassPermissions', 'hooks:\n  PreToolUse: []', 'mcpServers:\n  - x', 'isolation: worktree', 'something: new']) assert.equal(borrow(agentFile(h), 'x').left, true, h);
+  assert.equal(borrow('\uFEFF' + agentFile('disallowedTools: Bash'), 'x').left, true); assert.equal(borrow('\n' + agentFile('disallowedTools: Bash'), 'x').left, true); const a = borrow(agentFile('maxTurns: 5\neffort: low\nmodel: haiku'), 'x'); assert.deepEqual([a.turns, a.effort, a.model], [5, 'low', 'haiku']);
+});
+test('two agents with the same words and different limits stay two, each with its own', async () => {
+  for (const [one, two] of [['disallowedTools: [Bash, Write]', ''], ['', 'tools: Read'], ['skills: [a]', 'skills: [b]'], ['maxTurns: 3', 'maxTurns: 9']]) { const l = unite([{ key: 'a', agents: [borrow(agentFile(one), 'x')] }, { key: 'b', agents: [borrow(agentFile(two), 'x')] }]); assert.deepEqual(l.map(x => x.name), ['x-of-a', 'x-of-b'], one + two); }
+  const s = asking(['api', 'web']); put(s.at('api'), { '.claude/agents/x.md': agentFile('disallowedTools: [Bash, "Write"]\nmaxTurns: 4') }); put(s.at('web'), { '.claude/agents/x.md': agentFile('tools: [Read]'), '.claude/agents/odd.md': agentFile('tools: Read Edit').replace('name: x', 'name: odd') }); const c = await task(s), o = s.seen.starts.at(-1).agents;
+  assert.deepEqual(Object.keys(o).sort(), ['x-of-api', 'x-of-web']); assert.deepEqual(o['x-of-api'].disallowedTools, ['Bash', 'Write']); assert.equal(o['x-of-api'].maxTurns, 4); assert.deepEqual(o['x-of-web'].tools, ['Read']); assert.deepEqual(s.store.agents(s.group).map(a => a.name), ['x-of-api', 'x-of-web']);
+  /* the owner is told, on the page and in the task */
+  assert.deepEqual(s.desk.linked.left(s.group), [{ id: s.ids.web, name: 'odd' }]); assert.ok(c.work.notes.some(n => /do not take part[\s\S]*odd \(web\)/.test(n.text)));
+});
+test('a new copy is known to Git from the start, and a hidden change is still seen', async t => {
+  if (WIN) return t.skip('Windows reads all files each time'); const { git } = await import('../server/tasks.js'), dir = temp(), app = path.join(dir, 'app'), copies = new Copies(path.join(dir, 'c')), g = (...a) => execFileSync('git', ['-C', app, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'ignore' }); put(app, { 'a.txt': 'aaaa', 'b.txt': 'bbbb', 'ü/c d.txt': 'cccc' }); g('init', '-q'); g('add', '-A'); g('commit', '-qm', 'x'); await new Promise(r => setTimeout(r, 1100));
+  const { dir: d } = await copies.make({ id: 'p', path: app }, 'one'), index = path.join(path.dirname(d), '.botmates-git', 'index'), later = () => Math.floor(Date.now() / 1000) + 2;
+  /* made in this very second: nothing is taken for known */
+  const own = fs.readFileSync(index); assert.equal(await known(index, d, false, () => 0), 0); assert.deepEqual(fs.readFileSync(index), own); assert.equal(await known(index, d, false, later), 3); assert.equal((await git(d, d, ['diff-files', '--name-only'])).out, ''); assert.deepEqual(await copies.changes(d), []);
+  /* same size, same time, other words: the place or the inner time gives it away */
+  const f = path.join(d, 'a.txt'), s = fs.statSync(f); await new Promise(r => setTimeout(r, 1100)); fs.writeFileSync(f, 'AAAA'); fs.utimesSync(f, s.atimeMs / 1000, s.mtimeMs / 1000); assert.deepEqual((await copies.changes(d)).map(x => x.file), ['a.txt']);
+  /* a file that is not as the index says is never marked, and a damaged index is left alone */
+  fs.writeFileSync(path.join(d, 'b.txt'), 'other size'); assert.equal(await known(index, d, false, later), 2 - (s.mtimeMs === fs.statSync(f).mtimeMs ? 0 : 1)); const b = fs.readFileSync(index); b[40] ^= 1; fs.writeFileSync(index, b); assert.equal(await known(index, d, false, later), 0);
 });

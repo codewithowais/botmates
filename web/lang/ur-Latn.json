@@ -1985,7 +1985,10 @@
       "Only your own projects can be linked.": "Sirf aap ke apne projects jore ja sakte hain.",
       "This task was changed from outside, so it was not started.": "Is kaam ko bahar se badla gaya hai, is liye yeh shuru nahi hua.",
       "The agents of linked projects work in tasks. Start one on the page of the linked projects.": "Jure hue projects ke agents kaamon mein kaam karte hain. Jure hue projects ke page par ek shuru karein.",
-      "The note about a step that was cut off cannot be read, so BotMates does not go on with this task.": "Ek adhoore reh gaye qadam ka note parha nahi ja sakta, is liye BotMates is kaam ko aage nahi barhata."
+      "The note about a step that was cut off cannot be read, so BotMates does not go on with this task.": "Ek adhoore reh gaye qadam ka note parha nahi ja sakta, is liye BotMates is kaam ko aage nahi barhata.",
+      "These agents do not take part here, because their files set rights or limits that BotMates cannot take over exactly:": "Yeh agents yahan hissa nahi lete, kyunke unki files aisay ikhtiyar ya hadein rakhti hain jo BotMates bilkul waisi nahi le sakta:",
+      "These agents do not take part, because their files set rights or limits that BotMates cannot take over exactly: {names}.": "Yeh agents hissa nahi lete, kyunke unki files aisay ikhtiyar ya hadein rakhti hain jo BotMates bilkul waisi nahi le sakta: {names}.",
+      "This task now has its own {copy|copies} of {names}.": "Is kaam ke paas ab in projects ki apni copies hain: {names}."
     }
   }
 }

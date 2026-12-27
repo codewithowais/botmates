@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { known } from './known.js';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { UserError, textOf } from './store.js';
@@ -210,7 +211,8 @@ export class Copies {
       try {
         inside(there.nested); const mine = await snapshot(dir, dir, there.index); mine.done();
         if (there.tree !== mine.tree) throw Object.assign(new UserError('The project was changing while it was being copied. Try again in a moment.'), { moving: true });
-        takeIndex(there.index, path.join(roomOf(dir), 'index')); await setBase(dir, mine.commit);
+        const own = path.join(roomOf(dir), 'index'); takeIndex(there.index, own); if (!WIN) try { await known(own, dir, mine.commit.length === 64); } catch (e) { takeIndex(there.index, own); console.error('The files of a new copy are read once more:', e.message); }
+        await setBase(dir, mine.commit);
       } finally { there.done(); }
       return { dir };
     } catch (e) { fs.rmSync(home, { recursive: true, force: true }); throw e; }

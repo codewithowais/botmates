@@ -7,10 +7,11 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { UserError, ownText, namesIn, parseAgent, slug, textOf, unite } from './store.js';
+import { UserError, namesIn, slug, textOf, unite } from './store.js';
 import { WIN } from './platform.js';
-import { mustTrust, rights } from './access.js';
-import { parseHead, listValue, value, skillsFor } from './profile.js';
+import { mustTrust } from './access.js';
+import { skillsFor } from './profile.js';
+import { teamIn } from './borrow.js';
 import { lightOptions } from './light.js';
 import { bashDir } from './plain.js';
 import { looking } from './tasks.js';
@@ -39,13 +40,6 @@ export function forbids(dir, name = 'A project') {
   }
   return out;
 }
-const toolsIn = s => String(s || '').match(/[^,()]+(\([^)]*\))?/g)?.map(t => t.trim()).filter(Boolean) || [];
-/* The agents of one project, with what may be taken over. One whose file asks for rights of its own is left out: here nobody would have looked at them for the other projects. */
-const teamIn = dir => namesIn(path.join(dir, '.claude', 'agents')).filter(f => f.endsWith('.md')).flatMap(f => {
-  const text = ownText(dir, path.join(dir, '.claude', 'agents', f)); if (text === null || rights(text)) return []; const h = parseHead(text);
-  return [{ ...parseAgent(text, f.slice(0, -3)), tools: toolsIn(value(h, 'tools') || listValue(h, 'tools').join()), not: toolsIn(value(h, 'disallowedTools') || listValue(h, 'disallowedTools').join()), skills: listValue(h, 'skills') }];
-});
-
 /* ---- what the manager is told, only in these tasks ---- */
 export function linkedPrompt(name, map) {
   const some = map.some(m => m.dir), how = m => [m.start && `starts with "${m.start}"`, m.test && `is tested with "${m.test}"`, m.uses.length && `uses ${and(m.uses.map(u => `${u.key}${u.folder ? ' (straight from its folder)' : u.pack ? ` (as the package ${u.pack})` : ''}`))}`].filter(Boolean).join('; ');
@@ -69,7 +63,7 @@ How the work goes across projects. This comes on top of the way of working above
 }
 
 export class Linked {
-  constructor(desk) { this.desk = desk; this.dir = path.join(desk.dataDir, 'adding'); this.write = undefined; }
+  constructor(desk) { this.desk = desk; this.dir = path.join(desk.dataDir, 'adding'); this.write = undefined; desk.store.borrowed = p => this.all(p); }
   get store() { return this.desk.store; } get runner() { return this.desk.runner; } get copies() { return this.desk.copies; }
 
   /* ---- which projects belong together ---- */
@@ -126,6 +120,7 @@ export class Linked {
       w.copies.push({ id, key, name: m.name, dir }); w.wanted = w.wanted.filter(x => x !== id); this.store.save(true); made.push(key); if (!WIN) this.copies.changes(dir).catch(() => {});
     }
     if (!made.length) return; this.neighbours(c); this.runner.close(c.id);   /* it starts again and then knows the new folders */
+    const out = w.copies.filter(k => made.includes(k.key)).flatMap(k => teamIn(k.dir).filter(a => a.left).map(a => `${a.name} (${k.key})`)); if (out.length) this.desk.tell(c, `These agents do not take part, because their files set rights or limits that BotMates cannot take over exactly: ${out.join(', ')}.`);
     this.desk.tell(c, `This task now has its own ${made.length === 1 ? 'copy' : 'copies'} of ${and(made)}.`);
   }
   /* Projects side by side may take each other from "../types". Around a copy, where no agent can write, that name leads to the copy of the other one, never to the project itself. */
@@ -148,7 +143,10 @@ export class Linked {
 
   /* ---- how Claude Code starts ---- */
   async trust(c, there) { for (const k of c.work.copies) { const p = this.member(k.id, k.name); await mustTrust(p, k.dir, c.id); there(); this.member(k.id, k.name); if (!fs.existsSync(k.dir)) throw new UserError(`The copy of ${k.name} is gone.`); } this.apart(c.work.copies.map(k => this.member(k.id, k.name))); }
-  team(c) { const p = this.store.project(c.projectId), have = new Set(c.work.copies.map(k => k.key)); return unite(this.map(p, c).filter(m => !m.gone || m.dir).map(m => ({ key: m.key, agents: teamIn(m.dir || m.path) }))).filter(a => a.from.some(k => have.has(k))).map(a => ({ ...a, from: a.from.filter(k => have.has(k)) })); }
+  all(p, c) { return unite(this.map(p, c).filter(m => !m.gone || m.dir).map(m => ({ key: m.key, agents: teamIn(m.dir || m.path).filter(a => !a.left) }))); }
+  /* the ones that stay out, for the owner */
+  left(p) { return this.map(p).filter(m => !m.gone).flatMap(m => teamIn(m.path).filter(a => a.left).map(a => ({ id: m.id, name: a.name }))); }
+  team(c) { const p = this.store.project(c.projectId), have = new Set(c.work.copies.map(k => k.key)); return this.all(p, c).filter(a => a.from.some(k => have.has(k))).map(a => ({ ...a, from: a.from.filter(k => have.has(k)) })); }
   note(c) {
     if (!c.work.copies.length) return '';
     return `This task works on several projects. Each one has its own copy, and that is the only place to work in:
@@ -172,7 +170,7 @@ ${c.work.copies.map(k => { const [changes, fresh] = looking(k.dir); return `- ${
     fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify({ permissions: { deny: [...new Set(deny)], ask: [...new Set(ask)], ...modes }, ...(box ? { sandbox: box } : {}), ...(off?.length ? { enabledPlugins: Object.fromEntries(off.map(p => [p, false])) } : {}) }), { mode: 0o600, flag: 'wx' });
     const server = createSdkMcpServer({ name: 'projects', version: '1.0.0', alwaysLoad: true, tools: [tool('open', 'Asks BotMates for copies of linked projects, so that this task can work in them. Give all names you need at once, then end your turn.', { projects: z.array(z.string()).describe('names from the list of linked projects') }, async a => { try { return { content: [{ type: 'text', text: this.want(c, a.projects) }] }; } catch (e) { return { isError: true, content: [{ type: 'text', text: e.message }] }; } })] });
     return Object.assign(options, more, { cwd: room, settings: file, additionalDirectories: [...options.additionalDirectories, ...w.copies.map(k => k.dir)], env: { ...options.env, CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' }, mcpServers: { ...options.mcpServers, projects: server }, allowedTools: [...options.allowedTools, 'mcp__projects__open'],
-      agents: Object.fromEntries(this.team(c).map(a => [a.name, { description: a.description || a.title || a.name, prompt: `You belong to the team of ${and(a.from)}, one of several linked projects. ${a.from.map(k => `The copy of ${k} is ${this.one(c, k).dir}.`).join(' ')} Go there first; paths in these instructions mean that folder.\n\n${a.instructions}`, ...(a.tools.length ? { tools: a.tools } : {}), ...(a.not.length ? { disallowedTools: a.not } : {}), ...(a.skills.length ? { skills: a.skills } : {}), ...(a.model ? { model: a.model } : {}) }])) });
+      agents: Object.fromEntries(this.team(c).map(a => [a.name, { description: a.description || a.title || a.name, prompt: `You belong to the team of ${and(a.from)}, one of several linked projects. ${a.from.map(k => `The copy of ${k} is ${this.one(c, k).dir}.`).join(' ')} Go there first; paths in these instructions mean that folder.\n\n${a.instructions}`, ...(a.tools ? { tools: a.tools } : {}), ...(a.not.length ? { disallowedTools: a.not } : {}), ...(a.skills.length ? { skills: a.skills } : {}), ...(a.model ? { model: a.model } : {}), ...(a.turns ? { maxTurns: a.turns } : {}), ...(a.effort ? { effort: a.effort } : {}) }])) });
   }
   prompt(c) { const p = this.store.project(c.projectId); return linkedPrompt(line(p.name, 60), this.map(p, c)); }
   /* The copy a request is about: where the agent's shell stands, or where the command goes first */

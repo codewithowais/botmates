@@ -27,9 +27,9 @@ export function linking({ el, api, post, guard, dialog, field, seat, state, refr
   function section(p) {
     return el('section', { className: 'members' }, el('div', { className: 'teamhead' }, el('h2', {}, 'Projects'), el('button', { type: 'button', className: 'quiet', onclick: () => edit(named(p.id)) }, 'Change')), el('ul', {}, ...p.linked.map(m => {
       const q = named(m.id); return el('li', {}, q ? el('button', { type: 'button', onclick: () => open(q.id) }, el('b', {}, seat(q)), el('small', { dir: 'auto' }, m.about || q.path)) : el('div', {}, el('b', {}, 'A project that is not in BotMates any more'), el('small', { dir: 'auto' }, m.about)), q?.missing && el('small', { className: 'warn' }, 'Folder not found'));
-    })), el('p', { className: 'fine' }, NOT_YET));
+    })), p.left?.length > 0 && el('p', { className: 'fine out' }, 'These agents do not take part here, because their files set rights or limits that BotMates cannot take over exactly:', ' ', el('span', { dir: 'auto' }, p.left.map(a => `${a.name} (${named(a.id)?.name || ''})`).join(', '))), el('p', { className: 'fine' }, NOT_YET));
   }
-  const sign = p => JSON.stringify([p.linked, p.linked.map(m => { const q = named(m.id); return q ? [q.name, q.missing] : 0; })]);
+  const sign = p => JSON.stringify([p.linked, p.left, p.linked.map(m => { const q = named(m.id); return q ? [q.name, q.missing] : 0; })]);
   /* the changes of a task, a part for each project. row draws one file */
   const parts = (d, row) => d.projects.map(k => { const files = d.files.filter(f => f.in === k.id); return el('section', { className: 'part' }, el('h3', {}, own(k.name), el('small', {}, files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'}` : 'Nothing changed')), files.length ? el('div', { className: 'changes' }, ...files.map(row)) : ''); });
   /* "api/src/a.js" of a clash, put together for each project again */

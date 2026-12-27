@@ -20,9 +20,9 @@ export function parseAgent(source, fallbackName) {
   return { name: head.name || fallbackName, title: head.title || description.split(/\.\s|\.$/)[0], description, model: head.model || null, instructions: (m ? m[2] : source).trim() };
 }
 
-/* The agents of several linked projects as one team. all: [{ key, agents }]. The same agent in two projects is one; two different ones of the same name say where they are from. from: the projects, was: the name there */
+/* The agents of several linked projects as one team. all: [{ key, agents }]. The same agent in two projects is one, but only when the whole files are the same: two with the same words can have different limits; two different ones of the same name say where they are from. from: the projects, was: the name there */
 export function unite(all) {
-  const by = new Map(), same = a => JSON.stringify([a.title, a.description, a.model, a.instructions]); for (const { key, agents } of all) for (const a of agents) { const l = by.get(a.name) || by.set(a.name, new Map()).get(a.name), k = same(a); if (l.has(k)) { if (!l.get(k).from.includes(key)) l.get(k).from.push(key); } else l.set(k, { ...a, was: a.name, from: [key] }); }
+  const by = new Map(), same = a => a.file ?? JSON.stringify(a); for (const { key, agents } of all) for (const a of agents) { const l = by.get(a.name) || by.set(a.name, new Map()).get(a.name), k = same(a); if (l.has(k)) { if (!l.get(k).from.includes(key)) l.get(k).from.push(key); } else l.set(k, { ...a, was: a.name, from: [key] }); }
   return [...by.values()].flatMap(l => l.size < 2 ? [...l.values()] : [...l.values()].map(a => ({ ...a, name: `${a.name}-of-${a.from[0]}` }))).sort((a, b) => a.name < b.name ? -1 : 1);
 }
 
@@ -120,7 +120,7 @@ export class Store {
   removeProject(id) { const { path, name, group } = this.project(id); this.data.gone = [...(this.data.gone || []).filter(p => p.path !== path), { id, path, name, ...(group ? { group } : {}) }].slice(-200); this.data.projects = this.data.projects.filter(p => p.id !== id); this.save(); }
 
   agents(project) {
-    if (project.linked) return unite(project.linked.map(m => this.data.projects.find(p => p.id === m.id && !p.linked)).filter(Boolean).map(p => ({ key: slug(p.name) || slug(path.basename(p.path)) || 'project', agents: this.agents(p) })));
+    if (project.linked) return this.borrowed?.(project) || [];   /* server/linked.js */
     const dir = path.join(project.path, '.claude', 'agents');
     /* one file that cannot be read leaves out one agent, not the whole office */
     return namesIn(dir).filter(f => f.endsWith('.md')).flatMap(f => {
