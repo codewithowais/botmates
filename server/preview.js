@@ -30,7 +30,7 @@ export const addressIn = text => { const all = [...text.replace(/\x1b\[[0-9;]*[A
 export const portWords = text => { if (!/EADDRINUSE|address already in use|port \d+ is (already )?(in use|being used|allocated)|only one usage of each socket address/i.test(text)) return ''; const n = text.match(/(?:EADDRINUSE|already in use|bind)[^\n]*:(\d{2,5})\b(?![.:])/i)?.[1] || text.match(/\bport:? (\d{2,5})/i)?.[1]; return `${n ? `Port ${n}` : 'The port of this app'} is used by another program, perhaps your own copy of this app. Close that one, or write another port into the command.\n\n`; };
 const inside = (root, f) => f === root || f.startsWith(root + path.sep), hidden = (root, f) => path.relative(root, f).split(path.sep).some(x => x.startsWith('.') || x === 'node_modules'), same = (a, b) => { const x = Buffer.from(String(a || '')), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 /* Plain pages need no command: a small server that only knows this folder, and only answers the browser that came with its link. */
-async function pages(copy) {
+export async function pages(copy) {
   const home = fs.realpathSync.native(copy), root = fs.realpathSync.native(pageIn(copy)); if (!inside(home, root)) throw new Error('The page of this task lies outside its copy.');
   const word = randomBytes(24).toString('hex'), port = await freePort(), s = http.createServer((req, res) => {
     const no = c => { res.writeHead(c, { 'Content-Type': 'text/plain' }); res.end(c === 404 ? 'Not found' : 'Not allowed'); }; if (!['GET', 'HEAD'].includes(req.method) || ![`localhost:${port}`, `127.0.0.1:${port}`].includes(req.headers.host) || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']) && req.headers['sec-fetch-mode'] !== 'navigate') return no(403);
@@ -53,9 +53,9 @@ export class Previews {
     command = String(command || '').trim(); if (command.length > 500 || /[\r\n\0]/.test(command)) throw new UserError('Write the command in one line.');
     if (!command && !pageIn(dir)) throw new UserError('Write the command that starts this app.');
     await this.stop(id); if ([...this.all.values()].filter(p => ['starting', 'open'].includes(p.state)).length >= 3) throw new UserError('Three apps are open already. Stop one first.');
-    const p = { state: 'starting', url: '', error: '', said: '', own: command ? false : null, given: 0, end: () => {} }; this.all.set(id, p);
-    if (!command) { try { const s = await pages(dir); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: s.url, given: s.port, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
-    const port = p.given = await freePort(); if (this.all.get(id) !== p) return;
+    const p = { state: 'starting', url: '', error: '', said: '', own: command ? false : null, end: () => {} }; this.all.set(id, p);
+    if (!command) { try { const s = await pages(dir); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: s.url, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
+    const port = await freePort(); if (this.all.get(id) !== p) return;
     let env = this.env(), place = null; if (own) try { place = makePlace(own); env = ownEnv(env, place.root, place.tmp); p.own = true; } catch (e) { Object.assign(p, { state: 'failed', error: `Its own empty data could not be prepared, so it was not started. ${e.message}` }); return this.changed(id); }
     const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } });
     const hear = d => { p.said = (p.said + d).slice(-8000); }; child.stdout.on('data', hear); child.stderr.on('data', hear);

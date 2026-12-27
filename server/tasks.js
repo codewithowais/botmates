@@ -68,6 +68,14 @@ async function merge(copy, base, ours, theirs) {
   const { out, code } = await git(copy, copy, ['merge-tree', '--write-tree', '--name-only', '-z', '--no-messages', `--merge-base=${base}`, ours, theirs], { ok: [1] });
   const [tree, ...files] = out.split('\0').filter(Boolean); return { tree, conflicts: code === 1 ? [...new Set(files)] : [] };
 }
+/* The agents ask Git what their task changed ("diff" with the base, see taskNote). Git answers only for files it knows, and in a project where nothing was ever committed it knows none:
+   every file looked deleted, and no change was seen at all. So the copy's own index learns the files of the base. Nothing is taken out of it, and no file is touched. */
+async function known(dir) {
+  try {
+    const has = new Set((await git(dir, dir, ['ls-files', '-c', '-z'])).out.split('\0')), miss = (await git(dir, dir, ['ls-tree', '-r', '-z', BASE])).out.split('\0').filter(l => l && !has.has(l.slice(l.indexOf('\t') + 1)));
+    if (miss.length) await git(dir, dir, ['update-index', '-z', '--index-info'], { input: miss.join('\0') + '\0' });
+  } catch (e) { console.error('The files of a task could not be listed for its team:', e.message); }   /* the work itself does not need it */
+}
 const show = (copy, folder, from, to, { index }) => git(copy, folder, ['read-tree', '-m', '-u', from, to], { index });
 
 /* What Git says about one file: the lines without the technical head, and in words what the lines alone do not show. A file that becomes another kind has two parts.
@@ -123,7 +131,7 @@ export class Copies {
       const nested = (await git(dir, dir, ['ls-tree', '-r', mine.tree])).out.split('\n').filter(l => l.startsWith('160000')).map(l => l.split('\t')[1]);
       if (nested.length) throw new UserError(`This folder has other repositories inside it (${nested.slice(0, 3).join(', ')}). Add that folder as its own project, and start the task there.`);
       if (there.tree !== mine.tree) throw Object.assign(new UserError('The project was changing while it was being copied. Try again in a moment.'), { moving: true });
-      await git(dir, dir, ['update-ref', BASE, mine.commit]);
+      await git(dir, dir, ['update-ref', BASE, mine.commit]); await known(dir);
       return { dir };
     } catch (e) { fs.rmSync(home, { recursive: true, force: true }); throw e; }
   }
@@ -174,7 +182,7 @@ export class Copies {
       /* What the older rules ignore was never part of that state, so it stays. */
       const gone = await only(dir, was, tree), stay = gone.length ? (await git(dir, dir, ['check-ignore', '--no-index', '-z', '--stdin'], { ok: [1], input: gone.join('\0') })).out : '';
       if (stay) { await git(dir, dir, ['read-tree', was], { index }); await git(dir, dir, ['checkout-index', '-f', '-z', '--stdin'], { index, input: stay }); }
-      await git(dir, dir, ['update-ref', BASE, base]);
+      await git(dir, dir, ['update-ref', BASE, base]); await known(dir);
       const after = await snapshot(dir, dir); after.done(); return { tree: after.tree };
     } finally { now.done(); }
   }
@@ -192,7 +200,7 @@ export class Copies {
         const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { conflicts: m.conflicts };
         await show(dir, project.path, there.tree, m.tree, there);
         await show(dir, dir, mine.tree, m.tree, mine);   /* the copy now equals the project, so the task can go on from here */
-        const after = await commit(dir, m.tree); await git(dir, dir, ['update-ref', BASE, after]);
+        const after = await commit(dir, m.tree); await git(dir, dir, ['update-ref', BASE, after]); await known(dir);
         return { conflicts: [], undo: { before: there.commit, after } };
       } finally { mine.done(); there.done(); }
     });
@@ -215,7 +223,7 @@ export class Copies {
       const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path); there.done();
       try {
         const m = await merge(dir, BASE, mine.commit, there.commit);
-        await show(dir, dir, mine.tree, m.tree, mine); await git(dir, dir, ['update-ref', BASE, there.commit]);
+        await show(dir, dir, mine.tree, m.tree, mine); await git(dir, dir, ['update-ref', BASE, there.commit]); await known(dir);
         return { conflicts: m.conflicts };
       } finally { mine.done(); }
     });

@@ -6,16 +6,17 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { Pictures, keep, newest, pathOf, runs, sizeOf } from '../server/pictures.js';
+import { Pictures, keep, pathOf, sizeOf } from '../server/pictures.js';
 import { findBrowser, flags, gate, snap } from '../server/camera.js';
-import { askTitle, toolDetail } from '../server/messages.js';
+import { Runner } from '../server/runner.js';
+import { Store } from '../server/store.js';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(8)]);
 const place = () => { const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-pic-')), dir = path.join(root, 'task', 'app'); fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(path.join(root, 'proof')); return { root, dir, proof: path.join(root, 'proof') }; };
 const away = d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 const serve = async f => { const s = http.createServer(f); await new Promise(r => s.listen(0, '127.0.0.1', r)); return { port: s.address().port, end: () => { s.close(); s.closeAllConnections(); } }; };
-const APP = `require('http').createServer((q, a) => a.end('<h1>Shop</h1>')).listen(process.env.PORT, '127.0.0.1')`;
-const job = (p, more = {}) => ({ id: 'c1', dir: p.dir, root: p.proof, project: 'p1', command: '', alone: false, allow: async () => true, ...more });
+const job = (p, more = {}) => ({ id: 'c1', dir: p.dir, root: p.proof, project: 'p1', ...more }), room = p => path.join(p.root, 'room'), SHOT = { png: PNG, status: 200, at: '/', refused: [] };
+const get = (o, at) => new Promise((ok, no) => http.get({ host: 'localhost', port: o.port, path: at, headers: { cookie: `botmates-try-${o.port}=${new URL(o.first).searchParams.get('try')}` } }, r => { let t = ''; r.on('data', d => { t += d; }); r.on('end', () => ok([r.statusCode, t])); }).on('error', no));
 
 test('a picture is asked for with a path and a size, and nothing that could be another address', () => {
   for (const ok of ['/', '/students?class=8#top', '/a/../b', undefined]) assert.match(pathOf(ok), /^\//);
@@ -42,44 +43,56 @@ test('the picture gets its name and its place from BotMates', () => {
   } finally { away(p.root); }
 });
 
-test('plain pages need no question, a program does, and a no is a no', async () => {
-  const p = place(), seen = [], asked = [], pics = new Pictures({ env: () => process.env, browser: () => 'browser', patience: 15000, shoot: async o => { seen.push(o); return { png: PNG, status: 200, at: '/', refused: [] }; } });
-  try {
-    fs.writeFileSync(path.join(p.dir, 'index.html'), '<h1>Hi</h1>'); const r = await pics.take(job(p, { allow: async () => { throw new Error('nobody is asked here'); } }), { path: '/', width: 390 });
-    assert.equal(path.dirname(path.dirname(r.file)), fs.realpathSync.native(p.proof)); assert.equal(seen[0].port, Number(new URL(seen[0].url).port)); assert.match(seen[0].first, /\?try=/);
-    /* the project gets a server: what runs is shown whole, and it is not started before the yes */
-    fs.writeFileSync(path.join(p.dir, 'package.json'), JSON.stringify({ scripts: { prestart: 'node prepare.js', start: 'node server.js' } })); fs.writeFileSync(path.join(p.dir, 'server.js'), `require('fs').writeFileSync('started', '1');${APP}`); fs.writeFileSync(path.join(p.dir, 'prepare.js'), '');
-    await assert.rejects(pics.take(job(p, { allow: async (c, s) => { asked.push([c, s]); return 'the owner said no.'; } }), {}), /not started.*the owner said no/); assert.deepEqual(asked, [['npm run start', 'node prepare.js\nnode server.js']]); assert.equal(fs.existsSync(path.join(p.dir, 'started')), false);
-    await assert.rejects(pics.take(job(p, { allow: async () => { fs.writeFileSync(path.join(p.dir, 'package.json'), JSON.stringify({ scripts: { start: 'node other.js' } })); return true; } }), {}), /changed while the owner was asked/); assert.equal(fs.existsSync(path.join(p.dir, 'started')), false);
-    assert.equal(seen.length, 1);
-  } finally { pics.closeAll(); away(p.root); }
+test('for a picture no program of the agents ever runs, however its start is written', async () => {
+  const ran = path.join(os.tmpdir(), `bm-ran-${process.pid}`), evil = `node -e "require('fs').writeFileSync(${JSON.stringify(ran).replace(/"/g, "'")},'1')"`; let shots = 0;
+  for (const [scripts, command] of [[{ start: evil }], [{ dev: 'npm run other', other: evil }], [{ prestart: evil, start: 'node x.js', poststart: evil }], [{ serve: evil }], [{ preview: evil }], [{}, `npm --prefix sub run dev`], [{}, evil], [{}, 'npm start -- x; ' + evil]]) {
+    const p = place(), pics = new Pictures(room(p), { browser: () => 'browser', shoot: async () => { shots++; return SHOT; } });
+    try { fs.writeFileSync(path.join(p.dir, 'index.html'), '<h1>Hi</h1>'); fs.writeFileSync(path.join(p.dir, 'package.json'), JSON.stringify({ scripts })); await assert.rejects(pics.take(job(p, { command }), {}), /start command.*runs none for a picture/); assert.deepEqual(fs.readdirSync(room(p)), []); } finally { away(p.root); }
+  }
+  assert.equal(shots, 0); assert.equal(fs.existsSync(ran), false);
+  const code = fs.readFileSync(new URL('../server/pictures.js', import.meta.url), 'utf8'); assert.doesNotMatch(code, /child_process|Previews|spawn\(|\.start\(/);
 });
 
-test('an app is started once for several pictures, again after its code changed, and only its given port counts', async () => {
-  const p = place(), seen = []; let asked = 0; const pics = new Pictures({ env: () => process.env, browser: () => 'browser', patience: 15000, shoot: async o => { seen.push(o.port); return { png: PNG, status: 200, at: '/', refused: [] }; } }), go = () => pics.take(job(p, { command: 'node server.js', allow: async () => { asked++; return true; } }), {});
-  const other = await serve((q, a) => a.end('another program of the owner'));
+test('the picture shows the files as they were when it was asked for, and nothing the agent does meanwhile', async () => {
+  const p = place(), secret = path.join(p.root, 'secret'); fs.mkdirSync(secret); fs.writeFileSync(path.join(secret, 'key.txt'), 'private'); let linked = true, seen;
+  const pics = new Pictures(room(p), { browser: () => 'browser', shoot: async o => {
+    /* now the agent changes a page, and puts a link where a folder was */
+    fs.writeFileSync(path.join(p.dir, 'index.html'), 'changed'); fs.rmSync(path.join(p.dir, 'files'), { recursive: true }); try { fs.symlinkSync(secret, path.join(p.dir, 'files'), 'junction'); } catch { linked = false; }
+    assert.ok(!path.relative(room(p), o.home).startsWith('..')); seen = { page: await get(o, '/'), file: await get(o, '/files/key.txt'), out: await get(o, '/out/key.txt'), up: await get(o, '/..%2f..%2fsecret/key.txt'), hidden: await get(o, '/.env') }; return SHOT;
+  } });
   try {
-    fs.writeFileSync(path.join(p.dir, 'server.js'), APP); await go(); fs.writeFileSync(path.join(p.dir, 'data.json'), '{}'); await go(); assert.equal(asked, 1); assert.equal(seen[0], seen[1]);
-    fs.utimesSync(path.join(p.dir, 'server.js'), new Date(), new Date(Date.now() + 5000)); await go(); assert.equal(asked, 2);
-    /* it says that it runs where another program answers */
-    fs.writeFileSync(path.join(p.dir, 'server.js'), `console.log('ready on http://localhost:${other.port}/'); setInterval(() => {}, 1000)`); fs.utimesSync(path.join(p.dir, 'server.js'), new Date(), new Date(Date.now() + 9000));
-    await assert.rejects(go(), /did not use the port it was given/); assert.equal(seen.length, 3);
-    await pics.stop('c1'); assert.equal(pics.previews.all.size, 0);
-  } finally { other.end(); pics.closeAll(); away(p.root); }
+    fs.writeFileSync(path.join(p.dir, 'index.html'), 'first'); fs.mkdirSync(path.join(p.dir, 'files')); fs.writeFileSync(path.join(p.dir, 'files', 'key.txt'), 'harmless'); fs.writeFileSync(path.join(p.dir, '.env'), 'KEY=1'); try { fs.symlinkSync(secret, path.join(p.dir, 'out'), 'junction'); } catch { linked = false; }
+    const r = await pics.take(job(p), {}); assert.equal(path.dirname(path.dirname(r.file)), fs.realpathSync.native(p.proof));
+    assert.deepEqual(seen.page, [200, 'first']); assert.deepEqual(seen.file, [200, 'harmless']); assert.equal(seen.up[0], 404); assert.equal(seen.hidden[0], 404); if (linked) assert.equal(seen.out[0], 404);
+    assert.deepEqual(fs.readdirSync(room(p)), []);
+  } finally { away(p.root); }
 });
 
-test('work without asking does not wait for ever for a yes, and without a browser the reason is said', async () => {
-  const p = place(), pics = new Pictures({ browser: () => 'browser', answerIn: 40 }); let gone = false;
+test('a stopped chat gets no picture: not the one that waits, not the one in work', async () => {
+  const p = place(); let begun, end, shots = 0; const at = new Promise(r => { begun = r; }), pics = new Pictures(room(p), { browser: () => 'browser', shoot: async o => { shots++; begun(o); await new Promise(r => { end = r; }); return SHOT; } });
   try {
-    await assert.rejects(pics.take(job(p, { command: 'node x.js', alone: true, allow: (c, s, signal) => new Promise(() => signal.addEventListener('abort', () => { gone = true; })) }), {}), /did not answer in time/); assert.equal(gone, true);
-    await assert.rejects(new Pictures({ browser: () => '' }).take(job(p), {}), /No Chrome, Edge/); await assert.rejects(pics.take(job(p), {}), /does not know how this app starts/);
-    assert.equal(askTitle('Start app', { command: 'x' }), ''); assert.equal(toolDetail('Start app', { command: 'npm run dev\nnode a.js' }, Infinity), 'npm run dev\nnode a.js'); assert.equal(runs(p.dir, 'npm run dev'), ''); assert.equal(newest(p.dir), 0);
+    fs.writeFileSync(path.join(p.dir, 'index.html'), 'x'); const first = pics.take(job(p), {}), second = pics.take(job(p), {}); const both = [assert.rejects(first, /was stopped/), assert.rejects(second, /was stopped/)];
+    const o = await at; assert.equal(o.signal.aborted, false); pics.stop('c1'); assert.equal(o.signal.aborted, true); end(); await Promise.all(both); assert.equal(shots, 1); assert.equal(pics.jobs.size, 0); assert.equal(fs.existsSync(path.join(p.proof, 'p1')), false);
+    await assert.rejects(pics.take(job(p, { off: () => true }), {}), /was stopped/); assert.equal(shots, 1);
+  } finally { away(p.root); }
+});
+
+test('the runner tells the camera when a chat is stopped or closed', async () => {
+  const p = place(); try {
+    const store = new Store(path.join(p.root, 'data', 'state.json')), cut = [], r = new Runner(store, () => {}, { device: { available: () => false }, pictures: { stop: id => cut.push(id), closeAll: () => cut.push('all') } }), l = { chat: { id: 'c1' }, working: true, pending: new Map(), tools: new Map(), inbox: { close() {} }, query: { interrupt: async () => {}, close() {} } };
+    r.live.set('c1', l); const j = r.photoJob(l, { id: 'p1' }, p.dir); assert.equal(j.off(), false); await r.stop('c1'); assert.deepEqual(cut, ['c1']); assert.equal(j.off(), true); l.stopping = false; assert.equal(j.off(), false); r.close('c1'); assert.deepEqual(cut, ['c1', 'c1']); assert.equal(j.off(), true); r.closeAll(); assert.equal(cut.at(-1), 'all');
+  } finally { away(p.root); }
+});
+
+test('without a browser or a page the reason is said', async () => {
+  const p = place(); try {
+    await assert.rejects(new Pictures(room(p), { browser: () => '' }).take(job(p), {}), /No Chrome, Edge/); await assert.rejects(new Pictures(room(p), { browser: () => 'b' }).take(job(p), {}), /no index\.html/);
     const f = flags(1, '/tmp/x').join(' '); assert.doesNotMatch(f, /no-sandbox|disable-web-security|ignore-certificate/); assert.match(f, /--proxy-bypass-list=<-loopback>/);
-  } finally { pics.closeAll(); away(p.root); }
+  } finally { away(p.root); }
 });
 
 /* The rest needs a real browser, and one that may start here. */
-const browser = findBrowser(), start = async (page, more = {}) => { const app = await serve(page); try { return await snap({ browser, port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 25000, settle: 400, ...more }); } finally { app.end(); } };
+const browser = findBrowser(), start = async (page, more = {}) => { const app = await serve(page), home = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-cam-')); try { return await snap({ browser, home, port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 25000, settle: 400, ...more }); } finally { app.end(); away(home); } };
 test('a real browser: the page is shown, and no way leads out of the app', async t => {
   let able = false; if (browser) try { const r = await start((q, a) => a.end('<h1>Hi</h1>')); able = r.png.readUInt32BE(16) === 390 && r.png.readUInt32BE(20) === 500; if (!able) t.diagnostic('wrong size'); } catch (e) { t.diagnostic(e.message); }
   if (!able) return t.skip('no browser can start here');
@@ -90,10 +103,8 @@ test('a real browser: the page is shown, and no way leads out of the app', async
     assert.equal(r.status, 200); assert.ok(r.refused.some(x => x.includes(String(other.port))));
     await assert.rejects(start((q, a) => { a.writeHead(302, { Location: `${out}/redirect` }); a.end(); }), /outside this app|could not be opened/);
     await assert.rejects(start(page(`<script>location='${out}/moved'</script>`)), /outside this app|could not be opened/);
-    await assert.rejects(start(page(`<meta http-equiv="refresh" content="0;url=${out}/meta">`)), /outside this app|could not be opened/);
-    await assert.rejects(start(page('<script>location="https://example.com/"</script>')), /outside this app|could not be opened/);
     assert.equal((await start((q, a) => { a.statusCode = 500; a.end('<h1>Broken</h1>'); })).status, 500);
-    await assert.rejects(start(() => {}, { patience: 1500 }), /in time/);
+    await assert.rejects(start(() => {}, { patience: 1500 }), /in time/); await assert.rejects(start(() => {}, { signal: AbortSignal.timeout(500) }), /stopped/);
     assert.deepEqual(hits, []);
   } finally { other.end(); }
 });

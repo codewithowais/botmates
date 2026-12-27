@@ -58,9 +58,9 @@ function inbox() {
 export class Runner {
   get claude() { return this.where || findClaude(); }
   set claude(f) { this.where = f; }
-  constructor(store, emit, { query = sdkQuery, readSession = getSessionMessages, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = mac, connections, codex = codexQuery, pictures = new Pictures() } = {}) {
+  constructor(store, emit, { query = sdkQuery, readSession = getSessionMessages, readHelper = getSubagentMessages, elsewhere = openElsewhere, limits = {}, device = mac, connections, codex = codexQuery, pictures } = {}) {
     const dataDir = path.dirname(store.file); this.connections = connections || new Connections(dataDir); this.codexChats = new CodexChats(dataDir); this.codex = codex;
-    this.device = device; this.atMac = null; this.pictures = pictures;
+    this.device = device; this.atMac = null; this.pictures = pictures || new Pictures(path.join(dataDir, 'pictures'));
     this.limits = { ...LIMITS, ...limits };
     this.store = store; this.emit = emit; this.query = query; this.readSession = async id => this.codexChats.has(id) ? this.codexChats.read(id) : readSession(id); this.readHelper = readHelper; this.elsewhere = elsewhere;
     this.proofRoot = path.join(path.dirname(store.file), 'proof');   /* screenshots, outside the project's own files */
@@ -294,14 +294,8 @@ export class Runner {
     if (this.atMac !== l) this.device.forget?.(); this.atMac = l; return null;
   }
 
-  /* What the camera may know about this task (server/pictures.js). A yes for the whole chat counts only for this very command and what it runs. */
-  photoJob(l, project, dir) {
-    return { id: l.chat.id, dir, root: this.proofRoot, project: project.id, command: project.tryWith, alone: l.mode === 'auto', allow: async (command, runs, signal) => {
-      const key = `${command}\n${runs}`; if (l.photo === key) return true;
-      const r = await this.ask(l, 'Start app', { command: runs && runs !== command ? `${command}\n${runs}` : command }, { signal, suggestions: [{}], title: 'Start this app to take pictures of it?', decisionReason: 'It runs outside Claude Code\u2019s sandbox, from the task\u2019s own copy and with empty data. BotMates only takes pictures of it, and stops it afterwards.' });
-      if (r.behavior !== 'allow') return r.message; if (r.updatedPermissions) l.photo = key; return l.stopping ? 'the chat was stopped.' : true;
-    } };
-  }
+  /* What the camera may know about this task (server/pictures.js) */
+  photoJob(l, project, dir) { return { id: l.chat.id, dir, root: this.proofRoot, project: project.id, command: project.tryWith, off: () => l.stopping || !!l.closed }; }
   /* Two chats must not change the same project's files at once. The one that started first keeps going. */
   taken(l) {
     const first = [...this.live.values()].find(o => o !== l && this.dirOf(o.chat) === this.dirOf(l.chat) && this.status(o.chat.id) !== 'idle' && o.since < l.since);
@@ -334,7 +328,7 @@ export class Runner {
     for (const p of l.pending.values()) p.finish({ behavior: 'deny', message: 'The chat was closed.' });
     this.pour(l); clearTimeout(l.flow); l.working = false; l.streaming = null;
     this.budget?.closed(l);
-    this.pictures.stop(l.chat.id).catch(() => {});
+    this.pictures.stop(l.chat.id);
     if (this.live.get(l.chat.id) === l) this.live.delete(l.chat.id);
     /* nobody listens any more, so the program may not go on alone */
     l.closed = true; l.inbox.close(); try { l.query.close?.(); } catch { /* it has ended */ }
@@ -386,7 +380,7 @@ export class Runner {
       else if (m.is_error) this.add(l, { kind: 'notice', id: randomUUID(), text: this.connections.who(chat.model) !== 'claude' ? m.result || (m.errors || []).join('\n') || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).` });
       const full = m.is_error && !l.stopping && this.connections.who(chat.model) === 'claude' && usedUp(m.result || (m.errors || []).join(' ')); if (!m.is_error) this.finished?.(chat);
       l.stopping = false;
-      this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' ')); if (!l.working) { this.pictures.stop(chat.id).catch(() => {}); this.over?.(chat, ended); }
+      this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' ')); if (!l.working) { this.pictures.stop(chat.id); this.over?.(chat, ended); }
       clearTimeout(l.idle);
       if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); }
     }
@@ -450,7 +444,7 @@ export class Runner {
     if (decision === 'allow') return p.finish({ behavior: 'allow', updatedInput: p.input });
     throw new UserError('Choose Allow or Deny.');
   }
-  async stop(chatId, why = 'You stopped this.') { const l = this.live.get(chatId); if (!l || !(l.working || l.pending.size)) return; l.stopping = true; l.why = why;
+  async stop(chatId, why = 'You stopped this.') { const l = this.live.get(chatId); if (!l || !(l.working || l.pending.size)) return; l.stopping = true; l.why = why; this.pictures.stop(chatId);
     if (!this.team(chatId).length) return void await l.query.interrupt();
     /* Agents in the background would carry on, or wake the manager again. End them all; the next message picks the saved chat up. */
     for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId, item: t }); }
@@ -459,7 +453,7 @@ export class Runner {
   }
   /* An edited agent takes effect with its next message. A chat that is working keeps going with the old version. */
   reload(projectId) { for (const l of [...this.live.values()]) if (l.chat.projectId === projectId && this.status(l.chat.id) === 'idle') this.close(l.chat.id); }
-  close(chatId) { const l = this.live.get(chatId); if (!l) return; l.stopping = true; this.live.delete(chatId); l.inbox.close(); l.query.close?.(); }
+  close(chatId) { const l = this.live.get(chatId); if (!l) return; l.stopping = true; this.pictures.stop(chatId); this.live.delete(chatId); l.inbox.close(); l.query.close?.(); }
   closeAll() { for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); }
 
   add(l, item) { item.at ||= Date.now(); l.items.push(item); this.emit({ type: 'item', chatId: l.chat.id, item }); }

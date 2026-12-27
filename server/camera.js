@@ -51,14 +51,15 @@ const rest = ms => new Promise(r => setTimeout(r, ms));
 export const flags = (proxy, home) => ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${home}`, `--proxy-server=http://127.0.0.1:${proxy}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic',
   '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-breakpad', '--use-mock-keychain', '--password-store=basic', '--hide-scrollbars', '--mute-audio', 'about:blank'];
 
-/* url: the page, on http://localhost:port. first: an address of the same app that has to be opened before. Gives back the picture, or throws the reason in plain words. */
-export async function snap({ browser, port, url, first = '', width, height, patience = 30000, settle = 700 }) {
+/* url: the page, on http://localhost:port. first: an address of the same app that has to be opened before. home: an empty folder for the browser, where no agent can write. Gives back the picture, or throws the reason in plain words. */
+export async function snap({ browser, home, port, url, first = '', width, height, signal, patience = 30000, settle = 700 }) {
   const mine = u => { try { const x = new URL(u); return x.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(x.hostname) && Number(x.port || 80) === port; } catch { return false; } };
   if (!mine(url) || (first && !mine(first))) throw new Error('That is not a page of this app.');
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-cam-')), door = await gate(port); let child, late;
+  const door = await gate(port); let child, late, cut = () => {};
   try {
+    if (signal?.aborted) throw new Error('The work was stopped.');
     child = spawn(browser, flags(door.port, home), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true });
-    const b = talk(child), slow = new Promise((ok, no) => { late = setTimeout(() => no(new Error('The page did not finish loading in time.')), patience); });
+    const b = talk(child), slow = new Promise((ok, no) => { late = setTimeout(() => no(new Error('The page did not finish loading in time.')), patience); cut = () => { child.kill('SIGKILL'); no(new Error('The work was stopped.')); }; signal?.addEventListener('abort', cut); });
     const job = async () => {
       const { targetId } = await b.ask('Target.createTarget', { url: 'about:blank' }), { sessionId } = await b.ask('Target.attachToTarget', { targetId, flatten: true }), ask = (m, p) => b.ask(m, p, sessionId);
       let status = 0, loaded = () => {}; const { frameTree } = await ask('Page.getFrameTree'), top = frameTree.frame.id;
@@ -81,8 +82,7 @@ export async function snap({ browser, port, url, first = '', width, height, pati
     };
     const work = job(); work.catch(() => {}); return await Promise.race([work, slow]);
   } finally {
-    clearTimeout(late); door.end();
+    clearTimeout(late); signal?.removeEventListener('abort', cut); door.end();
     if (child?.pid && child.exitCode === null) { const over = new Promise(r => child.once('close', r)); child.kill('SIGKILL'); await Promise.race([over, rest(3000)]); }
-    try { fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* the system tidies this folder too */ }
   }
 }
