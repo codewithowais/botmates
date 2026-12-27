@@ -24,6 +24,20 @@ export function gaps(t) {
   const done = n => t.steps?.[n]?.state === 'done'; if (!done(2)) return '';
   const left = [!done(3) && 'reviewed', !done(4) && 'tested'].filter(Boolean); return left.length ? `Not ${left.join(' and not ')}` : '';
 }
+/* the same in one plain sentence, for the team room */
+const DOES = [w => `${w} writes down what must be right in the end`, w => `${w} decides which parts to change`, w => `${w} builds it`, w => `${w} reads the changes and looks for mistakes`, w => `${w} tries out the result`, w => `${w} compares the result with your request`];
+export function tells(t, label) {
+  const at = deskOf(t); if (!live(t)) return 'Everyone is done'; if (t.state === 'copying') return 'Making a copy of your project, so your own files stay as they are';
+  if (t.state === 'waiting') return `${label(t.now?.who)} has a question and waits for you`;
+  return t.now?.who && at >= 0 ? DOES[at](label(t.steps[at].who)) : at < 0 ? 'The manager reads your request' : 'The manager passes the work on';
+}
+/* what really happened to it, never more */
+export function proud(t) { const did = [[2, 'built'], [3, 'reviewed'], [4, 'tested']].filter(([i]) => t.steps?.[i]?.state === 'done').map(x => x[1]), s = did.length > 1 ? `${did.slice(0, -1).join(', ')} and ${did.at(-1)}` : did[0] || 'finished', g = gaps(t); return s[0].toUpperCase() + s.slice(1) + (g ? `. ${g}` : ''); }
+/* The one task whose room is open: a question first, then the one that is shown already, so the page does not jump. */
+export const stands = (list, now) => (list.find(t => t.state === 'waiting') || list.find(t => t.id === now && ['copying', 'working'].includes(t.state)) || list.find(t => ['working', 'copying'].includes(t.state)))?.id || null;
+/* How far a small app is, read from what its maker really did. It never goes back. */
+export const MAKING = ['Reading your idea', 'Writing the app', 'Checking it'];
+export const making = (lines, was = 0) => { const done = lines.filter(l => l.kind === 'tool'), wrote = done.findLastIndex(l => /^(Write|Edit) /.test(l.text)); return Math.max(was, wrote < 0 ? 0 : done[wrote].status === 'running' || !done.slice(wrote + 1).some(l => /^Read /.test(l.text)) ? 1 : 2); };
 export const live = t => ['queued', 'copying', 'working', 'waiting'].includes(t.state);
 export const rank = t => t.state === 'waiting' ? 0 : ['interrupted', 'failed'].includes(t.state) ? 1 : ['working', 'cloud'].includes(t.state) ? 2 : ['copying', 'queued'].includes(t.state) ? 3 : t.files ? 4 : 5;
 
@@ -31,7 +45,7 @@ export function lane({ el, seal, label }, t, open) {
   const at = deskOf(t), going = live(t);
   const ol = el('ol', { className: 'lane' + (going ? ' going' : '') }, ...STAGES.map((name, i) => {
     const s = t.steps?.[i], here = i === at && going, state = !s ? 'todo' : here && t.state === 'waiting' ? 'waiting' : s.state === 'running' && !going ? 'failed' : s.state;
-    const b = el('button', { type: 'button', disabled: !s, title: s ? `${label(s.who)}: open this chat` : `${name}: nobody yet`, onclick: e => { e.stopPropagation(); open(s.who); } }, s ? seal(s.who, state, i === at ? t.now?.text : '') : el('span', { className: 'empty' }), el('span', { className: 'name' }, name), el('small', {}, !s ? '' : state === 'waiting' ? 'Asks you' : state === 'running' ? 'Working' : state === 'failed' ? t.state === 'interrupted' && i === at ? 'Stopped' : 'Did not finish' : s.n > 1 ? `Done, round ${s.n}` : 'Done'));
+    const b = el('button', { type: 'button', disabled: !s, title: s ? `${label(s.who)}: open this chat` : `${name}: nobody yet`, onclick: e => { e.stopPropagation(); open(s.who); } }, s ? seal(s.who, state, i === at ? t.now?.text : '') : el('span', { className: 'empty' }), el('span', { className: 'plank' }), el('span', { className: 'name' }, name), el('small', {}, !s ? '' : state === 'waiting' ? 'Asks you' : state === 'running' ? '' : state === 'failed' ? t.state === 'interrupted' && i === at ? 'Stopped' : 'Did not finish' : s.n > 1 ? `Round ${s.n}` : ''));
     return el('li', { className: state + (at >= 0 && i <= at ? ' past' : '') + (i === at ? ' here' : '') }, b);
   }));
   return ol;
