@@ -140,7 +140,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const chatView = c => c && { id: c.id, full: c.full || null, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
   /* only: the projects that changed. The page asks for them alone, so one small step does not send everything again. */
   const state = only => ({
-    trouble: store.trouble || '', repaired: store.repaired || null, looks: store.data.looks || {}, connections: runner.connections.list(), claude: claude.list, usual: runner.usual(),
+    trouble: store.trouble || '', repaired: store.repaired || null, looks: store.data.looks || {}, connections: runner.connections.list(), claude: claude.list, usual: store.data.usual || '',
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
     projects: store.data.projects.filter(p => !p.studio && (!only || only.has(p.id))).map(p => {
       const missing = !fs.existsSync(p.path);
@@ -308,7 +308,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/workflows': b => workflows.save(b),
     'POST /api/workflows/run': b => workflows.run(b.id, b.note),
     'POST /api/workflows/remove': b => { workflows.remove(b.id); return {}; },
-    'GET /api/connections': async () => ({ kinds: Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, about: k.about, base: k.base, models: k.models, site: k.site || '', free: k.free || '', note: k.note || '', own: !!k.own, hint: k.hint || '', local: !!k.local, fixed: !!k.fixed })), list: runner.connections.list(), usual: runner.usual(), codex: await codexState() }),
+    'GET /api/connections': async () => ({ kinds: Object.entries(KINDS).map(([id, k]) => ({ id, name: k.name, about: k.about, base: k.base, models: k.models, site: k.site || '', free: k.free || '', note: k.note || '', own: !!k.own, hint: k.hint || '', local: !!k.local, fixed: !!k.fixed })), list: runner.connections.list(), usual: store.data.usual || '', codex: await codexState() }),
     'POST /api/connections/models': b => runner.connections.models(b),
     'POST /api/connections': b => { const r = runner.connections.add(b); send({ type: 'connections' }); return r; },
     'POST /api/connections/test': b => runner.connections.test(b.id, b.model),

@@ -121,6 +121,7 @@
       "Open models from many providers with one key.": "Bohat si services ke open models, ek key se.",
       "Many open models with one API key.": "Bohat se open models, ek API key se.",
       "Anything that speaks the OpenAI API.": "Jo bhi service OpenAI API samajhti ho.",
+      "The model for new work is not there any more. Choose another one under Models.": "Naye kaam wala model ab nahi raha. Models mein doosra chunein.",
       "Start a new chat": "Nayi chat shuru karein",
       "Nobody is working right now": "Abhi koi kaam nahi kar raha",
       "Working on 1 task": "1 task par kaam ho raha hai",

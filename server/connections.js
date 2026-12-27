@@ -76,18 +76,20 @@ export class Connections {
   }
   /* What can be chosen there. The names we know are the answer when the service has no list. */
   async models(b) {
-    const c = this.draft(b), k = KINDS[c.kind]; if (!k.list) return { models: k.models };
+    const c = this.draft(b), k = KINDS[c.kind]; if (!this.asks(c)) return { models: k.models };
     const names = await this.names(c); return { models: [...new Set([...k.models.filter(m => names.includes(m)), ...names])].slice(0, 600) };
   }
+  /* Two services keep their list at a fixed address. Somebody who uses another address for them must not have the key sent there. */
+  asks(c) { const k = KINDS[c.kind]; if (!k?.list) return false; try { return new URL(k.list(c.base)).origin === new URL(c.base).origin; } catch { return false; } }
   /* every model of a service that can hold a talk, as it says now */
   async names(c) {
     const j = await this.call(c, KINDS[c.kind].list(c.base)); return [...new Set((Array.isArray(j) ? j : j?.models || j?.data || []).filter(m => !m.supported_parameters || m.supported_parameters.includes('tools')).map(m => String(m.id || m.name || m.model || '').replace(/^models\//, '')).filter(m => NAME.test(m)).filter(m => !/embed|whisper|tts|moderation|rerank|transcri|ocr|stable-diffusion|flux|imagine|image-gen|guard/i.test(m)).filter(m => c.kind !== 'gemini' || /^gemini/.test(m) && !/embed|image|tts|audio|live|robotics|veo|transcribe/.test(m)).sort((a, b) => /:free$/.test(b) - /:free$/.test(a)))];
   }
-  /* Looks again at what every service has. On this computer everything that is loaded can be chosen; elsewhere the owner's choice stays, and what the service took away is marked. Says whether something is different. */
+  /* Looks again at what every service has. The owner's choice always stays, and what is not there now is marked: nothing may quietly move to another service. On this computer everything that is loaded can be chosen as well. Says whether something is different. */
   async refresh() {
     let news = false; await Promise.all(this.all.map(async c => {
-      if (!KINDS[c.kind]?.list) return; let names; try { names = await this.names(c); } catch { return; }   /* it is away: what is known stays */
-      if (!names.length || !this.all.includes(c)) return; const was = JSON.stringify([c.models, c.gone]); if (KINDS[c.kind].local) { c.models = names.filter(m => NAME.test(m)).slice(0, 60); delete c.gone; } else { const gone = c.models.filter(m => !names.includes(m)); if (gone.length) c.gone = gone; else delete c.gone; }
+      if (!this.asks(c)) return; let names; try { names = await this.names(c); } catch { return; }   /* it is away: what is known stays */
+      if (!names.length || !this.all.includes(c)) return; const was = JSON.stringify([c.models, c.gone]); if (KINDS[c.kind].local) c.models = [...new Set([...c.models, ...names.filter(m => NAME.test(m))])].slice(0, 60); const gone = c.models.filter(m => !names.includes(m)); if (gone.length) c.gone = gone; else delete c.gone;
       if (was !== JSON.stringify([c.models, c.gone])) news = true;
     })); if (news) this.save(); return news;
   }

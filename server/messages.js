@@ -105,7 +105,9 @@ export function titleFrom(text, max = 80) { const t = String(text ?? '').replace
 export const wordsOf = text => String(text ?? '').split('\n\nAttached files:\n')[0];
 /* What was said in a chat, for a model that takes over and cannot read the notes of the one before. The end counts most, so the beginning gives way. */
 export function saidSoFar(items, most = 24000) {
-  const parts = items.map(i => i.kind === 'user' ? `Owner: ${wordsOf(i.text)}` : i.kind === 'text' ? `You: ${i.text}` : i.who && i.result ? `Report of ${i.who}: ${i.result.slice(0, 1500)}` : i.kind === 'tool' && !i.who && i.status === 'done' ? `(${i.summary})` : '').filter(Boolean).map(t => t.replace(/<\/?system-reminder\b[^>]*>/gi, '').slice(0, 6000));
+  /* Reports and quoted files may hold text that plays a note of BotMates or a word of the owner. No tag survives, and only a line that begins at the edge names a speaker. */
+  const clean = (t, n) => noNotes(String(t || '').replace(HIDDEN, '')).slice(0, n).replace(/\r\n?|[\u2028\u2029\v\f\x85]/g, '\n').replace(/\n/g, '\n  ');
+  const parts = items.map(i => i.kind === 'user' ? `Owner: ${clean(wordsOf(i.text), 6000)}` : i.kind === 'text' ? `You: ${clean(i.text, 6000)}` : i.who && i.result ? `Report of ${clean(i.who, 80)}: ${clean(i.result, 1500)}` : i.kind === 'tool' && !i.who && i.status === 'done' ? `(${clean(i.summary, 300)})` : '').filter(Boolean);
   const out = []; let size = 0; for (const t of parts.reverse()) { if (size + t.length > most) { out.push('(What came before is left out.)'); break; } out.push(t); size += t.length; } return out.reverse().join('\n\n');
 }
 /* A fact from BotMates that goes along with a message. The team reads it, the chat does not show it. A command must stay at the start of the text. */
