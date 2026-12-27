@@ -59,12 +59,11 @@ export function rights(text) {
   }
   return '';
 }
-/* The project and the folders above it, up to the top of its Git repository. Agents look there too. */
+/* The project and the folders above it, up to the topmost that has a .git, whatever is in it: one that is not a real repository must not end the search early. Agents look there too. */
 function upward(dir) {
-  const above = [], home = os.homedir();
-  let found = 0;   /* something that is only called .git does not end the search */
-  for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) { above.push(d); const g = path.join(d, '.git'); if (!fs.existsSync(g)) continue; found = above.length; if (fs.existsSync(path.join(g, 'HEAD')) || /^gitdir: /.test(textOf(g, 5000) || '')) break; }
-  return above.slice(0, found || 1);
+  const above = [], home = os.homedir(); let found = 1;
+  for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) { above.push(d); if (fs.lstatSync(path.join(d, '.git'), { throwIfNoEntry: false })) found = above.length; }
+  return above.length ? above.slice(0, found) : [dir];
 }
 const print = d => createHash('sha256').update(d).digest('hex');
 /* Every file in these folders, as [folder, the name to show]. */
@@ -121,10 +120,21 @@ function further(dir, most = MOST) {
   for (let i = 0, j = 0; ; ) { const next = i < queue.length ? queue[i++] : last[j++]; if (!next) break; if (count >= most) return { out: out.sort(), dark: dark.sort(), more: true }; visit(next); }
   return { out: out.sort(), dark: dark.sort(), more: false };
 }
+/* A skill folder can be a whole plugin, with programs that start by themselves. Shown whole is what Claude Code loads by its name, and every file that is named in one of those. The rest is counted and belongs to the fingerprint. */
+const LOADED = /^((\.claude-plugin|hooks|monitors)\/[^/]*|[^/]*\.json)$/;
+function pluginText(files, d) {
+  const key = n => path.posix.normalize(n.normalize('NFC').toLowerCase()).replace(/^\/+|\/+$/g, ''), must = new Set(files.filter(f => LOADED.test(key(f.n)))), queue = [...must];
+  /* the words in a file: a name can be written in codes there, so JSON is read as JSON */
+  const words = t => { const out = [t]; try { JSON.parse(t, (k, v) => { out.push(k); if (typeof v === 'string') out.push(v); return v; }); } catch { /* as it is written */ } return new Set(out.flatMap(w => [w, ...w.split(/[\s"'`=;,()<>|&]+/)]).map(w => key(w.replace(/\$\{?\w+\}?/g, '.').replaceAll('\\', '/')))); };
+  for (const f of queue) { const said = words(f.data.toString('utf8')); for (const o of files) { if (must.has(o)) continue; const parts = key(o.n).split('/'); if (parts.some((_, i) => said.has(parts.slice(0, i + 1).join('/')))) { must.add(o); queue.push(o); } } }
+  const size = [...must].reduce((n, f) => n + f.data.length, 0), rest = files.length - must.size;
+  if (must.size > 60 || size > 1e6) throw new UserError(`The plugin in ${d} has too many files that can start programs to show them all, so nothing was started.`);
+  return `Fingerprint of all ${files.length} files: ${print(JSON.stringify(files.map(f => [f.n, print(f.data)])))}\n${rest ? `${rest} other files are not shown, because nothing shown here names them. A change in them asks again.\n` : ''}${[...must].sort((a, b) => LOADED.test(key(b.n)) - LOADED.test(key(a.n))).map(f => { const t = f.data.toString('utf8'); return `\n${f.n}${t.includes('\ufffd') ? ' (not all of this is text)' : ''}\n${t}\n`; }).join('')}`;
+}
 export function ownCommands(dir, most) {
   const out = [], add = (file, what, text) => out.push({ file, what, text: typeof text === 'string' ? text : JSON.stringify(text, null, 1) }), above = upward(dir), up = i => '../'.repeat(i);
   /* the owner's own settings of a repository are read from its top as well */
-  for (const file of ['.claude/settings.json', '.claude/settings.local.json', ...(above.length > 1 ? [`${up(above.length - 1)}.claude/settings.local.json`] : [])]) {
+  for (const file of ['.claude/settings.json', '.claude/settings.local.json', ...above.slice(1).map((_, i) => `${up(i + 1)}.claude/settings.local.json`)]) {
     const { text: raw, odd } = told(path.join(dir, file)); if (odd) { add(file, 'Settings that cannot be read', odd); continue; } if (!raw.trim()) continue;
     let s; try { s = JSON.parse(raw); } catch { add(file, 'Settings that cannot be read', raw); continue; }
     if (!s || typeof s !== 'object') continue;
@@ -135,13 +145,9 @@ export function ownCommands(dir, most) {
   }
   /* Claude Code takes these from every folder above, also outside the repository. The one in the owner's home is the owner's own. */
   for (let d = dir, i = 0; !i || d !== os.homedir(); d = path.dirname(d), i++) { const mcp = told(path.join(d, '.mcp.json')); if (mcp.odd || mcp.text.trim()) add(`${up(i)}.mcp.json`, 'Programs that start with Claude Code', mcp.odd || mcp.text); if (d === path.dirname(d)) break; }
-  let home = dir; try { home = fs.realpathSync.native(above.at(-1)); } catch { /* gone */ }
+  let home = dir; try { home = fs.realpathSync.native(dir); } catch { /* gone */ }
   const seen = new Set(), look = f => { const { text, odd } = told(path.join(dir, f)), head = odd || rights(text); if (head) add(f, 'Rights of an agent, skill or command', head); };
-  /* a skill folder can be a whole plugin, with programs that start by themselves */
-  const plugin = d => {
-    const files = filesIn([[path.join(dir, d), d]], d).filter(f => !/(^|\/)\.git\//.test(f.n)), short = f => f.n.slice(d.length + 1), key = f => /^(\.claude-plugin\/|hooks\/|\.[ml][cs]p\.json$)/i.test(short(f)) ? 0 : 1, first = files.filter(f => /\.json$/i.test(f.n) && !/node_modules\//.test(short(f))).sort((a, b) => key(a) - key(b)).slice(0, 20);
-    add(d, 'A plugin with its own commands', `${files.length} files. Fingerprint: ${print(JSON.stringify(files.map(f => [f.n, print(f.data)])))}\n${files.slice(0, 60).map(short).join('\n')}${first.map(f => `\n\n${short(f)}\n${f.data.toString('utf8').slice(0, 20000)}`).join('')}`);
-  };
+  const plugin = d => add(d, 'A plugin with its own commands', pluginText(filesIn([[path.join(dir, d), d]], d).map(f => ({ n: f.n.slice(d.length + 1), data: f.data })), d));
   const walk = d => {
     let real, l; try { real = fs.realpathSync.native(path.join(dir, d)); if (seen.has(real)) return; seen.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch (e) { if (!missing(e) && e.code !== 'ELOOP') add(d, 'Not everything was checked', DARK); return; }
     for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) {

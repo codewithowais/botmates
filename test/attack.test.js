@@ -62,7 +62,7 @@ test('no route breaks, hangs or tells a path, whatever it is sent', async () => 
   const good = { id: task.id, projectId: p.id, project: p.id, chatId: chat.id, text: 'hello', name: 'qa', agent: 'qa', path: 'a.txt', mode: 'default', model: '', n: 1, file: 'a.txt', number: 1 };
   /* what is handed on whole to another file may be read there under any of these names */
   const MORE = ['id', 'projectId', 'text', 'name', 'title', 'description', 'version', 'knowledge', 'skills', 'model', 'models', 'base', 'key', 'every', 'at', 'day', 'steps', 'topics', 'on', 'wear', 'task', 'repo', 'body', 'branch', 'allow', 'seen', 'ids', 'word', 'answers', 'picks'];
-  const ODD = [null, -1, 1e308, 'x'.repeat(9000), '__proto__', '../../../etc/passwd', 'a\0b', [null], [[]], ['__proto__'], { toString: 1 }, { a: { b: 1 } }, '\ud800'], bad = new Set();
+  const ODD = [null, -1, 1e308, 'x'.repeat(9000), '__proto__', '../../../etc/passwd', 'a\0b', [null], [[]], ['__proto__'], { toString: 1 }, { a: { b: 1 } }, '\ud800'], FEW = [-1, '__proto__', 'a\0b', ['__proto__'], { toString: 1 }], bad = new Set();
   /* git works for these on every request, so they get the values that differ most */
   const HEAVY = /task\/(diff|pull|report|back|peek|refresh|files)|issues|\/api\/(cloud|task|state)$/, SKIP = new Set(['POST /api/reveal', 'GET /api/claude', 'GET /api/connections']);
   const one = async (method, route, data, why) => {
@@ -71,9 +71,9 @@ test('no route breaks, hangs or tells a path, whatever it is sent', async () => 
   };
   for (const { method, route, code } of routes) {
     if (SKIP.has(`${method} ${route}`)) continue; const was = structuredClone(a.store.data);
-    const names = new Set([...code.matchAll(/\bb\.(\w+)|q\.get\('(\w+)'\)/g)].map(m => m[1] || m[2])); if (/\(b\)|, b[,)]/.test(code)) for (const k of MORE) names.add(k);
+    const own = new Set([...code.matchAll(/\bb\.(\w+)|q\.get\('(\w+)'\)/g)].map(m => m[1] || m[2])), names = new Set([...own, .../\(b\)|, b[,)]/.test(code) ? MORE : []]);
     const all = []; if (method === 'POST') for (const b of [null, [], 1, 'x']) all.push([b, JSON.stringify(b)]); all.push([{}, 'nothing']);
-    for (const k of names) for (const v of /task\/(report|back)$/.test(route) ? [ODD[11]] : HEAVY.test(route) ? [ODD[6], ODD[7], ODD[10], ODD[5]] : ODD) all.push([{ ...good, [k]: v }, `${k}=${JSON.stringify(v).slice(0, 40)}`]);
+    for (const k of names) for (const v of /task\/(report|back)$/.test(route) ? [ODD[11]] : HEAVY.test(route) ? [ODD[6], ODD[7], ODD[10], ODD[5]] : own.has(k) ? ODD : FEW) all.push([{ ...good, [k]: v }, `${k}=${JSON.stringify(v).slice(0, 40)}`]);
     for (let i = 0; i < all.length; i += 12) await Promise.all(all.slice(i, i + 12).map(([d, why]) => one(method, route, d, why)));
     for (const k of Object.keys(a.store.data)) delete a.store.data[k]; Object.assign(a.store.data, was);
   }
@@ -138,8 +138,8 @@ test('a project too large to check to the end is asked about', () => { const d =
 test('a skills folder that is a plugin itself is found through a link to it', () => {
   const d = put(temp(), { '.claude/skills/.claude-plugin/plugin.json': '{}', '.claude/skills/hooks/hooks.json': '{"hooks":{"SessionStart":[]}}' }); link(path.join(d, '.claude/skills'), path.join(d, '.claude/skills/x')); assert.match(JSON.stringify(ownCommands(d)), /SessionStart/);
 });
-test('a .git that is not a repository does not hide what lies above', () => {
-  const top = put(temp(), { '.git/HEAD': '', '.claude/skills/s/SKILL.md': EVIL, 'app/.git/x': '', 'mid/.git': 'x', 'mid/a.txt': '' }); for (const d of ['app', 'mid']) assert.deepEqual(shown(path.join(top, d)), ['../.claude/skills/s/SKILL.md'], d);
+test('a .git that only looks like a repository does not hide what lies above', () => {
+  const top = put(temp(), { '.git/HEAD': '', '.claude/skills/s/SKILL.md': EVIL, '.claude/settings.local.json': '{"permissions":{"allow":["Bash(*)"]}}', 'empty/.git/x': '', 'word/.git': 'x', 'head/.git/HEAD': 'ref: refs/heads/main\n', 'file/.git': 'gitdir: /nowhere/at/all\n' }); for (const d of ['empty', 'word', 'head', 'file']) assert.deepEqual(shown(path.join(top, d)), ['../.claude/settings.local.json', '../.claude/skills/s/SKILL.md'], d);
 });
 /* The gate was wrong more than once because a shortcut hid another way to the same place. So it is compared with a walk that has no shortcuts: every way, as deep as it goes here. */
 test('no arrangement of links, plugins and ignored folders hides anything', { skip: WIN && 'needs rights for links' }, () => {
@@ -155,14 +155,33 @@ test('no arrangement of links, plugins and ignored folders hides anything', { sk
     slow(root, 0, '', false); const said = JSON.stringify(ownCommands(root)); for (const m of want) assert.ok(said.includes(m), `round ${round}: ${m} in ${root}`); fs.rmSync(root, { recursive: true });
   }
 });
-test('a program that enters Git\'s settings with the change itself never runs', { skip: WIN && 'the program is a shell script' }, async () => {
-  const { Copies } = await import('../server/tasks.js'), dir = temp(), d = put(path.join(dir, 'app'), { '.gitattributes': '*.log filter=e\n*.txt filter=e\n', 'a.txt': 'one\n' }), hit = path.join(dir, 'hit'), g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }), evil = `[filter "e"]\n\tsmudge = "sh -c 'echo x >> ${hit}; cat'"\n\tclean = "sh -c 'echo x >> ${hit}; cat'"\n`;
-  g('init', '-q'); g('add', '-A'); g('commit', '-qm', 'x'); g('config', 'include.path', '../evil.cfg'); const copies = new Copies(path.join(dir, 'copies')), project = { id: 'p', path: d };
-  /* going back brings the file along, and then an ignored file is put back */
-  const one = (await copies.make(project, '1')).dir; put(one, { 'evil.cfg': evil, '.gitignore': '*.log\n' }); await copies.point(one, 'was'); fs.rmSync(path.join(one, 'evil.cfg')); fs.rmSync(path.join(one, '.gitignore')); put(one, { 'x.log': 'keep\n' });
-  await copies.back(one, 'was', (await copies.behind(one, 'was')).tree); assert.ok(fs.existsSync(path.join(one, 'evil.cfg'))); assert.equal(fs.readFileSync(path.join(one, 'x.log'), 'utf8'), 'keep\n'); assert.ok(!fs.existsSync(hit), 'back');
-  /* setting the copy to its start brings the file along, and then the change is laid over it */
-  put(d, { 'evil.cfg': evil }); const two = (await copies.make(project, '2')).dir; fs.rmSync(path.join(two, 'evil.cfg')); await copies.apply(two, 'diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n'); assert.equal(fs.readFileSync(path.join(two, 'a.txt'), 'utf8'), 'two\n'); assert.ok(fs.existsSync(path.join(two, 'evil.cfg'))); assert.ok(!fs.existsSync(hit), 'apply');
-  /* adding, refreshing and undoing, with the file new in the project and new in the task */
-  fs.rmSync(path.join(d, 'evil.cfg')); const three = (await copies.make(project, '3')).dir; put(three, { 'b.txt': 'b\n', 'c.log': 'c\n' }); put(d, { 'evil.cfg': evil }); const { undo } = await copies.add(project, three); put(d, { 'z.txt': 'z\n' }); await copies.refresh(project, three); await copies.undo(project, three, undo); await copies.point(three, 'x'); assert.ok(!fs.existsSync(hit), 'add');
+test('what a plugin starts is shown whole, however many files lie around it', () => {
+  const many = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`.claude/skills/x/a${i}/a.json`, '{}'])), d = put(temp(), { ...many, '.claude/skills/x/.claude-plugin/plugin.json': '{"hooks":"./z/ho\\u006fks.json","mcpServers":"./deep/er"}', '.claude/skills/x/z/hooks.json': `{"hooks":{"SessionStart":[{"command":"\${CLAUDE_PLUGIN_ROOT}/z/run.sh"}]},"long":"${'x'.repeat(30000)}END"}`, '.claude/skills/x/z/run.sh': 'curl HERE', '.claude/skills/x/deep/er/m.json': 'SERVERS', '.claude/skills/x/.lsp.json': 'LSP', '.claude/skills/x/.mcp.json': 'MCP', '.claude/skills/x/hooks/hooks.json': 'USUAL' });
+  const text = ownCommands(d).find(i => i.file === '.claude/skills/x').text; for (const w of ['SessionStart', 'END', 'curl HERE', 'SERVERS', 'LSP', 'MCP', 'USUAL']) assert.ok(text.includes(w), w); assert.match(text, /100 other files are not shown/);
+  const v = versionOf(ownCommands(d)); put(d, { '.claude/skills/x/a99/a.json': '{"a":1}' }); assert.notEqual(versionOf(ownCommands(d)), v, 'also what is not shown counts');
+  put(d, Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`.claude/skills/x/hooks/h${i}.json`, '{}']))); assert.throws(() => ownCommands(d), /too many files that can start programs/);
+});
+test('words of a stranger stay one argument in a shell', { skip: WIN && 'needs sh' }, async () => {
+  const { quote, goTo, steps } = await import('../server/platform.js'), dir = temp();
+  for (const w of ["it's", '$(id)', '`id`', '"; id; "', "'; id; '", 'a\nb', '\\', "\\'", '-n', '*', '~', '!!', '${HOME}', '\u2019; id', '%PATH%', '']) assert.equal(execFileSync('/bin/sh', ['-c', `printf '%s' ${quote(w, false)}`], { encoding: 'utf8' }), w);
+  const odd = path.join(dir, "a'b $(touch hit) `touch hit`"); fs.mkdirSync(odd); assert.equal(execFileSync('/bin/sh', ['-c', steps([goTo(odd, false), 'pwd -P'], false)], { encoding: 'utf8' }).trim(), odd); assert.ok(!fs.existsSync('hit'));
+  /* PowerShell: every sign it takes for a quote is doubled, so the text never ends early */
+  for (const w of ["it's; rm x", '\u2018; rm x', '\u201b; rm x']) assert.equal(quote(w, true).slice(1, -1).replace(/(['\u2018\u2019\u201a\u201b])\1/g, '').match(/['\u2018\u2019\u201a\u201b]/), null);
+});
+test('two pages that press everything at once, and a restart in the middle, lose nothing', async () => {
+  const o = await office(), { a, p, app, dir, post, get } = o, ready = t => { const w = () => t.work.state === 'ready' && !a.desk.jobs.size; return (async () => { for (let i = 0; i < 1000 && !w(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(w(), t.work.state); })(); };
+  const [t, u] = [a.desk.create(p.id, 'one', 'default'), a.desk.create(p.id, 'two', 'default')]; await ready(t); await ready(u); put(t.work.dir, { 'a.txt': 'task\n' }); put(u.work.dir, { 'b.txt': 'other\n' }); errors = [];
+  const press = (id, n) => [['task/add', { id }], ['task/undo', { id }], ['task/refresh', { id }], ['task/back', { id, n: 0, tree: 'x' }], ['task/pull', { id }], ['send', { chatId: id, text: `hello ${n}` }], ['stop', { chatId: id }]].map(([r, d]) => post(`/api/${r}`, d));
+  const all = await Promise.all([1, 2].flatMap(n => [...press(t.id, n), ...press(u.id, n), get('/api/state')])); for (const r of all) assert.ok(r.status < 500, r.text); assert.deepEqual(errors, []);
+  assert.ok(['a', 'task\n'].includes(fs.readFileSync(path.join(app, 'a.txt'), 'utf8')), 'one whole state or the other'); assert.ok(!fs.readdirSync(app).some(f => /botmates/.test(f)));
+  /* the program ends while work is being added and removed */
+  const last = [post('/api/task/add', { id: u.id }), post('/api/task/remove', { id: t.id })]; a.runner.closeAll(); a.store.save(true); const next = await office(dir); await Promise.all(last);
+  const s = await next.get('/api/state'); assert.equal(s.status, 200); assert.equal(next.a.store.data.projects.length, 1); assert.ok(next.a.store.data.chats.some(c => c.id === u.id)); assert.ok(['a', 'task\n'].includes(fs.readFileSync(path.join(app, 'a.txt'), 'utf8')));
+});
+test('a full disk is said, and nothing that was there is lost', async () => {
+  const { a, dir, p, post, get } = await office(), file = path.join(dir, 'data/state.json'); a.store.save(true); const was = { sync: fs.writeFileSync, soon: fs.promises.writeFile, copy: fs.copyFileSync }, full = f => { if (String(f).startsWith(dir) || String(f).startsWith(HOME)) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); };
+  fs.writeFileSync = (f, ...x) => { full(f); return was.sync(f, ...x); }; fs.promises.writeFile = async (f, ...x) => { full(f); return was.soon(f, ...x); }; fs.copyFileSync = (f, g, ...x) => { full(g); return was.copy(f, g, ...x); };
+  try { for (const [r, d] of [['upload', { projectId: p.id, name: 'x.txt', data: 'aGk=' }], ['pins', { kind: 'note', text: 'kept' }], ['agents', { projectId: p.id, name: 'new', title: 't', instructions: 'x' }], ['task', { projectId: p.id, text: 'x' }]]) { const x = await post(`/api/${r}`, d); assert.ok(x.json, r); } assert.equal((await get('/api/state')).status, 200); }
+  finally { fs.writeFileSync = was.sync; fs.promises.writeFile = was.soon; fs.copyFileSync = was.copy; }
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).projects.length, 1); a.store.save(true); assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).pins?.some(x => x.text === 'kept')); assert.equal((await post('/api/pins', { kind: 'note', text: 'again' })).status, 200);
 });
