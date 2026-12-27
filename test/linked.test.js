@@ -13,6 +13,7 @@ import { factsOf, usesOf } from '../server/facts.js';
 import { ruleFor, forbids, linkedPrompt } from '../server/linked.js';
 import { keep, readNote } from '../server/together.js';
 import { borrow } from '../server/borrow.js';
+import { fields } from '../server/shape.js';
 import { known } from '../server/known.js';
 import { Copies, show } from '../server/tasks.js';
 
@@ -54,6 +55,8 @@ test('projects are linked only when they can be: two of them, none inside anothe
   assert.throws(() => l.save({ name: 'x', members: m(s.ids.api) }), /at least two/); assert.throws(() => l.save({ name: 'x', members: m(s.ids.api, s.ids.api) }), /at least two/); assert.throws(() => l.save({ name: ' ', members: m(s.ids.api, s.ids.web) }), /name/); assert.throws(() => l.save({ name: 'x', members: m(s.ids.api, i.id) }), /inner lies inside the folder of api/); assert.throws(() => l.save({ name: 'x', members: m(s.ids.api, s.group.id) }), /Only your own/); assert.throws(() => l.save({ id: s.ids.api, name: 'x', members: m(s.ids.types, s.ids.web) }), /not linked/);
   /* the same through a link */
   if (!WIN) { fs.symlinkSync(s.at('api'), path.join(s.dir, 'alias')); const a = s.store.addProject(path.join(s.dir, 'alias')); if (a.id !== s.ids.api) assert.throws(() => l.save({ name: 'x', members: m(s.ids.api, a.id) }), /lies inside/); }
+  /* as the page sends it */
+  assert.equal(l.save(fields({ id: s.group.id, name: 'Shop', members: s.group.linked })).linked.length, 3);
   assert.deepEqual(new Store(path.join(s.dir, 'data')).data.projects.find(p => p.id === s.group.id).linked.map(x => x.about), ['Types', 'API', 'Page']);
 });
 test('the manager gets a light map, and then only the copies it asked for', async () => {
@@ -187,7 +190,7 @@ test('a new copy is known to Git from the start, and a hidden change is still se
   /* made in this very second: nothing is taken for known */
   const own = fs.readFileSync(index); assert.equal(await known(index, d, false, () => 0), 0); assert.deepEqual(fs.readFileSync(index), own); assert.equal(await known(index, d, false, later), 3); assert.equal((await git(d, d, ['diff-files', '--name-only'])).out, ''); assert.deepEqual(await copies.changes(d), []);
   /* same size, same time, other words: the place or the inner time gives it away */
-  const f = path.join(d, 'a.txt'), s = fs.statSync(f); await new Promise(r => setTimeout(r, 1100)); fs.writeFileSync(f, 'AAAA'); fs.utimesSync(f, s.atimeMs / 1000, s.mtimeMs / 1000); assert.deepEqual((await copies.changes(d)).map(x => x.file), ['a.txt']);
+  const f = path.join(d, 'a.txt'), s = fs.statSync(f), inner = () => fs.statSync(f, { bigint: true }).mtimeNs, was = inner(); await new Promise(r => setTimeout(r, 1100)); fs.writeFileSync(f, 'AAAA'); fs.utimesSync(f, s.atimeMs / 1000, s.mtimeMs / 1000); assert.deepEqual((await copies.changes(d)).map(x => x.file), ['a.txt']);
   /* a file that is not as the index says is never marked, and a damaged index is left alone */
-  fs.writeFileSync(path.join(d, 'b.txt'), 'other size'); assert.equal(await known(index, d, false, later), 2 - (s.mtimeMs === fs.statSync(f).mtimeMs ? 0 : 1)); const b = fs.readFileSync(index); b[40] ^= 1; fs.writeFileSync(index, b); assert.equal(await known(index, d, false, later), 0);
+  fs.writeFileSync(path.join(d, 'b.txt'), 'other size'); assert.equal(await known(index, d, false, later), inner() === was ? 2 : 1); const b = fs.readFileSync(index); b[40] ^= 1; fs.writeFileSync(index, b); assert.equal(await known(index, d, false, later), 0);
 });

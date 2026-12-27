@@ -1988,7 +1988,8 @@
       "The note about a step that was cut off cannot be read, so BotMates does not go on with this task.": "Ek adhoore reh gaye qadam ka note parha nahi ja sakta, is liye BotMates is kaam ko aage nahi barhata.",
       "These agents do not take part here, because their files set rights or limits that BotMates cannot take over exactly:": "Yeh agents yahan hissa nahi lete, kyunke unki files aisay ikhtiyar ya hadein rakhti hain jo BotMates bilkul waisi nahi le sakta:",
       "These agents do not take part, because their files set rights or limits that BotMates cannot take over exactly: {names}.": "Yeh agents hissa nahi lete, kyunke unki files aisay ikhtiyar ya hadein rakhti hain jo BotMates bilkul waisi nahi le sakta: {names}.",
-      "This task now has its own {copy|copies} of {names}.": "Is kaam ke paas ab in projects ki apni copies hain: {names}."
+      "This task now has its own {copy|copies} of {names}.": "Is kaam ke paas ab in projects ki apni copies hain: {names}.",
+      "Change": "Badlein"
     }
   }
 }

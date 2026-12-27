@@ -154,6 +154,7 @@ ${c.work.copies.map(k => { const [changes, fresh] = looking(k.dir); return `- ${
 - Go into the folder of a copy before you run something there. The Git folders in these commands belong to BotMates: only look at them, with exactly these commands.
 - Never read or change ${c.work.copies.map(k => this.member(k.id, k.name).path).join(' or ')}; other tasks may be running at the same time in their own copies.
 - The folder you start in is empty and is emptied again. Keep nothing in it.
+- A file that you may not read looks deleted or empty in these lists. It is not: do not report that as a change, and leave the file alone.
 - If you start a server, use a free port instead of the usual one, and stop it when you are done.
 - Do not commit, push or switch branches. The owner adds the finished work to all projects together with a button in BotMates.`;
   }
