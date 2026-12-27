@@ -54,7 +54,7 @@ class Page {
   still() { return this.until('the page to rest', STILL); }
   async open(url) { await this.send('Page.navigate', { url }); await this.until('the page to open', `document.readyState === 'complete' && !!document.querySelector('#rail') && !document.querySelector('#boot')`); await this.still(); }
   async reload() { await this.run('window.before = true'); await this.send('Page.reload'); await this.until('the page to load again', `!window.before && document.readyState === 'complete' && !!document.querySelector('#rail') && !document.querySelector('#boot')`); await this.still(); }
-  async size(width, height, phone = false) { this.wide = width; await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone }); }
+  async size(width, height, phone = false) { this.wide = width; await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: Number(process.env.BROWSER_SCALE) || 1, mobile: phone }); }
   sees(sel, words) { return this.run(`!!(${FIND})(${JSON.stringify(sel)}, ${JSON.stringify(words)})`); }
   wait(sel, words, ms) { return this.until(`"${words ?? ''}" in ${sel}`, `!!(${FIND})(${JSON.stringify(sel)}, ${JSON.stringify(words)})`, ms); }
   gone(sel, words) { return this.until(`${sel} "${words ?? ''}" to go`, `!(${FIND})(${JSON.stringify(sel)}, ${JSON.stringify(words)})`); }

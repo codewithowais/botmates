@@ -18,6 +18,7 @@ export function pathOf(p, base = 'http://localhost:1') {
   const u = new URL(p, base); if (u.origin !== base) throw new Error('That is not a page of this app.'); return u.pathname + u.search + u.hash;
 }
 export const sizeOf = (kind, n) => { const [min, max, usual] = SIZE[kind]; if (n === undefined) return usual; if (!Number.isInteger(n) || n < min || n > max) throw new Error(`The ${kind} must be between ${min} and ${max}.`); return n; };
+export const fromOf = n => { if (n === undefined) return 0; if (!Number.isInteger(n) || n < 0 || n > 30000) throw new Error('The place to begin must be between 0 and 30000.'); return n; };
 /* The picture gets its name here, and lies in the proof folder of the project, nowhere else. */
 export function keep(root, id, at, width, png) {
   const home = path.join(fs.realpathSync.native(root), id); fs.mkdirSync(home, { recursive: true }); if (fs.realpathSync.native(home) !== home) throw new Error('The proof folder leads somewhere else.');
@@ -41,8 +42,8 @@ export class Pictures {
     const p = this.line.then(() => this.one(job, want, cut.signal, go)); this.line = p.catch(() => {});
     return p.finally(() => { mine.delete(cut); if (!mine.size && this.jobs.get(job.id) === mine) this.jobs.delete(job.id); });
   }
-  async one(job, { path: at, width, height } = {}, signal, go) {
-    at = pathOf(at); width = sizeOf('width', width); height = sizeOf('height', height); go();
+  async one(job, { path: at, width, height, dark, from } = {}, signal, go) {
+    at = pathOf(at); width = sizeOf('width', width); height = sizeOf('height', height); fromOf(from); go();
     const browser = this.browser(); if (!browser) throw new Error('No Chrome, Edge, Chromium or Brave was found on this computer, so no picture can be taken. Say so in your report.');
     fs.mkdirSync(this.room, { recursive: true, mode: 0o700 }); for (const d of fs.readdirSync(this.room)) if (d.startsWith('shot-')) clear(path.join(this.room, d));   /* left behind by a crash */
     const own = fs.mkdtempSync(path.join(this.room, 'shot-')), still = path.join(own, 'app'); let s;
@@ -53,7 +54,7 @@ export class Pictures {
       if (job.command || guess(still)) throw new Error('This app has a start command, so it needs a program of its own, and BotMates runs none for a picture. If the sandbox stops your own browser too, there can be no picture: say so in your report, and that the owner can look with "Try it".');
       if (!pageIn(still)) throw new Error('There is no index.html, so there is no page to show.');
       s = await pages(still); go(); const base = `http://localhost:${s.port}`, home = path.join(own, 'browser'); fs.mkdirSync(home, { mode: 0o700 });
-      const shot = await this.shoot({ browser, home, port: s.port, url: base + pathOf(at, base), first: s.url, width, height, signal }); go();
+      const shot = await this.shoot({ browser, home, port: s.port, url: base + pathOf(at, base), first: s.url, width, height, dark: dark === true, from: fromOf(from), signal }); go();
       return { file: keep(job.root, job.project, at, width, shot.png), status: shot.status, at: shot.at, refused: shot.refused, width, height };
     } finally { s?.end(); clear(own); }
   }
@@ -67,11 +68,11 @@ export class Pictures {
 export function pictureServer(pictures, job, projects) {
   return createSdkMcpServer({ name: 'app', version: '1.0.0', alwaysLoad: true, tools: [
     tool('picture', 'Takes a screenshot of one page of the app in this task\'s copy, in a real browser, and saves it as proof, also when the sandbox stops your own browser. Only for plain pages (an index.html with its scripts and styles); an app that needs a server or a start command is refused. It cannot click, type or sign in, and the page starts with empty data. Look at the picture with Read before you use it.',
-      { ...(projects ? { project: z.enum(projects).describe('the project the page belongs to') } : {}), path: z.string().optional().describe('page in the app, such as /about.html; the start page if left out'), width: z.number().optional().describe('320 to 1920, usually 1280, or 390 for a phone'), height: z.number().optional().describe('320 to 3000, usually 800') },
+      { ...(projects ? { project: z.enum(projects).describe('the project the page belongs to') } : {}), path: z.string().optional().describe('page in the app, such as /about.html; the start page if left out'), width: z.number().optional().describe('320 to 1920, usually 1280, or 390 for a phone'), height: z.number().optional().describe('320 to 3000, usually 800'), from: z.number().optional().describe('for a long page: how many pixels from the top the picture begins, usually 0'), dark: z.boolean().optional().describe('true shows the page as somebody with a dark screen sees it') },
       async a => {
         try {
           const r = await pictures.take(job(a.project), a), notes = [r.status >= 400 && `The page answered with ${r.status}, so this may be an error page.`, r.at !== pathOf(a.path) && `The page went on to ${r.at.slice(0, 200)}.`, r.refused.length && `Refused, because only this app may be opened: ${r.refused.slice(0, 5).join(', ')}.`].filter(Boolean);
-          return { content: [{ type: 'text', text: [`Saved: ${r.file}`, `${r.width} x ${r.height}`, ...notes].join('\n') }] };
+          return { content: [{ type: 'text', text: [`Saved: ${r.file}`, `${r.width} x ${r.height}${a.dark ? ', dark' : ''}${a.from ? `, from ${a.from}` : ''}`, ...notes].join('\n') }] };
         } catch (e) { return { isError: true, content: [{ type: 'text', text: e.message }] }; }
       }, { searchHint: 'screenshot of the app in a browser, proof picture for QA' }),
   ] });

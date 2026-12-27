@@ -65,5 +65,11 @@ export function learning({ el, api, post, guard, toast, dialog, field, label, wh
     const n = el('details', { className: 'learned', open }, el('summary', {}, followed ? `${followed} of ${all.length} ${all.length === 1 ? 'lesson' : 'lessons'} followed` : l.every(x => x.said === 'not needed') ? `${all.length} ${all.length === 1 ? 'lesson' : 'lessons'} given, none was needed` : `${all.length} ${all.length === 1 ? 'lesson' : 'lessons'} given`), el('ul', {}, ...all.map(([k, text]) => el('li', {}, el('span', { dir: 'auto' }, text), ...l.filter(x => x.n === k).map(x => el('small', {}, el('b', {}, label(x.who)), ' ', el('span', {}, { followed: 'followed it', 'not followed': 'did not follow it', 'not needed': 'did not need it' }[x.said] || 'said nothing about it'), x.note && ': ', x.note && el('span', { dir: 'auto' }, x.note)))))), el('p', { className: 'fine' }, 'This is what the agents say. Look at the changes or the pictures to be sure.'));
     if (j.learned?.isConnected) j.learned.replaceWith(n); else j.feed.before(n); j.learned = n;
   }
-  return { missed, learned, list, draw };
+  /* one line: which skills the agents opened for this task. '' is the manager. */
+  function used(j, t, best) {
+    const l = t.skills || [], by = [...new Set(l.map(s => s.name))]; if (!by.length) { j.skills?.remove(); return; }
+    const n = el('p', { className: 'used', title: 'Instructions for a kind of work. An agent opens one by itself when the work needs it.' }, el('b', {}, 'Skills used'), ...by.map(name => el('span', {}, el('bdi', {}, tr(name)), ' ', el('small', {}, l.filter(s => s.name === name).map(s => label(s.who || null)).join(', ')))));
+    j.skills?.remove(); (best ? j.next : j.feed).before(n); j.skills = n;   /* a finished task shows it above its buttons, any other one among its details */
+  }
+  return { missed, learned, list, draw, used };
 }

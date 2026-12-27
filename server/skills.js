@@ -1,0 +1,64 @@
+/* Which skill an agent reads for which work. The skills lie beside BotMates (library/skills), nothing is written into a project, and only agents who make or judge screens hear of them:
+   a few lines when they start, and the skill itself only when the work can be seen. They are read as files, not loaded as a plugin: a plugin is listed for every agent of every chat, also for
+   the ones who never make a screen, and an agent whose file names its tools (most reviewers) could not open it. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { placeOf } from './platform.js';
+import { parseHead, value, skillsFor } from './profile.js';
+import { kindOf } from './standards.js';
+
+export const SHELF = path.join(path.dirname(fileURLToPath(import.meta.url)), '../library/skills');
+const OURS = ['modern-interface', 'clear-flows', 'motion-with-meaning', 'design-check'];
+/* What somebody has to do with screens, by the name. Somebody who builds "everything" (engineer, developer) makes the screens too. */
+export function eyeOf(name = '') {
+  if (/(^|-)(ux|ui|designer|design)(-|$)/.test(name)) return 'design'; const kind = kindOf(name); if (kind === 'qa') return 'check'; if (kind === 'reviewer') return 'review';
+  if (/(^|-)(front-?end|web|mobile|ios|android|full-?stack)(-|$)/.test(name)) return 'build';
+  return kind === 'builder' && !/back-?end|data|devops|queue|integration|performance|(^|-)(ai|ml|api|infra|platform|security)(-|$)|writer/.test(name) ? 'build' : null;
+}
+/* Skills for design that are there already: the project's, or the owner's own for all projects. Only names that are safe to repeat; what they say about themselves is not passed on. */
+const LOOKS = /(^|[^a-z])(ui|ux|user interfaces?|design system|visual design|frontend design|style ?guide|brand)([^a-z]|$)/i;
+export function designSkills(project, list = skillsFor(project)) { return list.filter(s => /^[A-Za-z0-9][\w-]{0,63}$/.test(s.name) && !OURS.includes(s.name) && !fs.existsSync(path.join(SHELF, `${s.name}.md`)) && LOOKS.test(`${s.name.replace(/[-_]/g, ' ')} ${s.about}`)); }
+
+/* The owner's own: the most general ones first. A very long one costs more than the whole screen, so it is left to the owner to name it. */
+const yours = (all, home = os.homedir()) => { const rank = n => /design/.test(n) ? 0 : /(^|-)(ux|ui)(-|$)/.test(n) ? 1 : 2, small = f => { try { return fs.statSync(f).size < 20000; } catch { return false; } };
+  return all.filter(s => s.where === 'you').sort((a, b) => rank(a.name) - rank(b.name)).map(s => path.join(home, '.claude', 'skills', s.name, 'SKILL.md')).filter(small).slice(0, 3); };
+
+/* The words an agent gets when it starts, or '' for everybody who has nothing to do with screens. team: the names of the others. dir: the folder the work happens in. looks: the file for looks to choose from. */
+export function screenRules(project, name, { team = [], dir = project.path, looks, list, home } = {}) {
+  const eye = eyeOf(name); if (!eye || eye === 'review' && team.some(n => eyeOf(n) === 'check')) return '';
+  /* a copy the owner added to the project, and maybe changed, counts instead of ours */
+  const file = n => { const own = path.join(dir, '.claude', 'skills', n, 'SKILL.md'); return fs.existsSync(own) ? own : path.join(SHELF, `${n}.md`); };
+  if (eye === 'check' || eye === 'review') return `When the change can be seen on a screen, read ${file('design-check')} before you judge your pictures, and put its answer into your report. What it sends back is a FAIL like any other. For other work do not read it.`;
+  const all = designSkills(project, list ?? skillsFor(project, home)), own = all.filter(s => s.where === 'project').slice(0, 3), mine = own.length ? [] : yours(all, home), copies = OURS.filter(n => !file(n).startsWith(SHELF));
+  return `Screens. For work that nobody can see, read none of this. For a screen that is new or will look different, first read the skills for it, before you ${eye === 'design' ? 'plan' : 'write code'}. They lie in ${SHELF}; open them with Read, by the full path, and do not search:
+- ${eye === 'design' ? 'clear-flows.md for the way through it, and modern-interface.md for its look' : 'modern-interface.md for its look, and modern-interface/craft.md too when it is a whole page or app; with a form, a list, several steps or a new view also clear-flows.md; before you add movement motion-with-meaning.md'}. When you are asked for looks to choose from: ${path.join(SHELF, 'modern-interface', 'looks.md')}.${looks ? ` The file you make then is ${looks}, outside the project; make no copy of it in the project.` : ''}
+${copies.length ? `- This project has its own copy of ${copies.join(', ')} in .claude/skills: read that instead.\n` : ''}${own.length ? `- This project has design skills of its own: ${own.map(s => s.name).join(', ')} (in .claude/skills). Read the one that fits first. Where it says something else, it wins.\n` : mine.length ? `- The owner has design skills too: ${mine.join(', ')}. If one fits this work, read it as well, without its other files. Where it says something else, it wins.\n` : ''}- The look a project already has wins over every skill: matching it is the task, not a new style.
+${eye === 'build' ? 'Before you report, look at the screen at 1280 and 390 and repair what you see, as step 6 of modern-interface says. ' : ''}In your report, one line says which of them you used.`;
+}
+/* For the manager, only when somebody on the team makes screens */
+export function screenPlan(agents) {
+  const by = k => agents.find(a => eyeOf(a.was || a.name) === k)?.name, maker = by('design') || by('build'); if (!maker) return '';
+  return `Screens: your agents know by themselves which design skills to read, so do not explain design to them. Give what people see to ${by('build') || maker}${by('design') ? `, and the plan for a new screen to ${by('design')}` : ''}.
+On the full way, when a new app or a new page is made and neither the owner nor the project says how it should look, the owner chooses the look before it is built: ${maker} makes one file with three looks to choose from ("looks to choose from" is the name of that job for it), in the same task as the plan of the screens if there is one. Show that file as a ui-artifact card, and ask for the look in the same AskUserQuestion as the approval: one choice for each look with its name and its sentence, look A first and recommended. Give the builder the chosen look and the path of the file. If the owner wants no questions, take the recommended look and say so. Never for a change of a page that is there.`;
+}
+
+/* ---- which skill was opened ---- */
+const nameIn = f => String(f || '').replace(/\\/g, '/').match(/(?:^|\/)\.claude\/skills\/([A-Za-z0-9][\w-]{0,63})\/[^/]+\.md$/)?.[1];
+const titles = new Map();
+const titleOf = n => { if (!titles.has(n)) { let t = ''; try { t = value(parseHead(fs.readFileSync(path.join(SHELF, `${n}.md`), 'utf8')), 'title'); } catch { /* not one of ours */ } titles.set(n, t); } return titles.get(n) || n; };
+const ours = f => { if (typeof f !== 'string' || !path.isAbsolute(f) || !f.endsWith('.md')) return ''; const r = path.relative(SHELF, path.normalize(f)); return r && !r.startsWith('..') && !path.isAbsolute(r) ? r.split(path.sep)[0].replace(/\.md$/, '') : ''; };
+/* the name for people, or '' when this step opens no skill */
+export function skillIn(tool, input = {}) {
+  if (tool === 'Skill') { const n = String(input?.skill || input?.command || '').replace(/^\//, '').split(':').pop(); return /^[A-Za-z0-9][\w-]{0,63}$/.test(n) ? titleOf(n) : ''; }
+  if (tool !== 'Read') return ''; const n = ours(input?.file_path) || nameIn(input?.file_path); return n ? titleOf(n) : '';
+}
+export const ownFolders = (project, home) => yours(designSkills(project, skillsFor(project, home)), home).map(f => path.dirname(f));
+/* The skills lie outside the project, and nobody should be asked whether an agent may read the instructions BotMates gave it. Only text files, and only on our shelf or the owner's design skills that were named:
+   where the file really lies counts, so a link leads nowhere else. */
+export function mayRead(named = []) {
+  const under = (f, d) => { const p = placeOf(d); return f.startsWith(p + path.sep); };
+  return async i => { const f = i.tool_input?.file_path; if (i.tool_name !== 'Read' || typeof f !== 'string' || !path.isAbsolute(f)) return {}; const at = placeOf(f); if (!at.endsWith('.md') || ![SHELF, ...named].some(d => under(at, d))) return {};
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'A skill for this work' } }; };
+}

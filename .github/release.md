@@ -1,14 +1,15 @@
-### New in 0.12
 
-**Please update.** This version fixes a fault in which adding a task could replace your files, see the first point.
+### New in 0.13
 
-- **Files your project ignores are safe.** If a task changed `.gitignore`, "Add to project" could replace or delete an ignored file of yours, such as `.env`, without a word. Now BotMates tells you about the clash and leaves your file alone. It does not show the text of such a file to the team either.
-- **Changes no longer stay hidden.** Changes to files that Git was told to skip are now shown and added like all others.
-- **Link projects that belong together,** such as a web page, its API and a shared library. One request can change all of them, each in its own copy, and you add the result to all of them or to none. This is new: "Try it", pull requests and the cloud do not work for linked projects yet.
-- **Big projects open their changes sooner.** The first count of changes took 0.17 instead of 5.3 seconds in our test with 20,000 files.
-- **Leave a chat while an answer is written** without an error on the page.
+- **A new look.** The areas are a narrow strip on the left, with your projects beside them and what happens there right now. On a phone they are at the bottom. Letters, corners, gaps and shadows follow one system on every page.
+- **"New agent" shows the ready experts.** CTO, frontend, backend, database, queue, AI, QA, security and more: 17 in all. One press fills in the job and the knowledge. You also choose the skills in the same window, your own ones too.
+- **One clear next step.** A finished task has one strong button. Everything else is behind the button with the three dots.
+- **Waiting shows what is going on.** Nothing flickers for short waits. For long work a bot shows the step in words. A message you send appears at once.
+- **New movements and pictures,** all drawn for BotMates. The Calm setting still switches the movements off.
+- **Messages no longer cover the title,** and end with the page they belong to.
+- **Teams make better looking web pages.** They get design skills, offer you three looks before a new page is built, and look at their own work. Lists and dashboards on phones are not good enough yet.
 
-**Still on 0.9.1 or older?** 0.10 also closed security holes that those versions have.
+**Still on 0.11.0 or older? Please update.** 0.12 fixed a fault in which adding a task could replace ignored files of yours, such as `.env`.
 
 **Choose your file**
 

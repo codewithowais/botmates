@@ -1,5 +1,6 @@
 /* Turns Claude Code messages into the simple items the screen shows:
    {kind:'user'|'text'|'tool'|'notice', id, ...} */
+import { skillIn } from './skills.js';
 const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 
@@ -53,7 +54,7 @@ export function restOfQuestion(input = {}) {
 export function describeTool(name, input = {}) {
   switch (name) {
     case 'Bash': return cut(input.description || plainCommand(input.command) || 'Run a command', 140);
-    case 'Read': return `Read ${base(input.file_path)}`;
+    case 'Read': { const s = skillIn(name, input); return s ? `Read the skill ${s}` : `Read ${base(input.file_path)}`; }
     case 'Edit': case 'MultiEdit': return `Edit ${base(input.file_path)}`;
     case 'Write': return `Write ${base(input.file_path)}`;
     case 'NotebookEdit': return `Edit ${base(input.notebook_path)}`;
@@ -62,7 +63,7 @@ export function describeTool(name, input = {}) {
     case 'WebFetch': return `Open ${cut(input.url, 100)}`;
     case 'Task': case 'Agent': return `Give ${input.subagent_type || 'a helper'} a task: ${cut(input.description, 100)}`;
     case 'SendMessage': return 'Send a message to an agent';
-    case 'Skill': return `Use the ${input.skill || input.command || ''} skill`;
+    case 'Skill': return `Use the ${skillIn(name, input) || input.skill || input.command || ''} skill`;
     case 'TodoWrite': case 'TaskCreate': case 'TaskUpdate': return 'Update its task list';
     case 'mcp__computer__look': return 'Look at the screen';
     case 'mcp__computer__act': return cut({ click: 'Click', double_click: 'Double-click', right_click: 'Right-click', move: 'Move the mouse', drag: 'Drag', scroll: 'Scroll', type: 'Type text', key: `Press ${input.key}`, open: `Open ${input.app}` }[input.action] || 'Use the Mac', 80);

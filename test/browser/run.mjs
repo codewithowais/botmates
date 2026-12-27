@@ -46,7 +46,7 @@ const moments = () => p.run(`(() => { window.gifts = []; new MutationObserver(l 
 const came = async (...kinds) => { if (CALM) return same('No movement', await p.run('gifts.length'), 0); for (const k of kinds) await p.until(`the moment "${k}"`, `gifts.some(g => g[0] === '${k}')`); same('Nothing over words', await p.run('gifts.filter(g => g[2]).join()'), ''); await p.until('them to be over', `!document.querySelector('.gift')`); };
 await step('Start a task', async () => { await moments(); await p.write('#ask', ask); await p.click('.start .main', 'Start'); await p.wait('.job .slip', QUESTION); await p.wait('.job .lane', 'Asks you'); await came('ok', 'ask'); await look('question'); });
 await step('Answer the question', async () => {
-  await p.click('.job .slip label', CHOICE); await p.click('.job .slip .main', 'Send answers'); await p.wait('.job .win', 'Built, reviewed and tested'); await came('answer', 'ok');
+  await p.click('.job .slip label', CHOICE); await p.click('.job .slip .main', 'Send answers'); await p.wait('.job .win', 'Built, reviewed and tested'); await p.wait('.job .used', 'Modern interface'); same('The skill and who used it', (await p.text('.job .used')).replace(/\s+/g, ' ').trim(), 'Skills used Modern interface Frontend'); await came('answer', 'ok');
   await p.until('the picture of the test', `(i => i?.complete && i.naturalWidth > 0)(document.querySelector('.job .proof img'))`); same('The project is untouched', o.read('src/total.js').includes(work), false);
   if (await p.sees('.job + * .main, .askwrap .main, .work2 .main', 'Got it')) await p.click('.work2 .main', 'Got it'); await look('finished');
 });
@@ -127,6 +127,14 @@ await step('Lessons in a backup', async () => {
 await step('Why it stopped is still there later', async () => {
   const id = o.store.data.projects.find(p => p.path === o.shop).id, c = o.store.newChat(id, 'qa'); await o.runner.send(c, 'HOLD on'); await until('its first words', async () => (await o.runner.items(c)).some(i => i.kind === 'text')); await o.runner.stop(c.id); await until('it to rest', () => o.runner.status(c.id) === 'idle' && c.notices?.length); o.runner.close(c.id);
   await show({ id: c.id, projectId: id }, '#thread .notice', 'You stopped this.'); await p.reload(); await show({ id: c.id, projectId: id }, '#thread .notice', 'You stopped this.'); same('Once', await p.run(`document.querySelectorAll('#thread .notice').length`), 1);
+});
+await step('A new agent from a ready expert', async () => {
+  const pr = o.store.data.projects.find(x => x.name === 'shop') || o.store.data.projects[0]; /* the last step: with a new agent the project is loaded again, and this office keeps no files of old chats */ await p.size(1280, 800); await p.run(`localStorage.setItem('botmates-page-lang', 'en')`); await p.reload(); await show({ page: pr.id }, '.team2'); await p.run(`document.getElementById('newagent').click()`);
+  await p.wait('#dlg .experts button', 'Backend engineer'); await look('new-agent'); for (const w of ['Queue engineer', 'Security reviewer', 'QA engineer', 'CTO and architect', 'Database engineer']) if (!await p.run(`document.querySelector('#dlg').textContent.includes(${JSON.stringify(w)})`)) throw new Error(`${w} is not offered for a new agent`);
+  await p.click('#dlg .experts button', 'Queue engineer'); await p.until('the filled in form', `document.querySelector('#dlg .hatch input[required]').value === 'queue-engineer' && document.querySelector('#dlg .hatch textarea').value.includes('Queue engineer'.slice(1))`);
+  await p.run(`[...document.querySelectorAll('#dlg .skills input[type=checkbox]')].find(x => x.value === 'find-the-cause').click()`); await look('new-agent-form'); await p.click('#dlg .acts .main', 'Create agent'); await p.until('the closed window', `!document.getElementById('dlg').open`);
+  await p.size(390, 800); await show({ page: pr.id }, '.team2'); await p.run(`document.getElementById('newagent').click()`); await p.wait('#dlg .experts button', 'Backend engineer'); await look('new-agent-phone'); await p.run(`document.getElementById('dlg').close()`);
+  const made = fs.readFileSync(path.join(pr.path, '.claude/agents/queue-engineer.md'), 'utf8'); if (!/^skills: find-the-cause$/m.test(made) || !made.includes('senior expert')) throw new Error('The new agent lacks its skill or its knowledge'); if (!fs.existsSync(path.join(pr.path, '.claude/skills/find-the-cause/SKILL.md'))) throw new Error('The skill was not put into the project');
 });
 await browser.close(); await o.close();
 console.log(`${failed.length ? `${failed.length} FAILED` : 'All good'}, ${Math.round((Date.now() - begun) / 1000)} s, ${shots} pictures in ${pictures}`); process.exit(failed.length ? 1 : 0);

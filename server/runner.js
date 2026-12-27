@@ -15,6 +15,7 @@ import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
+import { screenRules, screenPlan, mayRead, ownFolders, skillIn } from './skills.js';
 import { fence } from './fence.js';
 import { taskNote, isLooking } from './tasks.js';
 import { computerServer, mac } from './computer.js';
@@ -144,6 +145,7 @@ export class Runner {
   /* A task works in its own copy of the project. */
   dirOf(chat) { return chat.work?.dir || chat.dir || this.store.project(chat.projectId).path; }
   proofDir(project) { return path.join(this.proofRoot, project.id); }
+  looksFile(chat, project) { return path.join(this.proofDir(project), `looks-${chat.id.slice(0, 8)}.html`); }   /* one for each task, so that two do not write over each other */
 
   /* Reads the project and says which experts it needs, and what they must know about its field. It adds nothing. */
   async suggest(project, about = '') {
@@ -221,13 +223,17 @@ export class Runner {
       fs.mkdirSync(this.proofDir(project), { recursive: true });
       if (way.codex && linked) throw new UserError('Tasks for linked projects need Claude Code for now. Choose another model.');
       if (way.codex) return this.startCodex(l, project, dir, way, note);
+      const crew = linked ? linked.team(chat) : this.store.agents(project), looks = this.looksFile(chat, project), team = crew.map(a => a.was || a.name);
+      /* an agent of linked projects may carry the name of its project in front ("web-backend-engineer"), so its own name counts */
+      const screens = name => { if (!linked) return screenRules(project, name, { team, dir, looks }); const a = crew.find(a => a.name === name); if (!a) return ''; const dirs = a.from.map(k => linked.one(chat, k).dir);
+        return screenRules(project, a.was || name, { team, dir: dirs[0], looks, list: dirs.flatMap(d => skillsFor({ path: d })).filter((x, i, all) => all.findIndex(y => y.name === x.name) === i) }); };
       const atFence = fence(), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
       const options = {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, env: { ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
-        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }], ...(chat.agent ? { SessionStart: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, taught, note].filter(Boolean).join('\n\n') } })] }] } : {}),
+        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), screens(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
-          PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }] },
+          PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }, { matcher: 'Read', hooks: [mayRead(ownFolders(linked ? { path: dir } : project))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
@@ -235,7 +241,8 @@ export class Runner {
         ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}),
         /* a studio app is one file: no commands, so nothing waits for a yes */
         ...(project.studio ? { disallowedTools: ['Bash', 'Agent', 'Task'] } : {}),
-        ...(chat.agent ? { agent: chat.agent } : { systemPrompt: { type: 'preset', preset: 'claude_code', append: [project.studio ? STUDIO : managerPrompt(linked ? linked.team(chat) : this.store.agents(project), this.store.hasSkill(project, 'build-feature')), linked?.prompt(chat), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, taught, note].filter(Boolean).join('\n\n') } }),
+        /* the words stand behind the agent's own instructions; a hook at the start of a session is not called for it */
+        ...(chat.agent ? { agent: chat.agent } : {}), systemPrompt: { type: 'preset', preset: 'claude_code', append: [chat.agent ? '' : project.studio ? STUDIO : managerPrompt(crew, this.store.hasSkill(project, 'build-feature')), linked?.prompt(chat), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, chat.agent ? screens(chat.agent) : project.personal ? '' : crew.length ? screenPlan(crew) : linked ? '' : screens('engineer'), taught, note].filter(Boolean).join('\n\n') },
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
       };
       if (linked) linked.options(chat, project, options, !!this.store.data.light && !!way.claude);
@@ -251,9 +258,9 @@ export class Runner {
 
   /* Codex does the work alone. It cannot ask in the middle, so without the right to change files it only reads. */
   startCodex(l, project, dir, way, note) {
-    const { chat } = l; if (chat.copyOf) throw new UserError('Codex cannot go on with a chat from Claude Code. Start a new chat.');
+    const { chat } = l; const screens = !project.personal && screenRules(project, chat.agent || 'engineer', { dir, looks: this.looksFile(chat, project) }); if (chat.copyOf) throw new UserError('Codex cannot go on with a chat from Claude Code. Start a new chat.');
     const own = project.studio ? STUDIO : chat.agent ? readProfile(project, chat.agent).instructions : 'You do the whole request yourself: understand it, build it, review your own diff, and test it.';
-    const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), !project.studio && this.lessons?.give(chat, project, chat.agent || '', !chat.agent), note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
+    const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), !project.studio && this.lessons?.give(chat, project, chat.agent || '', !chat.agent), screens, note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
     const may = () => ['acceptEdits', 'auto'].includes(l.mode) && !Object.keys(this.taken(l)).length;
     if (!may()) this.add(l, { kind: 'notice', id: randomUUID(), text: 'Codex cannot ask you in the middle of its work. With this permission it only reads. Choose "May change files" to let it change files in this folder.' });
     l.resumed = false; l.query = this.codex({ prompt: l.inbox, chats: this.codexChats, sessionId: chat.sessionId, thread: chat.thread, onThread: t => { chat.thread = t; this.store.save(); }, dir, extra: [this.proofDir(project)], write: may, model: way.model, rules, env: childEnv(), used: chat.used });
@@ -376,7 +383,7 @@ export class Runner {
           item.text = b.text;
           if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
-        } else if (b.type === 'tool_use') { const t = toolItem(b); l.tools.set(b.id, t); this.add(l, t);
+        } else if (b.type === 'tool_use') { const t = toolItem(b); l.tools.set(b.id, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
           if (b.name === 'SendMessage') { const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }
         }
@@ -405,6 +412,8 @@ export class Runner {
     l.flow = setTimeout(() => this.pour(l), FLOW); l.flow.unref?.();
   }
   nameOf(l, to) { return l.items.findLast(i => i.who && (i.agentId === to || i.who === to))?.who; }
+  /* Which skill was opened by whom, so the task can say it later. '' is the manager. */
+  skilled(l, who, b) { const name = skillIn(b.name, b.input), was = l.chat.skills || []; if (!name || was.some(s => s.who === who && s.name === name)) return; l.chat.skills = [...was, { who, name }].slice(-30); this.store.save(); this.changed(l); }
   /* A message from inside an agent's own work */
   inside(l, m) {
     /* an agent woken by a new message still reports under its first task */
@@ -412,7 +421,7 @@ export class Runner {
     for (const b of content) {
       if (m.type === 'assistant' && b.type === 'text' && b.text.trim()) this.addWork(l, who, { kind: 'text', id: randomUUID(), text: b.text });
       else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { const given = l.items.findLast(i => i.who && i.agentId && i.agentId === m.agent_id) || l.tools.get(m.parent_tool_use_id); if (given?.who && b.input?.message) given.result = String(b.input.message).slice(0, 12000); const same = handback(l.work.get(who) || [], b.input?.message || ''); if (same) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: same }); else if (b.input?.message) this.addWork(l, who, { kind: 'text', id: b.id, text: b.input.message }); }
-      else if (b.type === 'tool_use') { const t = toolItem(b); l.inner.set(b.id, t); this.addWork(l, who, t); }
+      else if (b.type === 'tool_use') { const t = toolItem(b); l.inner.set(b.id, t); this.addWork(l, who, t); this.skilled(l, who, b); }
       else if (b.type === 'tool_result') { const t = finishTool(l.inner.get(b.tool_use_id), b); if (t) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: t }); }
     }
   }

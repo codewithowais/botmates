@@ -309,6 +309,8 @@ dialog .readme{font-size:var(--t4);margin:16px 0 4px}dialog label.lesson.line2{a
 .slip .loose,.slip .unsure{color:var(--ink);font-weight:650}.slip .exact{margin:8px 0 12px}.slip .exact summary{cursor:pointer;font-size:var(--t3);color:var(--soft)}.slip .exact pre{margin:8px 0}.slip .means{margin:10px 0 0;font-size:var(--t3)}
 /* on a phone the menus below the message are read in full: what does not fit goes to a second line */
 @media (max-width:480px){.bar{flex-wrap:wrap}.bar .perm{flex:none}.bar .perm select{max-width:210px}.bar #send{margin-left:auto}}
+/* the skills the agents opened for a task (web/learn.js) */
+.used{display:flex;flex-wrap:wrap;gap:4px 14px;margin:12px 0;font-size:14.5px;color:var(--ink)}.used b{font-weight:600;color:var(--soft)}.used small{font-size:14px;color:var(--soft)}
 
 /* linked projects (web/linked.js) */
 .picks+.fine{margin-top:10px}.picks{border:1px solid var(--line);border-radius:var(--r2);background:var(--desk);max-height:min(46vh,420px);overflow:auto;overscroll-behavior:contain}.pick{padding:11px 14px}.pick+.pick{border-top:1px solid var(--line)}.pickhead{margin:14px 0 6px;font-weight:650;color:var(--ink)}
@@ -381,3 +383,9 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 [data-motion=calm] :is(*,#_,#_ #_),[data-motion=calm] :is(*,#_,#_ #_)::before,[data-motion=calm] :is(*,#_,#_ #_)::after{animation:none!important;transition:none!important}
 @media (max-width:860px){body[data-view=staff] #railtop button[aria-current=true]::before{background:none}body[data-view=staff] #railtop button[aria-current=true]>.ico{color:inherit}.given .state .quiet{min-height:36px}}
 @media (max-width:480px){.bar{gap:0}.bar .icon{width:36px}html .bar .perm select{padding-left:6px;padding-right:20px;background-position:calc(100% - 11px) 54%,calc(100% - 6px) 54%}.bar #send{width:38px;height:38px}}
+
+/* a new agent: the ready experts first, then its name, look and skills */
+.experts{margin:0 0 14px}.experts h3,.ownhead{margin:0 0 6px;font-size:var(--t3);font-weight:650;color:var(--soft)}.ownhead{margin-top:22px;padding-top:18px;border-top:1px solid var(--line);font-size:var(--t5);color:var(--ink)}
+.experts>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}.experts button{display:flex;gap:10px;align-items:center;text-align:left;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r3);background:none;transition:background-color var(--quick),border-color var(--quick)}
+.experts button:hover:not(:disabled){background:var(--column)}.experts button[aria-pressed=true]{border-color:var(--ink);background:var(--column)}.experts button:disabled{opacity:.6}.experts .seal{width:36px;height:36px;flex:none}.experts .seal::after{display:none}.experts span{min-width:0}.experts b{display:block;font-weight:650}
+.experts small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:var(--t2);line-height:var(--lh);color:var(--soft)}.hatch .skills{margin-top:14px}.hatch .skills input[type=search]{width:100%;margin:0 0 8px;height:auto}.hatch .skills div{grid-template-columns:1fr}

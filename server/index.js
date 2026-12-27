@@ -220,7 +220,11 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/linked': b => { const p = desk.linked.save(b); return { id: p.id }; },
     'GET /api/linked/propose': q => desk.linked.propose((q.get('ids') || '').split(',').filter(Boolean).slice(0, 12)),
     'POST /api/projects/groups': b => { for (const [id, group] of Object.entries(b.groups || {})) store.editProject(id, { group: String(group || '') }); return {}; },
-    'POST /api/agents': b => { const name = store.createAgent(b.projectId, { name: b.name, title: b.title, instructions: b.instructions, model: b.model }); runner.reload(b.projectId); return { name }; },
+    /* what a new agent can start from: the ready experts, and the skills this project can use or can get from BotMates */
+    'GET /api/agents/start': q => { const p = home(q.get('project')), have = skillsFor(p).map(({ name, about, where }) => ({ name, about: String(about || '').slice(0, 160), where })); return { roles: ROLES.map(r => ({ group: r.group, name: r.name, title: r.title, how: instructionsFor(r) })), skills: [...have, ...market.list([p]).filter(s => !have.some(h => h.name === s.name)).map(s => ({ name: s.name, about: s.about, where: 'library' }))] }; },
+    'POST /api/agents': b => {
+      const p = home(b.projectId), have = new Set(skillsFor(p).map(s => s.name)), ready = new Set(market.list([p]).map(s => s.name)), skills = [...new Set((Array.isArray(b.skills) ? b.skills : []).map(String))]; if (skills.some(s => !have.has(s) && !ready.has(s))) throw new UserError('One of the skills was not found. Open this window again.');
+      const name = store.createAgent(b.projectId, { name: b.name, title: b.title, instructions: b.instructions, model: b.model, tools: ROLES.find(r => r.name === b.role)?.tools, skills }); for (const s of skills) if (!have.has(s)) market.add(p, s); runner.reload(b.projectId); return { name }; },
     'GET /api/library': () => ROLES.map(({ group, name, title }) => ({ group, name, title })),
     'POST /api/team/suggest': b => runner.suggest(home(b.projectId), b.about),
     'POST /api/team/add': b => {
