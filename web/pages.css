@@ -334,7 +334,7 @@ html .perm select{field-sizing:content;padding-left:8px;padding-right:26px;backg
 .job .more2{align-items:center}.job .more2 .quiet{border-color:transparent;color:var(--soft)}.job .more2 .quiet:hover{color:var(--ink)}.job .more2>.quiet:first-child{margin-left:-11px}
 /* finished: the sentence in the green field says it, so it is not said twice */
 .job.best .sub>span:not(.of){display:none}.job.best .sub{min-height:0}.job.best .proof>b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.job.best .next .main{padding-left:24px;padding-right:24px}.job.best .next .quiet{border-color:transparent}
-.job .faces+.praise{flex:1}
+@media (min-width:861px){.job .faces+.praise{flex:1}}
 /* above a chat: what is over needs less room than what goes on */
 #process.rest #steps{padding:8px 18px 7px}#process.rest .seal{width:26px;height:26px;margin:0 auto 1px}#process.rest li+li::before,#process.rest li+li::after{top:12px;right:calc(50% + 18px);left:calc(-50% + 18px)}#process.rest li.done span:not(.seal){display:none}#process.rest li.stamped .seal{animation:none}
 #taskbar .quiet{border-color:transparent}
@@ -369,7 +369,7 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 }
 
 /* ---------- loading: a line for a page, an outline for its shape, dots for a press, a friend for long work ---------- */
-.lineload{position:absolute;left:0;right:0;top:0;height:2px;z-index:6;overflow:hidden;pointer-events:none}.lineload::after{content:"";position:absolute;inset:0;width:38%;border-radius:2px;background:var(--link);animation:runs 1.3s cubic-bezier(.45,.05,.55,.95) infinite}@keyframes runs{from{transform:translateX(-105%)}to{transform:translateX(270%)}}
+.bones{pointer-events:none}.lineload{position:absolute;left:0;right:0;top:0;height:2px;z-index:6;overflow:hidden;pointer-events:none}.lineload::after{content:"";position:absolute;inset:0;width:38%;border-radius:2px;background:var(--link);animation:runs 1.3s cubic-bezier(.45,.05,.55,.95) infinite}@keyframes runs{from{transform:translateX(-105%)}to{transform:translateX(270%)}}
 .paper1{position:fixed;z-index:20;width:22px;height:28px;margin:-14px 0 0 -11px;border-radius:4px;background:linear-gradient(var(--soft) 0 0) 5px 8px/12px 2px no-repeat,linear-gradient(var(--soft) 0 0) 5px 13px/12px 2px no-repeat,linear-gradient(var(--soft) 0 0) 5px 18px/8px 2px no-repeat,light-dark(#fff,#e9ecf2);box-shadow:var(--floats);pointer-events:none}
 /* ---------- pictures of empty pages: web/art.js ---------- */
 #page .hello{position:relative;max-width:560px;isolation:isolate}#page .hello:has(>.art1){width:100%;max-width:760px;padding:26px 0 30px}#page .hello:has(>.art1)>:not(.art1){max-width:360px;margin-left:auto;margin-right:auto}#page .hello:has(>.art1)>.starters{max-width:560px;margin-top:20px}
