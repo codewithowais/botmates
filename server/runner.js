@@ -8,6 +8,7 @@ import path from 'node:path';
 import { query as sdkQuery, getSessionMessages, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
 import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
 import { usedUp } from './resume.js';
+import { lightOptions } from './light.js';
 import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
 import { openElsewhere } from './elsewhere.js';
@@ -222,6 +223,7 @@ export class Runner {
         ...(chat.agent ? { agent: chat.agent } : { systemPrompt: { type: 'preset', preset: 'claude_code', append: [project.studio ? STUDIO : managerPrompt(this.store.agents(project), this.store.hasSkill(project, 'build-feature')), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, note].filter(Boolean).join('\n\n') } }),
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
       };
+      if (this.store.data.light && !project.personal && !project.studio && way.claude) Object.assign(options, lightOptions(path.dirname(this.store.file)));
       l.priced = !!way.claude; l.resumed = !!options.resume; l.query = this.query({ prompt: l.inbox, options });
       this.live.set(chat.id, l);
       this.read(l);
