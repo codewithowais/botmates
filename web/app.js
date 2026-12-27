@@ -26,6 +26,7 @@ import { dressing, ideaFor } from '/dress.js';
 import { lineBox, lineShort } from '/line.js';
 import { stepLines } from '/steps.js';
 import { arrives, walkIn } from '/moves.js';
+import { delivered } from '/joy.js';
 import { issues } from '/issues.js';
 import { reports } from '/report.js';
 import { mic, read, stopListening, wasSpoken } from '/voice.js';
@@ -262,7 +263,7 @@ function drawHistory() {
     el('span', {}, el('b', { dir: 'auto' }, h.title), el('span', { className: 'sub' }, [all && own(h.place), h.chatId && label(h.agent), when(h.updatedAt)].filter(Boolean).join(', '))));
   nearEnd?.disconnect(); if (!hits.length) return list.replaceChildren(el('p', { className: 'empty with' }, seal('docs-writer'), q ? 'No past chat has those words in its title or project.' : 'No past chats in this folder yet.'));
   /* thousands of rows: the next ones are made when you come near the end */
-  const end = el('i'); let at = 0; const add = () => { end.before(...hits.slice(at, at += ROWS).map(row)); if (at >= hits.length) { nearEnd.disconnect(); end.remove(); } };
+  const end = el('i'), midnight = new Date().setHours(0, 0, 0, 0), dayOf = h => h.updatedAt >= midnight ? 'Today' : h.updatedAt >= midnight - 864e5 ? 'Yesterday' : h.updatedAt >= midnight - 6 * 864e5 ? 'This week' : 'Older'; let at = 0, day = ''; const add = () => { end.before(...hits.slice(at, at += ROWS).flatMap(h => { const d = dayOf(h); return d === day ? [row(h)] : (day = d, [el('h2', { className: 'dayhead' }, d), row(h)]); })); if (at >= hits.length) { nearEnd.disconnect(); end.remove(); } };
   list.replaceChildren(end); nearEnd = new IntersectionObserver(l => { if (l.at(-1).isIntersecting) { add(); nearEnd.unobserve(end); if (end.isConnected) nearEnd.observe(end); } }, { root: list, rootMargin: '900px' }); nearEnd.observe(end); add();
 }
 async function showAll() { all = true; pastPage(true); $('find').value = ''; drawRail(); drawStaff(); allChats = await api('GET', '/api/chats'); if (all && past) drawStaff(); }
@@ -312,7 +313,7 @@ function drawBoard() { return holding(paintBoard); }
 function paintBoard() {
   if (ABOUT[board]) { [$('pname').textContent, $('psub').textContent] = ABOUT[board].map(tr); $('pmore').hidden = true; return; }
   const every = board === 'all', p = project(), box = $('page'), list = (every ? state.projects.flatMap(q => q.tasks) : p?.tasks || []).slice().sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
-  $('pname').textContent = every ? tr('All work') : p ? seat(p) : 'BotMates'; $('pmore').hidden = every || !p; $('addagent').hidden = !p || p.missing;
+  $('pname').textContent = every ? tr(newHere() ? 'Welcome' : 'All work') : p ? seat(p) : 'BotMates'; $('pmore').hidden = every || !p; $('addagent').hidden = !p || p.missing;
   const n = s => list.filter(t => s.includes(t.state)).length, add = list.filter(t => t.files && !live(t) && t.state !== 'interrupted').length, parts = [n(['waiting']) && `${n(['waiting'])} waiting for you`, n(['working']) && `${n(['working'])} in progress`, n(['queued', 'copying']) && `${n(['queued', 'copying'])} waiting to start`, n(['interrupted']) && `${n(['interrupted'])} stopped`, add && `${add} ready to add`].filter(Boolean).map(tr);
   /* the line is always there, so the page below it does not jump when work starts or ends */
   $('psub').textContent = parts.join(', ') || (!every && p && !p.personal && !p.missing ? tr(list.length ? 'Nobody is working right now' : 'Ready for the first task') : '');
@@ -478,7 +479,7 @@ async function addWork(t) {
   dialog('Add to project', `${d.files.length} ${d.files.length === 1 ? 'file changes' : 'files change'} in ${project2(t.projectId)}. Nothing is committed, and you can undo it.`, [show, hint, tell, ...(d.moved.length ? [el('div', { className: 'askbox' }, el('b', {}, 'The project has changed since this task started'), el('p', {}, `${d.moved.slice(0, 4).join(', ')}${d.moved.length > 4 ? ` and ${d.moved.length - 4} more` : ''}. The team has not tested its work together with that.`), fresh)] : [])], d.moved.length ? 'Add anyway' : 'Add to project', async () => {
     const r = await post('/api/task/add', { id: t.id });
     if (r.conflicts.length) return setTimeout(() => dialog('Two changes clash', `Nothing was added. These files were changed in the same place by this task and in the project: ${r.conflicts.join(', ')}.`, [], 'Let the team solve it', async () => { await post('/api/task/refresh', { id: t.id }); }), 0);
-    toast('Added to the project.'); await refresh();
+    toast('Added to the project.'); const j = jobs.get(t.id); setTimeout(delivered, 160, board ? j?.win.hidden ? j?.top.firstChild : j?.faces : $('cseal'), t.projectId, d.files.length); await refresh();
   }, true);
 }
 async function undoWork(t) { dialog('Take this task out again?', 'Its changes leave the project. Everything changed since stays, and the task keeps its work.', [], 'Undo', async () => { const r = await post('/api/task/undo', { id: t.id }); if (r.conflicts.length) throw new Error(`It cannot be taken out automatically, because these files were changed again: ${r.conflicts.join(', ')}.`); toast('The changes were taken out.'); await refresh(); }); }
@@ -539,7 +540,7 @@ function drawNow() {
   if (!since.has(chat.id)) since.set(chat.id, Date.now()); const stick = box.hidden && atEnd();
   if (box.dataset.who !== `${chat.agent}` || !box.firstChild) { box.dataset.who = `${chat.agent}`; box.replaceChildren(seal(chat.agent), el('span', { className: 'what', dir: 'auto' }), el('span', { className: 'typing', ariaHidden: 'true' }, el('i'), el('i'), el('i')), el('time')); }
   const words = nowWords(), s = Math.floor((Date.now() - since.get(chat.id)) / 1000);
-  const [, what, , time] = box.children; if (what.textContent !== words) what.textContent = words; act(box.firstChild, 'working', words); act($('cseal').firstChild, 'working', words); time.textContent = s < 5 ? '' : s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; box.hidden = false; if (stick) toEnd();
+  const [, what, , time] = box.children; /* a step that stands right above is not said twice */ const seen = chat.items.findLast(i => i.status === 'running'), twice = !!seen && !!nodes.get(seen.id)?.isConnected && !nodes.get(seen.id).hidden, line = twice ? '' : words; if (what.textContent !== line) what.textContent = line; what.hidden = twice; act(box.firstChild, 'working', words); act($('cseal').firstChild, 'working', words); time.textContent = s < 5 ? '' : s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; box.hidden = false; if (stick) toEnd();
 }
 setInterval(() => { if (chat?.id && !document.hidden && !$('now').hidden) drawNow(); }, 1000);
 /* ---------- team progress ---------- */
