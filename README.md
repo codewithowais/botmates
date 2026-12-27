@@ -108,6 +108,8 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **The cost of each task**, in tokens and as Claude Code's own estimate.
 - **A light start for teams** (Settings, General) leaves your own plugins and skills out of team chats. On a computer with many of them each chat began with about 45,000 instead of 57,000 tokens. Your other settings and permission rules stay as they are.
 - **Review it now.** If the team left out the review or the test, the task says so, with a button to make up for it.
+- **Long chats stay readable.** The steps between two answers stand behind one line that opens.
+- **Schedules you can see.** Each one shows a small clock that fills until its next run.
 - **Tidy up** removes finished tasks and their copies in one step.
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
 - **Rich answers.** Check lists, charts, before and after pictures, coloured changes and small working pages.
