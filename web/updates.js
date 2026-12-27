@@ -1,4 +1,5 @@
 /* Updates: the section in Settings, the small note at the left, and what is new after a restart. The work is done by server/updater.js. */
+import { tr } from '/lang.js';
 const MB = n => Math.round(n / 1e6), PAGE = 'https://github.com/codewithowais/botmates/releases/latest';
 /* in a template nothing is loaded, so a picture is gone before it could be asked for */
 const written = (el, rich, text) => { const t = document.createElement('template'); t.innerHTML = rich(text); for (const i of t.content.querySelectorAll('img')) i.remove(); return el('div', { className: 'whatsnew', dir: 'auto' }, t.content); };
@@ -9,7 +10,7 @@ export function updatesPart({ el, api, post, guard, toast, dialog, mac, rich }) 
   const page = words => el('a', { className: 'quiet', href: PAGE, target: '_blank', rel: 'noreferrer' }, words);
   return async function updates(b) {
     const v = await api('GET', '/api/version'); let u = await api('GET', '/api/update'), drawn = '', bar, words; const said = el('p', { className: 'fine', role: 'status' }), card = el('div', { className: 'update' }), more = el('div');
-    const check = button('Check for updates', async () => { said.textContent = 'Checking\u2026'; more.replaceChildren(); try { const r = await post('/api/update/check'); draw(r); said.textContent = u.newest ? '' : { same: 'You have the newest version.', newer: 'There are newer changes on GitHub.', unknown: 'GitHub could not be reached. Check the internet and try again.', none: 'This copy was not made with Git, so it cannot update by itself. Look at the project page on GitHub.' }[r.said] || ''; if (u.kind === 'code' && r.said === 'newer' && !u.newest) more.replaceChildren(acts(inTerminal())); } catch (e) { said.textContent = ''; throw e; } });
+    const check = button('Check for updates', async () => { said.textContent = tr('Checking\u2026'); more.replaceChildren(); try { const r = await post('/api/update/check'); draw(r); said.textContent = tr(u.newest ? '' : { same: 'You have the newest version.', newer: 'There are newer changes on GitHub.', unknown: 'GitHub could not be reached. Check the internet and try again.', none: 'This copy was not made with Git, so it cannot update by itself. Look at the project page on GitHub.' }[r.said] || ''); if (u.kind === 'code' && r.said === 'newer' && !u.newest) more.replaceChildren(acts(inTerminal())); } catch (e) { said.textContent = ''; throw e; } });
     const inTerminal = () => button('Update in Terminal', () => dialog('Update BotMates?', 'Terminal opens, gets the newest version from GitHub, and builds the app again. If you changed BotMates\u2019s own code, Git stops and tells you. Afterwards quit BotMates and open it again.', [], 'Update', async () => { await post('/api/version/update'); }), true);
     const on = el('input', { type: 'checkbox', className: 'switch', checked: u.on, ariaLabel: 'Look for updates once a day', onchange: guard(async () => { try { await post('/api/update/on', { on: on.checked }); } catch (e) { on.checked = !on.checked; throw e; } }) });
     const does = what => async () => draw(await post(`/api/update/${what[0]}`, what[1]));
@@ -34,7 +35,7 @@ export function updatesPart({ el, api, post, guard, toast, dialog, mac, rich }) 
         if (n) card.replaceChildren(el('h3', {}, `BotMates ${n.version}`), ...[failed, u.problem].filter(Boolean).map(t => el('p', { className: 'err', role: 'alert' }, t)), ...now(), n.notes ? el('details', { open: u.state === 'idle' }, el('summary', {}, 'What is new'), written(el, rich, n.notes)) : '');
         check.hidden = u.state !== 'idle';
       }
-      if (u.state === 'getting' && bar) { const part = u.all ? u.have / u.all : 0; bar.style.transform = `scaleX(${part})`; bar.parentNode.setAttribute('aria-valuenow', Math.round(part * 100)); words.textContent = u.all ? `${MB(u.have)} of ${MB(u.all)} MB` : 'Starting\u2026'; }
+      if (u.state === 'getting' && bar) { const part = u.all ? u.have / u.all : 0; bar.style.transform = `scaleX(${part})`; bar.parentNode.setAttribute('aria-valuenow', Math.round(part * 100)); words.textContent = tr(u.all ? `${MB(u.have)} of ${MB(u.all)} MB` : 'Starting\u2026'); }
     }
     const news = e => { if (b.isConnected) draw(e.detail); else removeEventListener('botmates-update', news); };
     b.replaceChildren(el('div', { className: 'setbox' }, row(`BotMates ${v.version}`, [v.commit && `Build ${v.commit}`, v.date && new Date(v.date).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }), u.checkedAt && `checked ${new Date(u.checkedAt).toLocaleDateString([], { day: 'numeric', month: 'long' })}`].filter(Boolean).join(', '), check),
@@ -47,7 +48,7 @@ export function updatesPart({ el, api, post, guard, toast, dialog, mac, rich }) 
 export function updateNote({ el, api, post, dialog, toast, go, mac, rich, keep }) {
   const words = el('span', { className: 'name' }), note = el('button', { type: 'button', id: 'updnote', hidden: true, onclick: () => open() }, el('i'), words), open = () => { dispatchEvent(new CustomEvent('botmates-settings', { detail: 'updates' })); return go.page('settings'); };
   function on(u) {
-    note.hidden = !u.newest; words.textContent = { getting: `Getting the update${u.all ? `, ${Math.floor(u.have / u.all * 100)}%` : ''}`, checking: 'Checking the update', ready: u.kind === 'deb' ? 'Update ready to install' : 'Restart to finish the update', waiting: 'Restarts when agents are done', starting: 'Restarting', leaving: 'Restarting' }[u.state] || 'Update ready to get'; note.title = u.newest ? `BotMates ${u.newest.version}` : '';
+    note.hidden = !u.newest; words.textContent = tr({ getting: `Getting the update${u.all ? `, ${Math.floor(u.have / u.all * 100)}%` : ''}`, checking: 'Checking the update', ready: u.kind === 'deb' ? 'Update ready to install' : 'Restart to finish the update', waiting: 'Restarts when agents are done', starting: 'Restarting', leaving: 'Restarting' }[u.state] || 'Update ready to get'); note.title = u.newest ? `BotMates ${u.newest.version}` : '';
     dispatchEvent(new CustomEvent('botmates-update', { detail: u })); if (u.state === 'leaving') { keep(); mac.tell({ leave: true }); }
   }
   async function load() {

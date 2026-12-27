@@ -1,6 +1,7 @@
 /* A chat reads like a talk: the small steps between two words stand behind one line that opens, and each turn begins with the face of who speaks. The nodes of the chat stay where they are, only these lines are put between them. */
 import { icon } from '/icons.js';
 import { calm, OUT } from '/motion.js';
+import { tr } from '/lang.js';
 
 const READ = new Set(['Read']), CHANGE = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']), RUN = new Set(['Bash', 'PowerShell', 'Monitor']), many = (n, one, more) => `${n} ${n === 1 ? one : more}`;
 /* what a row of steps did, in one line. A file that was changed three times is one file */
@@ -26,7 +27,7 @@ export function stepLines({ el, seal, name }) {
     const put = (n, before) => { used.add(n); if (before.previousElementSibling !== n) before.before(n); };
     const close = () => {
       if (run.length > 1) {
-        const ids = new Set(run.map(n => n.item.id)), n = lines.find(l => !used.has(l) && l.ids && [...l.ids].some(i => ids.has(i))) || line(), items = run.map(k => k.item), { line: say, bad } = sums(items); n.ids = ids; n.run = run; for (const k of run) k.hidden = !n.open;
+        const ids = new Set(run.map(n => n.item.id)), n = lines.find(l => !used.has(l) && l.ids && [...l.ids].some(i => ids.has(i))) || line(), items = run.map(k => k.item), { line: say, bad } = Object.fromEntries(Object.entries(sums(items)).map(([k, v]) => [k, tr(v)])); n.ids = ids; n.run = run; for (const k of run) k.hidden = !n.open;
         if (n.children[1].textContent !== say) n.children[1].textContent = say; if (n.children[2].textContent !== bad) n.children[2].textContent = bad; n.classList.toggle('on', items.some(i => i.status === 'running')); put(n, run[0]);
       } else if (run.length) run[0].hidden = false;
       run = [];

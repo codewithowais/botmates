@@ -1,4 +1,5 @@
 /* The work board: one line for each request, the same six desks for all. The one at work is marked. */
+import { tr } from './lang.js';
 const STAGES = ['Plan', 'Design', 'Build', 'Review', 'Test', 'Final check'];
 export const ago = ms => { const m = Math.floor(ms / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 /* the desk that has the file: a running one, else the last one that did something */
@@ -46,14 +47,16 @@ export const making = (lines, was = 0) => { const done = lines.filter(l => l.kin
 export const live = t => ['queued', 'copying', 'working', 'waiting'].includes(t.state);
 export const rank = t => t.state === 'waiting' ? 0 : ['interrupted', 'failed'].includes(t.state) ? 1 : ['working', 'cloud'].includes(t.state) ? 2 : ['copying', 'queued'].includes(t.state) ? 3 : t.files ? 4 : 5;
 
+/* the state of a desk in words, for those who cannot see its colour */
+const DESK = { done: 'Finished', running: 'Working now', waiting: 'Needs your answer', failed: 'Did not finish', todo: 'Nobody yet' };
 export function lane({ el, seal, label }, t, open) {
   const at = deskOf(t), going = live(t);
   const ol = el('ol', { className: 'lane' + (going ? ' going' : '') }, ...STAGES.map((name, i) => {
     const s = t.steps?.[i], here = i === at && going, state = !s ? 'todo' : here && t.state === 'waiting' ? 'waiting' : s.state === 'running' && !going ? 'failed' : s.state;
-    const b = el('button', { type: 'button', disabled: !s, title: s ? `${label(s.who)}: open this chat` : `${name}: nobody yet`, onclick: e => { e.stopPropagation(); open(s.who); } }, s ? seal(s.who, state, i === at ? t.now?.text : '') : el('span', { className: 'empty' }), el('span', { className: 'plank' }), el('span', { className: 'name' }, name), el('small', {}, !s ? '' : state === 'waiting' ? 'Asks you' : state === 'running' ? '' : state === 'failed' ? t.state === 'interrupted' && i === at ? 'Stopped' : 'Did not finish' : s.n > 1 ? `Round ${s.n}` : ''));
+    const b = el('button', { type: 'button', disabled: !s, title: s ? `${label(s.who)}: open this chat` : `${name}: nobody yet`, ariaLabel: [tr(name), s && label(s.who), tr(DESK[state] || '')].filter(Boolean).join('. '), onclick: e => { e.stopPropagation(); open(s.who); } }, s ? seal(s.who, state, i === at ? t.now?.text : '') : el('span', { className: 'empty' }), el('span', { className: 'plank' }), el('span', { className: 'name' }, name), el('small', {}, !s ? '' : state === 'waiting' ? 'Asks you' : state === 'running' ? '' : state === 'failed' ? t.state === 'interrupted' && i === at ? 'Stopped' : 'Did not finish' : s.n > 1 ? `Round ${s.n}` : ''));
     return el('li', { className: state + (at >= 0 && i <= at ? ' past' : '') + (i === at ? ' here' : '') }, b);
   }));
   return ol;
 }
 /* the same in small, for lists */
-export const dots = (el, t) => { const at = deskOf(t); return el('span', { className: 'dots', title: at >= 0 ? STAGES[at] : '' }, ...STAGES.map((_, i) => el('i', { className: !t.steps?.[i] ? '' : i === at && live(t) ? t.state === 'waiting' ? 'waiting' : 'now' : t.steps[i].state === 'failed' ? 'failed' : 'done' }))); };
+export const dots = (el, t) => { const at = deskOf(t); return el('span', { className: 'dots', ariaHidden: 'true', title: at >= 0 ? STAGES[at] : '' }, ...STAGES.map((_, i) => el('i', { className: !t.steps?.[i] ? '' : i === at && live(t) ? t.state === 'waiting' ? 'waiting' : 'now' : t.steps[i].state === 'failed' ? 'failed' : 'done' }))); };

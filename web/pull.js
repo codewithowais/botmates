@@ -1,6 +1,7 @@
 /* Pull requests of finished tasks: the dialog that opens one, and the row that tells how it goes on GitHub. */
 import { icon } from '/icons.js';
 import { diffView } from '/diff.js';
+import { tr } from '/lang.js';
 
 const STATES = { draft: 'Draft', open: 'Open', merged: 'Merged', closed: 'Closed' }, REVIEW = { APPROVED: 'Approved', CHANGES_REQUESTED: 'Changes requested', REVIEW_REQUIRED: 'Waiting for a review' }, INSTALL = 'https://cli.github.com';
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, names = l => `${l.slice(0, 3).map(c => c.name).join(', ')}${l.length > 3 ? ` and ${l.length - 3} more` : ''}`;
@@ -13,7 +14,7 @@ export function checkWords(pr) {
 export function pulls({ el, api, post, guard, toast, live, dialog, field, close, refresh, openIn }) {
   const seen = new Set(), over = pr => ['merged', 'closed'].includes(pr?.state), out = (href, words, className = 'quiet') => el('a', { className, href, target: '_blank', rel: 'noreferrer' }, words);
   const box = (input, title, small) => { input.type = 'checkbox'; return el('label', { className: 'line2' }, el('span', {}, title, small && el('small', {}, small)), input); };
-  const wait = (b, words, fn) => async () => { const was = b.textContent; b.disabled = true; b.textContent = words; try { await fn(); } finally { b.disabled = false; b.textContent = was; } };
+  const wait = (b, words, fn) => async () => { const was = b.textContent; b.disabled = true; b.textContent = tr(words); try { await fn(); } finally { b.disabled = false; b.textContent = was; } };
 
   function signIn(d, again) {
     const missing = d.gh === 'missing', offline = d.gh === 'offline'; if (offline) throw new Error(d.error);

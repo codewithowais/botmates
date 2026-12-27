@@ -30,9 +30,11 @@ import { issues } from '/issues.js';
 import { reports } from '/report.js';
 import { mic, read, stopListening, wasSpoken } from '/voice.js';
 import { dataChoice } from '/trial.js';
+import { el, tr, own, bare, script } from '/lang.js';
+import { hear } from '/heard.js';
+import { holding, arrive, appears } from '/keys.js';
 
 const $ = id => document.getElementById(id);
-const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null && k !== false)); return n; };
 let all = false, allChats = null, state = { projects: [] }, projectId = saved.get('project'), chat = null, history = null, past = false, nodes = new Map(), stamping = false, opening = 0;
 const drafts = new Map();
 /* a friend, and what it does right now */
@@ -45,18 +47,18 @@ hooks.locked = locked; hooks.trust = t => askTrust(t); hooks.budget = b => askBu
 function askTrust(t) {
   dialog(`Allow what ${t.name} brings along?`, 'These come from the project\u2019s own files. Claude Code would use them without asking you. Allow them only if you know where this project is from.', t.items.map(i => el('details', { open: t.items.length < 4 }, el('summary', {}, i.what, ' ', el('code', {}, i.file)), el('pre', {}, i.text))), 'Allow', async () => { await post('/api/projects/trust', { projectId: t.projectId, chatId: t.chatId, version: t.version }); toast('Allowed. Now start it again.'); }, true);
 }
-function toast(text, open) { const t = $('toast'); t.replaceChildren(text, open ? el('button', { type: 'button', onclick: () => { t.hidden = true; guard(open.go)(); } }, open.words) : ''); t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 6000); }
-const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
+function toast(text, open, bad) { const t = $('toast'); text = tr(text); hear(text, bad); t.replaceChildren(text, open ? el('button', { type: 'button', onclick: () => { t.hidden = true; guard(open.go)(); } }, open.words) : ''); t.hidden = false; clearTimeout(toast.t); const end = () => { if (t.matches(':hover,:focus-within')) toast.t = setTimeout(end, 2000); else t.hidden = true; }; toast.t = setTimeout(end, 6000); }
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, null, true); } };
 
-const seat = p => p.personal && p.name === 'Personal' ? 'My assistant' : p.name;
+const seat = p => p.personal && p.name === 'Personal' ? tr('My assistant') : own(p.name);
 const studioIs = id => !!state.studio && state.studio.id === id, project = () => state.projects.find(p => p.id === projectId) || (studioIs(projectId) ? state.studio : undefined);
-const whose = (name, id = chat?.projectId) => !name && studioIs(id) ? 'App maker' : label(name);
-const label = name => name ? name.split('-').map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ') : 'Manager';
+const whose = (name, id = chat?.projectId) => !name && studioIs(id) ? tr('App maker') : label(name);
+const label = name => name ? own(name.split('-').map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ')) : tr('Manager');
 /* made once: making them is what takes the time, and a list has thousands of dates */
 const HOUR = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }), DAY = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' }), YEAR = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' });
 function when(ms) {
   const d = new Date(ms), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5);
-  return days === 0 ? HOUR.format(d) : days === 1 ? 'Yesterday' : (days > 300 ? YEAR : DAY).format(d);
+  return days === 0 ? HOUR.format(d) : days === 1 ? tr('Yesterday') : (days > 300 ? YEAR : DAY).format(d);
 }
 DOMPurify.addHook('afterSanitizeAttributes', n => { if (n.tagName === 'A') { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener noreferrer'); } });
 /* Screenshots named in a report are shown in it. The server only gives pictures from this project. */
@@ -77,9 +79,9 @@ let blocks = [];
 const rich = text => (shown = new Set(), blocks = [], DOMPurify.sanitize(marked.parse(text, { gfm: true, breaks: true }).replace(/<input( checked="")? disabled="" type="checkbox">/g, (_, on) => on ? '\u2611' : '\u2610'), { FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'], FORBID_ATTR: ['style', 'class', 'id'] }));
 /* Writes an answer into a node: formatted text, then the cards, copy buttons and coloured changes. */
 function say(node, text, item) {
-  node.innerHTML = rich(text); const made = blocks;
+  node.innerHTML = rich(text); const made = blocks; script(node, text);
   for (const p of node.querySelectorAll('[data-card]')) {
-    const b = made[p.dataset.card]; if (!b) { p.className = 'c-wait'; p.textContent = 'Drawing a card…'; continue; }
+    const b = made[p.dataset.card]; if (!b) { p.className = 'c-wait'; p.textContent = tr('Drawing a card…'); continue; }
     const at = item ? chat?.items.indexOf(item) ?? -1 : -1, next = at >= 0 && chat.items.slice(at + 1).find(i => i.kind === 'user');
     try { const card = drawCard(el, b.name, b.text, { answered: next ? next.text : !chat?.id && 'closed', picture, paper: openPaper, reveal: guard(f => post('/api/reveal', { projectId: chat?.projectId || projectId, path: f })), send: t => { $('text').value = t; grow(); $('composer').requestSubmit(); } }); p.replaceWith(card); if (chat?.id && item && ['chart', 'stats', 'checks', 'steps', 'files'].includes(b.name)) { card.classList.add('keep'); card.append(el('button', { type: 'button', className: 'icon pinit', title: 'Put on the dashboard', ariaLabel: 'Put on the dashboard', onclick: guard(async () => { await post('/api/pins', { kind: b.name, text: b.text, projectId: chat.projectId, chatId: chat.id }); toast('It is on the dashboard.'); }) }, icon('pin'))); } }
     catch { p.replaceWith(el('pre', { textContent: b.text })); }
@@ -87,10 +89,14 @@ function say(node, text, item) {
   for (const pre of node.querySelectorAll('pre[data-lang]')) {
     const code = pre.querySelector('code'), all = code.textContent;
     if (pre.dataset.lang === 'diff') code.replaceChildren(...all.split('\n').map(l => el('span', { className: /^\+(?!\+\+)/.test(l) ? 'plus' : /^-(?!--)/.test(l) ? 'minus' : /^@@/.test(l) ? 'at' : '' }, l + '\n')));
-    const wrap = el('div', { className: 'code' }); pre.replaceWith(wrap); wrap.append(pre, el('button', { type: 'button', className: 'copy', onclick: guard(async e => { const b = e.currentTarget; await navigator.clipboard.writeText(all); b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }) }, 'Copy'));
+    const wrap = el('div', { className: 'code' }); pre.replaceWith(wrap); wrap.append(pre, el('button', { type: 'button', className: 'copy', onclick: guard(async e => { const b = e.currentTarget; await navigator.clipboard.writeText(all); b.textContent = tr('Copied'); setTimeout(() => { b.textContent = tr('Copy'); }, 1500); }) }, 'Copy'));
   }
+  /* an agent's headings lie below the name of the chat, and its pictures open with the keyboard too */
+  for (const h of node.querySelectorAll('h1,h2,h3,h4,h5')) h.setAttribute('aria-level', Math.min(6, h.closest('.card') ? 2 : Number(h.tagName[1]) + 1));
+  for (const i of node.querySelectorAll('img')) if (!i.closest('.c-compare')) press(i);
   return node;
 }
+const press = i => { i.tabIndex = 0; i.setAttribute('role', 'button'); return i; };
 const picture = f => pictureOf(chat?.projectId || projectId, f);
 /* ---------- artifacts, beside the chat ---------- */
 let paper = null;
@@ -107,10 +113,11 @@ addEventListener('message', guard(async e => {
   if (d.botmates === 'load') { const { data } = await post('/api/studio/kept', { file: mine.file }); if (paper === mine && f.isConnected) f.contentWindow.postMessage({ botmates: 'kept', data }, '*'); }
   else if (typeof d.data === 'string') { mine.keep = d.data; mine.saving ||= setTimeout(guard(async () => { mine.saving = 0; await post('/api/studio/keep', { file: mine.file, data: mine.keep }); }), 300); }
 }));
-$('papershut').onclick = () => { $('paper').hidden = true; $('paper').className = ''; $('paperbig').textContent = 'Larger'; $('paperbody').replaceChildren(); document.body.classList.remove('withpaper'); };
+$('papershut').onclick = () => { $('paper').hidden = true; $('paper').className = ''; $('paperbig').textContent = tr('Larger'); $('paperbody').replaceChildren(); document.body.classList.remove('withpaper'); behind(false); if ($('text').offsetParent) $('text').focus(); };
+const behind = off => { for (const id of ['desk', 'rail']) $(id).inert = off; };   /* what lies under a full page cannot be reached */
 $('paperagain').onclick = () => openPaper(paper.file, paper.name, paper.projectId); $('paperfile').onclick = guard(() => post('/api/reveal', { projectId: paper.projectId, path: paper.file }));
-$('paperbig').onclick = () => { const big = $('paper').classList.toggle('big'); $('paperbig').textContent = big ? 'Smaller' : 'Larger'; };
-$('desk').addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.replaceWith(el('small', { className: 'gone' }, `Picture not found: ${e.target.alt}`)); }, true);
+$('paperbig').onclick = () => { const big = $('paper').classList.toggle('big'); $('paperbig').textContent = tr(big ? 'Smaller' : 'Larger'); behind(big); };
+$('desk').addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.replaceWith(el('small', { className: 'gone' }, `Picture not found: ${own(e.target.alt)}`)); }, true);
 /* a place in a chat, found by the search */
 function toSpot(s) {
   const same = t => String(t || '').normalize('NFC').startsWith(s.begins.slice(0, 80)), items = chat?.items || [], item = items.find(i => i.id.startsWith(`${s.id}:`) && same(i.text)) || items.find(i => i.id === s.id || i.id.startsWith(`${s.id}:`)) || items.find(i => same(i.text) || same(i.result)), n = item && nodes.get(item.id);
@@ -120,12 +127,13 @@ function toSpot(s) {
 $('desk').addEventListener('load', e => { if (e.target.tagName === 'IMG' && stay) toEnd(); }, true);
 let stay = true; for (const t of ['wheel', 'touchmove', 'keydown', 'pointerdown']) $('scroll').addEventListener(t, () => { stay = false; }, { passive: true });
 $('desk').addEventListener('click', e => { if (e.target.tagName === 'IMG' && !e.target.closest('.c-compare,.sheet2,.scenes')) { showPicture(e.target.src, e.target.alt); } });
-function showPicture(src, alt) { $('dlg').className = 'picture'; $('dlg').oncancel = null; $('dlg').replaceChildren(el('img', { src, alt }), el('div', { className: 'acts' }, el('span', { className: 'grow' }, alt), el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Close'))); origin($('dlg')); $('dlg').showModal(); }
+$('desk').addEventListener('keydown', e => { if (e.target.tagName === 'IMG' && ['Enter', ' '].includes(e.key)) { e.preventDefault(); e.target.click(); } });
+function showPicture(src, alt) { $('dlg').className = 'picture'; $('dlg').removeAttribute('aria-labelledby'); $('dlg').setAttribute('aria-label', alt || tr('Picture')); $('dlg').oncancel = null; $('dlg').replaceChildren(el('img', { src, alt }), el('div', { className: 'acts' }, el('span', { className: 'grow', dir: 'auto' }, alt), el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Close'))); origin($('dlg')); $('dlg').showModal(); }
 
 /* ---------- search, schedules, usage, files ---------- */
 let chatFiles = { any: () => false, take: t => t, clear() {} };
 const extra = more({ el, api, post, guard, toast, label, seal, dialog: (...a) => dialog(...a), field: (...a) => field(...a), seat, when, state: () => state, project: () => project(), go: {
-  actions: () => [...PLACES.map(([id, name, sign]) => [name, sign, () => showBoard(id)]), ['Add project', 'plus', addProject], ['All past chats', 'chat', showAll], ['Settings', 'settings', () => showBoard('settings')]],
+  actions: () => [...PLACES.map(([id, name, sign]) => [name, sign, () => showBoard(id)]), [tr('Add project'), 'plus', addProject], [tr('All past chats'), 'chat', showAll], [tr('Settings'), 'settings', () => showBoard('settings')]],
   page: async name => board === name ? drawPage() : showBoard(name), project: id => pickProject(id), task: t => openIn(t), agent: async (id, name) => { projectId = id; saved.set('project', id); await openAgent(name); }, chat: async h => h.projectId ? showChat(await post('/api/history/open', { ...h, projectId: h.projectId })) : showSaved(h),
   place: async h => { const own = { projectId: h.projectId, sessionId: h.sessionId, chatId: h.chatId, title: h.title, folder: h.folder }; if (h.projectId) await showChat(await post('/api/history/open', own), true); else await showSaved(own, true); toSpot(h.spot); } } });
 const models = modelPicker({ el, api, post, guard, toast, dialog: (...a) => dialog(...a), field: (...a) => field(...a), state: () => state }); extra.models = models.page;
@@ -133,7 +141,7 @@ const ways = { page: async name => board === name ? drawPage() : showBoard(name)
   hint: (text, ideas = []) => { const t = $('text'), box = $('thread').querySelector('.starters'); if (text) t.value = text; if (box) box.replaceChildren(...ideas.map(x => el('button', { type: 'button', className: 'quiet', onclick: () => { t.value = x; grow(); t.focus(); } }, x))); t.focus(); grow(); }, hatch: id => { projectId = id; $('newagent').click(); }, tryIt: (id, text) => { showBoard(id); const t = $('ask'); if (!t) return; t.value = text; t.oninput(); t.focus(); t.closest('.start').animate(calm() ? [] : [{ transform: 'scale(.98)' }, { transform: 'none' }], { duration: 380, easing: OUT }); } };
 /* the Mac around this page */
 const mac = { here: inApp, canDock, on: null, tell: tellMac, dock: () => { if (canDock) tellMac({ dock: { on: pref('dock') === 'on', island: pref('island') === 'on', edge: pref('dock-edge'), idle: pref('dock-idle') === 'on', top: pref('dock-top') === 'on' } }); } };
-const kit = { el, api, post, guard, toast, label, seat, when, state: () => state, project: () => state.projects.find(p => p.id === projectId), dialog: (...a) => dialog(...a), field: (...a) => field(...a), go: ways, mac, say: (...a) => say(...a), rich: t => rich(t) };
+const kit = { el, api, post, guard, toast, label, seat, when, state: () => state, project: () => state.projects.find(p => p.id === projectId), dialog: (...a) => dialog(...a), field: (...a) => field(...a), go: ways, mac, say: (...a) => say(...a), rich: t => rich(t), restart: () => { keepForLater(sessionStorage); location.reload(); } };
 extra.settings = settingsPage(kit); const upd = updateNote({ ...kit, keep: () => keepForLater(localStorage) }); extra.market = marketPage(kit); Object.assign(extra, homePages(kit)); lean($('page'));
 $('search').querySelector('kbd').textContent = `${CMD}K`; $('search').onclick = () => extra.palette(); addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!$('dlg').open) extra.palette(); } else if ((e.metaKey || e.ctrlKey) && e.key === ',' && !$('dlg').open) { e.preventDefault(); showBoard('settings'); } else if ((onMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'n' && !$('dlg').open && project() && !project().personal && !studioIs(projectId)) { e.preventDefault(); newTask(); } });
 
@@ -141,18 +149,19 @@ $('search').querySelector('kbd').textContent = `${CMD}K`; $('search').onclick = 
 const groupNames = () => [...new Set(state.projects.map(p => p.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 let everyProject = false; const still = { get matches() { return calm(); } };
 /* The places of BotMates. The pinned ones are always on the left, the others under More. */
-const PLACES = [['all', 'All work', 'inbox'], ['dashboard', 'Dashboard', 'board'], ['studio', 'App Studio', 'wand'], ['market', 'Marketplace', 'store'], ['library', 'Library', 'book'], ['schedules', 'Schedules', 'clock'], ['workflows', 'Workflows', 'flow'], ['models', 'Models', 'spark'], ['usage', 'Usage', 'chart']];
+const PLACES = [['all', 'All work', 'inbox'], ['dashboard', 'Dashboard', 'board'], ['studio', 'App Studio', 'wand'], ['market', 'Marketplace', 'store'], ['library', 'Library', 'book'], ['schedules', 'Schedules', 'clock'], ['workflows', 'Workflows', 'flow'], ['models', 'Models', 'spark'], ['usage', 'Usage', 'chart']].map(([id, name, sign]) => [id, tr(name), sign]);
 const pinned = () => { const p = saved.get('pins'); return p === null ? ['all', 'dashboard', 'studio', 'market'] : p.split(','); };
 const lastUsed = p => Math.max(0, ...p.agents.map(a => a.chat?.updatedAt || 0), ...p.tasks.map(t => t.updatedAt || 0), Number(saved.get('used-' + p.id)) || 0);
-function drawRail() {
+function drawRail() { holding(paintRail); }
+function paintRail() {
   const total = state.projects.reduce((n, p) => n + waits(p), 0), here = id => !all && !PAGES.has(board) && id === projectId;
-  const item = (words, fn, on, extra, sign, about) => { const b = el('button', { onclick: fn }, sign, el('span', { className: 'name' }, words, about && el('small', { dir: 'auto' }, about)), extra); if (on) b.setAttribute('aria-current', 'true'); return b; }, count = (n, where) => n > 0 && el('span', { className: 'mark', title: `${n} waiting for you${where}` }, String(n));
-  const tab = p => { const busy = p.tasks.some(t => t.state === 'working') || p.agents.some(a => a.chat?.status === 'working'); const b = item(seat(p), () => pickProject(p.id), here(p.id) && !(chat?.id && !p.personal), count(waits(p), '') || (busy ? el('span', { className: 'busy', title: 'Working now' }) : null), p.personal ? seal(p.agents[0]?.name || 'assistant') : icon('folder'), p.missing && 'Folder not found'); b.title = p.path; b.dataset.k = 'p:' + p.id; return b; };
+  const item = (words, fn, on, extra, sign, about) => { const b = el('button', { type: 'button', onclick: fn }, sign, el('span', { className: 'name' }, words, about && el('small', { dir: 'auto' }, about)), extra); if (on) b.setAttribute('aria-current', 'true'); return b; }, count = (n, where) => n > 0 && el('span', { className: 'mark', role: 'img', title: `${n} waiting for you${where}`, ariaLabel: `${n} waiting for you${where}` }, String(n));
+  const tab = p => { const busy = p.tasks.some(t => t.state === 'working') || p.agents.some(a => a.chat?.status === 'working'); const b = item(seat(p), () => pickProject(p.id), here(p.id) && !(chat?.id && !p.personal), count(waits(p), '') || (busy ? el('span', { className: 'busy', role: 'img', title: 'Working now', ariaLabel: 'Working now' }) : null), p.personal ? seal(p.agents[0]?.name || 'assistant') : icon('folder'), p.missing && tr('Folder not found')); b.title = p.path; b.dataset.k = 'p:' + p.id; return b; };
   /* beside an open chat: everyone else on the team, one press away */
   const mates = p => !chat?.id || p.personal || !here(p.id) ? [] : p.agents.map(a => { const d = doing(p, a), b = item(label(a.name), guard(() => d.open ? d.open() : openAgent(a.name)), (chat.agent || null) === (a.name || null), null, seal(a.name, d.state, d.text), ['working', 'waiting'].includes(d.state) ? d.text : ''); b.classList.add('mini', d.state); b.dataset.k = `a:${p.id}:${a.name}`; return b; });
-  const head = words => { const h = el('h3', {}, words); h.dataset.k = 'h:' + words; return h; }, projects = state.projects.filter(p => !p.personal), names = groupNames(), block = p => [tab(p), ...mates(p)];
+  const head = words => { const h = el('h3', { ariaLevel: 2 }, words); h.dataset.k = 'h:' + words; return h; }, projects = state.projects.filter(p => !p.personal), names = groupNames(), block = p => [tab(p), ...mates(p)];
   /* The ones in use come first; the rest is one press away. */
-  const recent = projects.map((p, i) => [p, i]).sort((a, b) => (waits(b[0]) > 0) - (waits(a[0]) > 0) || lastUsed(b[0]) - lastUsed(a[0]) || a[1] - b[1]).map(x => x[0]), few = recent.filter((p, i) => i < 6 || p.id === projectId), rows = !everyProject ? few.flatMap(block) : names.length ? [...names, ''].flatMap(g => { const ps = projects.filter(p => (p.group || '') === g); return ps.length ? [head(g || 'No group'), ...ps.flatMap(block)] : []; }) : recent.flatMap(block);
+  const recent = projects.map((p, i) => [p, i]).sort((a, b) => (waits(b[0]) > 0) - (waits(a[0]) > 0) || lastUsed(b[0]) - lastUsed(a[0]) || a[1] - b[1]).map(x => x[0]), few = recent.filter((p, i) => i < 6 || p.id === projectId), rows = !everyProject ? few.flatMap(block) : names.length ? [...names, ''].flatMap(g => { const ps = projects.filter(p => (p.group || '') === g); return ps.length ? [head(own(g) || 'No group'), ...ps.flatMap(block)] : []; }) : recent.flatMap(block);
   if (total !== badge) tellMac({ waiting: badge = total });
   const before = $('rail').querySelector('[aria-current=true]'), from = before && { key: before.dataset.key, y: before.getBoundingClientRect().top };
   const keep = $('railbody').scrollTop, soft = (words, sign, fn, on) => { const b = item(words, fn, on, null, icon(sign)); b.classList.add('soft'); b.dataset.k = 's:' + sign; return b; };
@@ -165,14 +174,14 @@ function drawRail() {
 }
 function morePlaces(b) {
   const old = $('places'); if (old) return old.remove(); const mine = new Set(pinned()), shut = e => { if (e && (e.target.closest?.('#places,#railmore'))) return; list.remove(); $('railmore')?.setAttribute('aria-expanded', 'false'); removeEventListener('pointerdown', shut); removeEventListener('keydown', esc2); }, esc2 = e => { if (e.key === 'Escape') { shut(); $('railmore')?.focus(); } };
-  const list = el('div', { id: 'places', className: 'pop' }, ...PLACES.map(([id, name, sign]) => { const pin = el('button', { type: 'button', className: 'icon', title: mine.has(id) ? `Take ${name} off the left side` : `Keep ${name} on the left side`, onclick: () => { if (mine.has(id)) mine.delete(id); else mine.add(id); saved.set('pins', PLACES.map(p => p[0]).filter(p => mine.has(p)).join(',')); drawRail(); pin.setAttribute('aria-pressed', mine.has(id)); } }, icon('pin')); pin.setAttribute('aria-label', `Keep ${name} on the left side`); pin.setAttribute('aria-pressed', mine.has(id)); return el('div', {}, el('button', { type: 'button', onclick: () => { shut(); showBoard(id); } }, icon(sign), name), pin); }));
+  const list = el('div', { id: 'places', className: 'pop' }, ...PLACES.map(([id, name, sign]) => { const pin = el('button', { type: 'button', className: 'icon', title: mine.has(id) ? `Take ${name} off the left side` : `Keep ${name} on the left side`, onclick: () => { if (mine.has(id)) mine.delete(id); else mine.add(id); saved.set('pins', PLACES.map(p => p[0]).filter(p => mine.has(p)).join(',')); drawRail(); pin.setAttribute('aria-pressed', mine.has(id)); } }, icon('pin')); pin.setAttribute('aria-label', tr(`Keep ${name} on the left side`)); pin.setAttribute('aria-pressed', mine.has(id)); return el('div', {}, el('button', { type: 'button', onclick: () => { shut(); showBoard(id); } }, icon(sign), name), pin); }));
   const r = b.getBoundingClientRect(), z = document.body.currentCSSZoom || 1; list.style.left = `${(r.left + 6) / z}px`; list.style.top = `${(r.bottom + 4) / z}px`; document.body.append(list); b.setAttribute('aria-expanded', 'true'); list.querySelector('button').focus(); setTimeout(() => { addEventListener('pointerdown', shut); addEventListener('keydown', esc2); });
 }
 /* ---------- what is left of the plan ---------- */
 const arc = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); arc.setAttribute('viewBox', '0 0 24 24'); arc.setAttribute('aria-hidden', 'true'); for (const c of ['under', 'over']) { const n = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); for (const [k, v] of [['cx', 12], ['cy', 12], ['r', 8.500], ['class', c], ['pathLength', 100]]) n.setAttribute(k, v); arc.append(n); }
 const ring = el('button', { id: 'ring', type: 'button', hidden: true }, arc, el('span', { className: 'name' }, '')); let plan = null;
 const until = ms => { const m = Math.max(0, Math.round((ms - Date.now()) / 60000)); return m < 60 ? `${m} min` : m < 2880 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.round(m / 1440)} days`; };
-const loadPlan = async now => { plan = await api('GET', `/api/limits${now ? '?now=1' : ''}`); const least = plan.available && plan.windows.reduce((a, b) => b.left < a.left ? b : a); ring.hidden = !least; if (least) { arc.lastChild.style.strokeDashoffset = 100 - least.left; ring.className = least.left <= 10 ? 'low' : ''; ring.lastChild.textContent = `${least.left}% of plan left`; ring.title = `${least.name}: ${least.left}% left`; } };
+const loadPlan = async now => { plan = await api('GET', `/api/limits${now ? '?now=1' : ''}`); const least = plan.available && plan.windows.reduce((a, b) => b.left < a.left ? b : a); ring.hidden = !least; if (least) { arc.lastChild.style.strokeDashoffset = 100 - least.left; ring.className = least.left <= 10 ? 'low' : ''; ring.lastChild.textContent = tr(`${least.left}% of plan left`); ring.title = tr(`${least.name}: ${least.left}% left`); } };
 ring.onclick = () => {
   const old = $('plan'); if (old) return old.remove(); const box = el('div', { id: 'plan', className: 'pop' }), fill = jump => box.replaceChildren(el('header', {}, el('b', {}, plan.plan ? `Claude ${plan.plan[0].toUpperCase()}${plan.plan.slice(1)} plan` : 'Claude plan'), again), ...plan.windows.map(w => { const bar = el('i'); bar.style.transform = `scaleX(${w.left / 100})`; if (jump && !calm()) bar.animate([{ transform: 'scaleX(0)' }, { transform: bar.style.transform }], { duration: 620, easing: OUT }); return el('div', { className: w.left <= 10 ? 'low' : '' }, el('span', {}, countUp(el('b'), w.left, n => `${Math.round(n)}%`), ` left, ${w.name[0].toLowerCase()}${w.name.slice(1)}`), el('span', { className: 'track' }, bar), w.resets && el('small', {}, `Full again in ${until(w.resets)}`)); }), el('small', {}, 'As Claude Code reports it. Other Claude apps use the same plan.'));
   const again = el('button', { type: 'button', className: 'icon', title: 'Check again', ariaLabel: 'Check again', onclick: guard(async () => { again.disabled = true; again.classList.add('turning'); try { await loadPlan(true); if (plan.available) fill(true); } finally { again.disabled = false; again.classList.remove('turning'); } }) }, icon('again')); fill(true); $('rail').append(box);
@@ -183,19 +192,19 @@ setInterval(() => { if (!document.hidden) loadPlan().catch(() => {}); }, 10 * 60
 let works = new Map();   /* project id: { agent: [work, …] }, also from Claude Code itself */
 async function loadWork(id) { const w = await api('GET', '/api/work?project=' + id), was = JSON.stringify(works.get(id)); works.set(id, w); if (JSON.stringify(w) !== was) { if (board === id) drawTeam(); else if (chat?.agent && chat.projectId === id) drawPastWork(); } }
 setInterval(() => { const id = board && !PAGES.has(board) ? board : chat?.projectId; if (id && !document.hidden && !project()?.missing) loadWork(id).catch(() => {}); }, 6000);
-const clock = ms => { const m = Math.floor((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : when(ms); };
+const clock = ms => { const m = Math.floor((Date.now() - ms) / 60000); return m < 1 ? tr('just now') : m < 60 ? tr(`${m} min ago`) : m < 1440 ? tr(`${Math.floor(m / 60)} h ago`) : when(ms); };
 /* one agent in one sentence: what it does now, else what it did last */
 function doing(p, a) {
   const chatNow = a.chat?.status || 'idle', task = p.tasks.find(t => live(t) && (a.name ? t.steps?.some(s => s?.who === a.name && s.state === 'running') : t.state === 'waiting' && !t.now?.who)), direct = p.agents.find(x => x.chat?.team?.includes(a.name)), last = (works.get(p.id)?.[a.name] || [])[0];
-  if (task) { const mine = task.now?.who === a.name; return { seen: true, state: task.state === 'waiting' && (mine || !a.name) ? 'waiting' : 'working', text: task.state === 'waiting' && (mine || !a.name) ? 'Needs your answer' : mine && task.now.text || 'Working', on: task.title, open: () => openIn(task, a.name) }; }
-  if (chatNow === 'waiting') return { seen: p.tasks.some(t => t.id === a.chat.id), state: 'waiting', text: 'Needs your answer', on: a.chat.title };
-  const given = !a.name && p.tasks.filter(t => t.state === 'working' && t.now?.who); if (given?.length) return { state: 'idle', text: 'Leads the work', leads: true };
-  if (!a.name && a.chat?.team?.length && chatNow === 'working') return { state: 'idle', text: `Has given work to ${a.chat.team.map(label).join(', ')}` };
-  if (chatNow === 'working' || a.name && direct) return { state: 'working', text: 'Working now', on: direct?.chat?.title || a.chat?.title || '' };
-  if (last?.state === 'running') return { state: 'working', text: `In Claude Code: ${last.job}` };
+  if (task) { const mine = task.now?.who === a.name; return { seen: true, state: task.state === 'waiting' && (mine || !a.name) ? 'waiting' : 'working', text: task.state === 'waiting' && (mine || !a.name) ? tr('Needs your answer') : mine && task.now.text || tr('Working'), on: task.title, open: () => openIn(task, a.name) }; }
+  if (chatNow === 'waiting') return { seen: p.tasks.some(t => t.id === a.chat.id), state: 'waiting', text: tr('Needs your answer'), on: a.chat.title };
+  const given = !a.name && p.tasks.filter(t => t.state === 'working' && t.now?.who); if (given?.length) return { state: 'idle', text: tr('Leads the work'), leads: true };
+  if (!a.name && a.chat?.team?.length && chatNow === 'working') return { state: 'idle', text: tr(`Has given work to ${a.chat.team.map(label).join(', ')}`) };
+  if (chatNow === 'working' || a.name && direct) return { state: 'working', text: tr('Working now'), on: direct?.chat?.title || a.chat?.title || '' };
+  if (last?.state === 'running') return { state: 'working', text: tr(`In Claude Code: ${last.job}`) };
   const own = a.chat?.preview && { at: a.chat.updatedAt, text: a.chat.preview };
-  if (last && (!own || last.at > own.at)) return { state: 'idle', text: `${last.state === 'stopped' ? 'Stopped' : 'Did'}: ${last.job}`, at: last.at };
-  return own ? { state: 'idle', text: own.text, at: own.at } : { state: 'new', text: a.name ? a.title : 'Knows the whole project and gives work to the others' };
+  if (last && (!own || last.at > own.at)) return { state: 'idle', text: `${tr(last.state === 'stopped' ? 'Stopped' : 'Did')}: ${last.job}`, at: last.at };
+  return own ? { state: 'idle', text: own.text, at: own.at } : { state: 'new', text: a.name ? a.title : tr('Knows the whole project and gives work to the others') };
 }
 const seats = new Map();   /* agent: its desk on the page, so only what changed is drawn again */
 let wholeTeam = null;
@@ -203,27 +212,28 @@ function drawTeam() {
   const p = project(), box = $('page').querySelector('.crew'); if (!box || !p) return;
   if (box.dataset.of !== p.id) { box.dataset.of = p.id; box.replaceChildren(); seats.clear(); }
   const all = p.agents.map(a => [a, doing(p, a)]); drawPeek(all); const many = all.length > 14 && wholeTeam !== p.id, now = many ? all.filter(([, d], i) => i < 12 || ['working', 'waiting'].includes(d.state)) : all;
-  for (const [n, m] of seats) if (!now.some(([a]) => a.name === n)) { m.node.remove(); seats.delete(n); }
+  for (const [n, m] of seats) if (!now.some(([a]) => a.name === n)) { m.row.remove(); seats.delete(n); }
   const here = seats.size; let come2 = 0;
   now.forEach(([a, d], i) => {
     let m = seats.get(a.name);
-    if (!m) { if (here) requestAnimationFrame(() => walkIn(m.face, come2++)); m = { say: el('span', { className: 'does', dir: 'auto' }), under: el('small', { dir: 'auto' }) }; m.time = el('time'); m.node = el('button', { type: 'button', onclick: guard(() => m.d.open ? m.d.open() : openAgent(a.name)) }, m.face = seal(a.name), el('span', { className: 'words' }, el('span', { className: 'top' }, el('b', {}, label(a.name)), m.time), m.say, m.under)); seats.set(a.name, m); }
+    if (!m) { if (here) requestAnimationFrame(() => walkIn(m.face, come2++)); m = { say: el('span', { className: 'does', dir: 'auto' }), under: el('small', { dir: 'auto' }) }; m.time = el('time'); m.node = el('button', { type: 'button', onclick: guard(() => m.d.open ? m.d.open() : openAgent(a.name)) }, m.face = seal(a.name), el('span', { className: 'words' }, el('span', { className: 'top' }, el('b', {}, label(a.name)), m.time), m.say, m.under)); m.row = el('div', { className: 'place', role: 'listitem' }, m.node); seats.set(a.name, m); }
     const busy = d.state === 'working' || d.state === 'waiting', was = m.d?.state; m.d = d;
     if (was !== d.state) { m.node.className = 'mate ' + d.state + (was === 'working' && d.state === 'idle' && !d.leads ? ' finished' : ''); if (busy || was === 'working') { clearTimeout(m.rest); m.happy = !busy && !d.leads; if (m.happy) { act(m.face, 'done'); m.rest = setTimeout(() => { m.happy = false; act(m.face, m.d.state, m.d.text); }, 5000); } } }
     /* what it does for a task is shown in the room of that task, so here one word is enough */
     if (!m.happy) act(m.face, d.seen && d.state === 'working' ? 'idle' : d.state, d.text);
-    const words = !busy ? '' : d.seen && d.state === 'working' ? 'Working' : d.text, under = busy ? d.seen ? '' : d.on || '' : d.text, time = !busy && d.at ? clock(d.at) : '';
+    const words = !busy ? '' : d.seen && d.state === 'working' ? tr('Working') : d.text, under = busy ? d.seen ? '' : d.on || '' : d.text, time = !busy && d.at ? clock(d.at) : '';
     if (m.say.textContent !== words) m.say.textContent = words;
     if (m.key !== under + time) { m.key = under + time; m.under.textContent = under; m.time.textContent = time; m.node.title = [words, under].filter(Boolean).join(': '); }
-    if (box.children[i] !== m.node) box.insertBefore(m.node, box.children[i] || null);
+    const told = [label(a.name), words || tr(d.state === 'new' ? 'No work yet' : 'Nothing to do now'), under, time].filter(Boolean).join('. '); if (m.told !== told) { m.told = told; m.node.setAttribute('aria-label', told); }
+    if (box.children[i] !== m.row) box.insertBefore(m.row, box.children[i] || null);
   });
   let more = box.nextElementSibling; if (many && !more) box.after(el('button', { type: 'button', className: 'quiet everyone', onclick: e => { wholeTeam = p.id; e.currentTarget.remove(); drawTeam(); } }, `Show all ${all.length} agents`)); else if (!many) more?.remove();
 }
 /* the team looks over the edge of the question box */
 function drawPeek(all) {
   const box = $('page').querySelector('.peek'); if (!box) return; const some = all.length > 9 ? [...all].sort((a, b) => ['working', 'waiting'].includes(b[1].state) - ['working', 'waiting'].includes(a[1].state)).slice(0, 9) : all, key = some.map(([a]) => a.name).join();
-  if (box.dataset.of !== key) { box.dataset.of = key; box.replaceChildren(...some.map(([a]) => { const b = el('button', { type: 'button', onclick: guard(() => b.d.open ? b.d.open() : openAgent(a.name)) }, seal(a.name)); b.dataset.name = a.name || ''; return b; })); }
-  some.forEach(([a, d], i) => { const b = box.children[i], says = `${label(a.name)}: ${['working', 'waiting'].includes(d.state) ? d.text : 'ready'}`; b.d = d; act(b.firstChild, d.state, d.text); for (const s of ['working', 'waiting']) b.classList.toggle(s, d.state === s); if (b.title !== says) { b.title = says; b.setAttribute('aria-label', says); } });
+  if (box.dataset.of !== key) { box.dataset.of = key; box.replaceChildren(...some.map(([a]) => { const b = el('button', { type: 'button', tabIndex: -1, onclick: guard(() => b.d.open ? b.d.open() : openAgent(a.name)) }, seal(a.name)); b.dataset.name = a.name || ''; return b; })); }
+  some.forEach(([a, d], i) => { const b = box.children[i], says = `${label(a.name)}: ${['working', 'waiting'].includes(d.state) ? d.text : tr('ready')}`; b.d = d; act(b.firstChild, d.state, d.text); for (const s of ['working', 'waiting']) b.classList.toggle(s, d.state === s); if (b.title !== says) { b.title = says; b.setAttribute('aria-label', says); } });
 }
 /* The work of one agent, in its own chat. Each line opens to show every step. */
 const openWork = new Set();
@@ -231,17 +241,17 @@ function drawPastWork() {
   $('thread').querySelector('.did')?.remove(); if (!chat?.id || !chat.agent) return;
   const list = works.get(chat.projectId)?.[chat.agent] || []; if (!list.length) return;
   const row = w => {
-    const n = el('details', { className: 'deed ' + w.state, open: openWork.has(w.id) }, el('summary', {}, el('span', { className: 'dot' }), el('span', { dir: 'auto' }, w.job), el('small', {}, w.state === 'running' ? 'Working now' : `${w.state === 'stopped' ? 'Stopped, ' : ''}${clock(w.at)}`))), inside = el('div', { className: 'steps' });
+    const n = el('details', { className: 'deed ' + w.state, open: openWork.has(w.id) }, el('summary', {}, el('span', { className: 'dot' }), el('span', { dir: 'auto' }, w.job), el('small', {}, w.state === 'running' ? 'Working now' : `${w.state === 'stopped' ? `${tr('Stopped')}, ` : ''}${clock(w.at)}`))), inside = el('div', { className: 'steps' });
     const fill = guard(async () => { if (inside.firstChild) return; inside.replaceChildren(bones(1)); const r = await api('GET', `/api/work/one?session=${w.session}&id=${w.id}`); const end = r.items.findLast(i => i.kind === 'text'), rest = r.items.filter(i => i !== end), all = el('details', { className: 'every' }, el('summary', {}, `Show how it worked, ${rest.length + r.hidden} steps`));
       all.addEventListener('toggle', () => { if (all.open && all.children.length === 1) all.append(...(r.hidden ? [el('p', { className: 'notice' }, `The last ${r.items.length} steps`)] : []), ...rest.map(draw)); });
       room(n, () => inside.replaceChildren(...(end ? [draw(end)] : [el('p', { className: 'notice' }, w.state === 'running' ? 'It has not reported yet.' : 'It stopped before it reported.')]), ...(rest.length ? [all] : [])), $('scroll')); if (!end) all.open = true; });
     n.append(inside); n.addEventListener('toggle', () => { if (n.open) { openWork.add(w.id); fill(); } else openWork.delete(w.id); }); return n;
   };
-  const box = el('section', { className: 'did' }, el('h3', {}, 'What it has done'), ...list.slice(0, 5).map(row)); if (list.length > 5) box.append(el('button', { className: 'quiet', onclick: e => e.currentTarget.replaceWith(...list.slice(5).map(row)) }, `Show ${list.length - 5} more`));
+  const box = el('section', { className: 'did' }, el('h3', { ariaLevel: 2 }, 'What it has done'), ...list.slice(0, 5).map(row)); if (list.length > 5) box.append(el('button', { className: 'quiet', onclick: e => e.currentTarget.replaceWith(...list.slice(5).map(row)) }, `Show ${list.length - 5} more`));
   const hello = $('thread').querySelector('.hello'); if (hello) hello.after(box); else $('thread').prepend(box);
 }
 const pastPage = on => { past = on; $('past').hidden = !on; if (on) { closeChat(); board = null; $('board').hidden = $('scroll').hidden = true; document.body.dataset.view = 'chat'; } };
-function drawStaff() { if (past) { $('pastname').textContent = all ? 'All past chats' : `Past chats in ${seat(project())}`; drawHistory(); } else if (board && !PAGES.has(board)) drawTeam(); }
+function drawStaff() { if (past) { $('pastname').textContent = tr(all ? 'All past chats' : `Past chats in ${seat(project())}`); arrive(); drawHistory(); } else if (board && !PAGES.has(board)) drawTeam(); }
 let nearEnd = null; const ROWS = 120;
 function drawHistory() {
   const source = all ? allChats : history;
@@ -249,7 +259,7 @@ function drawHistory() {
   if (list.of === source && list.q === q) return; list.of = source; list.q = q;   /* news from elsewhere changes nothing here */
   const hits = source.filter(h => !q || `${h.title} ${h.place || ''}`.toLowerCase().includes(q));
   const row = h => el('button', { className: 'row old', onclick: guard(async () => all && !h.projectId ? showSaved(h) : showChat(await post('/api/history/open', { projectId, ...h }))) },
-    el('span', {}, el('b', { dir: 'auto' }, h.title), el('span', { className: 'sub' }, [all && h.place, h.chatId && label(h.agent), when(h.updatedAt)].filter(Boolean).join(', '))));
+    el('span', {}, el('b', { dir: 'auto' }, h.title), el('span', { className: 'sub' }, [all && own(h.place), h.chatId && label(h.agent), when(h.updatedAt)].filter(Boolean).join(', '))));
   nearEnd?.disconnect(); if (!hits.length) return list.replaceChildren(el('p', { className: 'empty with' }, seal('docs-writer'), q ? 'No past chat has those words in its title or project.' : 'No past chats in this folder yet.'));
   /* thousands of rows: the next ones are made when you come near the end */
   const end = el('i'); let at = 0; const add = () => { end.before(...hits.slice(at, at += ROWS).map(row)); if (at >= hits.length) { nearEnd.disconnect(); end.remove(); } };
@@ -261,8 +271,8 @@ async function showSaved(h, everything) {
   const n = ++opening, s = await api('GET', `/api/session?id=${h.sessionId}${everything ? '&all=1' : ''}`); if (n !== opening) return;
   keepDraft(); leavePast(); chat = { ...s, id: null, old: h, agent: null, status: 'idle', requests: [] }; document.body.dataset.view = 'chat';
   $('scroll').hidden = false; $('chead').hidden = false; $('now').hidden = $('composer').hidden = $('latest').hidden = $('cmore').hidden = true;
-  $('cseal').replaceChildren(seal(null)); $('cseal').className = $('chead').className = ''; delete $('cseal').dataset.who; $('handover').hidden = true; $('cname').textContent = h.title; $('ctitle').textContent = h.folder || 'No folder';
-  const pick = el('select', {}, ...state.projects.filter(p => !p.missing && !p.personal).map(p => el('option', { value: p.id }, p.name))); pick.setAttribute('aria-label', 'Project');
+  $('cseal').replaceChildren(seal(null)); $('cseal').className = $('chead').className = ''; delete $('cseal').dataset.who; $('handover').hidden = true; $('cname').textContent = h.title; $('ctitle').textContent = h.folder || tr('No folder');
+  const pick = el('select', {}, ...state.projects.filter(p => !p.missing && !p.personal).map(p => el('option', { value: p.id }, own(p.name)))); pick.setAttribute('aria-label', tr('Project'));
   $('readonly').replaceChildren(el('p', {}, 'The folder of this chat is not a project here. You can read it, or continue a copy in another project.'), ...(pick.options.length ? [pick, el('button', { className: 'main', onclick: guard(async () => showChat(await post('/api/history/open', { projectId: pick.value, sessionId: h.sessionId, title: h.title, copy: true }))) }, 'Continue there')] : []));
   $('readonly').hidden = false; drawThread(!!everything); if (everything) $('scroll').scrollTop = 0; else toEnd();
 }
@@ -292,24 +302,25 @@ function showBoard(id) {
   if (!$('paper').hidden) $('papershut').onclick();
   if (studioIs(id)) id = 'studio'; const order = b => !b ? 99 : PLACES.findIndex(p => p[0] === b), way = chat || past || board && order(id || 'all') < order(board) ? -1 : 1; mac.on = null;
   closeChat(); leavePast(); all = false; board = id || 'all'; if (id && !PAGES.has(id)) { projectId = id; saved.set('project', id); } jobs.clear();
-  $('scroll').hidden = true; $('board').hidden = false; document.body.dataset.view = 'chat'; $('board').scrollTop = 0; $('page').replaceChildren(); $('page').way = way; drawRail(); drawBoard(); if (ABOUT[board]) return drawPage(true); come($('page'), way); if (id && !PAGES.has(id) && !project()?.missing) loadWork(id).catch(() => {});
+  $('scroll').hidden = true; $('board').hidden = false; document.body.dataset.view = 'chat'; $('board').scrollTop = 0; $('page').replaceChildren(); $('page').way = way; drawRail(); drawBoard(); arrive(); hear(bare($('pname').textContent)); if (ABOUT[board]) return drawPage(true); come($('page'), way); if (id && !PAGES.has(id) && !project()?.missing) loadWork(id).catch(() => {});
 }
 /* the outline of a page while it loads, about as large as what comes */
 const FORMS = { dashboard: 'line card card', market: 'seg line tile tile tile tile tile tile', library: 'seg tall tall tall tall', studio: 'gap mid big tall tall tall', settings: 'side', models: 'line tile tile tile', schedules: 'row row row', workflows: 'big big', usage: 'line big' };
 const bones = what => el('div', { className: 'bones', ariaLabel: 'Loading' }, ...(FORMS[what]?.split(' ') || Array(Number(what) || 4).fill('row')).map(c => el('i', { className: c })));
-const drawPage = guard(async first => { const name = board, box = el('div', { className: name }), wait = !$('page').firstChild && setTimeout(() => { if (board === name && !$('page').firstChild) $('page').append(bones(name)); }, 120); try { await extra[name](box, first === true); } finally { clearTimeout(wait); } if (board === name && box.firstChild) { $('page').replaceChildren(box); if (first === true) come(box, $('page').way); } });
-function drawBoard() {
-  if (ABOUT[board]) { [$('pname').textContent, $('psub').textContent] = ABOUT[board]; $('pmore').hidden = true; return; }
+const drawPage = guard(async first => { const name = board, box = el('div', { className: name }), wait = !$('page').firstChild && setTimeout(() => { if (board === name && !$('page').firstChild) $('page').append(bones(name)); }, 120); try { await extra[name](box, first === true); } finally { clearTimeout(wait); } if (board === name && box.firstChild) { holding(() => $('page').replaceChildren(box)); if (first === true) come(box, $('page').way); } });
+function drawBoard() { return holding(paintBoard); }
+function paintBoard() {
+  if (ABOUT[board]) { [$('pname').textContent, $('psub').textContent] = ABOUT[board].map(tr); $('pmore').hidden = true; return; }
   const every = board === 'all', p = project(), box = $('page'), list = (every ? state.projects.flatMap(q => q.tasks) : p?.tasks || []).slice().sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
-  $('pname').textContent = every ? 'All work' : p ? seat(p) : 'BotMates'; $('pmore').hidden = every || !p; $('addagent').hidden = !p || p.missing;
-  const n = s => list.filter(t => s.includes(t.state)).length, add = list.filter(t => t.files && !live(t) && t.state !== 'interrupted').length, parts = [n(['waiting']) && `${n(['waiting'])} waiting for you`, n(['working']) && `${n(['working'])} in progress`, n(['queued', 'copying']) && `${n(['queued', 'copying'])} waiting to start`, n(['interrupted']) && `${n(['interrupted'])} stopped`, add && `${add} ready to add`].filter(Boolean);
+  $('pname').textContent = every ? tr('All work') : p ? seat(p) : 'BotMates'; $('pmore').hidden = every || !p; $('addagent').hidden = !p || p.missing;
+  const n = s => list.filter(t => s.includes(t.state)).length, add = list.filter(t => t.files && !live(t) && t.state !== 'interrupted').length, parts = [n(['waiting']) && `${n(['waiting'])} waiting for you`, n(['working']) && `${n(['working'])} in progress`, n(['queued', 'copying']) && `${n(['queued', 'copying'])} waiting to start`, n(['interrupted']) && `${n(['interrupted'])} stopped`, add && `${add} ready to add`].filter(Boolean).map(tr);
   /* the line is always there, so the page below it does not jump when work starts or ends */
-  $('psub').textContent = parts.join(', ') || (!every && p && !p.personal && !p.missing ? list.length ? 'Nobody is working right now' : 'Ready for the first task' : '');
-  if (!every && !p) return box.replaceChildren(el('div', { className: 'hello' }, seal(null), el('h3', {}, 'Add your first project'), el('p', {}, 'A project is a folder on this computer.'), el('button', { className: 'main', onclick: addProject }, 'Add project'), el('ul', { className: 'why' }, ...[['reviewer', 'The same process every time', 'Plan, design, build, review, test and a final check, whoever does the work.'], ['qa', 'Tests with proof', 'QA uses the app itself and shows you the screenshots.'], ['architect', 'No wasted work', 'Only the experts and tests a change needs. Work that goes in circles is stopped.'], ['assistant', 'It stays yours', 'Runs on this computer. You see every change before it reaches your project.']].map(([who, t, x]) => el('li', {}, seal(who), el('span', {}, el('b', {}, t), el('small', {}, x)))))));
-  if (!every && p.missing) return box.querySelector('.lost') || box.replaceChildren(el('div', { className: 'hello lost' }, seal(null, 'failed'), el('h3', {}, 'This folder is gone'), el('p', {}, `Move ${p.path} back, or choose where it is now. You can also take the project off the list under Project options.`), el('button', { type: 'button', className: 'main', onclick: () => moveProject(p) }, 'Choose its folder')));
-  if (every && newHere()) { if (!box.querySelector('.welcome')) box.replaceChildren(welcome({ el, api, post, guard, seal, icon, addProject, page: showBoard, assistant: () => { const p = state.projects.find(p => p.personal); if (p) pickProject(p.id); else showBoard('studio'); } })); return; }
+  $('psub').textContent = parts.join(', ') || (!every && p && !p.personal && !p.missing ? tr(list.length ? 'Nobody is working right now' : 'Ready for the first task') : '');
+  if (!every && !p) return box.replaceChildren(el('div', { className: 'hello' }, seal(null), el('h3', { ariaLevel: 2 }, 'Add your first project'), el('p', {}, 'A project is a folder on this computer.'), el('button', { className: 'main', onclick: addProject }, 'Add project'), el('ul', { className: 'why' }, ...[['reviewer', 'The same process every time', 'Plan, design, build, review, test and a final check, whoever does the work.'], ['qa', 'Tests with proof', 'QA uses the app itself and shows you the screenshots.'], ['architect', 'No wasted work', 'Only the experts and tests a change needs. Work that goes in circles is stopped.'], ['assistant', 'It stays yours', 'Runs on this computer. You see every change before it reaches your project.']].map(([who, t, x]) => el('li', {}, seal(who), el('span', {}, el('b', {}, t), el('small', {}, x)))))));
+  if (!every && p.missing) return box.querySelector('.lost') || box.replaceChildren(el('div', { className: 'hello lost' }, seal(null, 'failed'), el('h3', { ariaLevel: 2 }, 'This folder is gone'), el('p', {}, `Move ${own(p.path)} back, or choose where it is now. You can also take the project off the list under Project options.`), el('button', { type: 'button', className: 'main', onclick: () => moveProject(p) }, 'Choose its folder')));
+  if (every && newHere()) { if (!box.querySelector('.welcome')) box.replaceChildren(welcome({ el, api, post, guard, seal, icon, addProject, page: showBoard, restart: kit.restart, assistant: () => { const p = state.projects.find(p => p.personal); if (p) pickProject(p.id); else showBoard('studio'); } })); return; }
   if (box.firstChild && !box.querySelector('.jobs')) box.replaceChildren();   /* a welcome, or a folder that is back */
-  if (!box.firstChild) box.append(...(!every && !p.personal ? [ask(p)] : []), el('section', { className: 'work2' }, every ? '' : el('h2', {}, 'Work'), el('div', { className: 'jobs' }), el('div', { className: 'none' })), ...(every ? [] : [el('section', { className: 'team2' }, el('div', { className: 'teamhead' }, el('h2', {}, 'Team'), !p.personal && el('button', { type: 'button', className: 'quiet', onclick: () => $('newagent').click() }, 'New agent'), !p.personal && el('button', { type: 'button', className: 'quiet', onclick: () => $('addagent').click() }, 'Add experts')), el('div', { className: 'crew' }))]));
+  if (!box.firstChild) box.append(...(!every && !p.personal ? [ask(p)] : []), el('section', { className: 'work2' }, every ? '' : el('h2', {}, 'Work'), el('div', { className: 'jobs' }), el('div', { className: 'none' })), ...(every ? [] : [el('section', { className: 'team2' }, el('div', { className: 'teamhead' }, el('h2', {}, 'Team'), !p.personal && el('button', { type: 'button', className: 'quiet', onclick: () => $('newagent').click() }, 'New agent'), !p.personal && el('button', { type: 'button', className: 'quiet', onclick: () => $('addagent').click() }, 'Add experts')), el('div', { className: 'crew', role: 'list', ariaLabel: 'Team' }))]));
   if (!every) drawTeam(); if (!every && !p.personal) askNow(box, p);
   const older = list.filter(t => rank(t) === 5), hide = box.dataset.older === board ? [] : older.slice(every ? 5 : 3), rows = list.filter(t => !hide.includes(t));
   const away = []; for (const [id, j] of jobs) if (!rows.some(t => t.id === id)) { away.push(j.node); jobs.delete(id); }
@@ -320,7 +331,7 @@ function drawBoard() {
   const want = rows.map(t => job(t, every)), holder = box.querySelector('.jobs');
   const put = () => { for (const n of away) n.remove(); want.forEach((w, i) => { if (holder.children[i] !== w) holder.insertBefore(w, holder.children[i] || null); }); }; if (away.length || want.some((w, i) => holder.children[i] !== w)) glide(() => [...holder.children], put);
   const none = box.querySelector('.none'), left = [!list.length, hide.length, ...older.map(t => t.id + t.state + t.files), board].join(); box.classList.toggle('single', every || !!p.personal);
-  if (none.dataset.is !== left) none.dataset.is = left, none.replaceChildren(...(!list.length ? [every ? el('div', { className: 'hello' }, seal(null), el('h3', {}, 'No work yet'), el('p', {}, 'Choose a project on the left and tell the team what to do.')) : el('p', { className: 'empty with' }, seal(p?.personal ? 'assistant' : 'qa'), p?.personal ? 'Nothing yet. Press the assistant to write to it.' : 'Nothing yet. What you start above appears here, step by step.')] : hide.length ? [el('button', { className: 'quiet', onclick: () => { box.dataset.older = board; drawBoard(); } }, `Show ${hide.length} older`), tidyButton(older)] : older.length > 5 ? [tidyButton(older)] : []));
+  if (none.dataset.is !== left) none.dataset.is = left, none.replaceChildren(...(!list.length ? [every ? el('div', { className: 'hello' }, seal(null), el('h3', { ariaLevel: 2 }, 'No work yet'), el('p', {}, 'Choose a project on the left and tell the team what to do.')) : el('p', { className: 'empty with' }, seal(p?.personal ? 'assistant' : 'qa'), p?.personal ? 'Nothing yet. Press the assistant to write to it.' : 'Nothing yet. What you start above appears here, step by step.')] : hide.length ? [el('button', { className: 'quiet', onclick: () => { box.dataset.older = board; drawBoard(); } }, `Show ${hide.length} older`), tidyButton(older)] : older.length > 5 ? [tidyButton(older)] : []));
 }
 const short = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0)}k` : String(Math.round(n)), money = n => n < .01 ? 'less than $0.01' : `$${n.toFixed(2)}`;
 /* Finished tasks with nothing left to add can go together. */
@@ -338,7 +349,7 @@ const FIRST = [['A list I can keep', 'Build a small web app where I can add, sea
 function ask(p) {
   const t = el('textarea', { rows: 2, dir: 'auto', id: 'ask' }), go = el('button', { className: 'main', disabled: true }, 'Start'), clip = el('button', { type: 'button', className: 'icon', title: 'Add files', ariaLabel: 'Add files' }, icon('clip')); let files;
   const ready = () => t.value.trim() || files?.any(); t.oninput = () => { go.disabled = !ready(); coach?.go(ready() ? 1 : 0); for (const b of form.querySelectorAll('.peek button')) b.classList.toggle('called', !!b.dataset.name && t.value.includes('@' + b.dataset.name)); }; t.addEventListener('keydown', e => { if (sends(e)) { e.preventDefault(); if (ready()) e.currentTarget.form.requestSubmit(); } });
-  const form = el('form', { className: 'start', onsubmit: guard(async e => { e.preventDefault(); if (!ready()) return; stopListening(); go.disabled = true; form.querySelector('.peek')?.classList.add('go'); const v = files.take(t.value); try { await startTask(v); t.value = ''; } catch (x) { t.value = v; throw x; } finally { go.disabled = !ready(); setTimeout(() => form.querySelector('.peek')?.classList.remove('go'), 900); } }) }, el('div', { className: 'peek' }), el('label', { htmlFor: 'ask' }, 'What should the team do?'), t, el('small', { className: 'alone', hidden: p.agents.length > 1 }, 'No agents yet. Claude does it alone.'), el('div', { className: 'acts' }, clip, mic({ el, toast }, t), el('span', { className: 'grow' }), el('button', { type: 'button', className: 'quiet', id: 'newtask', onclick: () => newTask(t.value, files) }, 'More options'), go));
+  const form = el('form', { className: 'start', onsubmit: guard(async e => { e.preventDefault(); if (!ready()) return; stopListening(); go.disabled = true; form.querySelector('.peek')?.classList.add('go'); const v = files.take(t.value); try { await startTask(v); t.value = ''; } catch (x) { t.value = v; throw x; } finally { go.disabled = !ready(); setTimeout(() => form.querySelector('.peek')?.classList.remove('go'), 900); } }) }, el('div', { className: 'peek', ariaHidden: 'true' }), el('label', { htmlFor: 'ask' }, 'What should the team do?'), t, el('small', { className: 'alone', hidden: p.agents.length > 1 }, 'No agents yet. Claude does it alone.'), el('div', { className: 'acts' }, clip, mic({ el, toast }, t), el('span', { className: 'grow' }), el('button', { type: 'button', className: 'quiet', id: 'newtask', onclick: () => newTask(t.value, files) }, 'More options'), go));
   extra.hints(t, form, () => p.id); files = extra.attach(t, form, clip, () => p.id);
   begin(state); coach = guiding() ? guide(el, { ideas: ideas(), end: n => { coach = null; if (n.closest('.askwrap')) n.replaceWith(starters(p)); else room(n.parentNode, () => n.remove(), $('page')); } }) : null;
   return el('section', { className: 'askwrap' }, form, coach || starters(p));
@@ -346,7 +357,7 @@ function ask(p) {
 /* the team joins and the first files come while this page is open */
 function askNow(box, p) {
   const a = box.querySelector('.askwrap'), is = String(!!p.fresh); a.querySelector('.alone').hidden = p.agents.length > 1; if (a.dataset.fresh === is) return; const first = !a.dataset.fresh; a.dataset.fresh = is;
-  a.querySelector('textarea').placeholder = p.fresh ? 'For example: an appointment book for a small clinic, with patients and a list for each day' : 'For example: add "Forgot password" to the login page';
+  a.querySelector('textarea').placeholder = tr(p.fresh ? 'For example: an appointment book for a small clinic, with patients and a list for each day' : 'For example: add "Forgot password" to the login page');
   if (!first) a.querySelector(':scope > .starters')?.replaceWith(starters(p));
 }
 const ideas = () => (project()?.fresh ? FIRST : IDEAS).map(([name, text]) => el('button', { type: 'button', className: 'quiet', onclick: () => { const t = $('ask'); t.value = text; t.oninput(); t.focus(); } }, name)), starters = p => el('div', { className: 'starters' }, ...ideas(), fromGitHub.button(p));
@@ -364,33 +375,33 @@ function job(t, every) {
   let j = jobs.get(t.id);
   if (!j) {
     const way = el('span', { className: 'way' }), title = el('b', { dir: 'auto' }), sub = el('span', { className: 'sub', dir: 'auto' }), when2 = el('time'), top = el('button', { type: 'button', className: 'top', onclick: () => toggle(j) }, el('span', { className: 'fold' }), el('span', { className: 'words' }, title, sub), way, when2);
-    const acts = el('div', { className: 'acts' }), line = el('div', { className: 'line' }), queue = el('div', { hidden: true }), feed = el('div', { className: 'feed' }), trial = el('div', { className: 'trial', hidden: true }), pull = el('div', { className: 'pull', hidden: true }), slips = el('div', { className: 'inslips' }), more = el('div', { className: 'acts more2' });
-    let shots; const text = el('textarea', { rows: 1, dir: 'auto' }), who = el('select'), send2 = el('button', { className: 'main' }, 'Send'), after2 = el('button', { type: 'button', className: 'quiet', title: 'Waits in line and goes out when the team has finished', onclick: guard(async () => { const v = text.value.trim(); if (!v) return text.focus(); await post('/api/line/add', { chatId: j.t.id, text: v }); text.value = ''; toast('It waits in line for the manager.'); }) }, 'After this'); who.setAttribute('aria-label', 'Who gets this message');
+    const acts = el('div', { className: 'acts' }), line = el('div', { className: 'line' }), queue = el('div', { hidden: true }), feed = el('div', { className: 'feed' }), trial = el('div', { className: 'trial', hidden: true }), pull = el('div', { className: 'pull', hidden: true }), slips = el('div', { className: 'inslips', tabIndex: -1 }), more = el('div', { className: 'acts more2' });
+    let shots; const text = el('textarea', { rows: 1, dir: 'auto', ariaLabel: 'Write a message' }), who = el('select'), send2 = el('button', { className: 'main' }, 'Send'), after2 = el('button', { type: 'button', className: 'quiet', title: 'Waits in line and goes out when the team has finished', onclick: guard(async () => { const v = text.value.trim(); if (!v) return text.focus(); await post('/api/line/add', { chatId: j.t.id, text: v }); text.value = ''; toast('It waits in line for the manager.'); }) }, 'After this'); who.setAttribute('aria-label', tr('Who gets this message'));
     const form = el('form', { className: 'write', onsubmit: guard(async e => { e.preventDefault(); const v = text.value.trim(); if (!v) return; const r = await post('/api/send', { chatId: j.t.id, agent: who.value || null, text: v, mode: j.t.mode }); if (r.elsewhere) return openIn(j.t); text.value = ''; toast(`Sent to ${label(who.value || null)}.`); peek(j); }) }, who, text, after2, send2);
     text.onkeydown = e => { if (sends(e)) { e.preventDefault(); form.requestSubmit(); } };
     const faces = el('div', { className: 'faces' }), praise = el('div', { className: 'praise' }), next = el('div', { className: 'acts next' }), win = el('div', { className: 'win', hidden: true }, el('div', { className: 'cheer' }, faces, praise), shots = el('div', { className: 'proof', hidden: true }), next), tell = el('p', { className: 'tell' }), scene = el('div', { className: 'scene', hidden: true }, line, tell), body = el('div', { className: 'body', hidden: true }, slips, pull, trial, feed, queue, form, more), inner = el('div', { className: 'inner', hidden: true }, win, scene, body);
-    j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), inner), inner, win, faces, praise, next, scene, tell, body, queue, after2, title, sub, when2, top, acts, more, line, way, shots, trial, pull, feed, slips, text, who, form, key: '' }; jobs.set(t.id, j);
+    j = { node: el('article', { className: 'job' }, el('div', { className: 'head' }, top, acts), inner), inner, win, faces, praise, next, scene, tell, body, queue, after2, title, sub, when2, top, acts, more, line, way, shots, trial, pull, feed, slips, text, who, form, key: '' }; j.node.dataset.row = `task:${t.id}`; jobs.set(t.id, j);
   }
   j.t = t; const best = t.id === prize || t.id === held?.id && t.state === 'ready' && t.files > 0, mine = t.id === roomOf, key = JSON.stringify([best, t.fetching, t.title, t.state, t.link, t.files, t.undo, t.steps, t.now?.who, t.error, t.asks, t.goOnAt, t.budget, t.retry, t.back, t.app, t.pull, t.used, t.canTry, t.line]);
   const open = !closedJobs.has(t.id) && (openJobs.has(t.id) || t.state === 'waiting'), stop = $('page').querySelector('.work2');
   if (j.key !== key) {
     j.key = key; j.node.className = `job ${t.state}${j.marks || ''}`;
-    j.title.textContent = t.title || 'Untitled'; drawLane(j, t);
+    j.title.textContent = t.title || tr('Untitled'); drawLane(j, t);
     const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words), later = !live(t);
     const cloud = t.state === 'cloud', main = [...(t.budget && t.state === 'interrupted' ? budgetActions({ act, post, info: t.budget, id: t.id, refresh }) : t.budget && t.state === 'queued' ? [act(`Allow ${t.budget.more}`, () => post('/api/budget/more', { chatId: t.id }), true)] : []), t.retry && act('Try again', () => post('/api/task/retry', { id: t.id }), true), t.state === 'interrupted' && !t.budget && act('Continue', () => post('/api/continue', { chatId: t.id }), true), t.files > 0 && later && act('Add to project', () => addWork(t), best || t.state !== 'ready' && t.state !== 'interrupted'), cloud && t.link && !t.fetching && act('Bring it back', () => bringBack(t), true)].filter(Boolean);
     /* the newest finished task gets the whole moment: who did it, the proof, and the next step */
     j.acts.replaceChildren(...(best ? [] : main.slice(0, 1))); if (best) { j.faces.replaceChildren(...[...new Set((t.steps || []).filter(s => s?.state === 'done').map(s => s.who))].map(n => seal(n, 'done'))); j.next.replaceChildren(...main.slice(0, 1), makeUp(t) ? act(makeUp(t).words, () => leftOut(t)) : '', t.canTry && t.files > 0 && !t.app ? act('Try it', () => tryApp(t)) : ''); } drawTrial(j, t, act); hub.draw(j, t, act); j.queue.hidden = !t.line; j.queue.replaceChildren(lineShort(el, t.line) || ''); j.after2.hidden = !['working', 'waiting'].includes(t.state);
     j.more.replaceChildren(...[...main.slice(1), !cloud && act('Open chat', () => openIn(t)), t.canTry && (t.files > 0 || t.state === 'added') && later && !t.app && !best && act('Try it', () => tryApp(t)), !best && makeUp(t) && act(makeUp(t).words, () => leftOut(t)), later && hub.button(t, act), t.canTry && ['ready', 'added'].includes(t.state) && act('Save a report', () => saveReport(t)), t.goOnAt && act('Do not go on by itself', () => post('/api/goon', { chatId: t.id })), cloud && t.link && el('a', { className: 'quiet', href: t.link, target: '_blank', rel: 'noreferrer' }, 'Open on claude.ai'), !t.direct && later && t.undo && act('Undo', () => undoWork(t)), t.back && later && act('Undo going back', () => goBack.undo(t.id)), ['queued', 'copying'].includes(t.state) && act('Cancel', () => post('/api/stop', { chatId: t.id })), ['working', 'waiting'].includes(t.state) && act('Stop', () => post('/api/stop', { chatId: t.id })), cloud && !t.fetching ? act('Take off the list', () => post('/api/task/remove', { id: t.id })) : later && !cloud && !t.direct && act('Remove', () => removeTask(t)), t.used?.output > 0 && el('span', { className: 'cost', title: 'Claude Code\u2019s own estimate. With a Claude plan you are not billed for each answer.' }, `${short(t.used.output)} tokens written${t.used.cost ? `, ${money(t.used.cost).replace(/^(?!less)/, 'about ')} at API prices` : ''}`)].filter(Boolean));
     const names = [null, ...new Set((t.steps || []).filter(Boolean).map(s => s.who))], was = j.who.value; j.who.replaceChildren(...names.map(n => el('option', { value: n || '' }, label(n)))); j.who.value = j.touched ? was : t.now?.who || ''; j.who.onchange = () => { j.touched = true; };
-    j.feed.hidden = t.state === 'cloud'; j.form.hidden = ['cloud', 'queued', 'copying', 'failed'].includes(t.state); j.text.placeholder = 'Write a message';
+    j.feed.hidden = t.state === 'cloud'; j.form.hidden = ['cloud', 'queued', 'copying', 'failed'].includes(t.state); j.text.placeholder = tr('Write a message');
   }
-  const pics = live(t) ? [] : t.proof || [], pk = pics.map(p => p.path).join('\n'); if (j.pics !== pk) { j.pics = pk; j.shots.hidden = !pics.length; j.shots.replaceChildren(...(pics.length ? [el('b', {}, t.steps?.[4] ? 'Screenshots from QA' : 'Screenshots'), el('div', {}, ...pics.map(p => el('figure', {}, el('img', { src: pictureOf(t.projectId, p.path), alt: p.alt || 'Screenshot', loading: 'lazy', tabIndex: 0, onerror: e => { e.target.parentNode.remove(); if (!j.shots.querySelector('img')) j.shots.hidden = true; }, onkeydown: e => { if (e.key === 'Enter') e.target.click(); } }), p.alt && el('figcaption', { dir: 'auto' }, p.alt))))] : [])); }
-  if (best) { const words = [pics.length && 'look at the screenshots', t.canTry && 'try it', 'add it when you are happy'].filter(Boolean), s = words.length > 1 ? `${words.slice(0, -1).join(', ')}, then ${words.at(-1)}` : words[0], k = proud(t) + s; if (j.praise.is !== k) { j.praise.is = k; j.praise.replaceChildren(el('b', {}, proud(t)), el('small', {}, `${s[0].toUpperCase()}${s.slice(1)}.`)); } }
+  const pics = live(t) ? [] : t.proof || [], pk = pics.map(p => p.path).join('\n'); if (j.pics !== pk) { j.pics = pk; j.shots.hidden = !pics.length; j.shots.replaceChildren(...(pics.length ? [el('b', {}, t.steps?.[4] ? 'Screenshots from QA' : 'Screenshots'), el('div', {}, ...pics.map(p => el('figure', {}, el('img', { src: pictureOf(t.projectId, p.path), alt: p.alt || 'Screenshot', loading: 'lazy', tabIndex: 0, role: 'button', onerror: e => { e.target.parentNode.remove(); if (!j.shots.querySelector('img')) j.shots.hidden = true; }}), p.alt && el('figcaption', { dir: 'auto' }, p.alt))))] : [])); }
+  if (best) { const s = pics.length ? t.canTry ? 'Look at the screenshots, try it, then add it when you are happy.' : 'Look at the screenshots, then add it when you are happy.' : t.canTry ? 'Try it, then add it when you are happy.' : 'Add it when you are happy.', k = proud(t) + s; if (j.praise.is !== k) { j.praise.is = k; j.praise.replaceChildren(el('b', {}, proud(t)), el('small', {}, s)); } }
   if (live(t) && t.now?.text) act(j.line.querySelector('li.running .seal'), 'running', t.now.text);
-  const sub = [says(t, label), t.state, t.now?.text, t.error, every].join('|'); if (j.sub.is !== sub) j.sub.is = sub, j.sub.replaceChildren(...[every && el('span', { className: 'of' }, project2(t.projectId)), el('span', {}, says(t, label)), (t.state === 'failed' ? t.error : t.state === 'working' && t.now?.text) && el('span', { className: 'now' }, t.state === 'failed' ? t.error : t.now.text), t.direct && el('span', { className: 'now' }, 'Directly in the project')].filter(Boolean));
-  j.sub.className = 'sub ' + t.state; const so = t.since && live(t) && ago(Date.now() - t.since); j.when2.textContent = so ? so === 'just now' ? 'Just started' : `${so} so far` : when(t.updatedAt);
+  const sub = [says(t, label), t.state, t.now?.text, t.error, every].join('|'); if (j.sub.is !== sub) j.sub.is = sub, j.sub.replaceChildren(...[every && el('span', { className: 'of' }, project2(t.projectId)), el('span', {}, says(t, label)), (t.state === 'failed' ? t.error : t.state === 'working' && t.now?.text) && el('span', { className: 'now', dir: 'auto' }, t.state === 'failed' ? t.error : t.now.text), t.direct && el('span', { className: 'now' }, 'Directly in the project')].filter(Boolean));
+  j.sub.className = 'sub ' + t.state; const so = t.since && live(t) && ago(Date.now() - t.since); j.when2.textContent = so ? tr(so === 'just now' ? 'Just started' : `${so} so far`) : when(t.updatedAt);
   /* the team room: always open for one task at work, and for the ones you opened. It says the same as the line under the title, so that one goes */
-  const roomy = (open || mine) && !['cloud', 'queued', 'failed'].includes(t.state) && (live(t) || t.steps?.some(Boolean)), told = roomy && (live(t) || waitsForFiles(t)); if (told) { const a = tells(t, label), b = t.state === 'working' && t.now?.text || ''; if (!j.tell.firstChild) j.tell.append(seal(null), el('span', {}, el('b', { dir: 'auto' }), el('small', { dir: 'auto' }))); if (j.tell.is !== a + b) { j.tell.is = a + b; const [w, s] = j.tell.lastChild.children; w.textContent = a; s.textContent = s.title = b; } act(j.tell.firstChild, t.state === 'working' && !t.now?.who ? 'working' : 'idle', b); j.line.hidden = !t.steps?.some(Boolean) && (state.projects.find(p => p.id === t.projectId)?.agents.length || 0) < 2; } else j.line.hidden = !live(t) && t.state === 'ready' && !t.steps?.some(Boolean);   /* a question that is answered needed no steps */
+  const roomy = (open || mine) && !['cloud', 'queued', 'failed'].includes(t.state) && (live(t) || t.steps?.some(Boolean)), told = roomy && (live(t) || waitsForFiles(t)); if (told) { const a = tells(t, label), b = t.state === 'working' && t.now?.text || ''; if (!j.tell.firstChild) j.tell.append(seal(null), el('span', {}, el('b', { dir: 'auto' }), el('small', { dir: 'auto' }))); if (j.tell.is !== a + b) { j.tell.is = a + b; const [w, s] = j.tell.lastChild.children; w.textContent = tr(a); s.textContent = s.title = b; } act(j.tell.firstChild, t.state === 'working' && !t.now?.who ? 'working' : 'idle', b); j.line.hidden = !t.steps?.some(Boolean) && (state.projects.find(p => p.id === t.projectId)?.agents.length || 0) < 2; } else j.line.hidden = !live(t) && t.state === 'ready' && !t.steps?.some(Boolean);   /* a question that is answered needed no steps */
   const proof = best || open && pics.length > 0, form = [open, roomy, best, proof, told].join(); if (j.form2 !== form) {
     const any = open || roomy || proof, was = j.open; j.form2 = form; j.open = open; j.node.style.contentVisibility = 'visible';
     room(j.node, () => { j.marks = `${open ? ' open' : ''}${told ? ' told' : ''}${best ? ' best' : ''}`; j.node.className = `job ${t.state}${j.marks}`; j.inner.hidden = !any; if (!any) return; j.body.hidden = !open; j.scene.hidden = !roomy; j.tell.hidden = !told; j.win.hidden = !proof; j.win.classList.toggle('plain', !best); }, stop, !any ? j.inner : was && !open ? j.body : null);
@@ -411,8 +422,8 @@ function drawLane(j, t) {
 function toggle(j) { const open = !!j.open; if (open) { openJobs.delete(j.t.id); closedJobs.add(j.t.id); } else { openJobs.add(j.t.id); closedJobs.delete(j.t.id); } drawBoard(); }
 async function peek(j) {
   const d = await api('GET', `/api/peek?id=${j.t.id}`), id = d.lines.map(l => l.id + l.status + l.text.length).join(); if (!j.node.isConnected) return;
-  if (j.feedKey !== id) { j.feedKey = id; const pid = j.t.projectId, keep = projectId; projectId = drawnFor = pid; room(j.node, () => j.feed.replaceChildren(...(d.lines.length ? d.lines.map(l => l.kind === 'text' ? say(el('div', { className: 'reply', dir: 'auto' }), l.text.replace(/```ui-[\s\S]*?(```|$)/g, '').trim() || '…') : el('p', { className: 'step ' + (l.kind === 'tool' ? l.status : l.kind), dir: 'auto' }, l.kind === 'tool' && el('span', { className: 'dot' }), l.kind === 'user' ? `You: ${l.text}` : l.text)) : [el('p', { className: 'step' }, 'Nothing to show yet.')])), $('page').querySelector('.work2')); projectId = keep; drawnFor = null; }
-  const [r, ...rest] = d.requests; if (j.slips.dataset.id !== (r?.id || '') && !j.slips.querySelector('.done')) { j.slips.dataset.id = r?.id || ''; room(j.node, () => j.slips.replaceChildren(...(r ? [slip(r, () => { j.slips.dataset.id = 'gone'; j.slips.replaceChildren(); peek(j).catch(() => {}); }), rest.length ? el('p', { className: 'more' }, `${rest.length} more after this one`) : ''] : [])), $('page').querySelector('.work2')); }
+  if (j.feedKey !== id) { j.feedKey = id; const pid = j.t.projectId, keep = projectId; projectId = drawnFor = pid; room(j.node, () => j.feed.replaceChildren(...(d.lines.length ? d.lines.map(l => l.kind === 'text' ? say(el('div', { className: 'reply', dir: 'auto' }), l.text.replace(/```ui-[\s\S]*?(```|$)/g, '').trim() || '…') : el('p', { className: 'step ' + (l.kind === 'tool' ? l.status : l.kind), dir: 'auto' }, l.kind === 'tool' && el('span', { className: 'dot' }), l.kind === 'user' ? `${tr('You')}: ${l.text}` : l.text)) : [el('p', { className: 'step' }, 'Nothing to show yet.')])), $('page').querySelector('.work2')); projectId = keep; drawnFor = null; }
+  const [r, ...rest] = d.requests; if (j.slips.dataset.id !== (r?.id || '') && !j.slips.querySelector('.done')) { j.slips.dataset.id = r?.id || ''; holding(() => room(j.node, () => j.slips.replaceChildren(...(r ? [slip(r, () => { j.slips.dataset.id = 'gone'; j.slips.replaceChildren(); peek(j).catch(() => {}); }), rest.length ? el('p', { className: 'more' }, `${rest.length} more after this one`) : ''] : [])), $('page').querySelector('.work2'))); if (document.activeElement === j.slips) (j.slips.querySelector('.slip h3') || j.top).focus(); }
 }
 setInterval(() => { if (board && !document.hidden) drawBoard(); }, 30000);
 /* pull requests: web/pull.js */
@@ -426,22 +437,24 @@ async function startTask(text, mode, model) { await post('/api/task', { projectI
 function newTask(text = '', given) {
   const what = el('textarea', { rows: 5, dir: 'auto', value: text, placeholder: 'What should be done, and how will you know it is right?' }), mode = $('mode').cloneNode(true); mode.removeAttribute('id'); mode.value = saved.get('mode') || 'default';
   const where = el('select', {}, el('option', { value: 'mac' }, 'On this computer'), !/Win/.test(navigator.platform) && el('option', { value: 'cloud' }, 'In Claude\u2019s cloud')), about = el('p', {}), modeRow = field('Permissions', mode), model = el('select'), modelRow = field('Model', model), clip = el('button', { type: 'button', className: 'quiet', id: 'taskfiles' }, 'Add files'); models.fill(model, '', { add: false }); let files;
-  const tell = () => { modeRow.hidden = modelRow.hidden = clip.hidden = where.value === 'cloud'; about.textContent = where.value === 'cloud' ? 'Claude Code opens in Terminal and starts the task in the cloud with your Claude account. That sends the project\u2019s code and its Git history to Anthropic; files Git does not know yet stay here. It goes on while this computer sleeps or is off. The board gives you the link to follow it, also on your phone.' : 'The task gets its own copy of the project. Your files change only when you press Add to project. This computer stays awake while a team works, as long as the lid is open.'; }; where.onchange = tell; tell();
-  dialog('New task', `For the team of ${project().name}. Up to three tasks run at the same time; more wait in line.`, [field('Task', what), clip, field('Where', where), about, modeRow, modelRow], 'Start task', async () => { if (!what.value.trim() && !files.any()) throw new Error('Write what should be done.'); if (where.value === 'cloud') { const r = await post('/api/cloud', { projectId, text: what.value }); toast(r.noTeam ? 'Starting in Terminal. The agents of this project are not in Git yet, so the cloud works without your team.' : 'Claude Code is starting it in Terminal. Answer its questions there.'); if (board !== projectId) showBoard(projectId); await refresh(); } else { await startTask(files.take(what.value), mode.value, model.value); const a = $('ask'); if (a && a.value === text) { a.value = ''; a.oninput(); } if (text && chat) { $('text').value = ''; grow(); } } });
+  const tell = () => { modeRow.hidden = modelRow.hidden = clip.hidden = where.value === 'cloud'; about.textContent = tr(where.value === 'cloud' ? 'Claude Code opens in Terminal and starts the task in the cloud with your Claude account. That sends the project\u2019s code and its Git history to Anthropic; files Git does not know yet stay here. It goes on while this computer sleeps or is off. The board gives you the link to follow it, also on your phone.' : 'The task gets its own copy of the project. Your files change only when you press Add to project. This computer stays awake while a team works, as long as the lid is open.'); }; where.onchange = tell; tell();
+  dialog('New task', `For the team of ${own(project().name)}. Up to three tasks run at the same time; more wait in line.`, [field('Task', what), clip, field('Where', where), about, modeRow, modelRow], 'Start task', async () => { if (!what.value.trim() && !files.any()) throw new Error('Write what should be done.'); if (where.value === 'cloud') { const r = await post('/api/cloud', { projectId, text: what.value }); toast(r.noTeam ? 'Starting in Terminal. The agents of this project are not in Git yet, so the cloud works without your team.' : 'Claude Code is starting it in Terminal. Answer its questions there.'); if (board !== projectId) showBoard(projectId); await refresh(); } else { await startTask(files.take(what.value), mode.value, model.value); const a = $('ask'); if (a && a.value === text) { a.value = ''; a.oninput(); } if (text && chat) { $('text').value = ''; grow(); } } });
   files = extra.attach(what, $('dlg').firstChild, clip, () => projectId); given?.give(files);
 }
 function bringBack(t) {
   const terminal = el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { $('dlg').close(); await post('/api/cloud/back', { id: t.id, terminal: true }); }) }, 'Open only the chat in Terminal');
-  dialog('Bring the cloud work to this computer?', 'BotMates loads the chat and the changed files into this task\u2019s own copy of the project. Your project stays as it is until you look at the changes and press Add to project.', [terminal], 'Bring it back', () => { post('/api/cloud/back', { id: t.id }).then(r => toast(`${t.title}: ${r.files} ${r.files === 1 ? 'file' : 'files'} to look at.`), e => toast(e.message)); });
+  dialog('Bring the cloud work to this computer?', 'BotMates loads the chat and the changed files into this task\u2019s own copy of the project. Your project stays as it is until you look at the changes and press Add to project.', [terminal], 'Bring it back', () => { post('/api/cloud/back', { id: t.id }).then(r => toast(`${own(t.title)}: ${r.files} ${r.files === 1 ? 'file' : 'files'} to look at.`), e => toast(e.message)); });
 }
 /* The app of a finished task, running from the task's own copy. */
 function drawTrial(j, t, act) {
   const a = t.app; j.trial.hidden = !a; if (!a) return j.trial.replaceChildren(); j.trial.className = `trial ${a.state}`;
-  const words = { starting: ['Starting the app', 'This can take a minute.'], open: ['The app of this task is running', a.own === false ? 'It uses the copy of your project, with your usual data.' : a.own ? 'It uses the copy of your project, with its own empty data.' : 'It uses the copy, not your project.'], ended: ['The app has stopped', a.error], failed: ['The app did not start', a.error] }[a.state], stop = w => act(w, () => post('/api/task/try/stop', { id: t.id }));
-  j.trial.replaceChildren(el('div', { className: 'grow' }, el('b', {}, words[0]), el(a.error ? 'pre' : 'small', {}, words[1])), ...(a.state === 'open' ? [el('a', { className: 'main', href: a.url, target: '_blank', rel: 'noreferrer' }, 'Open the app'), stop('Stop')] : a.state === 'starting' ? [stop('Stop')] : [act('Try again', () => tryApp(t), true), stop('Close')]));
+  /* the plain sentence of the server stands above what the app itself wrote */
+  const at = a.error ? a.error.indexOf('\n\n') : -1, hint = at > 0 && /is used by another program/.test(a.error.slice(0, at)) ? a.error.slice(0, at) : '', rest = hint ? a.error.slice(at + 2) : a.error;
+  const words = { starting: ['Starting the app', 'This can take a minute.'], open: ['The app of this task is running', a.own === false ? 'It uses the copy of your project, with your usual data.' : a.own ? 'It uses the copy of your project, with its own empty data.' : 'It uses the copy, not your project.'], ended: ['The app has stopped', rest], failed: ['The app did not start', rest] }[a.state], stop = w => act(w, () => post('/api/task/try/stop', { id: t.id }));
+  j.trial.replaceChildren(el('div', { className: 'grow' }, el('b', {}, words[0]), hint && el('small', {}, hint), el(a.error ? 'pre' : 'small', {}, words[1])), ...(a.state === 'open' ? [el('a', { className: 'main', href: a.url, target: '_blank', rel: 'noreferrer' }, 'Open the app'), stop('Stop')] : a.state === 'starting' ? [stop('Stop')] : [act('Try again', () => tryApp(t), true), stop('Close')]));
 }
 async function tryApp(t) {
-  const d = await api('GET', `/api/task/try?id=${t.id}`), cmd = el('input', { value: d.command, placeholder: 'For example: npm run dev', autocomplete: 'off', spellcheck: false, maxLength: 500 }), data = dataChoice(el, d, cmd);
+  const d = await api('GET', `/api/task/try?id=${t.id}`), cmd = el('input', { value: d.command, placeholder: 'For example: npm run dev', autocomplete: 'off', spellcheck: false, maxLength: 500 }), data = dataChoice(d, cmd);
   dialog('Try it before you add it', 'This starts the app from the task\u2019s own copy. The files of your project are not touched. What the app writes into its own project folder becomes part of this task\u2019s change.', [field(d.page ? 'Command that starts the app. Empty shows its page directly' : 'Command that starts the app', cmd), data.box], 'Start the app', async () => { await post('/api/task/try', { id: t.id, command: cmd.value, own: data.own() }); if (board) openJobs.add(t.id), closedJobs.delete(t.id), await refresh(); else { showBoard(t.projectId); openJobs.add(t.id); closedJobs.delete(t.id); await refresh(); } });
 }
 /* Notes on changed lines, sent to the team together. */
@@ -449,17 +462,17 @@ function lineNotes(t, onChange) {
   const notes = new Map(), wire = (box, file) => {
     let line = 0; for (const s of box.querySelectorAll('pre[data-lang=diff] code > span')) {
       const text = s.textContent.replace(/\n$/, ''), head = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(text); if (head) { line = Number(head[1]); continue; } if (!text || text.startsWith('\\')) continue;
-      const gone = text[0] === '-', n = gone ? line : line++, key = `${file}:${gone ? 'old' : 'new'}:${n}:${text}`; s.tabIndex = 0; s.setAttribute('role', 'button'); s.title = 'Write a note on this line'; s.classList.add('line');
-      const open = () => { if (s.nextSibling?.classList?.contains('linenote')) return s.nextSibling.querySelector('textarea').focus(); const area = el('textarea', { rows: 1, dir: 'auto', placeholder: 'What should be different here?', value: notes.get(key)?.text || '' }), box2 = el('div', { className: 'linenote' }, area, el('button', { type: 'button', className: 'icon', ariaLabel: 'Take this note away', title: 'Take this note away', onclick: () => { notes.delete(key); box2.remove(); onChange(notes.size); s.focus(); } }, '\u00d7')); area.setAttribute('aria-label', `Note on line ${n}`);
+      const gone = text[0] === '-', n = gone ? line : line++, key = `${file}:${gone ? 'old' : 'new'}:${n}:${text}`; s.tabIndex = box.querySelector('.line') ? -1 : 0; s.setAttribute('role', 'button'); s.title = tr('Write a note on this line'); s.classList.add('line');
+      const open = () => { if (s.nextSibling?.classList?.contains('linenote')) return s.nextSibling.querySelector('textarea').focus(); const area = el('textarea', { rows: 1, dir: 'auto', placeholder: 'What should be different here?', value: notes.get(key)?.text || '' }), box2 = el('div', { className: 'linenote' }, area, el('button', { type: 'button', className: 'icon', ariaLabel: 'Take this note away', title: 'Take this note away', onclick: () => { notes.delete(key); box2.remove(); onChange(notes.size); s.focus(); } }, '\u00d7')); area.setAttribute('aria-label', tr(`Note on line ${n}`));
         area.oninput = () => { const v = area.value.trim(); if (v) notes.set(key, { file, line: n, gone, code: text.slice(1).trim().slice(0, 200), text: v }); else notes.delete(key); onChange(notes.size); }; area.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); if (!area.value.trim()) box2.remove(); s.focus(); } }; s.after(box2); area.focus(); };
-      s.onclick = () => { if (!String(getSelection())) open(); }; s.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); open(); } };
+      s.onclick = () => { if (!String(getSelection())) open(); }; s.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); return open(); } const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!step) return; e.preventDefault(); const all = [...box.querySelectorAll('.line')], to = all[all.indexOf(s) + step]; if (to) { s.tabIndex = -1; to.tabIndex = 0; to.focus(); } };   /* one stop for Tab, the arrow keys go from line to line */
     }
   };
   return { wire, send: () => post('/api/send', { chatId: t.id, mode: t.mode, text: `I looked at your changes. Please solve these notes, then check the result again with only the tests that fit:\n\n${[...notes.values()].map(x => `- ${x.file}, ${x.gone ? 'removed line' : `line ${x.line}`} (\`${x.code.replace(/`/g, "'")}\`): ${x.text}`).join('\n')}` }) };
 }
 async function addWork(t) {
   const d = await api('GET', `/api/task?id=${t.id}`); if (!d.files.length) throw new Error('This task changed no files.');
-  const tell = el('button', { type: 'button', className: 'main', onclick: guard(async () => { const r = await notes.send(); $('dlg').close(); if (r.elsewhere) return openIn(t); toast('Your notes are with the team.'); await refresh(); }) }), hint = el('p', { className: 'fine' }, 'Press a line to write a note on it.'), notes = lineNotes(t, n => { tell.hidden = !n; hint.hidden = !!n; tell.textContent = `Send ${n} ${n === 1 ? 'note' : 'notes'} to the team instead`; }); tell.hidden = true;
+  const tell = el('button', { type: 'button', className: 'main', onclick: guard(async () => { const r = await notes.send(); $('dlg').close(); if (r.elsewhere) return openIn(t); toast('Your notes are with the team.'); await refresh(); }) }), hint = el('p', { className: 'fine' }, 'Press a line to write a note on it. With the keyboard: the arrow keys and Enter.'), notes = lineNotes(t, n => { tell.hidden = !n; hint.hidden = !!n; tell.textContent = tr(`Send ${n} ${n === 1 ? 'note' : 'notes'} to the team instead`); }); tell.hidden = true;
   const show = el('div', { className: 'changes' }, ...d.files.map(f => { const n = el('details', {}, el('summary', {}, el('code', {}, f.file), el('small', {}, el('ins', {}, `+${f.add}`), ' ', el('del', {}, `−${f.del}`)))); n.addEventListener('toggle', guard(async () => { if (!n.open || n.children.length > 1 || n.busy) return; n.busy = true; const r = await api('GET', `/api/task/diff?id=${t.id}&file=${encodeURIComponent(f.file)}`); if (r.cut) r.notes.push('This change is too long to show in full. Open the file to see the rest before you add it.'); room(n, () => n.append(...r.notes.map(t => el('p', { className: 'warn' }, t)), diffView(el, r.diff)), $('dlg')); notes.wire(n, f.file); })); return n; }));
   const fresh = el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { $('dlg').close(); await post('/api/task/refresh', { id: t.id }); toast('The task now has the newest project. The team is checking it again.'); }) }, 'Update and test again first');
   dialog('Add to project', `${d.files.length} ${d.files.length === 1 ? 'file changes' : 'files change'} in ${project2(t.projectId)}. Nothing is committed, and you can undo it.`, [show, hint, tell, ...(d.moved.length ? [el('div', { className: 'askbox' }, el('b', {}, 'The project has changed since this task started'), el('p', {}, `${d.moved.slice(0, 4).join(', ')}${d.moved.length > 4 ? ` and ${d.moved.length - 4} more` : ''}. The team has not tested its work together with that.`), fresh)] : [])], d.moved.length ? 'Add anyway' : 'Add to project', async () => {
@@ -472,7 +485,7 @@ async function undoWork(t) { dialog('Take this task out again?', 'Its changes le
 function drawTask() {
   const t = chat?.task, bar = $('taskbar'), spent = t ? t.budget : chat?.interrupted === 'budget' ? chat.budget : null; if (!chat?.id || (!t && !chat.interrupted) || t && ['working', 'waiting'].includes(t.state)) { /* the steps above say it already */ bar.hidden = true; return; }
   const act = (words, fn, main) => el('button', { type: 'button', className: main ? 'main' : 'quiet', onclick: guard(fn) }, words), row = t && { ...t, id: chat.id, projectId: chat.projectId }, later = t && !live(t);
-  bar.hidden = false; bar.className = t?.state || ''; bar.replaceChildren(el('span', { className: 'grow' }, t ? `${says(t, label)}${t.state === 'failed' ? `: ${t.error}` : ''}` : chat.interrupted === 'stopped' ? 'You stopped this' : chat.interrupted === 'budget' ? 'Stopped at the limit you set' : chat.interrupted === 'crashed' ? 'Claude Code stopped in the middle' : 'BotMates was closed while this was going on'), ...[...(spent && (!t || t.state === 'interrupted') ? budgetActions({ act, post, info: spent, id: chat.id, refresh }) : []), (t?.state === 'interrupted' || !t) && !spent && act('Continue', () => post('/api/continue', { chatId: chat.id }), true), later && t.back && act('Undo going back', () => goBack.undo(chat.id)), later && t.files > 0 && act('Add to project', () => addWork(row), t.state !== 'interrupted'), later && t.undo && act('Undo', () => undoWork(row)), later && (hub.button(row, act) || hub.link(row)), later && !t.direct && act('Remove task', () => removeTask(row))].filter(Boolean));
+  bar.hidden = false; bar.className = t?.state || ''; bar.replaceChildren(el('span', { className: 'grow' }, t ? `${tr(says(t, label))}${t.state === 'failed' ? `: ${t.error}` : ''}` : chat.interrupted === 'stopped' ? 'You stopped this' : chat.interrupted === 'budget' ? 'Stopped at the limit you set' : chat.interrupted === 'crashed' ? 'Claude Code stopped in the middle' : 'BotMates was closed while this was going on'), ...[...(spent && (!t || t.state === 'interrupted') ? budgetActions({ act, post, info: spent, id: chat.id, refresh }) : []), (t?.state === 'interrupted' || !t) && !spent && act('Continue', () => post('/api/continue', { chatId: chat.id }), true), later && t.back && act('Undo going back', () => goBack.undo(chat.id)), later && t.files > 0 && act('Add to project', () => addWork(row), t.state !== 'interrupted'), later && t.undo && act('Undo', () => undoWork(row)), later && (hub.button(row, act) || hub.link(row)), later && !t.direct && act('Remove task', () => removeTask(row))].filter(Boolean));
 }
 async function leftOut(t) { const r = await post('/api/send', { chatId: t.id, text: makeUp(t).text, mode: t.mode }); if (r.elsewhere) return openIn(t); toast('The team is on it.'); }
 function removeTask(t) { dialog('Remove this task?', t.files ? `Its ${t.files} changed ${t.files === 1 ? 'file is' : 'files are'} not in the project and will be deleted with its copy.` : 'Its copy of the project is deleted. What was added to the project stays, and the chat stays under Past chats.', [], 'Remove task', async () => { await post('/api/task/remove', { id: t.id }); showBoard(t.projectId); await refresh(); }); }
@@ -484,8 +497,9 @@ function news(a, b) {
 }
 /* One place for everything that wants the owner's attention, so each kind can be switched off. */
 function notify(kind, title, text, { quiet, open } = {}) {
+  title = tr(title); text = own(text); if (quiet && !document.hidden) hear(bare(text ? `${text}: ${title}` : title));
   if (pref(`note-${kind}`) === 'off') return; if (pref('sound') === 'on') chime(kind === 'ask' ? 'ask' : 'done');
-  if (document.hidden) document.title = kind === 'ask' ? 'Someone needs you' : title; if (!quiet) toast(text ? `${text}: ${title}` : title, open); tellMac({ title, text, ...(open ? { open: open.to } : {}) });
+  if (document.hidden) document.title = bare(kind === 'ask' ? tr('Someone needs you') : title); if (!quiet) toast(text ? `${text}: ${title}` : title, open); tellMac({ title: bare(title), text: bare(text), ...(open ? { open: open.to } : {}) });
 }
 let badge = 0; window.botmatesMac = r => mac.on?.(r);
 /* from the dock or a notification: open that chat */
@@ -505,21 +519,21 @@ async function showChat(c, whole) {
   if (matchMedia('(min-width:861px)').matches) $('text').focus();
 }
 function drawHead() {
-  $('back').title = `Back to ${project() ? seat(project()) : 'the project'}`;
+  $('back').title = tr(project() ? `Back to ${seat(project())}` : 'Back to the project');
   const a = project()?.agents.find(a => a.name === (chat.agent || null));
   $('chead').hidden = false; const s = chatStatus(); $('chead').className = s;
   if ($('cseal').dataset.who !== `${chat.agent}`) { $('cseal').replaceChildren(seal(chat.agent)); $('cseal').dataset.who = `${chat.agent}`; } $('cseal').className = s; act($('cseal').firstChild, s, s === 'working' ? nowWords() : '');
   $('cname').textContent = whose(chat.agent); drawTask();
-  $('ctitle').textContent = chat.copyOf ? `Copy of: ${chat.title}` : (chat.task || studioIs(chat.projectId)) && !chat.agent && chat.status === 'idle' ? chat.title : chat.taskTitle ? `${s === 'waiting' ? 'Needs your answer' : s === 'working' ? 'Working' : 'Worked'} on: ${chat.taskTitle}` : s === 'waiting' ? 'Needs your answer' : s === 'working' ? chat.status === 'idle' ? 'Working for the manager…' : 'Working…' : a?.title || '';
+  $('ctitle').textContent = chat.copyOf ? tr(`Copy of: ${own(chat.title)}`) : (chat.task || studioIs(chat.projectId)) && !chat.agent && chat.status === 'idle' ? chat.title : chat.taskTitle ? tr(`${s === 'waiting' ? 'Needs your answer' : s === 'working' ? 'Working' : 'Worked'} on: ${own(chat.taskTitle)}`) : s === 'waiting' ? tr('Needs your answer') : s === 'working' ? tr(chat.status === 'idle' ? 'Working for the manager…' : 'Working…') : a?.title || '';
   drawNow(); queue.draw();
   $('handover').hidden = !chat.saved || chat.via || s !== 'idle';
   $('profile').hidden = !chat.agent;
   $('feedback').hidden = !(chat.agent && project()?.feedback);
-  $('stop').hidden = chat.status === 'idle'; $('apart').hidden = !!chat.agent || chat.status === 'idle' || !$('text').value.trim() || !!project()?.personal || studioIs(chat.projectId); mayWait(); $('text').placeholder = `Message ${whose(chat.agent)}`;
+  $('stop').hidden = chat.status === 'idle'; $('apart').hidden = !!chat.agent || chat.status === 'idle' || !$('text').value.trim() || !!project()?.personal || studioIs(chat.projectId); mayWait(); $('text').placeholder = tr(`Message ${whose(chat.agent)}`);
 }
 /* At the end of the chat: who is at work, on what, and for how long. */
 const since = new Map();
-function nowWords() { const run = chat.items.findLast(i => i.status === 'running'), last = chat.items.at(-1); return run ? run.who ? `${label(run.who)}: ${run.now || run.job || 'working'}` : run.summary : last?.kind === 'text' ? 'Writing' : 'Thinking'; }
+function nowWords() { const run = chat.items.findLast(i => i.status === 'running'), last = chat.items.at(-1); return run ? run.who ? `${label(run.who)}: ${run.now || run.job || 'working'}` : run.summary : last?.kind === 'text' ? tr('Writing') : tr('Thinking'); }
 function drawNow() {
   const box = $('now'), on = !!chat?.id && chatStatus() === 'working'; if (!on) { box.hidden = true; if (chat?.id) since.delete(chat.id); return; }
   if (!since.has(chat.id)) since.set(chat.id, Date.now()); const stick = box.hidden && atEnd();
@@ -582,7 +596,7 @@ function drawThread(whole = false) {
   dropPen(); earlier.stop?.(); nodes.clear(); drawProcess();
   if (!chat.items.length) {
     const a = project()?.agents.find(a => a.name === (chat.agent || null));
-    return void ($('thread').replaceChildren(el('div', { className: 'hello' }, newcomer(seal(chat.agent)), el('h3', {}, whose(chat.agent)), el('p', {}, studioIs(chat.projectId) ? 'The app is beside this chat. Tell me what should be different, and I change it.' : chat.agent ? `${a?.title || ''}${project()?.personal || works.get(chat.projectId)?.[chat.agent]?.length ? '' : '. No work yet.'}` : 'Tell me what you need. I give it to the right agents and check the result.'), el('div', { className: 'starters' }, ...tries(chat.agent).map(t => el('button', { type: 'button', className: 'quiet', onclick: () => { $('text').value = t; grow(); $('text').focus(); } }, t))))), drawPastWork());
+    return void ($('thread').replaceChildren(el('div', { className: 'hello' }, newcomer(seal(chat.agent)), el('h3', { ariaLevel: 2 }, whose(chat.agent)), el('p', { dir: chat.agent && !studioIs(chat.projectId) ? 'auto' : '' }, studioIs(chat.projectId) ? 'The app is beside this chat. Tell me what should be different, and I change it.' : chat.agent ? `${a?.title || ''}${project()?.personal || works.get(chat.projectId)?.[chat.agent]?.length ? '' : `. ${tr('No work yet')}.`}` : 'Tell me what you need. I give it to the right agents and check the result.'), el('div', { className: 'starters' }, ...tries(chat.agent).map(t => el('button', { type: 'button', className: 'quiet', onclick: () => { $('text').value = t; grow(); $('text').focus(); } }, t))))), drawPastWork());
   }
   $('thread').replaceChildren(...(chat.hidden ? [el('button', { className: 'quiet more', onclick: guard(() => chat.old ? showSaved(chat.old, true) : showChat(chat, true)) }, `Show ${chat.hidden} earlier messages`)] : []), ...(whole ? chat.items.slice(0, 40) : chat.items.slice(-24)).map(draw)); tidy($('thread')); drawPastWork(); if (whole) { if (chat.items.length > 40) below(40); } else if (chat.items.length > 24) earlier(chat.items.length - 24);
 }
@@ -598,7 +612,7 @@ function draw(item) {
     n.addEventListener('toggle', () => { if (n.open && n.children.length === 1) n.append(el('pre', { textContent: item.text })); });
     nodes.set(item.id, n); return n;
   }
-  if (item.kind === 'user') n = goBack.mark(el('div', { className: 'mine', dir: 'auto' }, sent.text, sent.files.length > 0 && extra.sentFiles(sent.files, chat.projectId)), item);
+  if (item.kind === 'user') n = goBack.mark(el('div', { className: 'mine', dir: 'auto', lang: script({}, sent.text).lang || '' }, sent.text, sent.files.length > 0 && extra.sentFiles(sent.files, chat.projectId)), item);
   else if (item.kind === 'text') {
     n = say(el('div', { className: 'reply', dir: 'auto' }), item.text, item);
     if (chat?.id && item.text.length > 40) { const loud = el('button', { type: 'button', className: 'icon', title: 'Read aloud', ariaLabel: 'Read aloud', onclick: () => read(item.text, loud, toast) }, icon('sound')); n.append(el('div', { className: 'after' }, el('button', { type: 'button', className: 'icon', title: 'Copy this answer', ariaLabel: 'Copy this answer', onclick: guard(async () => { await navigator.clipboard.writeText(item.text); toast('Copied.'); }) }, icon('copy')), loud)); }
@@ -612,7 +626,7 @@ function draw(item) {
   }
   else if (item.kind === 'notice') { n = el('p', { className: 'notice', textContent: item.text }); if (/^Claude Code is signed out/.test(item.text)) n.append(el('br'), el('button', { type: 'button', className: 'main', onclick: guard(async () => { await post('/api/claude/login', {}); toast('Sign in in the window that opened, then send your message again.'); }) }, 'Sign in')); }
   else {
-    n = el('details', { className: 'tool ' + item.status }, el('summary', {}, el('span', { className: 'dot' }), el('span', { className: 'say' }, item.summary, item.status === 'failed' && ' (did not work)', item.now && el('span', { className: 'now' }, item.now))));
+    n = el('details', { className: 'tool ' + item.status }, el('summary', {}, el('span', { className: 'dot' }), el('span', { className: 'say', dir: 'auto' }, item.summary, item.status === 'failed' && ` (${tr('did not work')})`, item.now && el('span', { className: 'now', dir: 'auto' }, item.now))));
     /* long output is only added when opened */
     n.addEventListener('toggle', () => { if (n.open && n.children.length === 1) n.append(el('pre', { textContent: item.detail }), ...(item.result ? [el('pre', { textContent: item.result })] : [])); });
   }
@@ -627,8 +641,8 @@ const chase = chaser($('scroll'), () => stay), follow = () => { if (calm()) retu
 let pen = null; function dropPen() { pen?.stop(); pen = null; }
 function closePen() { const p = pen; if (!p) return; dropPen(); const item = chat?.items.find(i => i.id === p.id); if (item && p.node.isConnected) { const n = draw(item); if (p.node.classList.contains('new')) n.classList.add('still'); p.node.replaceWith(n); if (stay) follow(); } }
 function write(item, node) {
-  if (pen?.id !== item.id) { closePen(); const n = node || el('div', { className: 'reply', dir: 'auto' }); n.replaceChildren(); n.classList.add('writing'); const p = pen = writer(n, { lex: t => marked.lexer(t, { gfm: true, breaks: true }), draw: raw => [...say(el('div'), raw, p.item).childNodes], grown: () => { if (stay) follow(); else $('latest').hidden = atEnd(); }, calm }); p.id = item.id; p.item = item; nodes.set(item.id, n); p.write(item.text, !!node); return n; }
-  pen.item = item; pen.write(item.text); return pen.node;
+  if (pen?.id !== item.id) { closePen(); const n = node || el('div', { className: 'reply', dir: 'auto' }); n.replaceChildren(); n.classList.add('writing'); const p = pen = writer(n, { lex: t => marked.lexer(t, { gfm: true, breaks: true }), draw: raw => [...say(el('div'), raw, p.item).childNodes], grown: () => { if (stay) follow(); else $('latest').hidden = atEnd(); }, calm }); p.id = item.id; p.item = item; nodes.set(item.id, n); script(n, item.text); p.write(item.text, !!node); return n; }
+  pen.item = item; if (!pen.node.lang) script(pen.node, item.text); pen.write(item.text); return pen.node;
 }
 const dirty = new Map(); let frame = 0;
 function putItem(item) { dirty.set(item.id, item); frame ||= requestAnimationFrame(flush); }
@@ -644,7 +658,8 @@ function flush() {
 }
 
 /* ---------- permission slips ---------- */
-function drawSlips() {
+function drawSlips() { holding(paintSlips); const r = chat?.requests?.[0]; if (r && r.id !== drawSlips.told) { drawSlips.told = r.id; hear(`${tr(r.question ? 'A question for you' : r.title)}${r.question ? `: ${r.questions?.[0]?.question || ''}` : ''}`); } }
+function paintSlips() {
   if (chat) drawProcess();
   if (stamping) return;
   /* One at a time, so slips can never pile up over the chat. */
@@ -653,21 +668,22 @@ function drawSlips() {
   if (keep) toEnd();
 }
 function slip(r, after) {
-  const n = el('div', { className: 'slip' }); n.dataset.id = r.id;
+  const n = appears(el('div', { className: 'slip' }), r.id); n.dataset.id = r.id;
   const reply = (decision, word, extra = {}) => guard(async () => {
     if (n.classList.contains('done')) return;
     stamping = true; n.classList.add('done'); n.append(el('span', { className: 'ink' }, word));
     try { await post('/api/answer', { chatId: r.chatId || chat.id, requestId: r.id, decision, ...(typeof extra === 'function' ? extra() : extra) }); if (decision === 'auto' && !after && chat) { chat.mode = $('mode').value = 'auto'; toast('Auto is on for this chat. You are only asked when something looks risky.'); } }
     /* it may have ended meanwhile: show what is really waiting */
     catch (e) { if (chat?.id) { const id = chat.id, now = await api('GET', `/api/chat?id=${id}`); if (chat?.id === id) { chat.requests = now.requests; chat.status = now.status; drawHead(); } } throw e; }
-    finally { setTimeout(() => { stamping = false; n.remove(); if (after) after(); else if (chat) drawSlips(); }, 520); }
+    finally { setTimeout(() => holding(() => { stamping = false; n.remove(); if (after) after(); else if (chat) drawSlips(); }), 520); }
   });
   if (after && r.said) n.append(el('details', { className: 'report', open: true }, el('summary', {}, 'What the manager wrote'), say(el('div', { className: 'reply', dir: 'auto' }), r.said)));
   if (r.report) { const d = el('details', { className: 'report', open: true }, el('summary', {}, `${label(r.report.who)}'s report`)), t = say(el('div', { className: 'reply', dir: 'auto' }), r.report.text); d.append(t); n.append(d); }
   if (r.question) {
+    n.append(el('h3', { className: 'sr', ariaLevel: 2, tabIndex: -1, dir: 'auto' }, `${tr('A question for you')}: ${r.questions[0]?.question || ''}`));
     const read = r.questions.map((q, i) => {
-      const name = `${r.id}-${i}`, other = el('input', { type: 'text', placeholder: 'Or write your own answer' }); other.setAttribute('aria-label', 'Your own answer');
-      const set = el('fieldset', {}, el('legend', { dir: 'auto' }, q.header && el('small', {}, q.header), q.question), ...q.options.map(o => el('label', {}, el('input', { type: q.multiSelect ? 'checkbox' : 'radio', name, value: o.label }), ' ' + o.label, o.description && el('small', {}, o.description))), other);
+      const name = `${r.id}-${i}`, other = el('input', { type: 'text', placeholder: 'Or write your own answer' }); other.setAttribute('aria-label', tr('Your own answer'));
+      const set = el('fieldset', {}, el('legend', { dir: 'auto' }, q.header && el('small', { dir: 'auto' }, q.header), q.question), ...q.options.map(o => el('label', {}, el('input', { type: q.multiSelect ? 'checkbox' : 'radio', name, value: o.label }), ' ', el('bdi', {}, o.label), o.description && el('small', { dir: 'auto' }, o.description))), other);
       n.append(set);
       return () => [q.question, other.value.trim() || [...set.querySelectorAll(':checked')].map(c => c.value).join(', ')];
     });
@@ -679,10 +695,10 @@ function slip(r, after) {
     } }, 'Send answers'), el('button', { type: 'button', className: 'quiet', onclick: reply('deny', 'Skipped', { message: 'The user skipped the question.' }) }, 'Skip')));
     return n;
   }
-  const why = el('input', { type: 'text', placeholder: 'What should it do instead? (optional)', hidden: true }); why.setAttribute('aria-label', 'What should it do instead?');
-  const deny = el('button', { type: 'button', className: 'quiet', onclick: () => { if (why.hidden) { why.hidden = false; why.focus(); deny.textContent = 'Send denial'; } else reply('deny', 'Denied', () => ({ message: why.value ? `The user said no: ${why.value}` : '' }))(); } }, 'Deny');
+  const why = el('input', { type: 'text', placeholder: 'What should it do instead? (optional)', hidden: true }); why.setAttribute('aria-label', tr('What should it do instead?'));
+  const deny = el('button', { type: 'button', className: 'quiet', onclick: () => { if (why.hidden) { why.hidden = false; why.focus(); deny.textContent = tr('Send denial'); } else reply('deny', 'Denied', () => ({ message: why.value ? `The user said no: ${why.value}` : '' }))(); } }, 'Deny');
   why.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); deny.click(); } };
-  n.append(el('h3', {}, r.title), r.reason ? el('p', {}, r.reason) : '', r.helper ? el('p', {}, r.helper === 'helper' ? 'Asked by a helper working for this agent.' : `Asked by ${label(r.helper)}.`) : '', r.detail && r.detail !== '{}' ? el('pre', { textContent: r.detail }) : '', r.words ? el('p', { className: 'words', dir: 'auto' }, `The agent says: ${r.words}`) : '',
+  n.append(el('h3', { ariaLevel: 2, tabIndex: -1 }, r.title), r.reason ? el('p', {}, r.reason) : '', r.helper ? el('p', {}, r.helper === 'helper' ? 'Asked by a helper working for this agent.' : `Asked by ${label(r.helper)}.`) : '', r.detail && r.detail !== '{}' ? el('pre', { textContent: r.detail }) : '', r.words ? el('p', { className: 'words', dir: 'auto' }, `${tr('The agent says:')} ${r.words}`) : '',
     el('div', { className: 'acts' }, el('button', { type: 'button', className: 'main', onclick: reply('allow', 'Allowed') }, 'Allow'), r.canRemember && el('button', { type: 'button', className: 'quiet', onclick: reply('remember', 'Allowed') }, 'Allow for this chat'), (after ? taskOf(r.chatId)?.mode : $('mode').value) !== 'auto' && el('button', { type: 'button', className: 'quiet', title: 'Allows this, and lets Claude Code decide on ordinary steps from now on', onclick: reply('auto', 'Allowed') }, 'Allow and stop asking'), deny, why));
   return n;
 }
@@ -692,7 +708,7 @@ let lost = false, version = null, soonT = 0, drawT = 0;
 const due = new Set(), soon = id => { due.add(state.projects.some(p => p.id === id) ? id : ''); clearTimeout(soonT); soonT = setTimeout(guard(async () => { const ids = [...due]; due.clear(); await refresh(ids.includes('') ? null : ids); }), 150); }, laterDraw = () => { drawT ||= setTimeout(() => { drawT = 0; drawRail(); if (board) drawBoard(); }, 60); };
 listen({ open: guard(async () => { if (lost) { lost = false; await refresh(); if (chat?.id) await showChat(chat); } }), lost: () => { if (!lost) toast('Lost contact with BotMates. Trying again…'); lost = true; tellMac({ lost: true }); }, message: onNews });
 /* what was open and what was being written comes back after a restart */
-function keepForLater(where) { keepDraft(); try { where.setItem('botmates-back', JSON.stringify({ id: chat?.id, projectId, drafts: [...drafts] })); } catch { /* private window */ } }
+function keepForLater(where) { keepDraft(); try { where.setItem('botmates-back', JSON.stringify({ id: chat?.id, board, projectId, drafts: [...drafts] })); } catch { /* private window */ } }
 function onNews(e) {
   if (e.type === 'hello') {
     /* BotMates was updated and started again: load the page that belongs to it, and keep what was being written */
@@ -720,7 +736,7 @@ function onNews(e) {
     drawSlips(); drawHead(); return;
   }
   for (const p of state.projects) for (const a of p.agents) if (a.chat?.id === e.chatId) {
-    if (e.type === 'status') { if (e.status === 'waiting' && a.chat.status !== 'waiting' && document.hidden) document.title = `${label(a.name)} needs you`; a.chat.status = e.status; a.chat.team = e.team; }
+    if (e.type === 'status') { if (e.status === 'waiting' && a.chat.status !== 'waiting' && document.hidden) document.title = bare(tr(`${label(a.name)} needs you`)); a.chat.status = e.status; a.chat.team = e.team; }
     else Object.assign(a.chat, { preview: e.preview, updatedAt: e.updatedAt });
   }
   if (e.type === 'status' && chat?.id === e.chatId) { chat.status = e.status; if (chat.items.some(i => i.kind === 'user')) chat.saved = true; }
@@ -728,6 +744,7 @@ function onNews(e) {
   if (e.type === 'status' && board === 'studio') drawPage();
   if (e.type === 'status' && chat?.id !== e.chatId && !taskOf(e.chatId)) { const own = state.projects.flatMap(p => p.agents.filter(a => a.chat?.id === e.chatId).map(a => ({ p, a })))[0]; if (own && e.status === 'waiting') notify('ask', 'Needs your answer', label(own.a.name)); else if (own && e.status === 'idle' && asked.delete(e.chatId)) notify('chat', 'Has answered', label(own.a.name), { open: { words: 'Open', to: { id: e.chatId, projectId: own.p.id }, go: () => ways.open({ id: e.chatId, projectId: own.p.id }) } }); }
   if (e.type === 'status' && chat?.id) { if (e.status === 'idle') closePen(); drawHead(); }
+  if (e.type === 'status' && e.status === 'idle' && chat?.id === e.chatId && !chat.task && !document.hidden) hear(bare(`${whose(chat.agent)}: ${tr('Has answered')}`));
   drawRail(); if (!past) drawStaff();
 }
 /* chats the owner wrote to, and the one that was dictated */
@@ -802,22 +819,22 @@ $('handover').onclick = guard(async () => {
 /* ---------- dialogs ---------- */
 function dialog(title, intro, fields, action, submit, wide = false) {
   $('dlg').className = wide ? 'wide' : ''; $('dlg').oncancel = null;
-  const err = el('p', { className: 'err', hidden: true }), go = el('button', { className: 'main' }, action);
-  const form = el('form', { method: 'dialog' }, el('h2', {}, title), intro && el('p', {}, intro), ...fields, err, el('div', { className: 'acts' + (wide ? ' stick' : '') }, action !== 'Done' && el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Cancel'), go));
-  form.onsubmit = async e => { e.preventDefault(); go.disabled = true; err.hidden = true; try { await submit(); $('dlg').close(); } catch (x) { err.textContent = x.message; err.hidden = false; } finally { go.disabled = false; } };
-  $('dlg').replaceChildren(form); origin($('dlg')); $('dlg').showModal(); form.querySelector('input:not([type=file]),textarea')?.focus();
+  const err = el('p', { className: 'err', role: 'alert', hidden: true }), go = el('button', { className: 'main' }, action);
+  const form = el('form', { method: 'dialog' }, el('h2', { id: 'dlgname' }, title), intro && el('p', {}, intro), ...fields, err, el('div', { className: 'acts' + (wide ? ' stick' : '') }, action !== 'Done' && el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Cancel'), go));
+  form.onsubmit = async e => { e.preventDefault(); go.disabled = true; err.hidden = true; try { await submit(); $('dlg').close(); } catch (x) { err.textContent = tr(x.message); err.hidden = false; } finally { go.disabled = false; if ($('dlg').open && document.activeElement === document.body) go.focus(); } };
+  $('dlg').removeAttribute('aria-label'); $('dlg').setAttribute('aria-labelledby', 'dlgname'); $('dlg').replaceChildren(form); origin($('dlg')); $('dlg').showModal(); form.querySelector('input:not([type=file]),textarea')?.focus();
 }
 const field = (text, input) => el('label', {}, text, input);
 function addProject() {
   const input = el('input', { placeholder: '~/Projects/my-app', autocomplete: 'off', spellcheck: false }), title = el('input', { placeholder: 'Uses the folder name if left empty', autocomplete: 'off' }), found = el('div', { className: 'folders' }, el('p', {}, 'Looking for folders you used with Claude Code…'), bones(3));
-  let make = ''; const go = () => $('dlg').querySelector('.acts .main'); input.addEventListener('input', () => { make = ''; go().textContent = 'Add project'; });
+  let make = ''; const go = () => $('dlg').querySelector('.acts .main'); input.addEventListener('input', () => { make = ''; go().textContent = tr('Add project'); });
   dialog('Add project', 'Choose a folder you already used with Claude Code, or type its path. For something new, type where its folder should be.', [found, field('Folder', input), field('Name', title)], 'Add project', async () => {
-    let p; try { p = await post('/api/projects', { path: input.value, name: title.value, make: !!make && make === input.value }); } catch (e) { if (!e.missing) throw e; make = input.value; go().textContent = 'Make this folder'; throw new Error('There is no folder at that path yet. Check the path. If it is right, press "Make this folder".'); }
+    let p; try { p = await post('/api/projects', { path: input.value, name: title.value, make: !!make && make === input.value }); } catch (e) { if (!e.missing) throw e; make = input.value; go().textContent = tr('Make this folder'); throw new Error('There is no folder at that path yet. Check the path. If it is right, press "Make this folder".'); }
     await refresh(); pickProject(p.id); });
-  api('GET', '/api/folders').then(fs => found.replaceChildren(...(fs.length ? fs.map(f => el('button', { type: 'button', onclick: () => { input.value = f.path; input.dispatchEvent(new Event('input')); input.focus(); } }, f.path.split(/[\\/]/).pop(), el('small', {}, `${f.path} (${f.chats} ${f.chats === 1 ? 'chat' : 'chats'})`))).concat(el('button', { type: 'button', onclick: guard(async () => { const r = await post('/api/projects/import', {}); $('dlg').close(); await refresh(); toast(`Added ${r.added} projects.`); }) }, el('b', {}, `Add all ${fs.length}`))) : [el('p', {}, 'No other folders found.')]))).catch(e => found.replaceChildren(el('p', { className: 'err' }, e.message)));
+  api('GET', '/api/folders').then(fs => found.replaceChildren(...(fs.length ? fs.map(f => el('button', { type: 'button', onclick: () => { input.value = f.path; input.dispatchEvent(new Event('input')); input.focus(); } }, own(f.path.split(/[\\/]/).pop()), el('small', {}, `${f.path} (${f.chats} ${f.chats === 1 ? 'chat' : 'chats'})`))).concat(el('button', { type: 'button', onclick: guard(async () => { const r = await post('/api/projects/import', {}); $('dlg').close(); await refresh(); toast(`Added ${r.added} projects.`); }) }, el('b', {}, `Add all ${fs.length}`))) : [el('p', {}, 'No other folders found.')]))).catch(e => found.replaceChildren(el('p', { className: 'err' }, e.message)));
 }
 /* the folder was moved, or the project came from another computer */
-function moveProject(p) { const input = el('input', { placeholder: '~/Projects/my-app', autocomplete: 'off', spellcheck: false }); dialog(`Where is ${p.name} now?`, 'BotMates remembers the new place. Workflows and schedules of this project stay.', [field('Folder', input)], 'Use this folder', async () => { await post('/api/projects/move', { id: p.id, path: input.value }); await refresh(); showBoard(p.id); }); }
+function moveProject(p) { const input = el('input', { placeholder: '~/Projects/my-app', autocomplete: 'off', spellcheck: false }); dialog(`Where is ${own(p.name)} now?`, 'BotMates remembers the new place. Workflows and schedules of this project stay.', [field('Folder', input)], 'Use this folder', async () => { await post('/api/projects/move', { id: p.id, path: input.value }); await refresh(); showBoard(p.id); }); }
 /* The disk refuses, or the notes of BotMates were damaged: the owner has to know, and only once. */
 let troubled = null;
 function tellTrouble() {
@@ -826,26 +843,26 @@ function tellTrouble() {
 }
 $('addagent').onclick = guard(async () => {
   const id = projectId, have = new Set(project().agents.map(a => a.name)), roles = await api('GET', '/api/library'); let domain = '';
-  const boxes = new Map(roles.map(r => [r.name, el('input', { type: 'checkbox', value: r.name, checked: have.has(r.name), disabled: have.has(r.name), onchange: count })])), why = new Map(roles.map(r => [r.name, el('small', { dir: 'auto' }, have.has(r.name) ? 'Already on the team' : r.title.split(': ')[1])])), focus = new Map();
+  const boxes = new Map(roles.map(r => [r.name, el('input', { type: 'checkbox', value: r.name, checked: have.has(r.name), disabled: have.has(r.name), onchange: count })])), why = new Map(roles.map(r => [r.name, el('small', { dir: 'auto' }, have.has(r.name) ? tr('Already on the team') : r.title.split(': ')[1])])), focus = new Map();
   const groups = [...new Set(roles.map(r => r.group))].map(g => el('fieldset', { className: 'skills team' }, el('legend', {}, g), el('div', {}, ...roles.filter(r => r.group === g).map(r => el('label', {}, boxes.get(r.name), el('span', {}, label(r.name), why.get(r.name)))))));
   const said = el('p', { hidden: true, dir: 'auto' }), about = el('textarea', { rows: 5, oninput: () => { domain = about.value; } }), field2 = field('What everyone should know about this project\u2019s field', about); field2.hidden = true;
   const fresh = project().fresh, wish = el('textarea', { rows: 2, dir: 'auto', placeholder: 'For example: an appointment book for a small clinic' }), go = el('button', { type: 'button', className: 'main', onclick: async () => {
-    go.disabled = true; go.textContent = fresh ? 'Choosing the experts…' : 'Reading the project…'; said.hidden = true;
+    go.disabled = true; go.textContent = tr(fresh ? 'Choosing the experts…' : 'Reading the project…'); said.hidden = true;
     try {
       const t = await post('/api/team/suggest', { projectId: id, about: wish.value }); domain = about.value = t.domain; field2.hidden = false;
       for (const r of t.roles) { const b = boxes.get(r.name); if (!b || b.disabled) continue; b.checked = true; b.parentNode.classList.add('changed'); why.get(r.name).textContent = r.why; focus.set(r.name, r.focus); }
       said.textContent = t.summary;
     } catch (e) { said.textContent = e.message; }
-    said.hidden = false; go.disabled = false; go.textContent = 'Suggest a team'; count();
+    said.hidden = false; hear(said.textContent); go.disabled = false; go.textContent = tr('Suggest a team'); count();
   } }, 'Suggest a team');
   const chosen = () => [...boxes.values()].filter(b => b.checked && !b.disabled).map(b => ({ name: b.value, focus: focus.get(b.value) || '' }));
-  dialog('Add agents', `They will work in ${project().name}. You can change each one later in its profile.`, [
+  dialog('Add agents', `They will work in ${own(project().name)}. You can change each one later in its profile.`, [
     el('div', { className: 'askbox' }, el('b', {}, 'Not sure who you need?'), el('p', {}, `${fresh ? 'This project is still empty. Say what you want to build, and Claude picks the experts' : 'Claude reads the project and picks the experts'}, with knowledge of its field. Nothing is added until you press the button below.`), fresh && field('What do you want to build?', wish), go, said), field2, ...groups], 'Add agents', async () => {
     const list = chosen(); if (!list.length) throw new Error('Choose at least one expert.');
     await post('/api/team/add', { projectId: id, domain, roles: list });
-    await refresh(); const n = list.length; if (n === 1) await openAgent(list[0].name); else toast(`${n} agents joined ${project().name}. Give the manager one request and it will use them.`);
+    await refresh(); const n = list.length; if (n === 1) await openAgent(list[0].name); else toast(`${n} agents joined ${own(project().name)}. Give the manager one request and it will use them.`);
   }, true);
-  function count() { const n = chosen().length, b = $('dlg').querySelector('.acts .main'); if (b) b.textContent = n > 1 ? `Add ${n} agents` : 'Add agent'; }
+  function count() { const n = chosen().length, b = $('dlg').querySelector('.acts .main'); if (b) b.textContent = tr(n > 1 ? `Add ${n} agents` : 'Add agent'); }
   count();
 });
 $('profile').onclick = guard(async () => {
@@ -853,19 +870,19 @@ $('profile').onclick = guard(async () => {
   let dirty = false; const touched = () => { dirty = true; };
   const about = el('input', { value: p.description, oninput: touched }), how = el('textarea', { rows: 12, value: p.instructions, oninput: touched });
   const boxes = p.available.map(s => el('input', { type: 'checkbox', value: s.name, checked: p.skills.includes(s.name), onchange: touched }));
-  const skills = el('fieldset', { className: 'skills' }, el('legend', {}, 'Skills'), el('div', {}, ...(boxes.length ? p.available.map((s, i) => el('label', { title: s.about }, boxes[i], el('span', {}, s.name, el('small', {}, s.about)))) : ['No skills are installed yet.'])));
+  const skills = el('fieldset', { className: 'skills' }, el('legend', {}, 'Skills'), el('div', {}, ...(boxes.length ? p.available.map((s, i) => el('label', { title: own(s.about) }, boxes[i], el('span', {}, own(s.name), el('small', { dir: 'auto' }, s.about)))) : ['No skills are installed yet.'])));
   const notes = p.knowledge.map(k => ({ ...k, box: el('textarea', { rows: 8, value: k.text, oninput: touched }) }));
   const ask = el('textarea', { rows: 2, dir: 'auto', placeholder: 'For example: add finance expertise, and name the risks in every answer' }), said = el('p', { hidden: true, dir: 'auto' });
   const mark = (input, v) => { if (v === undefined || input.value.trim() === v.trim()) return; input.value = v; input.classList.add('changed'); dirty = true; };
   const go = el('button', { type: 'button', className: 'main', onclick: async () => {
-    go.disabled = true; go.textContent = 'Drafting…'; said.hidden = true;
+    go.disabled = true; go.textContent = tr('Drafting…'); said.hidden = true;
     try {
       const d = await post('/api/agent/draft', { projectId, name: agent, request: ask.value });
       mark(about, d.description); mark(how, d.instructions); for (const n of notes) mark(n.box, d[n.key]);
       for (const b of boxes) { const on = d.skills.includes(b.value); if (on !== b.checked) { b.checked = on; b.parentNode.classList.add('changed'); dirty = true; } }
-      said.textContent = `${d.summary} Check the outlined parts, then save.`;
+      said.textContent = `${d.summary} ${tr('Check the outlined parts, then save.')}`;
     } catch (e) { said.textContent = e.message; }
-    said.hidden = false; go.disabled = false; go.textContent = 'Draft the change';
+    said.hidden = false; hear(said.textContent); go.disabled = false; go.textContent = tr('Draft the change');
   } }, 'Draft the change');
   dialog(label(agent), p.model ? `Uses the ${p.model} model.` : 'Uses your usual Claude model.', [
     el('div', { className: 'askbox' }, field('Ask for a change in your own words', ask), go, said), field('What it helps with', about), skills, field('Instructions and expertise', how), ...notes.map(n => field(n.label, n.box))],
@@ -878,15 +895,15 @@ $('profile').onclick = guard(async () => {
 });
 $('pmenu').onclick = () => {
   const p = project(), name = el('input', { value: p.name, autocomplete: 'off' }), group = el('input', { value: p.group || '', placeholder: 'For example Office', autocomplete: 'off' }), used = groupNames(); group.maxLength = 30;
-  const off = el('button', { type: 'button', className: 'quiet', onclick: () => dialog(`Take ${p.name} off the list?`, `Only the list in BotMates changes. The folder ${p.path} and its chats stay on your computer.`, [], 'Take off the list', async () => { await post('/api/projects/remove', { id: p.id }); projectId = null; closeChat(); await refresh(); showBoard(projectId); }) }, 'Take off the list');
-  dialog('Project options', p.path, [field('Name', name), ...(p.personal ? [] : [field('Group', group), el('div', { className: 'starters' }, ...used.map(g => el('button', { type: 'button', className: 'quiet', onclick: () => { group.value = g; } }, g))), off])], 'Save', async () => { await post('/api/projects/edit', { id: p.id, name: name.value, ...(p.personal ? {} : { group: group.value }) }); await refresh(); });
+  const off = el('button', { type: 'button', className: 'quiet', onclick: () => dialog(`Take ${own(p.name)} off the list?`, `Only the list in BotMates changes. The folder ${p.path} and its chats stay on your computer.`, [], 'Take off the list', async () => { await post('/api/projects/remove', { id: p.id }); projectId = null; closeChat(); await refresh(); showBoard(projectId); }) }, 'Take off the list');
+  dialog('Project options', p.path, [field('Name', name), ...(p.personal ? [] : [field('Group', group), el('div', { className: 'starters' }, ...used.map(g => el('button', { type: 'button', className: 'quiet', onclick: () => { group.value = g; } }, own(g)))), off])], 'Save', async () => { await post('/api/projects/edit', { id: p.id, name: name.value, ...(p.personal ? {} : { group: group.value }) }); await refresh(); });
 };
 /* All projects at once, so sorting them the first time is quick */
 function organize() {
-  const list = state.projects.filter(p => !p.personal), names = groupNames(), picks = new Map(), extra = el('input', { placeholder: 'New group name', autocomplete: 'off' }); extra.maxLength = 30; extra.setAttribute('aria-label', 'New group name');
-  const option = (g, on) => el('option', { value: g, selected: on }, g || 'No group');
-  const rows = list.map(p => { const s = el('select', {}, ...['', ...names].map(g => option(g, g === (p.group || '')))); s.setAttribute('aria-label', `Group for ${p.name}`); picks.set(p.id, s); return el('div', {}, el('span', {}, el('b', {}, p.name), el('small', {}, p.path)), s); });
-  const add = () => { const g = extra.value.replace(/\s+/g, ' ').trim(); if (!g) return; if (!names.includes(g)) { names.push(g); for (const s of picks.values()) s.append(option(g)); toast(`${g} is ready. Choose it next to a project.`); } extra.value = ''; };
+  const list = state.projects.filter(p => !p.personal), names = groupNames(), picks = new Map(), extra = el('input', { placeholder: 'New group name', autocomplete: 'off' }); extra.maxLength = 30; extra.setAttribute('aria-label', tr('New group name'));
+  const option = (g, on) => el('option', { value: g, selected: on }, own(g) || 'No group');
+  const rows = list.map(p => { const s = el('select', {}, ...['', ...names].map(g => option(g, g === (p.group || '')))); s.setAttribute('aria-label', tr(`Group for ${own(p.name)}`)); picks.set(p.id, s); return el('div', {}, el('span', {}, el('b', {}, own(p.name)), el('small', {}, p.path)), s); });
+  const add = () => { const g = extra.value.replace(/\s+/g, ' ').trim(); if (!g) return; if (!names.includes(g)) { names.push(g); for (const s of picks.values()) s.append(option(g)); toast(`${own(g)} is ready. Choose it next to a project.`); } extra.value = ''; };
   extra.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
   dialog('Group projects', 'Choose a group for each project. A group with no projects is not shown.', [el('div', { className: 'newgroup' }, extra, el('button', { type: 'button', className: 'quiet', onclick: add }, 'Add group')), el('div', { className: 'sorting' }, ...rows)], 'Save groups', async () => { await post('/api/projects/groups', { groups: Object.fromEntries([...picks].map(([id, s]) => [id, s.value])) }); await refresh(); }, true);
 }
@@ -903,5 +920,5 @@ $('feedback').onclick = () => {
 closeChat(); guard(async () => {
   let back = null; try { back = JSON.parse(sessionStorage.getItem('botmates-back') || localStorage.getItem('botmates-back')); for (const s of [sessionStorage, localStorage]) s.removeItem('botmates-back'); } catch { /* nothing saved */ }
   if (back) { projectId = back.projectId; for (const [k, v] of back.drafts) drafts.set(k, v); }
-  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else firstPage(); mac.dock(); setTimeout(() => loadPlan().catch(() => {}), 2500);   /* this starts Claude Code, which would hold up the first seconds */ upd.load(); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
+  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else if (back && (PAGES.has(back.board) || state.projects.some(p => p.id === back.board))) showBoard(back.board); else firstPage(); mac.dock(); setTimeout(() => loadPlan().catch(() => {}), 2500);   /* this starts Claude Code, which would hold up the first seconds */ upd.load(); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
 })();

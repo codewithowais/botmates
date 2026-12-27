@@ -43,11 +43,14 @@ import { Finder } from './find.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const nm = p => path.join(root, 'node_modules', p);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.jpg': 'image/jpeg' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.json': 'application/json' };
 const web = f => path.join(root, 'web', f);
+/* one file for each language of the page: a new one only has to be put there */
+const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(f)).sort().flatMap(f => { try { const l = JSON.parse(fs.readFileSync(web(`lang/${f}`), 'utf8')); return [{ code: f.slice(0, -5), file: web(`lang/${f}`), name: String(l.name), offer: String(l.offer || '') }]; } catch (e) { console.error(`The language file ${f} cannot be read: ${e.message}`); return []; } });
 const FILES = {
+  ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'trial'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -122,6 +125,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const mac = c => ({ ...c, ...(c.file && PAPERS[path.extname(c.file).toLowerCase()] ? { url: paper(c.file) } : {}) });
   /* The page is read once, at the start. An update on the disk can then never pair a new page with this older server. */
   const files = new Map(Object.entries(FILES).map(([url, f]) => [url, fs.readFileSync(f)]));
+  const names = JSON.stringify(LANGUAGES.map(l => [l.code, l.name, l.offer])).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); for (const u of ['/', '/dock']) files.set(u, Buffer.from(String(files.get(u)).replace('<html lang="en">', () => `<html lang="en" data-languages="${names}">`)));
   { const page = String(files.get('/')); files.set('/', Buffer.from(page.replace('<script src="/early.js">', needs(files, '/app.js').map(u => `<link rel="modulepreload" href="${u}">`).join('') + '$&'))); }
   const hash = createHash('sha256'); for (const b of files.values()) hash.update(b);
   const version = hash.digest('hex').slice(0, 16);
