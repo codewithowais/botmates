@@ -8,25 +8,29 @@ export const SAYS = {
   list: w => `${w} wants to see which files are there`,
   listHere: w => `${w} wants to see which files are in the folder it works in`,
   read: w => `${w} wants to read files`,
-  search: w => `${w} wants to look for the first of these in the files named after it`,
-  searchAll: w => `${w} wants to look for the first of these in all files of the folders named after it, also in hidden files and files that may hold passwords`,
-  searchHere: w => `${w} wants to look for this in all files of the folder it works in, also in hidden files and files that may hold passwords`,
-  version: w => `${w} wants to know which version of a program is installed`,
+  count: w => `${w} wants to count the lines or words in files`,
   makeFolder: w => `${w} wants to make a new folder`,
-  makeFile: w => `${w} wants to make an empty file`,
-  write: w => `${w} wants to write a whole file. If it is there already, its content is replaced`,
-  edit: w => `${w} wants to change a file`,
-  copy: w => `${w} wants to copy the first one to the second, with everything in it. A file that is there already is replaced`,
-  move: w => `${w} wants to move or rename the first one to the second. A file that is there already is replaced`,
-  delete: w => `${w} wants to delete this for good, with everything in it`,
-  install: w => `${w} wants to install packages from the internet. They can bring programs that start at once`,
-  installAll: w => `${w} wants to install all packages this project names, from the internet. They, and the project itself, can start programs at once`,
-  open: w => `${w} wants to open this address on the internet`,
-  ask: w => `${w} wants to search the internet for this`,
 };
+/* The most that a program of this kind can do. No names here, and nothing that calms. */
+export const MOST = {
+  packages: 'This starts npm or a program like it, which can download and run programs. BotMates cannot say what exactly it will do.',
+  code: 'This starts code. It can do anything a program can do on this computer. BotMates cannot say what exactly it will do.',
+  git: 'This starts Git. It can change or delete files, send them to the internet and start other programs. BotMates cannot say what exactly it will do.',
+  delete: 'This deletes files. Look at the names below.',
+  copy: 'This copies or moves files, and can replace files that are there already. Look at the names below.',
+  search: 'This searches in files. It can read hidden files and files with passwords too.',
+  find: 'This looks for files. It can also change or delete them and start programs.',
+  net: 'This talks to an address, often on the internet. It can send files away and bring files in.',
+  write: 'This writes a whole file. If it is there already, its content is replaced. Look at the name below: it may be outside the project, or decide what may run.',
+  edit: 'This changes a file. Look at the name below: it may be outside the project, or decide what may run.',
+  open: 'This opens an address on the internet. What stands in the address goes to that website.',
+  ask: 'This searches the internet. The words below go to a search service.',
+};
+const UNSURE = 'BotMates cannot say in plain words what this does. If you are not sure, press Deny and ask for an explanation.';
+const most = r => r.kinds?.length && r.kinds.every(k => Object.hasOwn(MOST, k)) ? r.kinds.map(k => MOST[k]) : /^(Bash|PowerShell|Monitor|Read|MultiEdit|NotebookEdit)$/.test(r.tool) ? [UNSURE] : [];
 const known = r => r.plain?.length && r.plain.every(([what]) => Object.hasOwn(SAYS, what));
 /* the same words for somebody who hears the page */
-export const heardAs = (r, who) => known(r) ? r.plain.map(([what, names]) => [tr(SAYS[what](who)), ...names].join(': ')).join('. ') : tr(r.title);
+export const heardAs = (r, who) => known(r) ? r.plain.map(([what, names]) => [tr(SAYS[what](who)), ...names].join(': ')).join('. ') : [r.title, ...most(r)].map(tr).join(' ');
 /* the top of a slip */
 export function askedFor(el, r, who) {
   const more = r.detail && r.detail !== '{}', words = r.words && el('p', { className: 'words', dir: 'auto' }, `${tr('The agent says:')} ${r.words}`);
@@ -37,8 +41,7 @@ export function askedFor(el, r, who) {
     if (more || words) out.push(el('details', { className: 'exact' }, el('summary', {}, r.tool === 'Bash' ? 'Show the exact command' : 'Show everything'), whole || '', words || ''));
     return out;
   }
-  out.push(el('h3', { ariaLevel: 2, tabIndex: -1 }, r.title)); if (/^(Bash|PowerShell|Monitor)$/.test(r.tool)) out.push(el('p', { className: 'unsure' }, 'BotMates cannot say in plain words what this does. If you are not sure, press Deny and ask for an explanation.'));
-  if (/^(Read|Write|Edit|MultiEdit|NotebookEdit)$/.test(r.tool)) out.push(el('p', { className: 'unsure' }, 'This file may be outside the project, or hold passwords, or settings that decide what may run. Look at its name before you allow it.'));
+  out.push(el('h3', { ariaLevel: 2, tabIndex: -1 }, r.title), ...most(r).map(t => el('p', { className: 'unsure' }, t)));
   if (loose) out.push(loose); if (r.reason) out.push(el('p', {}, r.reason)); if (r.helper) out.push(el('p', {}, r.helper === 'helper' ? 'Asked by a helper working for this agent.' : `Asked by ${who}.`));
   if (whole) out.push(whole); if (words) out.push(words); return out;
 }

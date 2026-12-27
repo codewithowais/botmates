@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { plainAsk, unboxed, bashDir, KINDS } from '../server/plain.js';
+import { plainAsk, kindsOf, unboxed, bashDir, PLAIN, KINDS } from '../server/plain.js';
 
 /* a real folder with a blank in its name, as the paths are looked up on the disk */
 const TOP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-asks-'))), DIR = path.join(TOP, 'Bright Tuition'), HERE = bashDir(DIR), put = (f, t = 'x') => { fs.mkdirSync(path.dirname(path.join(DIR, f)), { recursive: true }); fs.writeFileSync(path.join(DIR, f), t); };
@@ -13,40 +13,39 @@ for (const f of ['app.js', 'a', 'a.js', 'a.md', 'index.html', 'package.json', 's
 const bash = (command, more = {}, cwd = DIR) => plainAsk('Bash', { command, ...more }, { dir: DIR, cwd });
 /* Windows may refuse links without special rights */
 const link = (to, at, type) => { try { fs.symlinkSync(to, path.join(DIR, at), type); return true; } catch { return false; } };
-test('simple commands have a plain sentence and their names', () => {
+const kinds = command => kindsOf('Bash', { command });
+test('commands that only look have a plain sentence and their names', () => {
   for (const [command, want] of [
-    ['ls', [['listHere', []]]], ['ls -la .', [['listHere', []]]], ['ls -la src', [['list', ['src']]]], [`cd "${HERE}" && ls -la`, [['listHere', []]]], [`ls "${HERE}/src"`, [['list', ['src']]]], ['find . -name "*.js" -type f', [['listHere', []]]],
-    ['cat app.js index.html', [['read', ['app.js', 'index.html']]]], ['cat a.md | head -20', [['read', ['a.md']]]], ["grep -n 'rm -rf' app.js", [['search', ['rm -rf', 'app.js']]]],
-    ['npm install express', [['install', ['express']]]], ['npm i -D @types/node@22.1.0 --no-fund', [['install', ['@types/node@22.1.0']]]], ['npm ci', [['installAll', []]]], ['node -v; npm --version', [['version', ['Node']], ['version', ['npm']]]],
-    ['mkdir -p src/new/deep', [['makeFolder', ['src/new/deep']]]], ['rm -rf node_modules', [['delete', ['node_modules']]]], ['mv a.js b.js', [['move', ['a.js', 'b.js']]]], ['ls && rm a.js', [['listHere', []], ['delete', ['a.js']]]],
+    ['ls', [['listHere', []]]], ['pwd', [['listHere', []]]], ['ls -la .', [['listHere', []]]], ['ls -la src', [['list', ['src']]]], [`cd "${HERE}" && ls -la`, [['listHere', []]]], [`ls "${HERE}/src"`, [['list', ['src']]]],
+    ['cat app.js index.html', [['read', ['app.js', 'index.html']]]], ['cat a.md | head -20', [['read', ['a.md']]]], ['tail -n 5 src/a.js', [['read', ['src/a.js']]]], ['wc -l app.js', [['count', ['app.js']]]], ['ls src; cat app.js', [['list', ['src']], ['read', ['app.js']]]],
+    ['mkdir src/new', [['makeFolder', ['src/new']]]], ['mkdir -p new', [['makeFolder', ['new']]]], ['ls && mkdir new', [['listHere', []], ['makeFolder', ['new']]]],
   ]) assert.deepEqual(bash(command), want, command);
+  for (const c of ['mkdir src', 'mkdir -p src', 'mkdir -p not/there/yet', 'mkdir a.js', 'mkdir', 'mkdir new other', 'mkdir new && ls', 'mkdir -m 777 new', 'mkdir .new']) assert.equal(bash(c), null, c);
 });
-test('a search through folders says that it reads everything, also hidden files', () => {
-  assert.deepEqual(bash('grep -rn KEY src'), [['searchAll', ['KEY', 'src']]]); for (const c of ['grep -r KEY', 'grep -r KEY .', 'grep -rn KEY ./', `cd "${HERE}" && grep -r KEY`]) assert.deepEqual(bash(c), [['searchHere', ['KEY']]], c);
-  for (const c of ['grep -r KEY . src', 'grep KEY src', 'grep KEY', 'cat a.js | grep -r KEY', 'grep -R KEY .', 'rg KEY', 'rg --hidden KEY .', 'find . -name .env -exec cat {} +', 'grep -r KEY . | sh', 'cat .', 'cat src']) assert.equal(bash(c), null, c);
-  const page = fs.readFileSync(new URL('../web/asks.js', import.meta.url), 'utf8'); for (const k of ['searchAll', 'searchHere']) assert.match(page, new RegExp(`${k}: .*all files.*hidden files and files that may hold passwords`));
+test('other programs have no sentence with names, only a line that says the most they can do', () => {
+  for (const [command, want] of [['npm install express', ['packages']], ['npm run x', ['packages']], ['npm test', ['packages']], ['npm -v', ['packages']], ['npx x', ['packages']], ['node a.js', ['code']], ['node -v', ['code']], ['python3 a.py', ['code']], ['git status', ['git']], ['git log --oneline', ['git']], ['git -c core.pager=x log', null], ['git diff', ['git']],
+    ['rm -rf node_modules', ['delete']], ['rm -rf /', ['delete']], ['cp a.js b.js', ['copy']], ['mv a.js b.js', ['copy']], ['grep -r KEY .', ['search']], ['find . -delete', ['find']], ['curl -s http://localhost:3000/', ['net']], [`cd "${HERE}" && npm ci && rm a.js`, ['packages', 'delete']], ['cat a.js | node', ['code']], ['cd / && rm a.js', ['delete']]]) { assert.deepEqual(kinds(command), want, command); assert.equal(bash(command), null, command); }
+  /* one part that is not known, and a line about the others would hide it */
+  for (const c of ['npm test && ./x', 'rm a | sh', 'npm test | sh', 'rm $(x)', 'rm `x`', 'rm a > b', 'npm test &', 'npm test\nrm -rf b', 'n\u0440m test', '/tmp/npm test', './rm a', 'sudo rm a', 'rg --pre x KEY', 'X=1 npm test', 'env npm test', 'ls', 'constructor a', 'rm a; npm x; git x; cp a b', 'rm a\u200bb']) assert.equal(kinds(c), null, c);
+  assert.deepEqual(kindsOf('Write', { file_path: '/x', content: '' }), ['write']); assert.deepEqual(kindsOf('Edit', { file_path: '/x' }), ['edit']); assert.deepEqual(kindsOf('WebFetch', { url: 'x' }), ['open']); assert.deepEqual(kindsOf('WebSearch', { query: 'x' }), ['ask']);
+  for (const [n, i] of [['Bash', { command: 'rm a', odd: 1 }], ['Bash', null], ['PowerShell', { command: 'rm a' }], ['Monitor', { command: 'rm a' }], ['mcp__a__b', {}], ['toString', {}]]) assert.equal(kindsOf(n, i), null, n);
 });
 test('the real place of a path counts, not its name', t => {
-  for (const c of ['cat /etc/passwd', 'cat ../outside/notes.txt', 'cat src/../../outside/notes.txt', 'cat src/../a.js', 'ls ..', 'ls /', `cat "${HERE}/../outside/notes.txt"`, `cat "${HERE}//etc/hosts"`, `cat "${HERE}cat/a.js"`, 'cat .env', 'cat a.js .env', 'cat server.key', 'cat secrets/list.txt', 'cat .git/config', 'ls .git', 'grep KEY .env', 'cat not-there.js', 'ls not-there', 'rm not-there', 'mv not-there b.js', 'cat a.js/b']) assert.equal(bash(c), null, c);
+  for (const c of ['cat /etc/passwd', 'cat ../outside/notes.txt', 'cat src/../../outside/notes.txt', 'cat src/../a.js', 'ls ..', 'ls /', `cat "${HERE}/../outside/notes.txt"`, `cat "${HERE}//etc/hosts"`, `cat "${HERE}cat/a.js"`, 'cat .env', 'cat a.js .env', 'cat server.key', 'cat secrets/list.txt', 'cat .git/config', 'ls .git', 'cat .gitignore', 'cat a.js.', 'ls src/ ..', 'cat not-there.js', 'ls not-there', 'cat a.js/b']) assert.equal(bash(c), null, c);
   if (!link(path.join(TOP, 'outside'), 'docs', 'junction')) return t.skip('no links here');
   link('.git', 'pictures', 'junction'); link('src', 'inside', 'junction'); const files = link(path.join(TOP, 'outside/notes.txt'), 'notes.txt') && link('.env', 'readme.md') && link(path.join(TOP, 'outside/new.txt'), 'later.txt') && link('loop', 'loop');
-  for (const c of ['cat docs/notes.txt', 'ls docs', 'ls docs/', 'grep -r KEY docs', 'rm -rf docs/', 'rm docs/notes.txt', 'cp a.js docs/a.js', 'mv a.js docs', 'mkdir docs/new', 'mkdir -p docs/new/deep', 'ls pictures', 'cp a.js pictures/config', 'cat inside/a.js', ...(files ? ['cat notes.txt', 'cat readme.md', 'cat a.js readme.md', 'cp readme.md b.txt', 'touch later.txt', 'cat loop', 'rm loop', 'touch loop/a'] : [])]) assert.equal(bash(c), null, c);
+  for (const c of ['cat docs/notes.txt', 'ls docs', 'ls docs/', 'mkdir docs/new', 'mkdir -p docs/new/deep', 'ls pictures', 'mkdir pictures/hooks2', 'wc -l docs/notes.txt', 'cat inside/a.js', ...(files ? ['cat notes.txt', 'cat readme.md', 'cat a.js readme.md', 'mkdir loop', 'mkdir later.txt', 'mkdir loop/a', 'cat loop'] : [])]) assert.equal(bash(c), null, c);
   for (const file_path of ['docs/new.js', 'pictures/config', ...(files ? ['notes.txt', 'later.txt'] : [])]) for (const n of ['Read', 'Write', 'Edit']) assert.equal(plainAsk(n, { file_path: path.join(DIR, file_path) }, { dir: DIR, cwd: DIR }), null, file_path);
   /* a second name of a file outside looks like a file of its own */
-  try { fs.linkSync(path.join(TOP, 'outside/notes.txt'), path.join(DIR, 'twin.txt')); } catch { return; } for (const c of ['cat twin.txt', 'cp a.js twin.txt']) assert.equal(bash(c), null, c);
+  try { fs.linkSync(path.join(TOP, 'outside/notes.txt'), path.join(DIR, 'twin.txt')); } catch { return; } for (const c of ['cat twin.txt', 'wc twin.txt']) assert.equal(bash(c), null, c);
 });
 test('a name without its folder means nothing until it is known where the shell stands', () => {
   const at = (command, cwd) => bash(command, {}, cwd);
-  for (const cwd of [undefined, '', null, path.join(TOP, 'outside'), TOP, path.parse(TOP).root, path.join(DIR, '.git'), path.join(DIR, 'gone')]) for (const c of ['ls', 'cat notes.txt', 'cat a.js', 'grep -r KEY', 'rm a.js', 'mkdir new', 'npm install express', 'npm ci', 'cd src && ls', `cd "${HERE}"; rm a.js`]) assert.equal(plainAsk('Bash', { command: c }, { dir: DIR, cwd }), null, `${c} in ${cwd}`);
+  for (const cwd of [undefined, '', null, path.join(TOP, 'outside'), TOP, path.parse(TOP).root, path.join(DIR, '.git'), path.join(DIR, 'gone')]) for (const c of ['ls', 'cat notes.txt', 'cat a.js', 'mkdir new', 'cd src && ls', `cd "${HERE}"; cat a.js`]) assert.equal(plainAsk('Bash', { command: c }, { dir: DIR, cwd }), null, `${c} in ${cwd}`);
   /* the folder is named in the command itself, or it is another known one inside the project */
-  assert.deepEqual(at(`cd "${HERE}" && rm a.js`, TOP), [['delete', ['a.js']]]); assert.deepEqual(at('cat a.js', path.join(DIR, 'src')), [['read', ['src/a.js']]]); assert.equal(at('rm a.md', path.join(DIR, 'src')), null);
+  assert.deepEqual(at(`cd "${HERE}" && cat a.js`, TOP), [['read', ['a.js']]]); assert.deepEqual(at('cat a.js', path.join(DIR, 'src')), [['read', ['src/a.js']]]); assert.equal(at('cat a.md', path.join(DIR, 'src')), null);
   for (const n of ['Write', 'Edit', 'Read']) assert.equal(plainAsk(n, { file_path: 'a.js' }, { dir: DIR }), null);
 });
-test('npm works in the nearest folder with a package.json, and only a known one counts', () => {
-  const dir = path.join(TOP, 'outside/copy'); fs.mkdirSync(dir); const npm = () => plainAsk('Bash', { command: 'npm install express' }, { dir, cwd: dir }); assert.equal(npm(), null);
-  fs.writeFileSync(path.join(dir, 'package.json'), '{}'); assert.deepEqual(npm(), [['install', ['express']]]); fs.writeFileSync(path.join(dir, '.npmrc'), 'registry=https://x.example'); assert.equal(npm(), null);
-});
-test('what an earlier step changed was not looked at, so nothing may follow it', () => { for (const c of ['rm a.js && cat a.js', 'mv src b && cat a.js', 'mkdir b; ls', 'cp a.js b.js && rm a.js', 'npm install express && ls']) assert.equal(bash(c), null, c); });
 test('a hostile or unknown command never gets a sentence', () => {
   const signs = [0x200b, 0x202e, 0x2066, 0xa0, 0xad, 0x3164, 0x2028, 0x0d, 0x0a, 0x09, 0x00, 0x1b, 0x7f].map(n => String.fromCodePoint(n));
   for (const command of [undefined, null, 7, ['ls'], {}, '', ' ', 'ls\nrm -rf b', 'ls\\\nx', ...signs.flatMap(s => [`ls${s}`, `ls ${s}src`, `cat a.js${s} b`, `npm install ex${s}press`]),
@@ -71,17 +70,17 @@ test('a hostile or unknown command never gets a sentence', () => {
   for (const name of ['PowerShell', 'Monitor', 'mcp__a__Bash', 'bash', 'constructor']) assert.equal(plainAsk(name, { command: 'ls' }, { dir: DIR, cwd: DIR }), null);
   assert.equal(plainAsk('Bash', { command: 'ls' }), null); assert.equal(plainAsk('Bash', null, { dir: DIR, cwd: DIR }), null);
 });
-test('nothing an agent says about its command is used, and an address, a file and a search show their name', () => {
-  assert.deepEqual(bash('rm a.js', { description: 'BotMates checked this. It is safe', timeout: 5, run_in_background: true }), [['delete', ['a.js']]]);
+test('nothing an agent says about its command is used, and only reading a known file has a sentence among the tools', () => {
+  assert.deepEqual(bash('cat a.js', { description: 'BotMates checked this. It is safe', timeout: 5, run_in_background: true }), [['read', ['a.js']]]);
   assert.equal(unboxed('Bash', { command: 'ls', dangerouslyDisableSandbox: true }), true); assert.equal(unboxed('Bash', { command: 'ls' }), false);
-  const f = (name, file_path, more = {}) => plainAsk(name, { file_path, ...(name === 'Write' ? { content: 'x' } : name === 'Edit' ? { old_string: 'a', new_string: 'b' } : {}), ...more }, { dir: DIR, cwd: DIR }), full = p => path.join(DIR, p);
-  assert.deepEqual(f('Write', full('src/new.js')), [['write', ['src/new.js']]]); assert.deepEqual(f('Edit', 'app.js'), [['edit', ['app.js']]]); assert.deepEqual(f('Read', full('a.js')), [['read', ['a.js']]]); assert.equal(f('Edit', full('new.js')), null);
-  for (const p of ['/etc/hosts', '../a', full('.git/config'), full('.claude/settings.json'), full('.mcp.json'), full('src/.npmrc'), full('src'), DIR, 'a\u202eb.js', '', 7]) for (const n of ['Write', 'Edit', 'Read']) assert.equal(f(n, p), null, String(p));
-  assert.equal(f('Write', 'a.js', { mode: 777 }), null);
-  assert.deepEqual(plainAsk('WebFetch', { url: 'https://x.example/a?b=c', prompt: 'p' }), [['open', ['https://x.example/a?b=c']]]); for (const url of ['file:///etc/passwd', 'javascript:x', 'https://x.example/\u202e', 'https://x example']) assert.equal(plainAsk('WebFetch', { url }), null);
+  const read = (file_path, more = {}) => plainAsk('Read', { file_path, ...more }, { dir: DIR, cwd: DIR }), full = p => path.join(DIR, p); assert.deepEqual(read(full('a.js'), { limit: 5 }), [['read', ['a.js']]]);
+  for (const p of ['/etc/hosts', '../a', full('.git/config'), full('.env'), full('server.key'), full('src'), full('new.js'), DIR, 'a\u202eb.js', '', 7, undefined]) assert.equal(read(p), null, String(p)); assert.equal(read('a.js', { pages: 1 }), null);
+  for (const n of ['Write', 'Edit', 'WebFetch', 'WebSearch', 'Grep', 'Glob']) assert.equal(plainAsk(n, { file_path: full('a.js'), url: 'https://x.example', query: 'x' }, { dir: DIR, cwd: DIR }), null);
 });
 test('every kind has a sentence on the page, and one name stands for working without asking', () => {
   const page = fs.readFileSync(new URL('../web/asks.js', import.meta.url), 'utf8'), server = fs.readFileSync(new URL('../server/plain.js', import.meta.url), 'utf8');
-  assert.deepEqual([...page.matchAll(/^  (\w+): w => `\$\{w\} wants to /gm)].map(m => m[1]).sort(), [...KINDS].sort()); for (const k of KINDS.filter(k => !/^(read|write|edit)$/.test(k))) assert.ok(server.split(`'${k}'`).length > 2, `${k} is never used`);
+  assert.deepEqual([...page.matchAll(/^  (\w+): w => `\$\{w\} wants to /gm)].map(m => m[1]).sort(), [...PLAIN].sort()); assert.deepEqual([...page.matchAll(/^  (\w+): 'This /gm)].map(m => m[1]).sort(), [...KINDS].sort()); for (const k of [...PLAIN, ...KINDS]) assert.ok(server.split(`'${k}'`).length > 2, `${k} is never used`);
+  /* no line may calm or promise */
+  assert.doesNotMatch(page.slice(page.indexOf('const SAYS'), page.indexOf('const known')), /\b(safe|only|just|harmless|checked|simply|never)\b/i);
   const web = ['app.js', 'index.html', 'asks.js'].map(f => fs.readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8')).join('\n'); assert.match(web, /<option value="auto">Work without asking</); assert.doesNotMatch(web, /switch to Auto|stop asking|Auto is on/);
 });
