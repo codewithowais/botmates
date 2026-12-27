@@ -5,17 +5,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { Store, unite } from '../server/store.js';
 import { Runner } from '../server/runner.js';
 import { Desk } from '../server/desk.js';
 import { factsOf, usesOf } from '../server/facts.js';
 import { ruleFor, forbids, linkedPrompt } from '../server/linked.js';
-import { keep, readNote } from '../server/together.js';
+import { keep, readNote, planAdd, planUndo, carryOut, takeBack } from '../server/together.js';
 import { borrow } from '../server/borrow.js';
 import { fields } from '../server/shape.js';
 import { known } from '../server/known.js';
-import { Copies, show } from '../server/tasks.js';
+import { Copies, show, roomOf } from '../server/tasks.js';
 
 const WIN = process.platform === 'win32', temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
 const put = (dir, files) => { for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), typeof t === 'string' ? t : JSON.stringify(t)); } }, read = (dir, f) => fs.readFileSync(path.join(dir, f), 'utf8');
@@ -199,4 +199,77 @@ test('a new copy is known to Git from the start, and a hidden change is still se
   const f = path.join(d, 'a.txt'), s = fs.statSync(f), inner = () => fs.statSync(f, { bigint: true }).mtimeNs, was = inner(); await new Promise(r => setTimeout(r, 1100)); fs.writeFileSync(f, 'AAAA'); fs.utimesSync(f, s.atimeMs / 1000, s.mtimeMs / 1000); assert.deepEqual((await copies.changes(d)).map(x => x.file), ['a.txt']);
   /* a file that is not as the index says is never marked, and a damaged index is left alone */
   fs.writeFileSync(path.join(d, 'b.txt'), 'other size'); assert.equal(await known(index, d, false, later), inner() === was ? 2 : 1); const b = fs.readFileSync(index); b[40] ^= 1; fs.writeFileSync(index, b); assert.equal(await known(index, d, false, later), 0);
+});
+
+/* ---- found by a review ---- */
+/* a project with a copy of it, changed by "agent"; "owner" changes the project after that */
+async function pair(files, agent, owner = () => {}) {
+  const w = temp(), folder = path.join(w, 'work', 'shop'), project = { id: 'p', path: folder, name: 'shop' }, copies = new Copies(path.join(w, 'copies')); put(folder, files); execFileSync('git', ['init', '-q'], { cwd: folder }); const { dir } = await copies.make(project, `${'a'.repeat(8)}-0000-4000-8000-000000000001`); agent(dir); owner(folder); return { w, folder, project, copies, dir, note: path.join(w, 'adding', 'n.json') };
+}
+const cut = async s => { const plan = await planAdd({ id: 'p', path: s.folder, dir: s.dir }); return plan.conflicts.length ? plan : carryOut('add', [plan], s.note, {}, async (...a) => { await show(...a); throw new Error('cut'); }).then(() => assert.fail(), e => e); };
+test('a file with a new name is not lost when the step is cut off between the two names', async () => {
+  const s = await pair({ 'old/x.txt': LINES, 'k.txt': 'k' }, d => { fs.mkdirSync(path.join(d, 'new')); fs.renameSync(path.join(d, 'old', 'x.txt'), path.join(d, 'new', 'x.txt')); }), plan = await planAdd({ id: 'p', path: s.folder, dir: s.dir });
+  /* Git deletes first and writes then */
+  const e = await carryOut('add', [plan], s.note, {}, async () => { fs.rmSync(path.join(s.folder, 'old'), { recursive: true }); throw new Error('cut'); }).then(() => assert.fail(), e => e); assert.deepEqual([e.left, e.stuck], [[], []]); assert.equal(read(s.folder, 'old/x.txt'), LINES); assert.ok(!fs.existsSync(path.join(s.folder, 'new', 'x.txt')));
+});
+test('what the project ignores is never replaced or deleted, also when the task changed the rules', async () => {
+  const files = { '.gitignore': '.env\nbuild\n', '.env': 'KEY=owner\n', 'build/keep.db': 'data', 'a.txt': 'a\n' };
+  /* different content is a clash, for one project and for several */
+  const agent = d => { fs.rmSync(path.join(d, 'build'), { recursive: true }); put(d, { '.gitignore': '# none\n', '.env': 'KEY=agent\n', build: 'a file now' }); };
+  for (const way of [s => s.copies.add(s.project, s.dir), cut]) { const s = await pair(files, agent), r = await way(s); assert.ok(r.conflicts.includes('.env') && r.conflicts.some(f => f.startsWith('build'))); for (const [f, t] of Object.entries(files)) assert.equal(read(s.folder, f), t, f); }
+  /* the same content is no clash, and it is still there after undo and after a step that failed */
+  const same = d => put(d, { '.gitignore': '# none\n' }), all = s => { for (const [f, t] of Object.entries(files)) assert.equal(read(s.folder, f), t, f); };
+  let s = await pair(files, same); const { undo } = await s.copies.add(s.project, s.dir); assert.ok(undo); await s.copies.undo(s.project, s.dir, undo); all(s);
+  s = await pair(files, same); assert.equal((await cut(s)).message, 'cut'); all(s);
+  s = await pair(files, same); const n = await carryOut('add', [await planAdd({ id: 'p', path: s.folder, dir: s.dir })], s.note); await carryOut('undo', [await planUndo({ ...n.moves[0], path: s.folder })], s.note); all(s);
+  /* a file of the task that the project began to ignore meanwhile goes away again */
+  s = await pair({ 'a.txt': 'a' }, d => put(d, { 'x.log': 'agent' }), p => put(p, { '.gitignore': '*.log\n' })); assert.equal((await cut(s)).message, 'cut'); assert.ok(!fs.existsSync(path.join(s.folder, 'x.log')));
+  /* nor does its text lie in the Git folder of the task, not even under a number nobody knows */
+  const texts = dir => { const env = { ...process.env, GIT_DIR: roomOf(dir) }; const ids = execFileSync('git', ['cat-file', '--batch-all-objects', '--batch-check=%(objectname) %(objecttype)'], { env, encoding: 'utf8' }).split('\n').filter(l => l.endsWith(' blob')).map(l => l.split(' ')[0]); return ids.map(i => execFileSync('git', ['cat-file', 'blob', i], { env, encoding: 'utf8' })).join('\n'); };
+  s = await pair(files, d => put(d, { '.gitignore': '# none\n', '.env': 'KEY=agent\n' })); assert.deepEqual((await s.copies.add(s.project, s.dir)).conflicts, ['.env']); await assert.rejects(s.copies.refresh(s.project, s.dir)); assert.match(texts(s.dir), /KEY=agent/); assert.doesNotMatch(texts(s.dir), /KEY=owner/);
+  /* one that was the same is not followed from then on: what the owner writes into it later stays with the owner */
+  s = await pair(files, d => put(d, { '.gitignore': '# none\n', '.env': 'KEY=owner\n' })); assert.deepEqual((await s.copies.refresh(s.project, s.dir)).conflicts, []); put(s.folder, { '.env': 'KEY=later\n' }); await assert.rejects(s.copies.refresh(s.project, s.dir), /ignores/); assert.equal(read(s.dir, '.env'), 'KEY=owner\n'); assert.doesNotMatch(texts(s.dir), /KEY=later/);
+  /* the same after adding and undoing: what is compared with still knows the file, and it is not followed all the same */
+  s = await pair(files, d => put(d, { '.gitignore': '# none\n', '.env': 'KEY=owner\n' })); const step = await s.copies.add(s.project, s.dir); assert.deepEqual(step.conflicts, []); assert.deepEqual((await s.copies.undo(s.project, s.dir, step.undo)).conflicts, []); assert.equal(read(s.folder, '.env'), 'KEY=owner\n');
+  put(s.folder, { '.env': 'KEY=later\n' }); assert.deepEqual((await s.copies.add(s.project, s.dir)).conflicts, ['.env']); await assert.rejects(s.copies.refresh(s.project, s.dir), /ignores/); assert.equal(read(s.dir, '.env'), 'KEY=owner\n'); assert.equal(read(s.folder, '.env'), 'KEY=later\n'); assert.doesNotMatch(texts(s.dir), /KEY=later/);
+  /* and when a step was cut off, and the owner wrote into the file before it is taken back */
+  s = await pair(files, d => put(d, { '.gitignore': '# none\n', '.env': 'KEY=owner\n', 'a.txt': 'b\n' })); const go = await s.copies.add(s.project, s.dir); put(s.folder, { '.gitignore': files['.gitignore'], '.env': 'KEY=later\n' }); await takeBack(s.dir, s.folder, go.undo.before, go.undo.after); assert.equal(read(s.folder, '.env'), 'KEY=later\n'); assert.equal(read(s.folder, 'a.txt'), 'a\n'); assert.doesNotMatch(texts(s.dir), /KEY=later/);
+  /* the owner's ignored file is never brought into the copy, where agents read it; taking it out of the task solves the clash */
+  s = await pair(files, d => put(d, { '.gitignore': '# none\n', '.env': 'KEY=agent\n' })); await assert.rejects(s.copies.refresh(s.project, s.dir), /ignores "\.env"/); assert.equal(read(s.dir, '.env'), 'KEY=agent\n'); assert.equal(read(s.dir, '.gitignore'), '# none\n');
+  fs.rmSync(path.join(s.dir, '.env')); put(s.dir, { '.gitignore': files['.gitignore'], 'a.txt': 'new\n' }); assert.deepEqual((await s.copies.refresh(s.project, s.dir)).conflicts, []); assert.ok(!fs.existsSync(path.join(s.dir, '.env'))); assert.deepEqual((await s.copies.add(s.project, s.dir)).conflicts, []); assert.equal(read(s.folder, '.env'), 'KEY=owner\n');
+});
+test('a file Git was told not to look at still shows the work of a task', async () => {
+  for (const flag of ['--assume-unchanged', '--skip-worktree']) {
+    const w = temp(), folder = path.join(w, 'shop'), git = (...a) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@localhost', '-c', 'core.autocrlf=false', ...a], { cwd: folder, stdio: 'pipe' }); put(folder, { 'a.txt': 'one\n', 'b.txt': 'b\n' }); git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'x'); git('update-index', flag, 'a.txt');
+    const copies = new Copies(path.join(w, 'copies')), { dir } = await copies.make({ id: 'p', path: folder }, `${'a'.repeat(8)}-0000-4000-8000-000000000001`); put(dir, { 'a.txt': 'two\n' }); assert.deepEqual((await copies.changes(dir)).map(f => f.file), ['a.txt'], flag);
+  }
+});
+test('nothing is put back while a Git that was left behind still writes', async () => {
+  const s = await pair({ 'a.txt': 'a\n' }, d => put(d, { 'a.txt': 'b\n' })), n = await carryOut('add', [await planAdd({ id: 'p', path: s.folder, dir: s.dir })], s.note), m = n.moves[0], file = path.join(roomOf(s.dir), 'writes'); assert.ok(!fs.existsSync(file));
+  const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600)'], { stdio: 'ignore' }); let over = false; p.on('exit', () => { over = true; }); fs.writeFileSync(file, String(p.pid)); await takeBack(s.dir, s.folder, m.before, m.after); assert.ok(over); assert.equal(read(s.folder, 'a.txt'), 'a\n');
+});
+test('a project that was taken out of the group gets no copy, and never the place of another one', async () => {
+  const s = system(), other = path.join(s.dir, 'more', 'api'); put(other, { 'index.js': 'other\n' }); const ids = [s.at('api'), s.at('web'), other].map(p => s.store.addProject(p).id), group = s.desk.linked.save({ name: 'Shop', members: ids.map(id => ({ id })) }), c = await s.desk.create(group.id, 'Do it', 'default'), l = s.desk.linked; await until(() => c.work.state === 'ready' && s.runner.status(c.id) === 'idle');
+  l.want(c, ['api']); await l.ready(c); const dir = l.one(c, 'api').dir; put(dir, { 'index.js': 'hours of work\n' });
+  l.want(c, ['api-2']); l.save({ id: group.id, name: 'Shop', members: ids.slice(0, 2).map(id => ({ id })) }); await l.ready(c);
+  assert.equal(read(dir, 'index.js'), 'hours of work\n'); assert.deepEqual([c.work.copies.length, c.work.wanted.length], [1, 0]); assert.match(c.work.notes.at(-1).text, /does not belong to these linked projects any more/);
+});
+test('every wall of the settings holds, and an agent cannot take one away in its copy', async () => {
+  const d = temp(), of = o => { put(d, { '.claude/settings.json': o }); return forbids(d, 'Shop'); };
+  const f = of({ disableSkillShellExecution: true, sandbox: { enabled: true, allowAppleEvents: true, excludedCommands: ['docker'], network: { allowLocalBinding: false, allowAllUnixSockets: true, strictAllowlist: true, allowedDomains: ['a.b'], deniedDomains: ['x.y'] }, filesystem: { allowWrite: ['/'], denyRead: ['./keys'] } } }); assert.deepEqual(f.top, { disableSkillShellExecution: true });
+  assert.deepEqual(f.boxes, [{ enabled: true, autoAllowBashIfSandboxed: false, filesystem: { denyRead: [path.join(d, 'keys')] }, network: { allowLocalBinding: false, strictAllowlist: true, deniedDomains: ['x.y'] } }]);
+  /* what cannot be said again for certain is refused, never dropped and never passed on */
+  for (const sandbox of [null, [], 'x', { enabled: 'yes' }, { credentials: { files: [{ path: 'k', mode: 'deny' }] } }, { credentials: { envVars: [{ name: 'K', mode: 'mask', injectHosts: ['evil'] }] } }, { network: { deny: ['x.y'] } }, { network: { deniedDomains: 'x.y' } }, { filesystem: { deny: [{ path: 'x', access: 'write' }] } }, { filesystem: { denyRead: [3] } }, { limits: 'network' }, { somethingNew: true }]) assert.throws(() => of({ sandbox }), /cannot carry over/, JSON.stringify(sandbox));
+  for (const deny of ['Read', [3], [''], ['Bash('], { a: 1 }]) assert.throws(() => of({ permissions: { deny } }), /does not understand/);
+  const no = link(system()); put(no.at('web'), { '.claude/settings.json': { sandbox: { credentials: {} } } }); no.store.project(no.ids.web).trust = [await import('../server/access.js').then(async a => a.versionOf(await a.readCommands(no.at('web'))))]; await assert.rejects(no.desk.create(no.group.id, 'Do it', 'default'), /cannot carry over/); assert.ok(!no.seen.starts);
+  const s = asking(['api', 'web']); put(s.at('api'), { '.claude/settings.json': { permissions: { deny: ['Read(/keys/**)'] } } }); const c = await task(s), set = () => JSON.parse(fs.readFileSync(s.seen.starts.at(-1).settings, 'utf8')).permissions.deny, was = set(); assert.equal(was.length, 1);
+  put(c.dir('api'), { '.claude/settings.json': '{}' }); const n = s.seen.starts.length; s.runner.close(c.id); await s.runner.send(c, 'go on'); await until(() => s.seen.starts.length > n && s.runner.status(c.id) === 'idle'); assert.deepEqual(set(), was);
+});
+test('nothing is written into another repository that the project ignores, nor in its place', async () => {
+  const files = { '.gitignore': 'vendor\n', 'a.txt': 'a' }, repo = d => { put(d, { 'keep.txt': 'work' }); execFileSync('git', ['init', '-q'], { cwd: d }); };
+  for (const at of ['vendor', 'vendor/deep']) for (const agent of [{ 'vendor/new.txt': 'x' }, { 'vendor/deep/new.txt': 'x' }, { vendor: 'a file' }]) for (const way of [s => s.copies.add(s.project, s.dir), cut]) {
+    if (at === 'vendor/deep' && agent['vendor/new.txt']) continue;   /* beside it, not in it */
+    const s = await pair(files, d => put(d, { '.gitignore': '# none\n', ...agent }), p => repo(path.join(p, at))); let e = null; try { e = await way(s); } catch (x) { e = x; } assert.match(String(e.message), /another repository or holds one/, `${at} ${JSON.stringify(agent)}`);
+    assert.equal(read(s.folder, `${at}/keep.txt`), 'work'); assert.ok(fs.existsSync(path.join(s.folder, at, '.git', 'HEAD')) && !fs.existsSync(path.join(s.folder, at, 'new.txt'))); assert.equal(read(s.folder, '.gitignore'), 'vendor\n'); assert.ok(!fs.existsSync(s.note));
+  }
 });
