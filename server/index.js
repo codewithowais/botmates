@@ -9,7 +9,8 @@ import { Store, UserError } from './store.js';
 import { cloudNote } from './cloud.js';
 import { pastWork } from './pastwork.js';
 import { pastChats } from './pastchats.js';
-import { Runner, childEnv, findClaude, knownPath } from './runner.js';
+import { Runner, childEnv, findClaude } from './runner.js';
+import { pathReady } from './shell.js';
 import { cleanUserText, toItems } from './messages.js';
 import { readProfile, saveProfile, skillsFor } from './profile.js';
 import { Schedules, Workflows, setLook, keepFile, usage } from './extras.js';
@@ -434,7 +435,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
-  await knownPath(path.join(dataDir, 'path'));
+  await pathReady(path.join(dataDir, 'path'));
   const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });

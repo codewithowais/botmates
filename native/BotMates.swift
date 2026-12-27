@@ -89,7 +89,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     running { ok in if !ok { self.start() }; self.open() }
     if quiet { signal(SIGUSR1, SIG_IGN); quitSignal = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main); quitSignal?.setEventHandler { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }; quitSignal?.resume() } else { NSApp.activate(ignoringOtherApps: true) }
   }
-  func running(_ done: @escaping (Bool) -> Void) { state { done($0 != nil) } }
+  func running(_ done: @escaping (Bool) -> Void) { verified(done) }
   /* Another program could sit on this port. The server first proves that it knows the key; only then it gets it. */
   func verified(_ done: @escaping (Bool) -> Void) {
     let k = key, nonce = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined(); guard !k.isEmpty else { return done(false) }
@@ -118,8 +118,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     /* at its first start the downloaded app gets one part from npm and says how far it is */
     let said = packed ? (try? String(contentsOfFile: logFile, encoding: .utf8)) ?? "" : "", last = { (k: String) in said.components(separatedBy: "\n").last { $0.hasPrefix("botmates-\(k): ") }.map { String($0.dropFirst(k.count + 11)) } }
     if let s = last("step") { self.web.evaluateJavaScript("window.step&&window.step(\(json([s])) [0])", completionHandler: nil) }
-    if self.tries > (packed && self.server?.isRunning == true ? 2400 : 40) { if let s = last("problem") { return self.problem(s) }; return self.problem("BotMates did not start. Its folder should be at \(folder), and Node 22 or newer must be installed. Another program may also be using port \(port).") }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.open() }
+    if self.tries > (packed && self.server?.isRunning == true ? 6400 : 110) { if let s = last("problem") { return self.problem(s) }; return self.problem("BotMates did not start. Its folder should be at \(folder), and Node 22 or newer must be installed. Another program may also be using port \(port).") }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.open() }
   } }
   func problem(_ s: String) { let a = NSAlert(); a.messageText = "BotMates cannot open"; a.informativeText = s; a.runModal(); NSApp.terminate(nil) }
 

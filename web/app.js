@@ -843,5 +843,5 @@ $('feedback').onclick = () => {
 closeChat(); guard(async () => {
   let back = null; try { back = JSON.parse(sessionStorage.getItem('botmates-back') || localStorage.getItem('botmates-back')); for (const s of [sessionStorage, localStorage]) s.removeItem('botmates-back'); } catch { /* nothing saved */ }
   if (back) { projectId = back.projectId; for (const [k, v] of back.drafts) drafts.set(k, v); }
-  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else firstPage(); mac.dock(); loadPlan().catch(() => {}); upd.load(); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
+  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else firstPage(); mac.dock(); setTimeout(() => loadPlan().catch(() => {}), 2500);   /* this starts Claude Code, which would hold up the first seconds */ upd.load(); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
 })();

@@ -1,7 +1,6 @@
 /* Runs chats through the Claude Agent SDK, using the Claude Code already installed and signed in on this computer. */
 import { mustTrust } from './access.js';
-import { execFile } from 'node:child_process';
-import { CLAUDE, MAC, WIN, findProgram, placeOf } from './platform.js';
+import { CLAUDE, findProgram, placeOf } from './platform.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,6 +19,8 @@ import { Connections } from './connections.js';
 import { CodexChats, codexQuery } from './codex.js';
 import { readProfile } from './profile.js';
 import { UserError } from './store.js';
+import { childEnv } from './shell.js';
+export { childEnv, terminalPath } from './shell.js';
 
 const MODES = new Set(['default', 'acceptEdits', 'auto', 'plan']);
 const IDLE_CLOSE_MS = 30 * 60 * 1000, FLOW = 40;
@@ -30,29 +31,9 @@ export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, 
 const LIMITS = { agents: 25, same: 8, repeat: 25, quiet: 15, pause: 1500 };
 const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', isEdit = n => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n);
 
-export function childEnv(env = process.env) {
-  const out = { ...env };
-  /* Settings of a Claude session that may have started this server must not leak into the agents. */
-  for (const k of Object.keys(out)) if ((/^CLAUDE/.test(k) && k !== 'CLAUDE_CONFIG_DIR') || k === 'ELECTRON_RUN_AS_NODE') delete out[k];
-  if (out.BOTMATES_USE_API_KEY !== '1') { delete out.ANTHROPIC_API_KEY; delete out.ANTHROPIC_AUTH_TOKEN; }
-  return out;
-}
 /* The Claude Code of this computer, also when an app started from the Dock knows nothing of the Terminal's settings. */
 /* the owner's own Claude Code, else the one that came with the agent kit (server/boot.js) */
 export const findClaude = (PATH, home) => findProgram('claude', CLAUDE, PATH, home) || process.env.BOTMATES_CLAUDE;
-/* Agents need the same tools as in Terminal, and those are often set up only for interactive shells. Windows has one PATH for everything. */
-export function terminalPath(now = process.env.PATH || '', shell = process.env.SHELL || (MAC ? '/bin/zsh' : '/bin/bash')) {
-  if (WIN) return Promise.resolve(now);
-  return new Promise(done => { const p = execFile(shell, ['-ilc', 'printf "\\n@@%s@@\\n" "$PATH"'], { timeout: 6000, encoding: 'utf8', env: childEnv() }, (e, out) => { const more = out?.match(/@@(.+?)@@/)?.[1].split(':') || []; done([...new Set([...more, ...now.split(':')])].filter(d => path.isAbsolute(d)).join(':')); }); p.stdin.end(); });
-}
-
-/* Asking the Terminal's shell takes as long as opening a Terminal window, often most of a second. The answer of the last start is used at once, and put right when the new one comes. */
-export async function knownPath(file, ask = terminalPath) {
-  if (WIN) return; const now = process.env.PATH || ''; let known = ''; try { known = fs.readFileSync(file, 'utf8').trim(); } catch { /* the first start */ }
-  const asked = ask(now).then(p => { if (known && p === now) return; process.env.PATH = p; if (p !== known) try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, p, { mode: 0o600 }); } catch { /* it is asked again next time */ } });
-  if (known) process.env.PATH = [...new Set([...known.split(path.delimiter), ...now.split(path.delimiter)])].join(path.delimiter); else await asked;
-}
-
 /* A message queue the SDK reads from, so one process can serve a whole conversation. */
 function inbox() {
   const waiting = []; let wake = null, closed = false;

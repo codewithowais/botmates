@@ -46,10 +46,12 @@ async function snapshot(copy, folder, from) {
   try {
     const again = !from && looks.get(kept) === mark && fs.existsSync(kept), quiet = await rules(copy, around(copy, folder));
     if (from) takeIndex(from, index); else if (again) takeIndex(kept, index); else if (mark) takeIndex(own, index);
-    /* what the rules of the project ignore since the last look, and nobody added by hand, is not part of it any more */
+    /* Ignored files belong to it only when somebody added them by hand, and only the copy's own index knows that: the kept one is put right in both directions. */
     if (again) {
-      const ignored = async index => (await git(copy, folder, ['ls-files', '-c', '-i', '--exclude-standard', '-z'], { index, quiet })).out.split('\0').filter(Boolean), now = await ignored(index), hand = new Set(now.length && mark ? await ignored(own) : []), out = now.filter(f => !hand.has(f));
+      const ignored = async index => (await git(copy, folder, ['ls-files', '-c', '-i', '--exclude-standard', '-z'], { index, quiet })).out.split('\0').filter(Boolean), [now, hand] = await Promise.all([ignored(index), mark ? ignored(own) : []]), has = new Set(now), wanted = new Set(hand), out = now.filter(f => !wanted.has(f));
       if (out.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, quiet, input: out.join('\0') + '\0' });
+      const back = hand.filter(f => { if (has.has(f)) return false; try { return !fs.lstatSync(path.join(folder, f)).isDirectory(); } catch { return false; } });
+      if (back.length) await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index, quiet, input: back.join('\0') });
     }
     await git(copy, folder, ['add', '-A'], { index, quiet, same: !!from });
     if (!from && fs.existsSync(index)) { takeIndex(index, `${index}.kept`); fs.renameSync(`${index}.kept`, kept); looks.set(kept, mark); }
