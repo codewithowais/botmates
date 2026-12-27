@@ -604,10 +604,11 @@ function slip(r, after) {
   if (r.question) {
     const read = r.questions.map((q, i) => {
       const name = `${r.id}-${i}`, other = el('input', { type: 'text', placeholder: 'Or write your own answer' }); other.setAttribute('aria-label', 'Your own answer');
-      const set = el('fieldset', {}, el('legend', { dir: 'auto' }, q.question), ...q.options.map(o => el('label', {}, el('input', { type: q.multiSelect ? 'checkbox' : 'radio', name, value: o.label }), ' ' + o.label, o.description && el('small', {}, o.description))), other);
+      const set = el('fieldset', {}, el('legend', { dir: 'auto' }, q.header && el('small', {}, q.header), q.question), ...q.options.map(o => el('label', {}, el('input', { type: q.multiSelect ? 'checkbox' : 'radio', name, value: o.label }), ' ' + o.label, o.description && el('small', {}, o.description))), other);
       n.append(set);
       return () => [q.question, other.value.trim() || [...set.querySelectorAll(':checked')].map(c => c.value).join(', ')];
     });
+    if (r.detail) n.append(el('p', {}, 'This also goes along with the question:'), el('pre', { textContent: r.detail }));
     n.append(el('div', { className: 'acts' }, el('button', { type: 'button', className: 'main', onclick: () => {
       const answers = Object.fromEntries(read.map(f => f()));
       if (Object.values(answers).some(a => !a)) return toast('Answer each question first.');

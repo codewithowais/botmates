@@ -36,8 +36,22 @@ export function plainCommand(command) {
   return kinds.has('read') ? `Read ${names(all)}` : kinds.has('files') ? 'Look at the files' : kinds.has('changes') ? 'Look at the changes' : raw;
 }
 const names = list => [...new Set(list.map(base))].join(', ');
-/* The question on a permission slip. What runs a command is always asked with the same words, and the command stands below them, whole. */
-export const askTitle = (name, input = {}) => typeof input.command === 'string' ? 'Run this command?' : name === 'Monitor' ? 'Listen to this address?' : '';
+/* ---- the slip that asks the owner for a yes ---- */
+const SHELL = new Set(['Bash', 'PowerShell', 'Monitor']), FAMILIAR = new Set(['Read', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Task', 'Agent', 'SendMessage', 'Skill', 'AskUserQuestion', 'Computer']);
+/* What runs a command on this computer is always asked with the same words, and the command stands below them, whole. A tool of an app, or one BotMates does not know, is always named. */
+export function askTitle(name, input = {}) {
+  if (SHELL.has(name)) return typeof input.command === 'string' ? 'Run this command?' : name === 'Monitor' ? 'Listen to this address?' : `Allow the tool ${name}?`;
+  const app = name.match(/^mcp__(.+?)__(.+)$/); return app ? `Allow the tool ${app[2]} of the app ${app[1]}?` : FAMILIAR.has(name) ? '' : `Allow the tool ${name}?`;
+}
+/* What the agent says about its own command, only when all of it can be shown beside the command. Otherwise it stays in the detail. */
+export const ownWords = (name, input = {}) => SHELL.has(name) && typeof input.command === 'string' && typeof input.description === 'string' && input.description.length <= 400 ? input.description : '';
+/* characters nobody can see, or that turn the order of the text round, are written out */
+export const visible = t => String(t).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b\u202a-\u202e\u2060-\u2069\ufeff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+/* what a question holds besides the words the page draws */
+export function restOfQuestion(input = {}) {
+  const { questions, ...more } = input, odd = (Array.isArray(questions) ? questions : []).map(({ question, header, multiSelect, options, ...q }) => { const o = (options || []).map(({ label, description, ...o }) => Object.keys(o).length ? { label, ...o } : null).filter(Boolean); return Object.keys(q).length || o.length ? { question, ...q, ...(o.length ? { options: o } : {}) } : null; }).filter(Boolean);
+  return Object.keys(more).length || odd.length ? JSON.stringify({ ...more, ...(odd.length ? { questions: odd } : {}) }, null, 2) : '';
+}
 export function describeTool(name, input = {}) {
   switch (name) {
     case 'Bash': return cut(input.description || plainCommand(input.command) || 'Run a command', 140);
@@ -64,10 +78,11 @@ export function describeTool(name, input = {}) {
 
 /* A permission slip passes a high max: nobody should allow something they cannot see in full. */
 export function toolDetail(name, input = {}, max = 6000) {
-  /* the command as it is, and below it whatever else goes along with it */
-  if (typeof input.command === 'string') { const { command, description, ...more } = input; return cut(command + (Object.keys(more).length ? `\n\n${JSON.stringify(more, null, 2)}` : ''), max); }
-  if (name === 'Edit') return cut(`${input.file_path}\n\n- ${String(input.old_string ?? '').split('\n').join('\n- ')}\n+ ${String(input.new_string ?? '').split('\n').join('\n+ ')}`, max);
-  if (name === 'Write') return cut(`${input.file_path}\n\n${input.content ?? ''}`, max);
+  /* the main thing first, and below it whatever else goes along with it: nothing is left out */
+  const all = (text, more) => cut(text + (Object.keys(more).length ? `\n\n${JSON.stringify(more, null, 2)}` : ''), max), text = v => typeof v === 'string';
+  if (SHELL.has(name) && text(input.command)) { const { command, ...more } = input; if (ownWords(name, input)) delete more.description; return all(command, more); }
+  if (name === 'Edit' && text(input.file_path) && text(input.old_string) && text(input.new_string)) { const { file_path, old_string, new_string, ...more } = input; if (more.replace_all === false) delete more.replace_all; return all(`${file_path}\n\n- ${old_string.split('\n').join('\n- ')}\n+ ${new_string.split('\n').join('\n+ ')}`, more); }
+  if (name === 'Write' && text(input.file_path) && text(input.content)) { const { file_path, content, ...more } = input; return all(`${file_path}\n\n${content}`, more); }
   return cut(JSON.stringify(input, null, 2), max);
 }
 

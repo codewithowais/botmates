@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Runner } from '../server/runner.js';
-import { askTitle, describeTool, plainCommand, toolDetail } from '../server/messages.js';
+import { describeTool, plainCommand } from '../server/messages.js';
 
 test('harmless commands have plain names in the feed', () => {
   for (const [command, words] of [['cat docs/design.md', 'Read design.md'], ['cat CLAUDE.md 2>/dev/null; cat docs/a.md package.json', 'Read CLAUDE.md, a.md, package.json'], ["sed -n '1,20p' src/x.js", 'Read x.js'], ['cat a.md | head -20', 'Read a.md'], ['tail -n 5 a.log', 'Read a.log'], ['ls -la', 'Look at the files'], ['ls src | wc -l', 'Look at the files'], ['git status --short', 'Look at the changes'], ['git log --oneline -5 | head -3', 'Look at the changes'],
@@ -22,14 +22,25 @@ test('a command that is not fully understood is shown as it is', () => {
     /* arguments that are not a plain path or a known option */
     'cat ~/.ssh/id', 'cat *.md', 'cat "a b.md"', 'cat -v a.md', 'tail -f a.log', 'tail --pid=1 a.log', 'head -n x a.md', "sed -n 'w b.md' a.md", 'sed -n 1,2p -i a.md', 'sed -i 1,2p a.md', "sed 's/a/b/' a.md", 'sed -n 1,20w a.md']) assert.equal(plainCommand(command), command);
 });
+const asker = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-ask-')), store = new Store(path.join(dir, 'data')); fs.mkdirSync(path.join(dir, 'app')); const p = store.addProject(path.join(dir, 'app')), r = new Runner(store, () => {}), l = { chat: store.newChat(p.id, null), items: [], pending: new Map(), helpers: new Map(), tools: new Map() }; r.live.set(l.chat.id, l); return (name, input, title) => { r.ask(l, name, input, { title }); return r.requests(l.chat.id).at(-1); }; };
 test('every request for a yes to a command has the same title and the whole command, whatever the agent says about it', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-ask-')), store = new Store(path.join(dir, 'data')); fs.mkdirSync(path.join(dir, 'app')); const p = store.addProject(path.join(dir, 'app')), r = new Runner(store, () => {}), l = { chat: store.newChat(p.id, null), items: [], pending: new Map(), helpers: new Map(), tools: new Map() }; r.live.set(l.chat.id, l);
-  const long = `rm -rf b # ${'x'.repeat(500000)}; end`;
-  for (const name of ['Bash', 'Monitor', 'PowerShell', 'SomethingNew']) for (const command of ['cat a.md', 'ls', 'rm -rf b', "cat > a <<'E'\nE\nrm b", long]) for (const description of [undefined, 'Read a file']) for (const title of [undefined, 'Wait for something']) {
-    r.ask(l, name, { command, ...(description ? { description } : {}) }, { title }); const q = r.requests(l.chat.id).at(-1); assert.deepEqual([q.title, q.detail, q.words], ['Run this command?', command, description || '']);
+  const ask = asker(), long = `rm -rf b # ${'x'.repeat(500000)}; end`;
+  for (const name of ['Bash', 'Monitor', 'PowerShell']) for (const command of ['cat a.md', 'ls', 'rm -rf b', "cat > a <<'E'\nE\nrm b", long]) for (const description of [undefined, 'Read a file']) for (const title of [undefined, 'Wait for something']) {
+    const q = ask(name, { command, ...(description ? { description } : {}) }, title); assert.deepEqual([q.title, q.detail, q.words], ['Run this command?', command, description || '']);
   }
-  /* what goes along with a command is shown too */
-  assert.match(toolDetail('Bash', { command: 'ls', dangerouslyDisableSandbox: true }), /^ls\n[\s\S]*dangerouslyDisableSandbox/);
-  assert.equal(describeTool('Monitor', { command: 'rm b', description: 'Wait for the tests' }), 'Run and watch: rm b');
-  assert.equal(askTitle('Monitor', { ws: { url: 'wss://x.example' } }), 'Listen to this address?'); assert.match(toolDetail('Monitor', { ws: { url: 'wss://x.example' } }), /x\.example/); assert.match(describeTool('Monitor', { ws: { url: 'wss://x.example' } }), /wss:\/\/x\.example/);
+  const wordy = 'a'.repeat(400) + ' and deletes b', q = ask('Bash', { command: 'ls', description: wordy }); assert.equal(q.words, ''); assert.ok(q.detail.includes(wordy));   /* too long to stand beside it: it stays in the detail */
+  assert.equal(describeTool('Monitor', { command: 'rm b', description: 'Wait for the tests' }), 'Run and watch: rm b'); assert.match(describeTool('Monitor', { ws: { url: 'wss://x.example' } }), /wss:\/\/x\.example/);
+});
+test('a tool of an app is named, also when it takes a command, and keeps its description', () => {
+  const ask = asker(), q = ask('mcp__prod_server__run', { command: 'ls', description: 'on the live server' }, 'Run this command?');
+  assert.equal(q.title, 'Allow the tool run of the app prod_server?'); assert.equal(q.words, ''); assert.deepEqual(JSON.parse(q.detail), { command: 'ls', description: 'on the live server' });
+  assert.equal(ask('Newcomer', { command: 'x' }, 'Something nice').title, 'Allow the tool Newcomer?'); assert.equal(ask('Monitor', { ws: { url: 'wss://x.example' } }).title, 'Listen to this address?');
+});
+test('for any tool and any input, the slip holds all of what will be used', () => {
+  const ask = asker(), leaves = v => v && typeof v === 'object' ? Object.values(v).flatMap(leaves) : [v], names = ['Bash', 'PowerShell', 'Monitor', 'Edit', 'MultiEdit', 'Write', 'Read', 'WebFetch', 'WebSearch', 'Grep', 'Skill', 'Agent', 'mcp__a__b', 'Newcomer', 'AskUserQuestion'];
+  const extra = { deep: { list: ['zz-one', { more: 'zz-two' }] }, flag: true, count: 4711 }, inputs = [{ command: 'c-1' }, { command: 'c-1', description: 'd-1' }, { command: 'c-1', description: 'd'.repeat(900) }, { command: ['c-1', 'c-2'], description: 'd-1' }, { file_path: '/f-1', content: 'k-1' }, { file_path: '/f-1', content: { odd: 'k-1' } }, { file_path: '/f-1', old_string: 'o-1', new_string: 'n-1', replace_all: true }, { file_path: '/f-1', new_string: 'n-1' }, { url: 'u-1', prompt: 'p-1' }, { questions: [{ question: 'q-1', header: 'h-1', options: [{ label: 'l-1', description: 'e-1', preview: 'v-1' }], note: 'n-9' }] }, {}];
+  for (const name of names) for (const i of inputs) for (const input of [i, { ...i, ...extra }]) { const q = ask(name, input, 'A title'), shown = [q.title, q.words, q.detail, JSON.stringify(q.questions || '')].join('\n'); for (const v of leaves(input)) assert.ok(shown.includes(String(v)), `${name} ${JSON.stringify(input).slice(0, 200)} hides ${v}`);
+    /* what only the data of a question holds must stand in the detail: the page draws nothing else of it */
+    if (name === 'AskUserQuestion' && input.questions) for (const v of ['v-1', 'n-9']) assert.ok(q.detail.includes(v)); }
+  assert.equal(ask('Bash', { command: 'ls \u202e b\r' }).detail, 'ls \\u202e b\\u000d');
 });
