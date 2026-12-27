@@ -6,3 +6,6 @@ native/helper
 .claude/
 desktop/bundle
 desktop/dist
+windows/bin/
+windows/obj/
+desktop/win-app/

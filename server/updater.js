@@ -41,7 +41,7 @@ export function sumOf(sums, name) { const all = String(sums).split(/\r?\n/).map(
 export function placeOf({ root, env = process.env, platform = process.platform, arch = process.arch, exec = process.execPath }) {
   if (!env.BOTMATES_PACKED || env.BOTMATES_DEV) return { kind: 'code' };   /* a build from source never becomes a downloaded one */
   if (platform === 'darwin') { const end = '/Contents/Resources/app'; return root.endsWith(`.app${end}`) && ['arm64', 'x64'].includes(arch) ? { kind: 'mac', app: root.slice(0, -end.length), file: `BotMates-mac-${arch === 'x64' ? 'intel' : 'apple-silicon'}.dmg` } : { kind: 'other' }; }
-  if (platform === 'win32') return arch === 'x64' ? { kind: 'windows', app: exec, file: 'BotMates-windows-x64.exe' } : { kind: 'other' };
+  if (platform === 'win32') return arch === 'x64' ? { kind: 'windows', app: /[\\/]node\.exe$/i.test(exec) ? path.win32.join(root, '..', '..', 'BotMates.exe') : exec, file: 'BotMates-windows-x64.exe' } : { kind: 'other' };
   if (platform === 'linux' && ['arm64', 'x64'].includes(arch)) {
     /* another app's AppImage may have started this one, so the mounted folder must be ours */
     if (env.APPIMAGE && env.APPDIR && root.startsWith(env.APPDIR + '/')) { let app = env.APPIMAGE; try { app = fs.realpathSync(app); } catch { /* moved away since */ } return { kind: 'appimage', app, file: `BotMates-linux-${arch === 'x64' ? 'x86_64' : arch}.AppImage` }; }

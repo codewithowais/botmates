@@ -2,7 +2,7 @@
 name: Downloads
 on:
   push:
-    branches: [main]
+    branches: [main, windows-light]
     tags: ['v*']
 permissions:
   contents: read
@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ os: windows-latest, arch: x64, app: dist/win-unpacked/BotMates.exe }, { os: ubuntu-latest, arch: x64, app: dist/linux-unpacked/botmates }, { os: ubuntu-24.04-arm, arch: arm64, app: dist/linux-arm64-unpacked/botmates }]
+        include: [{ os: ubuntu-latest, arch: x64, app: dist/linux-unpacked/botmates }, { os: ubuntu-24.04-arm, arch: arm64, app: dist/linux-arm64-unpacked/botmates }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults: { run: { shell: bash } }
@@ -57,16 +57,47 @@ jobs:
       - name: Open it once
         working-directory: desktop
         run: |
-          mkdir -p shots; ls -la dist; export BOTMATES_SMOKE="$PWD/shots"; if [ "$RUNNER_OS" = Windows ]; then BOTMATES_SMOKE=$(cygpath -w "$PWD/shots"); "./${{ matrix.app }}" 2>&1 | sed 's/key=.*/key=/' | tail -30; else sudo apt-get install -y -qq xvfb >/dev/null; timeout 150 xvfb-run -a -s '-screen 0 1440x900x24' "./${{ matrix.app }}" --no-sandbox 2>&1 | sed 's/key=.*/key=/' | tail -30; fi
+          mkdir -p shots; ls -la dist; export BOTMATES_SMOKE="$PWD/shots"; sudo apt-get install -y -qq xvfb >/dev/null; timeout 150 xvfb-run -a -s '-screen 0 1440x900x24' "./${{ matrix.app }}" --no-sandbox 2>&1 | sed 's/key=.*/key=/' | tail -30
           ls -la shots; [ -s shots/window.jpg ]; node ../.github/show.mjs shots ${{ matrix.os }}
       - name: Update it once
         timeout-minutes: 8
-        run: if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node .github/try-update.mjs; else node .github/try-update.mjs; fi
+        run: xvfb-run -a node .github/try-update.mjs
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.os }}", path: "desktop/dist/BotMates-*.*", if-no-files-found: error }
+  # a small program around the browser engine that is part of Windows, see windows/
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: '**/package-lock.json' }
+      - run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts
+        working-directory: desktop
+      - name: Get Node and check it
+        run: |
+          V=$(node -p "require('./desktop/node.json').version"); H=$(node -p "require('./desktop/node.json').win"); mkdir node-dl
+          curl -fsSL -o node-dl/node.exe "https://nodejs.org/dist/$V/win-x64/node.exe"; echo "$H *node-dl/node.exe" | sha256sum -c -
+      - name: Build the app
+        run: |
+          set -o pipefail; node windows/build.mjs node-dl/node.exe 2>&1 | tee build.txt || { grep -E 'error|Error' build.txt | sort -u | head -12 | sed 's/^/::error::/'; exit 1; }
+          cd desktop; npm run dist:windows 2>&1 | tail -25; ls -la dist; echo "::notice title=size::$(du -sm win-app | cut -f1) MB installed, $(du -k dist/BotMates-windows-x64.exe | cut -f1) KB to download"
+      - name: Open it once
+        run: |
+          mkdir -p shots; export BOTMATES_SMOKE=$(cygpath -w "$PWD/shots"); (timeout 240 desktop/win-app/BotMates.exe 2>&1 || true) | sed 's/key=.*/key=/' | tee open.txt | tail -30; echo "::notice title=open::$(tail -12 open.txt | tr '\n' '|')"
+          ls -la shots; [ -s shots/window.jpg ]; [ -s shots/edge.jpg ]; grep -q '^smoke: open, 2 side' open.txt; node .github/show.mjs shots windows
+      - name: Update it once, also from the last BotMates with a browser of its own
+        timeout-minutes: 12
+        run: |
+          mkdir before; curl -fsSL -o before/old.exe https://github.com/codewithowais/botmates/releases/download/v0.17.0/BotMates-windows-x64.exe
+          TRY_FROM=before/old.exe node .github/try-update.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-latest, path: "desktop/dist/BotMates-*.*", if-no-files-found: error }
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [mac, desktop]
+    needs: [mac, desktop, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

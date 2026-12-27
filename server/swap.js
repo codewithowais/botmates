@@ -85,11 +85,12 @@ export const HELPER_WIN = `
 $exe = $env:BOTMATES_NEW_APP; $file = $env:BOTMATES_NEW_FILE; $sum = $env:BOTMATES_NEW_SUM; $log = $env:BOTMATES_NEW_LOG; $go = $env:BOTMATES_NEW_GO
 foreach ($k in 'APP','FILE','SUM','LOG','RUN','GO') { [Environment]::SetEnvironmentVariable("BOTMATES_NEW_$k", $null) }
 function Say($t) { Add-Content -LiteralPath $log -Value ((Get-Date -Format s) + ' ' + $t) }
+$node = Join-Path (Split-Path $exe) 'resources\\node.exe'
 Say 'waiting for BotMates to end'
 # see the other helper: without this file nothing may be ended or changed
 $n = 0; while (-not (Test-Path -LiteralPath $go)) { $n++; if ($n -gt 240) { Say 'BotMates did not answer, so nothing was changed'; exit 1 }; Start-Sleep -Milliseconds 250 }
 Remove-Item -LiteralPath $go -ErrorAction SilentlyContinue
-$n = 0; while ($left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) {
+$n = 0; while ($left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -or $_.Path -eq $node })) {
   $n++; if ($n % 20 -eq 1) { Say ('still open: ' + (($left | ForEach-Object { $_.Id }) -join ' ')) }
   if ($n -gt 480) { Say 'BotMates is still open, so nothing was changed'; exit 1 }
   # its server has checked that nobody works and has ended, so what hangs here can go

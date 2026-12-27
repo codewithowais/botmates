@@ -37,6 +37,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   mark('begun'); process.on('exit', code => { if (code && !mark.open) mark('failed'); });
   /* the shell around this server says when to end; if it is gone, this server ends too */
   if (process.channel) { process.on('message', m => { if (m === 'quit') process.emit('SIGTERM'); }); process.on('disconnect', () => process.emit('SIGTERM')); }
+  if (process.env.BOTMATES_ENDS_WITH_INPUT) { delete process.env.BOTMATES_ENDS_WITH_INPUT; const end = () => process.emit('SIGTERM') || process.exit(0); process.stdin.on('end', end).on('close', end).on('error', end).resume(); }
   const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')), home = process.env.BOTMATES_KIT || path.join(os.homedir(), '.botmates', 'kit'); let dir;
   /* scripts that were read once are kept in the form the machine runs, which saves most of the reading at the next start */
   const own = `compiled-${lock.version}`; try { module.enableCompileCache?.(path.join(home, own)); } catch { /* only slower */ }

@@ -24,10 +24,10 @@ function broken(work) {
   const d = path.join(work, 'disk'), a = path.join(d, 'BotMates.app'), out = path.join(work, 'broken.dmg'); fs.mkdirSync(d); run('/usr/bin/ditto', path.join(dist, 'BotMates.app'), a); fs.writeFileSync(path.join(a, 'Contents/Resources/app/server/index.js'), 'throw new Error("does not start");');
   run('/usr/bin/codesign', '--force', '--sign', '-', '--identifier', 'io.github.codewithowais.botmates', a); for (let n = 1; ; n++) try { run('/usr/bin/hdiutil', 'create', '-volname', 'BotMates', '-srcfolder', d, '-fs', 'HFS+', '-format', 'ULFO', '-ov', out); break; } catch (e) { if (n > 5) throw e; execFileSync('/bin/sleep', [String(n * 2)]); } fs.rmSync(d, { recursive: true }); return out;
 }
-async function round(name, bad) {
+async function round(name, bad, from = file) {
   const work = path.join(base, name), data = path.join(work, 'data'); fs.rmSync(work, { recursive: true, force: true }); fs.mkdirSync(work, { recursive: true }); let app, inside, start;
   if (MAC) { app = path.join(work, 'my apps', 'BotMates.app'); fs.mkdirSync(path.dirname(app)); run('/usr/bin/ditto', path.join(dist, 'BotMates.app'), app); inside = path.join(app, 'Contents/Resources/app'); start = [path.join(app, 'Contents/MacOS/BotMates')]; }
-  else if (WIN) { run(file, '/S'); app = path.join(process.env.LOCALAPPDATA, 'Programs', 'botmates-desktop', 'BotMates.exe'); if (!fs.existsSync(app)) app = path.join(process.env.LOCALAPPDATA, 'Programs', 'BotMates', 'BotMates.exe'); inside = path.join(path.dirname(app), 'resources', 'app'); start = [app]; }
+  else if (WIN) { run(from, '/S'); app = path.join(process.env.LOCALAPPDATA, 'Programs', 'botmates-desktop', 'BotMates.exe'); if (!fs.existsSync(app)) app = path.join(process.env.LOCALAPPDATA, 'Programs', 'BotMates', 'BotMates.exe'); inside = path.join(path.dirname(app), 'resources', 'app'); start = [app]; }
   else {
     /* an AppImage cannot be changed, so the old one is unpacked and a small script stands in for it */
     fs.chmodSync(file, 0o755); execFileSync(file, ['--appimage-extract'], { cwd: work, stdio: 'ignore' }); app = path.join(work, 'BotMates.AppImage'); const dir = path.join(work, 'squashfs-root'); inside = path.join(dir, 'resources/app');
@@ -51,7 +51,8 @@ async function round(name, bad) {
   await wait(2500); if (!WIN) ok(`${name}: nothing is left over`, !fs.readdirSync(path.dirname(app)).some(f => f.startsWith('.BotMates-')) && !fs.readdirSync(path.join(data, 'updates')).some(f => f.startsWith('get-')));
   console.log(fs.readFileSync(path.join(data, 'updates/log.txt'), 'utf8').replace(/\?key=\w+/g, '').trim().split('\n').slice(-12).map(l => `     ${l}`).join('\n'));
   /* only what runs from this folder is ended */
-  if (WIN) try { run('taskkill', '/F', '/IM', 'BotMates.exe'); } catch { /* ended */ }
+  if (WIN) try { run('taskkill', '/F', '/T', '/IM', 'BotMates.exe'); await wait(3000); } catch { /* ended */ }
   else for (let i = 0; i < 2; i++) { for (const l of run('/bin/ps', '-axo', 'pid=,args=').split('\n')) if (l.includes(MAC ? app : data) || (!MAC && CI && /BotMates|appimage_extracted|squashfs-root/.test(l) && !l.includes('try-update'))) try { process.kill(Number(l.trim().split(/\s+/)[0]), i ? 'SIGKILL' : 'SIGTERM'); } catch { /* ended */ } await wait(1500); }
 }
-try { await round('update', false); if (MAC) await round('broken', true); } catch (e) { console.log('FAIL', e.message); loud(`${e.message}\n${seen.slice(-2000)}`); process.exitCode = 1; } process.exit();
+try { if (process.env.TRY_FROM) { await round('from the version before', false, path.resolve(process.env.TRY_FROM)); const at = ['botmates-desktop', 'BotMates'].map(n => path.join(process.env.LOCALAPPDATA, 'Programs', n)).find(d => fs.existsSync(path.join(d, 'BotMates.exe'))); ok('the browser of the version before is gone', !fs.existsSync(path.join(at, 'resources.pak')) && fs.existsSync(path.join(at, 'resources', 'node.exe'))); }
+  await round('update', false); if (MAC) await round('broken', true); } catch (e) { console.log('FAIL', e.message); loud(`${e.message}\n${seen.slice(-2000)}`); process.exitCode = 1; } process.exit();

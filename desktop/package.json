@@ -11,6 +11,7 @@
   "scripts": {
     "start": "node pack.mjs && electron .",
     "app": "node dev.mjs",
+    "dist:windows": "electron-builder --win nsis --x64 --prepackaged win-app -c.compression=maximum --publish never",
     "dist": "node pack.mjs && electron-builder --publish never"
   },
   "devDependencies": {
