@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { SHARE_ENV, Worker } from 'node:worker_threads';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { UserError, textOf } from './store.js';
 
@@ -194,18 +195,27 @@ export function ownCommands(dir, most) {
 export const ownPart = items => items.filter(i => !i.file.startsWith('../'));
 export const versionOf = items => sum(JSON.stringify(items)).toString('hex');
 
+/* The same look, without holding up the server: server/checker.js. A look that ends without an answer is an error, so nothing starts on it. */
+export const readCommands = (dir, most) => new Promise((ok, no) => {
+  const w = new Worker(new URL('./checker.js', import.meta.url), { workerData: { dir, most }, env: SHARE_ENV });
+  w.on('message', m => Array.isArray(m.items) ? ok(m.items) : no(m.forOwner ? new UserError(m.error) : new Error(m.error || 'The project could not be checked.')));
+  w.on('error', no); w.on('exit', () => no(new Error('The project could not be checked, so nothing was started.')));
+});
+
 /* Folders the owner already said yes to in Claude Code itself */
 function trustedByClaude(folder, file = path.join(process.env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json')) {
   let all; try { all = JSON.parse(read(file)).projects || {}; } catch { return false; }
   for (let d = folder; ; d = path.dirname(d)) { if (Object.hasOwn(all, d) && all[d]?.hasTrustDialogAccepted === true) return true; if (d === path.dirname(d)) return false; }
 }
-export function trusted(project, dir = project.path, file) {
-  const items = ownCommands(dir); if (!items.length || (project.personal && dir === project.path)) return true;
-  const v = versionOf(items); if (project.trust?.includes(v)) return true;
+async function look(project, dir, file) {
+  const items = await readCommands(dir); if (!items.length || (project.personal && dir === project.path)) return { yes: true, items };
+  const v = versionOf(items); if (project.trust?.includes(v)) return { yes: true, items };
   /* a task's copy counts only while it says the same as the project */
-  return trustedByClaude(project.path, file) && (dir === project.path || v === versionOf(ownPart(ownCommands(project.path))));
+  return { yes: trustedByClaude(project.path, file) && (dir === project.path || v === versionOf(ownPart(await readCommands(project.path)))), items };
 }
-export function mustTrust(project, dir = project.path, chatId = '') {
-  if (trusted(project, dir)) return; const items = ownCommands(dir);
+export const trusted = async (project, dir = project.path, file) => (await look(project, dir, file)).yes;
+/* Always await it. What was true before (the project is there, a task is free) has to be looked at again after it. */
+export async function mustTrust(project, dir = project.path, chatId = '') {
+  const { yes, items } = await look(project, dir); if (yes) return;
   throw Object.assign(new UserError(`${project.name} brings its own commands or permissions. Look at them and allow them first.`), { trust: { projectId: project.id, name: project.name, chatId, version: versionOf(items), items } });
 }

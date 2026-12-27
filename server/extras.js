@@ -34,16 +34,16 @@ export class Schedules {
   }
   turn(id, on) { const s = this.one(id); s.on = !!on; if (s.on) s.next = nextTime(s); this.store.save(); this.changed(); }
   remove(id) { this.one(id); this.store.data.schedules = this.list().filter(s => s.id !== id); this.store.save(); this.changed(); }
-  run(s, now = Date.now(), by = 'owner') {
+  async run(s, now = Date.now(), by = 'owner') {
     /* the next time is saved first, so a problem can never start the same work again and again */
-    const late = by === 'time' && now - s.next > 10 * 60000; s.next = nextTime(s, now); s.last = { at: now, by, ...(late ? { late } : {}) }; s.runs = [s.last, ...(s.runs || [])].slice(0, 20);
-    try { s.last.chatId = this.start(s).id; } catch (e) { s.last.error = e.message; }
-    this.store.save(); this.changed(); return s.last;
+    const late = by === 'time' && now - s.next > 10 * 60000; s.next = nextTime(s, now); s.last = { at: now, by, ...(late ? { late } : {}) }; const mine = s.last; s.runs = [mine, ...(s.runs || [])].slice(0, 20); this.store.save();
+    try { mine.chatId = (await this.start(s)).id; } catch (e) { mine.error = e.message; }
+    this.store.save(); this.changed(); return mine;
   }
   /* A time that passed while BotMates was closed counts once. */
-  tick(now = Date.now()) {
+  async tick(now = Date.now()) {
     const gone = this.list().filter(s => !this.store.data.projects.some(p => p.id === s.projectId)); if (gone.length) { this.store.data.schedules = this.list().filter(s => !gone.includes(s)); this.store.save(); }
-    for (const s of [...this.list()]) { if (s.on && tooFar(s, now)) { s.next = nextTime(s, now); this.store.save(); } if (s.on && s.next && s.next <= now) this.run(s, now, 'time'); }
+    for (const s of [...this.list()]) { if (s.on && tooFar(s, now)) { s.next = nextTime(s, now); this.store.save(); } if (s.on && s.next && s.next <= now && this.list().includes(s)) await this.run(s, now, 'time'); }
   }
 }
 
@@ -65,7 +65,7 @@ export class Workflows {
     const about = String(note || '').trim().slice(0, 4000);
     return `${w.name}${about ? `: ${about}` : ''}\n\nThis is a saved workflow. Do exactly these steps in this order, in place of the usual process. Give each step the results of the steps before it.\n${w.steps.map((s, i) => `${i + 1}. ${s.ask ? 'First show the owner the results so far and ask for approval with the AskUserQuestion tool. Go on only after a yes. Then: ' : ''}${s.who ? `Give this to the ${s.who} agent: ` : ''}${s.text}`).join('\n')}\n\nIf a step fails, stop and say which one and why.`;
   }
-  run(id, note) { const w = this.one(id), c = this.start(w, this.text(w, note)); w.last = { at: Date.now(), chatId: c.id }; this.store.save(); this.changed(); return w.last; }
+  async run(id, note) { const w = this.one(id), c = await this.start(w, this.text(w, note)); w.last = { at: Date.now(), chatId: c.id }; this.store.save(); this.changed(); return w.last; }
 }
 
 /* How the owner wants an agent to look. The drawings are in web/people.js. */

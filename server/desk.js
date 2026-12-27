@@ -76,9 +76,9 @@ export class Desk {
   }
   busy() { return this.store.data.chats.filter(c => c.work && this.runner.status(c.id) === 'working').length + this.jobs.size; }
 
-  create(projectId, text, mode, model = '') {
+  async create(projectId, text, mode, model = '') {
     const p = this.store.project(projectId); text = String(text || '').trim();
-    if (!text) throw new UserError('Write what should be done.'); if (p.personal) throw new UserError('Tasks are for projects.'); mustTrust(p);
+    if (!text) throw new UserError('Write what should be done.'); if (p.personal) throw new UserError('Tasks are for projects.'); await mustTrust(p); this.store.project(projectId);
     const c = this.store.newChat(projectId, null, { title: titleFrom(wordsOf(text).split('\n\nThis is a saved workflow.')[0]), mode: mode || 'default', ...(model ? { model } : {}), work: { state: 'queued', text } });
     this.next(); return c;
   }
@@ -108,7 +108,7 @@ export class Desk {
   /* the copy and everything that belongs to it */
   drop(c) { this.copies.remove(c.id); for (const k of ['dir', 'undo', 'points', 'back', 'notes']) delete c.work[k]; }
   /* A task that could not start gets another try, with the same text. */
-  retry(id) { const c = this.task(id); if (c.work.state !== 'failed' || !c.work.text) throw new UserError('This task cannot be started again. Start a new one.'); mustTrust(this.store.project(c.projectId)); c.work.state = 'queued'; delete c.work.error; this.store.save(); this.changed(c.projectId); this.next(); }
+  async retry(id) { const c = this.task(id), can = () => { if (c.work.state !== 'failed' || !c.work.text) throw new UserError('This task cannot be started again. Start a new one.'); }; can(); await mustTrust(this.store.project(c.projectId)); this.store.project(c.projectId); can(); c.work.state = 'queued'; delete c.work.error; this.store.save(); this.changed(c.projectId); this.next(); }
   cancel(id) { const c = this.store.chat(id); if (!c.work || !['queued', 'copying'].includes(c.work.state)) return false; c.work.state = 'removed'; this.store.save(); this.changed(c.projectId); return true; }
 
   status(chatId, status) {
@@ -204,7 +204,7 @@ export class Desk {
   /* ---- trying the app of a task before it is added ---- */
   trying(id) { const c = this.settled(id); return { command: this.store.project(c.projectId).tryWith ?? guess(c.work.dir), page: !!pageIn(c.work.dir), own: !this.store.project(c.projectId).tryUsual, shared: shared(c.work.dir, childEnv()) }; }
   async try(id, command, own = true) {
-    const c = this.settled(id), p = this.store.project(c.projectId); mustTrust(p, c.work.dir, c.id); command = String(command || '').trim(); await this.previews.start(id, c.work.dir, command, own ? path.join(path.dirname(c.work.dir), '.try') : '');
+    const c = this.settled(id), p = this.store.project(c.projectId); await mustTrust(p, c.work.dir, c.id); this.settled(id); command = String(command || '').trim(); await this.previews.start(id, c.work.dir, command, own ? path.join(path.dirname(c.work.dir), '.try') : '');
     if (command) { if (own) delete p.tryUsual; else p.tryUsual = true; }
     if (command !== guess(c.work.dir)) p.tryWith = command; else delete p.tryWith; this.store.save(); this.changed(c.projectId);
   }

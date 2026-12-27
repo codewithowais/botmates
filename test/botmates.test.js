@@ -251,7 +251,7 @@ test('three tasks run in their own copies, more wait, and finished work is added
   const r = new Runner(store, e => { if (e.type === 'status') desk.status(e.chatId, e.status); }, { elsewhere: () => null, query: ({ prompt, options }) => Object.assign((async function* () {
     for await (const m of prompt) { const [file, text] = m.message.content.split(':'); yield { type: 'system', subtype: 'init', session_id: crypto.randomUUID() }; await new Promise(r => go.push(r)); if (text) fs.writeFileSync(path.join(options.cwd, file), text.replaceAll('|', '\n')); yield { type: 'result', subtype: 'success' }; } })(), { interrupt: async () => {}, setPermissionMode: async () => {}, close() {} }) });
   const desk = new Desk({ store, runner: r, dataDir: dir, changed: () => {}, atOnce: 3, copies: new Copies(path.join(dir, 'copies')), awake: false });
-  const ts = ['a.txt:ONE|two|three|', 'b.txt:new', 'a.txt:one|two|THREE|', 'a.txt:clash|two|three|'].map(t => desk.create(project.id, t));
+  const ts = []; for (const t of ['a.txt:ONE|two|three|', 'b.txt:new', 'a.txt:one|two|THREE|', 'a.txt:clash|two|three|']) ts.push(await desk.create(project.id, t));
   const wait2 = async f => { for (let i = 0; i < 400; i++) { if (f()) return; await new Promise(r => setTimeout(r, 25)); } throw new Error('timed out'); };
   await wait2(() => go.length === 3); assert.deepEqual(ts.map(t => desk.view(t).state), ['working', 'working', 'working', 'queued']);
   assert.equal(new Set(ts.slice(0, 3).map(t => t.work.dir)).size, 3); go.shift()(); await wait2(() => go.length === 3); go.splice(0).forEach(g => g());
@@ -338,8 +338,8 @@ test('schedules start work once, also after a time that was missed', async () =>
   const { Schedules, nextTime } = await import('../server/extras.js'), { store, project } = setup(), made = [], s = new Schedules(store, x => { made.push(x.text); return { id: 'c' + made.length }; });
   const fri = new Date(2026, 0, 2, 10, 0).getTime(); assert.equal(new Date(nextTime({ every: 'weekdays', at: '09:00' }, fri)).getDay(), 1); assert.equal(new Date(nextTime({ every: 'day', at: '11:30' }, fri)).getDate(), 2); assert.equal(new Date(nextTime({ every: 'week', day: 5, at: '09:00' }, fri)).getDate(), 9);
   assert.throws(() => s.save({ projectId: project.id, text: 'x', every: 'day', at: '25:00' }), /time/); const a = s.save({ projectId: project.id, text: 'Report', every: 'day', at: '09:00' });
-  s.tick(a.next - 1); assert.equal(made.length, 0); const late = a.next + 5 * 864e5; s.tick(late); s.tick(late + 1); assert.deepEqual([made, a.last.chatId], [['Report'], 'c1']); assert.ok(a.next > late);
-  s.turn(a.id, false); s.tick(late + 9 * 864e5); assert.equal(made.length, 1); s.start = () => { throw new Error('no'); }; s.turn(a.id, true); s.tick(a.next); assert.equal(a.last.error, 'no'); store.removeProject(project.id); s.tick(); assert.equal(s.list().length, 0);
+  await s.tick(a.next - 1); assert.equal(made.length, 0); const late = a.next + 5 * 864e5; await s.tick(late); await s.tick(late + 1); assert.deepEqual([made, a.last.chatId], [['Report'], 'c1']); assert.ok(a.next > late);
+  s.turn(a.id, false); await s.tick(late + 9 * 864e5); assert.equal(made.length, 1); s.start = () => { throw new Error('no'); }; s.turn(a.id, true); await s.tick(a.next); assert.equal(a.last.error, 'no'); store.removeProject(project.id); await s.tick(); assert.equal(s.list().length, 0);
 });
 test('usage counts only what is new, and added files stay in their folder', async () => {
   const { countUse, usage, keepFile } = await import('../server/extras.js'), { dir, store, project } = setup(), c = store.newChat(project.id, null), r = (cost, i, o, resumed) => ({ total_cost_usd: cost, resumed, modelUsage: { a: { inputTokens: i, outputTokens: o } } });
