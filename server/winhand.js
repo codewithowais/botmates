@@ -86,12 +86,12 @@ while ($null -ne ($l = [Console]::In.ReadLine())) {
       'scroll' { [Hand]::Scroll($a[0], $a[1], $a[2]) }
       'type' { [Hand]::Type([string]$a[0]) }
       'key' { [Hand]::Key([int[]]@($a)) }
-      'practice' { [Hand]::Practice([int]$q.id); continue }
+      'practice' { [Hand]::Practice([int]$q.id); $r = $null }
       'open' { $n = [string]$a[0]; $all = @(Get-StartApps); $m = @($all | Where-Object { $_.Name -eq $n }) + @($all | Where-Object { $_.Name.StartsWith($n, 'OrdinalIgnoreCase') }) + @($all | Where-Object { $_.Name.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
         if (-not $m.Count) { throw 'No app with that name is in the Start menu.' }; Start-Process explorer.exe -ArgumentList ('"shell:AppsFolder\' + $m[0].AppID + '"'); $r.app = $m[0].Name }
       default { throw 'Unknown action.' }
     } } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $r.error = $e.Message }
-  [Hand]::Say((ConvertTo-Json $r -Compress))
+  if ($r) { [Hand]::Say((ConvertTo-Json $r -Compress)) }   # the practice window answers by itself
 }`;
 
 /* the names of keys, also those of a Mac */
@@ -123,5 +123,5 @@ export class Hand {
     const r = await new Promise((ok, no) => { this.wait.set(id, { ok, no, p, late: setTimeout(() => { this.wait.delete(id); no(new Error('The action did not finish.')); this.close(); }, 60000) }); p.stdin.write(line({ id, do: verb, a })); });
     return verb === 'practice' ? { saved: Buffer.from(r.saved, 'base64').toString('utf8') } : r;
   }
-  close() { const p = this.p; this.p = null; clearTimeout(this.idle); if (p) { p.stdin.end(); setTimeout(() => p.kill(), 2000).unref(); } }
+  close() { const p = this.p; this.p = null; clearTimeout(this.idle); if (!p) return Promise.resolve(); return new Promise(ok => { const late = setTimeout(() => p.kill(), 2000); p.once('exit', () => { clearTimeout(late); ok(); }); p.stdin.end(); }); }
 }

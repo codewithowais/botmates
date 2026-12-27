@@ -63,7 +63,7 @@ export const mac = {
 };
 /* Windows asks nobody for this, so there is nothing to allow; the owner's yes in each chat stays. */
 const hand = new Hand();
-export const windows = { ...mac, run: (a, input) => hand.run(a, input), available: () => process.platform === 'win32', allow() { return this.access(); }, open: app => hand.run(['open', app]),
+export const windows = { ...mac, close: () => hand.close(), run: (a, input) => hand.run(a, input), available: () => process.platform === 'win32', allow() { return this.access(); }, open: app => hand.run(['open', app]),
   async look() { const s = await this.note(); if (!s.see) throw new Error('The screen is locked, or Windows is asking for administrator rights. Only the owner can answer that.'); const width = Math.min(WIDE, s.width), { data } = await this.run(['look', width]); return { data, app: s.app, width, height: Math.round(s.height * width / s.width) }; } };
 export const computer = process.platform === 'win32' ? windows : mac;
 /* allow() asks the owner the first time, and refuses while another chat is using it */

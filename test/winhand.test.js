@@ -17,11 +17,12 @@ test('steps go in as data, answers find their question, and a stopped program is
   const made = []; const h = new Hand({ start: (f, args, o) => { const p = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), args, env: o.env, kill() {}, got: '' }); p.stdin.on('data', d => { p.got += d; }); made.push(p); return p; } });
   const a = h.run(['type'], 'انڈے" $(calc)\n'), b = h.run(['check']); await new Promise(r => setTimeout(r, 20)); const p = made[0], l = p.got.trim().split('\n'); assert.equal(l.length, 2); assert.match(p.got, /^[\x20-\x7e\n]*$/); assert.equal(JSON.parse(l[0]).a[0], 'انڈے" $(calc)\n'); assert.ok(!p.args.join(' ').includes('calc'));
   p.stdout.write('{"id":2,"see":true}\r\n{"id":1,"er'); p.stdout.write('ror":"A password field is active."}\r\n'); assert.equal((await b).see, true); await assert.rejects(a, /password field/);
-  const c = h.run(['check']); p.stderr.write('blocked'); await new Promise(r => setTimeout(r, 20)); p.emit('exit', 1); await assert.rejects(c, /stopped. blocked/); const d = h.run(['check']); assert.equal(made.length, 2); await new Promise(r => setTimeout(r, 20)); made[1].stdout.write('{"id":4}\n'); await d; h.close();
+  const c = h.run(['check']); p.stderr.write('blocked'); await new Promise(r => setTimeout(r, 20)); p.emit('exit', 1); await assert.rejects(c, /stopped. blocked/); const d = h.run(['check']); assert.equal(made.length, 2); await new Promise(r => setTimeout(r, 20)); made[1].stdout.write('{"id":4}\n'); await d; const over = h.close(); made[1].emit('exit', 0); await over;
 });
-test('the real mouse, keyboard and screen of Windows', { skip: process.platform !== 'win32' && 'needs Windows', timeout: 100000 }, async () => {
+test('the real mouse, keyboard and screen of Windows', { skip: process.platform !== 'win32' && 'needs Windows', timeout: 100000 }, async t => {
+  t.after(() => windows.close());
   const s = await windows.access(); console.log('screen', JSON.stringify(s)); assert.ok(s.see && s.width > 300 && s.height > 200, JSON.stringify(s));
   const p = await windows.look(), b = Buffer.from(p.data, 'base64'); assert.deepEqual([b[0], b[1]], [0xff, 0xd8]); assert.ok(b.length > 2000, String(b.length));
   const r = await windows.practice(); assert.deepEqual(r, { ok: true, why: '' }); await assert.rejects(windows.open('no such app at all'), /Start menu/); await assert.rejects(windows.run(['click', 99999, 5]), /outside/);
-  const t = Date.now(); await windows.access(); assert.ok(Date.now() - t < 1500, 'a step takes no new start');
+  const from = Date.now(); await windows.access(); assert.ok(Date.now() - from < 1500, 'a step takes no new start');
 });
