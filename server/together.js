@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { UserError } from './store.js';
-import { snapshot, merge, show, clear, setBase, commit, git, rev, BASE } from './tasks.js';
+import { snapshot, reveal, ended, merge, show, clear, setBase, commit, git, rev, BASE } from './tasks.js';
 
 /* Written whole, on the disk before anything goes on, and never half: a new file takes the place of the old one. */
 export function keep(file, data) {
@@ -28,7 +28,7 @@ export async function planAdd({ id, path: folder, dir }) {
   const mine = await snapshot(dir, dir); let there;
   try {
     const base = await rev(dir, `${BASE}^{commit}`); if (!(await changed(dir, base, mine.commit)).length) { mine.done(); return null; }
-    there = await snapshot(dir, folder); const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { id, conflicts: m.conflicts, done() { mine.done(); there.done(); } };
+    there = await snapshot(dir, folder); await reveal(dir, folder, there, mine.commit); const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { id, conflicts: m.conflicts, done() { mine.done(); there.done(); } };
     await clear(dir, folder, there.tree, m.tree); await clear(dir, dir, mine.tree, m.tree); const after = await commit(dir, m.tree);
     return { id, conflicts: [], move: { id, path: folder, dir, before: there.commit, after, mine: mine.commit, baseBefore: base, baseAfter: after }, files: there, copy: mine, done() { mine.done(); there.done(); } };
   } catch (e) { mine.done(); there?.done(); throw e; }
@@ -36,7 +36,7 @@ export async function planAdd({ id, path: folder, dir }) {
 export async function planUndo({ id, path: folder, dir, before, after }) {
   const there = await snapshot(dir, folder);
   try {
-    const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { id, conflicts: m.conflicts, done: there.done };
+    await reveal(dir, folder, there, before); const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { id, conflicts: m.conflicts, done: there.done };
     await clear(dir, folder, there.tree, m.tree); const to = await commit(dir, m.tree);
     return { id, conflicts: [], move: { id, path: folder, dir, before: there.commit, after: to, mine: '', baseBefore: await rev(dir, `${BASE}^{commit}`), baseAfter: to }, files: there, done: there.done };
   } catch (e) { there.done(); throw e; }
@@ -44,12 +44,13 @@ export async function planUndo({ id, path: folder, dir, before, after }) {
 
 /* Takes out of a folder what the step from "before" to "after" wrote there, also when it was cut off half way. Gives back the files that somebody else changed since in the same place: those stay as they are. */
 export async function takeBack(dir, folder, before, after) {
-  const now = await snapshot(dir, folder), index = now.index;
+  await ended(dir); const now = await snapshot(dir, folder), index = now.index;
   try {
-    const files = await changed(dir, before, after); if (!files.length) return []; const [was, will, is] = await Promise.all([before, after, now.commit].map(s => entries(dir, s, files)));
-    /* Git takes the old file away and writes the new one in its place. So a file that was being written is missing, or is only the beginning of one of the two. */
+    const files = await changed(dir, before, after); if (!files.length) return []; await reveal(dir, folder, now, before, after); const [was, will, is] = await Promise.all([before, after, now.commit].map(s => entries(dir, s, files)));
+    /* Git takes the old file away and writes the new one in its place. So a file that was being written is missing, or is only the beginning of one of the two.
+       What this step wrote or deleted goes back by its name, never by a merge: a file that got a new name and was cut off between the two would look as if the owner had deleted it. */
     const half = []; for (const f of files) {
-      const a = was.get(f), b = will.get(f), n = is.get(f); if (n === a || n === b) continue; if (!n) { if (a && b) half.push(f); continue; }
+      const a = was.get(f), b = will.get(f), n = is.get(f); if (n === a) continue; if (n === b) { half.push(f); continue; } if (!n) { if (a && b) half.push(f); continue; }
       const t = await text(dir, n); if (t && (await Promise.all([text(dir, b), text(dir, a)])).some(x => x && t.length < x.length && x.subarray(0, t.length).equals(t))) half.push(f);
     }
     let from = now.commit, tree = now.tree;
