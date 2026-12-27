@@ -59,3 +59,11 @@ test('after a restart, an agent that was cut off is not shown as done, and one t
   const r = new Runner(store, () => {}, { elsewhere: () => null, readSession: async () => [...gave('1', 'reviewer', 'cut'), ...gave('2', 'engineer', 'full'), ...gave('3', 'qa', 'said'), ...gave('4', 'product', 'none')], readHelper: async (_, id) => helpers[id] });
   assert.deepEqual((await r.items(c)).map(i => [i.who, i.status, i.result]), [['reviewer', 'failed', undefined], ['engineer', 'done', 'All built.'], ['qa', 'done', 'Looks good.'], ['product', 'done', undefined]]);
 });
+test('after a stop the manager is told whose work was cut off', async () => {
+  const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true), got = [];
+  const call = (id, who, status) => [{ type: 'assistant', uuid: id, message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { subagent_type: who, description: `the ${who} part` } }] } }, { type: 'user', uuid: id + 'n', message: { content: `<task-notification>\n<tool-use-id>${id}</tool-use-id>\n<status>${status}</status>\n<summary>x</summary>\n</task-notification>` } }];
+  const r = new Runner(store, () => {}, { elsewhere: () => null, readHelper: async () => [], readSession: async () => [{ type: 'user', uuid: 'u', message: { content: 'build it' } }, ...call('1', 'engineer', 'completed'), ...call('2', 'reviewer', 'stopped')], query: ({ prompt }) => Object.assign((async function* () { for await (const m of prompt) { got.push(m.message.content); yield { type: 'result', subtype: 'success' }; } })(), { setPermissionMode: async () => {}, interrupt: async () => {}, close() {} }) });
+  const c = store.newChat(p.id, null, { sessionId: 's', interrupted: 'budget' }); await r.send(c, 'go on'); for (let i = 0; i < 100 && !got.length; i++) await new Promise(r => setTimeout(r, 5));
+  assert.match(got[0], /stopped before they handed in a report: reviewer \(the reviewer part\)\. That work is not done/); assert.doesNotMatch(got[0], /engineer/); assert.equal((await r.items(c)).at(-1).text, 'go on');
+  delete c.interrupted; await r.send(c, 'thanks'); for (let i = 0; i < 100 && got.length < 2; i++) await new Promise(r => setTimeout(r, 5)); assert.equal(got[1], 'thanks'); r.closeAll();
+});

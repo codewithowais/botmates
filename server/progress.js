@@ -18,3 +18,8 @@ export function proofOf(items) {
   const qa = now.findLast(i => i.who && stageOf(i.who) === 4 && i.status === 'done' && find(i.result).length), all = qa ? find(qa.result) : find(now.findLast(i => i.kind === 'text' && find(i.text).length)?.text);
   return [...new Map(all.map(p => [p.path, p])).values()].slice(0, 8);
 }
+/* After a stop: whose work was cut off. Without this the manager may go on as if a review had been done. */
+export function cutOff(items) {
+  const last = new Map(items.slice(Math.max(0, items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: |^The (owner stopped|limit in dollars|usage limit)|^(Claude Code stopped|BotMates was closed)/.test(i.text)))).filter(i => i.who).map(i => [i.who, i])), left = [...last.values()].filter(i => i.status === 'failed' || i.status === 'running');
+  return left.length ? `These agents were stopped before they handed in a report: ${left.map(i => `${i.who}${i.job ? ` (${i.job})` : ''}`).join(', ')}. That work is not done. If it is still needed, give it to them again before the next step, and never report it as done.` : '';
+}

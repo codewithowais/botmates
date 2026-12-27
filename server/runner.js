@@ -9,6 +9,7 @@ import path from 'node:path';
 import { query as sdkQuery, getSessionMessages, getSubagentMessages } from '@anthropic-ai/claude-agent-sdk';
 import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, ownWords, restOfQuestion, visible, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote } from './messages.js';
 import { usedUp } from './resume.js';
+import { cutOff } from './progress.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
 import { taskNote } from './tasks.js';
@@ -176,7 +177,7 @@ export class Runner {
   }
 
   async send(chat, text, mode = 'default', anyway = false) {
-    text = String(text || '').trim();
+    text = String(text || '').trim(); const broken = !!chat.interrupted && !chat.agent;
     if (!text) throw new UserError('Write a message first.');
     if (!MODES.has(mode)) mode = 'default';
     this.budget?.gate(chat);
@@ -190,12 +191,13 @@ export class Runner {
       /* it may have ended while this was waiting; a message to a closed chat would be lost */
       const l = this.live.get(chat.id) || await this.start(chat, mode);
       if (kept && !kept.wanted()) { this.close(chat.id); throw new UserError('This task was taken back.'); }   /* while the team was called */
+      const notes = [kept?.note, broken && cutOff(l.items)].filter(Boolean).join('\n');
       this.add(l, { kind: 'user', id: randomUUID(), text: shown, ...(kept?.point ? { point: kept.point } : {}) }); kept?.sent();
       chat.title ||= wordsOf(shown).slice(0, 80);
       this.note(chat, 'You: ' + wordsOf(shown));
       l.count = { agents: 0, over: 0, steps: new Map() };
       this.busy(l);
-      l.inbox.push(kept?.note ? withNote(text, kept.note) : text);
+      l.inbox.push(notes ? withNote(text, notes) : text);
     } finally { kept?.free(); }
   }
 
