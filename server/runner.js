@@ -11,6 +11,7 @@ import { usedUp } from './resume.js';
 import { lightOptions } from './light.js';
 import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
+import { plainAsk, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
 import { fence } from './fence.js';
@@ -431,7 +432,9 @@ export class Runner {
       /* "the plan above" is in the chat; the board shows only the question, so the text comes with it */
       const from = l.items.findLastIndex(i => i.kind === 'user'), said = question && !agentID ? l.items.slice(from + 1).findLast(i => i.kind === 'text')?.text || '' : '';
       const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null,
-        detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0 };
+        detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0,
+        /* what it is about in fixed words (web/asks.js), or null when that is not certain */
+        plain: question ? null : plainAsk(name, input, this.dirOf(l.chat))?.map(([what, names]) => [what, names.map(visible)]) || null, unboxed: unboxed(name, input) };
       const finish = r => { if (!l.pending.delete(id)) return; l.seen = Date.now(); signal?.removeEventListener('abort', onAbort); resolve(r); this.emit({ type: 'requests', chatId: l.chat.id, requests: this.requests(l.chat.id) }); this.changed(l); };
       const onAbort = () => finish({ behavior: 'deny', message: 'Cancelled.' });
       l.pending.set(id, { view, input, suggestions, finish });

@@ -35,6 +35,7 @@ import { dataChoice } from '/trial.js';
 import { el, tr, own, bare, script } from '/lang.js';
 import { hear } from '/heard.js';
 import { holding, arrive, appears } from '/keys.js';
+import { askedFor, heardAs, meansLine, FREELY, FREELY_MEANS } from '/asks.js';
 
 const $ = id => document.getElementById(id);
 let all = false, allChats = null, state = { projects: [] }, projectId = saved.get('project'), chat = null, history = null, past = false, nodes = new Map(), stamping = false, opening = 0;
@@ -442,7 +443,7 @@ let coach = null;   /* the bot that explains the first task */
 async function startTask(text, mode, model) { await post('/api/task', { projectId, text, model, mode: mode || saved.get('mode') || 'default' }); if (board !== projectId) showBoard(projectId); await refresh(); if (coach?.isConnected && guiding()) coach.go(2, n => { n.after(starters(project())); $('page').querySelector('.work2 .jobs').after(n); }); }
 function newTask(text = '', given) {
   const what = el('textarea', { rows: 5, dir: 'auto', value: text, placeholder: 'What should be done, and how will you know it is right?' }), mode = $('mode').cloneNode(true); mode.removeAttribute('id'); mode.value = saved.get('mode') || 'default';
-  const where = el('select', {}, el('option', { value: 'mac' }, 'On this computer'), !/Win/.test(navigator.platform) && el('option', { value: 'cloud' }, 'In Claude\u2019s cloud')), about = el('p', {}), modeRow = field('Permissions', mode), model = el('select'), modelRow = field('Model', model), clip = el('button', { type: 'button', className: 'quiet', id: 'taskfiles' }, 'Add files'); models.fill(model, '', { add: false }); let files;
+  const where = el('select', {}, el('option', { value: 'mac' }, 'On this computer'), !/Win/.test(navigator.platform) && el('option', { value: 'cloud' }, 'In Claude\u2019s cloud')), about = el('p', {}), modeRow = el('div', {}, field('Permissions', mode), meansLine(el, mode)), model = el('select'), modelRow = field('Model', model), clip = el('button', { type: 'button', className: 'quiet', id: 'taskfiles' }, 'Add files'); models.fill(model, '', { add: false }); let files;
   const tell = () => { modeRow.hidden = modelRow.hidden = clip.hidden = where.value === 'cloud'; about.textContent = tr(where.value === 'cloud' ? 'Claude Code opens in Terminal and starts the task in the cloud with your Claude account. That sends the project\u2019s code and its Git history to Anthropic; files Git does not know yet stay here. It goes on while this computer sleeps or is off. The board gives you the link to follow it, also on your phone.' : 'The task gets its own copy of the project. Your files change only when you press Add to project. This computer stays awake while a team works, as long as the lid is open.'); }; where.onchange = tell; tell();
   dialog('New task', `For the team of ${own(project().name)}. Up to three tasks run at the same time; more wait in line.`, [field('Task', what), clip, field('Where', where), about, modeRow, modelRow], 'Start task', async () => { if (!what.value.trim() && !files.any()) throw new Error('Write what should be done.'); if (where.value === 'cloud') { const r = await post('/api/cloud', { projectId, text: what.value }); toast(r.noTeam ? 'Starting in Terminal. The agents of this project are not in Git yet, so the cloud works without your team.' : 'Claude Code is starting it in Terminal. Answer its questions there.'); if (board !== projectId) showBoard(projectId); await refresh(); } else { await startTask(files.take(what.value), mode.value, model.value); const a = $('ask'); if (a && a.value === text) { a.value = ''; a.oninput(); } if (text && chat) { $('text').value = ''; grow(); } } });
   files = extra.attach(what, $('dlg').firstChild, clip, () => projectId); given?.give(files);
@@ -666,7 +667,7 @@ function flush() {
 }
 
 /* ---------- permission slips ---------- */
-function drawSlips() { holding(paintSlips); const r = chat?.requests?.[0]; if (r && r.id !== drawSlips.told) { drawSlips.told = r.id; hear(`${tr(r.question ? 'A question for you' : r.title)}${r.question ? `: ${r.questions?.[0]?.question || ''}` : ''}`); } }
+function drawSlips() { holding(paintSlips); const r = chat?.requests?.[0]; if (r && r.id !== drawSlips.told) { drawSlips.told = r.id; hear(`${r.question ? tr('A question for you') : heardAs(r, asker(r))}${r.question ? `: ${r.questions?.[0]?.question || ''}` : ''}`); } }
 function paintSlips() {
   if (chat) drawProcess();
   if (stamping) return;
@@ -675,12 +676,14 @@ function paintSlips() {
   $('slips').replaceChildren(...(r ? [have.get(r.id) || slip(r)] : []), ...(rest.length ? [el('p', { className: 'more' }, `${rest.length} more after this one`)] : []));
   if (keep) toEnd();
 }
+/* who asks, by the name the page uses */
+const asker = r => r.helper === 'helper' ? tr('A helper') : whose(r.helper || (chat?.id === r.chatId ? chat.agent : null));
 function slip(r, after) {
   const n = appears(el('div', { className: 'slip' }), r.id); n.dataset.id = r.id;
   const reply = (decision, word, extra = {}) => guard(async () => {
     if (n.classList.contains('done')) return;
     stamping = true; n.classList.add('done'); n.append(el('span', { className: 'ink' }, word));
-    try { await post('/api/answer', { chatId: r.chatId || chat.id, requestId: r.id, decision, ...(typeof extra === 'function' ? extra() : extra) }); if (decision === 'auto' && !after && chat) { chat.mode = $('mode').value = 'auto'; toast('Auto is on for this chat. You are only asked when something looks risky.'); } }
+    try { await post('/api/answer', { chatId: r.chatId || chat.id, requestId: r.id, decision, ...(typeof extra === 'function' ? extra() : extra) }); if (decision === 'auto' && !after && chat) { chat.mode = $('mode').value = 'auto'; toast(`${tr(FREELY)}: ${tr(FREELY_MEANS)}`); } }
     /* it may have ended meanwhile: show what is really waiting */
     catch (e) { if (chat?.id) { const id = chat.id, now = await api('GET', `/api/chat?id=${id}`); if (chat?.id === id) { chat.requests = now.requests; chat.status = now.status; drawHead(); } } throw e; }
     finally { setTimeout(() => holding(() => { stamping = false; n.remove(); if (after) after(); else if (chat) drawSlips(); }), 520); }
@@ -706,8 +709,9 @@ function slip(r, after) {
   const why = el('input', { type: 'text', placeholder: 'What should it do instead? (optional)', hidden: true }); why.setAttribute('aria-label', tr('What should it do instead?'));
   const deny = el('button', { type: 'button', className: 'quiet', onclick: () => { if (why.hidden) { why.hidden = false; why.focus(); deny.textContent = tr('Send denial'); } else reply('deny', 'Denied', () => ({ message: why.value ? `The user said no: ${why.value}` : '' }))(); } }, 'Deny');
   why.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); deny.click(); } };
-  n.append(el('h3', { ariaLevel: 2, tabIndex: -1 }, r.title), r.reason ? el('p', {}, r.reason) : '', r.helper ? el('p', {}, r.helper === 'helper' ? 'Asked by a helper working for this agent.' : `Asked by ${label(r.helper)}.`) : '', r.detail && r.detail !== '{}' ? el('pre', { textContent: r.detail }) : '', r.words ? el('p', { className: 'words', dir: 'auto' }, `${tr('The agent says:')} ${r.words}`) : '',
-    el('div', { className: 'acts' }, el('button', { type: 'button', className: 'main', onclick: reply('allow', 'Allowed') }, 'Allow'), r.canRemember && el('button', { type: 'button', className: 'quiet', onclick: reply('remember', 'Allowed') }, 'Allow for this chat'), (after ? taskOf(r.chatId)?.mode : $('mode').value) !== 'auto' && el('button', { type: 'button', className: 'quiet', title: 'Allows this, and lets Claude Code decide on ordinary steps from now on', onclick: reply('auto', 'Allowed') }, 'Allow and stop asking'), deny, why));
+  const freely = (after ? taskOf(r.chatId)?.mode : $('mode').value) !== 'auto';
+  n.append(...askedFor(el, r, asker(r)),
+    el('div', { className: 'acts' }, el('button', { type: 'button', className: 'main', onclick: reply('allow', 'Allowed') }, 'Allow'), r.canRemember && el('button', { type: 'button', className: 'quiet', onclick: reply('remember', 'Allowed') }, 'Allow for this chat'), freely && el('button', { type: 'button', className: 'quiet', onclick: reply('auto', 'Allowed') }, 'Allow and work without asking'), deny, why), freely ? el('p', { className: 'means' }, el('b', {}, FREELY), ': ', tr(FREELY_MEANS)) : '');
   return n;
 }
 
@@ -779,7 +783,7 @@ $('composer').onsubmit = async e => {
   }
   catch (err) { if (chat?.id === id && !$('text').value) { $('text').value = text; grow(); } toast(err.message); }
 };
-$('mode').value = saved.get('mode') || 'default'; $('mode').onchange = guard(async () => { saved.set('mode', $('mode').value); if (chat?.id) await post('/api/mode', { chatId: chat.id, mode: $('mode').value }); });
+$('mode').value = saved.get('mode') || 'default'; $('mode').onchange = guard(async () => { saved.set('mode', $('mode').value); if ($('mode').value === 'auto') toast(`${tr(FREELY)}: ${tr(FREELY_MEANS)}`); if (chat?.id) await post('/api/mode', { chatId: chat.id, mode: $('mode').value }); });
 $('model').onchange = guard(async () => {
   const v = $('model').value; if (v === '+') { $('model').value = chat?.model || ''; return showBoard('models'); } if (!chat?.id) return;
   try { await post('/api/model', { chatId: chat.id, model: v }); chat.model = v; }
