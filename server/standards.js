@@ -19,6 +19,7 @@ export const RULES = {
 - Change only the lines the task needs. No reformatting, renaming, moving code or unrelated fixes; mention those in your report instead.
 - Use the patterns, helpers and libraries the project already has. If you are not sure how an API works in the installed version, look at its types or documentation first. Add a dependency only if the approved design names it.
 - Update every reference your change affects, and remove code it leaves unused.
+- An app that keeps real data outside its own folder gets a "dev" start script with separate test data. BotMates uses that one when the owner tries a change, so the real data stays untouched.
 - If the project has tests, a new behaviour gets one test, and a fixed bug gets a test that fails without the fix. Run it both ways.
 - Read your own diff at the end and take out every line that is not needed. Report each changed file with its reason, and the references you checked.
 - If part of the task belongs to another expert on the team, say so instead of guessing.
