@@ -88,7 +88,8 @@ test('beside a program that has the port, the proposed command really starts the
   const other = http.createServer((q, r) => r.end('the real one')); await new Promise(r => other.listen(0, '127.0.0.1', r)); const at = other.address().port, dir = temp(), p = new Previews(), bin = path.join(dir, 'node_modules', 'vite');
   /* a small stand-in for vite, found the way npm finds the real one */
   fs.mkdirSync(path.join(bin, '..', '.bin'), { recursive: true }); fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, 'v.js'), `#!/usr/bin/env node\nconst n = Number(process.argv[process.argv.lastIndexOf('--port') + 1]); require('http').createServer((q, r) => r.end('tried')).listen(n, '127.0.0.1', () => console.log('http://localhost:' + n));`, { mode: 0o755 });
-  if (WIN) fs.writeFileSync(path.join(dir, 'node_modules/.bin/vite.cmd'), '@node "%~dp0\\..\\vite\\v.js" %*\r\n'); else fs.symlinkSync('../vite/v.js', path.join(dir, 'node_modules/.bin/vite'));
+  /* on Windows npm writes the plain name too, and npx looks for that one before it runs the .cmd */
+  if (WIN) { fs.writeFileSync(path.join(dir, 'node_modules/.bin/vite.cmd'), '@node "%~dp0\\..\\vite\\v.js" %*\r\n'); fs.writeFileSync(path.join(dir, 'node_modules/.bin/vite'), '#!/bin/sh\nexec node "$(dirname "$0")/../vite/v.js" "$@"\n'); } else fs.symlinkSync('../vite/v.js', path.join(dir, 'node_modules/.bin/vite'));
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'x', version: '1.0.0', scripts: { dev: `vite --port ${at}` } }));
   try {
     await p.start('a', dir, 'npm run dev'); await until(() => p.view('a').state !== 'starting'); const v = p.view('a'); assert.equal(v.state, 'failed'); assert.ok(v.taken); assert.match(v.other, /^npx --no-install vite --port \d+$/);

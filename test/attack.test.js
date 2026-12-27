@@ -214,4 +214,4 @@ test('a full disk is said, and nothing that was there is lost', async () => {
   finally { fs.writeFileSync = was.sync; fs.promises.writeFile = was.soon; fs.copyFileSync = was.copy; }
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).projects.length, 1); a.store.save(true); assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).pins?.some(x => x.text === 'kept')); assert.equal((await post('/api/pins', { kind: 'note', text: 'again' })).status, 200);
 });
-test('every look at a project was made in both ways', () => { assert.ok(twice > 100, String(twice)); });
+test('every look at a project was made in both ways', () => { /* on Windows the tests with links are left out */ assert.ok(twice > (WIN ? 30 : 100), String(twice)); });
