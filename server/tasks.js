@@ -18,7 +18,9 @@ const PROGRAM = /^(filter\..+\.(clean|smudge|process|required)|merge\..+\.driver
 async function rules(copy, env) {
   const { out } = await run(program(), ['config', '--list', '--show-scope', '-z'], { cwd: copy, env }), parts = out.split('\0'), mine = new Map(), theirs = new Set();
   for (let i = 0; i + 1 < parts.length; i += 2) { const n = parts[i + 1].indexOf('\n'), k = n < 0 ? parts[i + 1] : parts[i + 1].slice(0, n); if (!PROGRAM.test(k)) continue; if (parts[i] === 'local' || parts[i] === 'worktree') theirs.add(k); else mine.set(k, n < 0 ? 'true' : parts[i + 1].slice(n + 1)); }
-  return [...theirs].map(k => [k, mine.get(k) ?? (k.endsWith('.required') ? 'false' : k.startsWith('merge.') ? 'git merge-file %A %O %B' : '')]);
+  const set = [...theirs].map(k => [k, mine.get(k) ?? (k.endsWith('.required') ? 'false' : k.startsWith('merge.') ? 'git merge-file %A %O %B' : '')]);
+  /* Settings that take in another file can change with the files of the task, so they are read again for each command. */
+  set.moving = parts.some((k, i) => i % 2 && /^include(if)?\./i.test(k) && ['local', 'worktree'].includes(parts[i - 1])); return set;
 }
 function calm(env, set) {
   const n = Number(env.GIT_CONFIG_COUNT) || 0; if (set.length) env.GIT_CONFIG_COUNT = String(n + set.length); set.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${n + i}`] = k; env[`GIT_CONFIG_VALUE_${n + i}`] = v; });
@@ -28,7 +30,7 @@ const around = (copy, tree) => ({ ...process.env, GIT_DIR: path.join(copy, '.git
 /* quiet: the rules, when they were read a moment ago for the same step */
 async function git(copy, tree, args, { index, ok, quiet, input, same } = {}) {
   const env = around(copy, tree); if (index) env.GIT_INDEX_FILE = index;
-  calm(env, quiet || await rules(copy, env)); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...args.slice(1)];
+  calm(env, quiet && !quiet.moving ? quiet : await rules(copy, env)); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...args.slice(1)];
   return run(program(), ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'core.autocrlf=false', ...(WIN ? ['-c', 'core.longpaths=true'] : []), '-c', 'commit.gpgsign=false', '-c', 'advice.addEmbeddedRepo=false', ...(same ? SAME : []), ...args], { cwd: tree, env, ok, input });
 }
 /* Git's index knows each file by its size, times and place on the disk, and reads only files where one of them is new. In a copy every place on the disk is new,

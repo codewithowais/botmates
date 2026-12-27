@@ -62,8 +62,9 @@ export function rights(text) {
 /* The project and the folders above it, up to the top of its Git repository. Agents look there too. */
 function upward(dir) {
   const above = [], home = os.homedir();
-  for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) { above.push(d); if (fs.existsSync(path.join(d, '.git'))) return above; }
-  return [dir];
+  let found = 0;   /* something that is only called .git does not end the search */
+  for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) { above.push(d); const g = path.join(d, '.git'); if (!fs.existsSync(g)) continue; found = above.length; if (fs.existsSync(path.join(g, 'HEAD')) || /^gitdir: /.test(textOf(g, 5000) || '')) break; }
+  return above.slice(0, found || 1);
 }
 const print = d => createHash('sha256').update(d).digest('hex');
 /* Every file in these folders, as [folder, the name to show]. */
@@ -84,7 +85,7 @@ function filesIn(roots, what) {
       files.push({ n, data: Buffer.concat([Buffer.from(from), data]) });
     }
   };
-  for (const [d, name] of roots) walk(d, name); return files;
+  for (const [d, name] of roots) { seen.clear(); walk(d, name); } return files;   /* each on its own: what a file means depends on the name it is reached by */
 }
 /* Codex reads .codex folders from the project up to the top. They can start programs, so every file in them is shown. */
 function codexFiles(dir) {
@@ -138,7 +139,7 @@ export function ownCommands(dir, most) {
   const seen = new Set(), look = f => { const { text, odd } = told(path.join(dir, f)), head = odd || rights(text); if (head) add(f, 'Rights of an agent, skill or command', head); };
   /* a skill folder can be a whole plugin, with programs that start by themselves */
   const plugin = d => {
-    const files = filesIn([[path.join(dir, d), d]], d).filter(f => !/(^|\/)\.git\//.test(f.n)), short = f => f.n.slice(d.length + 1), first = files.filter(f => /\.json$/i.test(f.n) && !/node_modules/.test(f.n)).slice(0, 20);
+    const files = filesIn([[path.join(dir, d), d]], d).filter(f => !/(^|\/)\.git\//.test(f.n)), short = f => f.n.slice(d.length + 1), key = f => /^(\.claude-plugin\/|hooks\/|\.[ml][cs]p\.json$)/i.test(short(f)) ? 0 : 1, first = files.filter(f => /\.json$/i.test(f.n) && !/node_modules\//.test(short(f))).sort((a, b) => key(a) - key(b)).slice(0, 20);
     add(d, 'A plugin with its own commands', `${files.length} files. Fingerprint: ${print(JSON.stringify(files.map(f => [f.n, print(f.data)])))}\n${files.slice(0, 60).map(short).join('\n')}${first.map(f => `\n\n${short(f)}\n${f.data.toString('utf8').slice(0, 20000)}`).join('')}`);
   };
   const walk = d => {
@@ -147,7 +148,7 @@ export function ownCommands(dir, most) {
       const f = `${d}/${e.name}`; let folder = e.isDirectory();
       if (e.isSymbolicLink()) {
         let to = ''; try { to = fs.realpathSync.native(path.join(dir, f)); folder = fs.statSync(to).isDirectory(); } catch { /* leads nowhere */ }
-        if (!to.startsWith(home + path.sep)) add(f, 'A link to a place outside this project', to || 'Nowhere right now');
+        if (to !== home && !to.startsWith(home + path.sep)) add(f, 'A link to a place outside this project', to || 'Nowhere right now');
       }
       if (folder) walk(f); else if (/\.md$/i.test(f)) look(f);
     }
@@ -156,7 +157,7 @@ export function ownCommands(dir, most) {
   /* looked for apart from the walk above, which goes to each place once, by whichever name comes first */
   const places = new Set(), plugins = d => {
     let real, l; try { real = fs.realpathSync.native(path.join(dir, d)); if (places.has(real)) return; places.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch { return; }
-    if (d !== '.claude/skills' && l.some(e => e.name.toLowerCase() === '.claude-plugin')) plugin(d);
+    if (l.some(e => e.name.toLowerCase() === '.claude-plugin')) plugin(d);   /* also the skills folder itself: a link in it may lead back to it */
     for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) if (e.isDirectory() || e.isSymbolicLink()) plugins(`${d}/${e.name}`);
   };
   plugins('.claude/skills');

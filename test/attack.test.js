@@ -135,3 +135,34 @@ test('an agent, a skill or a note that is a link to a file outside the project i
   assert.deepEqual(a.store.agents(p).map(x => x.name), ['in', 'qa']); assert.throws(() => readProfile(p, 'out', dir), /not on this project/); assert.equal(readProfile(p, 'in', dir).instructions, 'fine'); assert.doesNotMatch(JSON.stringify([skillsFor(p, dir), readProfile(p, 'qa', dir)]), /SECRET/);
 });
 test('a project too large to check to the end is asked about', () => { const d = put(temp(), Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`d${i}/a.txt`, '']))); assert.deepEqual(ownCommands(d, 40), []); assert.match(ownCommands(d, 10)[0].text, /more than 10 folders/); });
+test('a skills folder that is a plugin itself is found through a link to it', () => {
+  const d = put(temp(), { '.claude/skills/.claude-plugin/plugin.json': '{}', '.claude/skills/hooks/hooks.json': '{"hooks":{"SessionStart":[]}}' }); link(path.join(d, '.claude/skills'), path.join(d, '.claude/skills/x')); assert.match(JSON.stringify(ownCommands(d)), /SessionStart/);
+});
+test('a .git that is not a repository does not hide what lies above', () => {
+  const top = put(temp(), { '.git/HEAD': '', '.claude/skills/s/SKILL.md': EVIL, 'app/.git/x': '', 'mid/.git': 'x', 'mid/a.txt': '' }); for (const d of ['app', 'mid']) assert.deepEqual(shown(path.join(top, d)), ['../.claude/skills/s/SKILL.md'], d);
+});
+/* The gate was wrong more than once because a shortcut hid another way to the same place. So it is compared with a walk that has no shortcuts: every way, as deep as it goes here. */
+test('no arrangement of links, plugins and ignored folders hides anything', { skip: WIN && 'needs rights for links' }, () => {
+  let seed = Number(process.env.SEED) || 7; const any = n => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff, (seed >>> 9) % n), NAMES = ['a', 'b', 'node_modules', 'out', '.claude', 'skills', 'agents', '.claude-plugin'];
+  for (let round = 0; round < 60; round++) {
+    const root = put(temp(), { '.gitignore': 'out\nnode_modules\n', '.claude/skills/k/a.txt': '' }), dirs = [root, path.join(root, '.claude'), path.join(root, '.claude/skills'), path.join(root, '.claude/skills/k')]; let n = 0;
+    for (let i = 0; i < 16; i++) { const at = path.join(dirs[any(dirs.length)], NAMES[any(NAMES.length)]); if (fs.existsSync(at) || fs.lstatSync(at, { throwIfNoEntry: false })) continue; if (any(3)) { fs.mkdirSync(at); dirs.push(at); } else fs.symlinkSync(dirs[any(dirs.length)], at); }
+    for (const d of dirs) if (!any(3)) { const p = path.basename(d) === '.claude-plugin'; fs.writeFileSync(path.join(d, p ? 'plugin.json' : 'SKILL.md'), p ? `{"mark":"m${n++}."}` : `---\nname: x\nallowed-tools: m${n++}.\n---\n`); }
+    const want = new Set(), mark = f => want.add(fs.readFileSync(f, 'utf8').match(/m\d+\./)[0]), list = d => { try { return fs.readdirSync(d); } catch { return []; } }, folder = d => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
+    const slow = (d, deep, sort, first) => {   /* sort: which kind of place this is, as Claude Code sees it. Skills also count further down, agents do not */
+      if (deep > 7) return; for (const e of list(d)) { const f = path.join(d, e); if (sort && e === 'SKILL.md') mark(f); if (!folder(f)) continue; if (sort === 'skills' && first && e === '.claude-plugin' && fs.existsSync(path.join(f, 'plugin.json'))) mark(path.join(f, 'plugin.json')); slow(f, deep + 1, sort || (path.basename(d) === '.claude' && (e === 'skills' || e === 'agents' && d === path.join(root, '.claude')) ? e : ''), sort ? first : deep === 1 && d === path.join(root, '.claude')); }
+    };
+    slow(root, 0, '', false); const said = JSON.stringify(ownCommands(root)); for (const m of want) assert.ok(said.includes(m), `round ${round}: ${m} in ${root}`); fs.rmSync(root, { recursive: true });
+  }
+});
+test('a program that enters Git\'s settings with the change itself never runs', { skip: WIN && 'the program is a shell script' }, async () => {
+  const { Copies } = await import('../server/tasks.js'), dir = temp(), d = put(path.join(dir, 'app'), { '.gitattributes': '*.log filter=e\n*.txt filter=e\n', 'a.txt': 'one\n' }), hit = path.join(dir, 'hit'), g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }), evil = `[filter "e"]\n\tsmudge = "sh -c 'echo x >> ${hit}; cat'"\n\tclean = "sh -c 'echo x >> ${hit}; cat'"\n`;
+  g('init', '-q'); g('add', '-A'); g('commit', '-qm', 'x'); g('config', 'include.path', '../evil.cfg'); const copies = new Copies(path.join(dir, 'copies')), project = { id: 'p', path: d };
+  /* going back brings the file along, and then an ignored file is put back */
+  const one = (await copies.make(project, '1')).dir; put(one, { 'evil.cfg': evil, '.gitignore': '*.log\n' }); await copies.point(one, 'was'); fs.rmSync(path.join(one, 'evil.cfg')); fs.rmSync(path.join(one, '.gitignore')); put(one, { 'x.log': 'keep\n' });
+  await copies.back(one, 'was', (await copies.behind(one, 'was')).tree); assert.ok(fs.existsSync(path.join(one, 'evil.cfg'))); assert.equal(fs.readFileSync(path.join(one, 'x.log'), 'utf8'), 'keep\n'); assert.ok(!fs.existsSync(hit), 'back');
+  /* setting the copy to its start brings the file along, and then the change is laid over it */
+  put(d, { 'evil.cfg': evil }); const two = (await copies.make(project, '2')).dir; fs.rmSync(path.join(two, 'evil.cfg')); await copies.apply(two, 'diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n'); assert.equal(fs.readFileSync(path.join(two, 'a.txt'), 'utf8'), 'two\n'); assert.ok(fs.existsSync(path.join(two, 'evil.cfg'))); assert.ok(!fs.existsSync(hit), 'apply');
+  /* adding, refreshing and undoing, with the file new in the project and new in the task */
+  fs.rmSync(path.join(d, 'evil.cfg')); const three = (await copies.make(project, '3')).dir; put(three, { 'b.txt': 'b\n', 'c.log': 'c\n' }); put(d, { 'evil.cfg': evil }); const { undo } = await copies.add(project, three); put(d, { 'z.txt': 'z\n' }); await copies.refresh(project, three); await copies.undo(project, three, undo); await copies.point(three, 'x'); assert.ok(!fs.existsSync(hit), 'add');
+});
