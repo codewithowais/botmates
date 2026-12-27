@@ -69,7 +69,7 @@ function standIn(dir) {
 /* pace: how long each one of the team works, in ms */
 export async function office({ port = 0, pace = 0, ...more } = {}) {
   const dir = temp(), shop = path.join(dir, 'shop'), dataDir = path.join(dir, 'data'), put = (f, t) => { fs.mkdirSync(path.dirname(path.join(shop, f)), { recursive: true }); fs.writeFileSync(path.join(shop, f), t); };
-  standIn(dir); process.env.BOTMATES_COPIES = path.join(dir, 'copies');   /* never the real folder in your home */
+  standIn(dir); process.env.BOTMATES_COPIES = path.join(dir, 'copies'); process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'claude'); process.env.CODEX_HOME = path.join(dir, 'codex');   /* never the real folders in your home */
   put('src/total.js', 'export const sum = items => items.reduce((a, b) => a + b, 0);\n'); put('README.md', '# Shop\n'); for (const who of new Set(WALK.map(w => w[0]))) put(`.claude/agents/${who}.md`, `---\nname: ${who}\ndescription: ${who} for the shop\n---\nWork.\n`);
   const git = (...a) => execFileSync('git', ['-C', shop, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...a]); git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'Start');
   const { createApp } = await import('../../server/index.js'), { ensurePersonal } = await import('../../server/personal.js');

@@ -464,3 +464,11 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 #composer.over{display:none}
 /* another model in the button */
 .choice{position:relative;overflow:clip}.choice .rolls{position:absolute;inset-inline-start:8px;pointer-events:none}
+/* ---------- usage: what was used in BotMates, and by Claude Code on this computer ---------- */
+.usage{--u0:light-dark(#257de0,#338ced);--u1:light-dark(#f47230,#e76624);--u2:light-dark(#00b894,#00a888);--u3:light-dark(#f2a600,#d28e05);--u4:light-dark(#ee7fac,#e24d8b);--u5:light-dark(#008a17,#0aac23);--u6:light-dark(#6a4ce2,#9887ef);--ux:light-dark(#8b919b,#7c838e)}
+.usage .u0{background:var(--u0)}.usage .u1{background:var(--u1)}.usage .u2{background:var(--u2)}.usage .u3{background:var(--u3)}.usage .u4{background:var(--u4)}.usage .u5{background:var(--u5)}.usage .u6{background:var(--u6)}.usage .ux{background:var(--ux)}
+.usage .which{margin:0;padding:12px 16px;border-radius:var(--r3);background:var(--sheet);font-size:var(--t3);line-height:1.5;color:var(--soft)}.usage .which b{color:var(--ink);font-weight:650}
+.usage .part{display:grid;gap:20px;min-width:0}.usage .part>*{min-width:0;margin-block:0}.usage .part>h2{font-size:var(--t6);padding-bottom:0;border:0}.usage .part>h2+.fine{margin-top:-14px}.usage>.part+.part{border-top:1px solid var(--line);padding-top:24px;margin-top:8px}.usage .part section>h3{margin:0 0 8px;font-size:var(--t4);font-weight:650}
+.usage .keys{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:var(--t3);line-height:var(--lh);color:var(--soft);font-variant-numeric:tabular-nums}.usage .keys b{color:var(--ink);font-weight:650}.usage .keys>b{min-width:84px}.usage :is(.keys,.key) i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:6px}
+.usage .bars.parts i{display:flex;flex-direction:column-reverse;gap:2px;background:none;overflow:hidden}.bars.parts em{display:block;flex:0 1 0;min-height:1px}.usage .bars.parts>div{outline-offset:2px;border-radius:var(--r1)}
+@media (forced-colors:active){.usage :is(.bars em,.keys i,.key i){forced-color-adjust:none}}

@@ -155,6 +155,9 @@ export class Runner {
   way() { const m = this.usual(), w = this.connections.resolve(this.connections.who(m) === 'codex' ? '' : m); return { env: { ...childEnv(), ...w.env }, ...(w.model ? { model: w.model } : {}) }; }
   /* Small jobs beside the work start without the owner's Claude settings, so Claude Code would take its own first choice, often the dearest model. And without "strict" the owner's
      connectors (Slack, Jira, ...) join after the first step: 126,000 tokens that nobody needs here. One team suggestion cost $1.37 that way, and a few cents without. */
+  /* the kind of service behind a choice, for the count of what was used. The name the owner gave it does not go along. */
+  kindOf(choice) { const w = this.connections.who(choice); return w === 'claude' || w === 'codex' ? w : this.connections.all?.find(c => c.id === w)?.kind || 'gone'; }
+  asideKind() { const k = this.kindOf(this.store.data.usual || ''); return k === 'codex' ? 'claude' : k; }
   aside() { return { model: 'sonnet', ...this.way(), strictMcpConfig: true }; }
   /* "Work without asking" is judged by a Claude model. Other models may change files alone, and ask for the rest. */
   modeFor(chat, mode) { return mode === 'auto' && !this.connections.resolve(chat.model).claude ? 'acceptEdits' : mode; }
@@ -176,7 +179,7 @@ export class Runner {
 "summary": one or two sentences in simple English saying what the project is and why this team.
 "domain": 3 to 6 short English lines with what everyone must know about the project's field (for example finance, schools, printing): its rules, words and costly mistakes. Only what you are sure of. Mark what a professional must confirm.
 "why": one short sentence in simple English. "focus": 2 to 4 short English lines with what this expert must know here, naming the real tools and folders you saw.${fresh ? ' There is nothing to see yet, so say what they must take care of, and do not say that files are missing.' : ''}` } });
-    for await (const m of q) if (m.type === 'result') { countAside(this.store, project.id, m); if (m.structured_output) return m.structured_output; throw new UserError(`No team could be suggested. ${m.result || (m.errors || []).join(' ')}`.trim()); }
+    for await (const m of q) if (m.type === 'result') { countAside(this.store, project.id, m, this.asideKind()); if (m.structured_output) return m.structured_output; throw new UserError(`No team could be suggested. ${m.result || (m.errors || []).join(' ')}`.trim()); }
     throw new UserError('No team could be suggested. Try again.');
   }
 
@@ -190,7 +193,7 @@ export class Runner {
     const q = this.query({ prompt: `Project: ${project.name}\n\nCurrent agent:\n${JSON.stringify({ ...agent, ...Object.fromEntries(knowledge.map(k => [k.key, k.text])) }, null, 1)}\n\nSkills you may choose:\n${available.map(a => `- ${a.name}: ${a.about}`).join('\n')}\n\nThe owner's request:\n${request}`,
       options: { cwd: project.path, ...this.aside(), tools: [], settingSources: [], persistSession: false, maxTurns: 4, ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}), outputFormat: { type: 'json_schema', schema },
         systemPrompt: `You edit the profile of an AI agent for its owner. Change only what the request needs and keep everything else word for word. Write instructions as direct, specific rules, in English unless the profile uses another language. Add domain knowledge only when you are sure of it; mark anything a professional must confirm.${keys.includes('domain') ? ' "domain" is shared by the whole team, so change it only for knowledge every role needs.' : ''}${keys.includes('lessons') ? ' Leave "lessons" out unless the request is about lessons.' : ''} "summary" is one or two sentences in the owner's language saying what you changed.` } });
-    for await (const m of q) if (m.type === 'result') { countAside(this.store, project.id, m); if (m.structured_output) return m.structured_output; throw new UserError(`The change could not be drafted. ${m.result || (m.errors || []).join(' ')}`.trim()); }
+    for await (const m of q) if (m.type === 'result') { countAside(this.store, project.id, m, this.asideKind()); if (m.structured_output) return m.structured_output; throw new UserError(`The change could not be drafted. ${m.result || (m.errors || []).join(' ')}`.trim()); }
     throw new UserError('The change could not be drafted. Try again.');
   }
 
@@ -237,7 +240,7 @@ export class Runner {
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
       const note = linked ? linked.note(chat) : chat.work ? taskNote(project, dir) : '', computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio && (!linked || chat.work.copies.length > 0);
-      const l = { chat, mode, way: JSON.stringify(way), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), where: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
+      const l = { chat, mode, way: JSON.stringify(way), kind: this.kindOf(chat.model), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), where: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
       if (way.codex && linked) throw new UserError('Tasks for linked projects need Claude Code for now. Choose another model.');
@@ -414,7 +417,7 @@ export class Runner {
     } else if (m.type === 'user' && Array.isArray(m.message.content)) {
       for (const b of m.message.content) if (b.type === 'tool_result') { const t = finishTool(l.tools.get(b.tool_use_id), b); if (t) { if (t.status !== 'running') delete t.now; this.emit({ type: 'item', chatId: chat.id, item: t }); if (t.who) this.changed(l); } }
     } else if (m.type === 'result') {
-      countUse(this.store, chat, { ...m, guess: l.bill?.sum || 0, resumed: l.resumed, ...(l.priced ? {} : { total_cost_usd: 0 }) });
+      countUse(this.store, chat, { ...m, service: l.kind, guess: l.bill?.sum || 0, resumed: l.resumed, ...(l.priced ? {} : { total_cost_usd: 0 }) });
       const ended = l.failed ? 'error' : l.stopping ? !l.why || l.why === 'You stopped this.' ? 'stopped' : 'circle' : m.is_error ? 'error' : '';
       this.pour(l); l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
       for (const t of l.tools.values()) if (t.status === 'running' && (l.stopping || m.is_error && !t.who)) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }

@@ -15,6 +15,7 @@ import { ClaudeModels, askClaude } from './claudemodels.js';
 import { cleanUserText, toItems, nameForModel, carried } from './messages.js';
 import { readProfile, saveProfile, skillsFor } from './profile.js';
 import { Schedules, Workflows, setLook, keepFile, usage } from './extras.js';
+import { OnThisComputer } from './usage.js';
 import { KINDS } from './connections.js';
 import { codexState } from './codex.js';
 import { ensurePersonal } from './personal.js';
@@ -116,6 +117,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const line = desk.line = new Line({ store, runner, closing: () => desk.closing, ...(linePause === undefined ? {} : { pause: linePause }), changed: c => { send({ type: 'line', chatId: c.id, line: line.view(c) }); if (c.work) desk.tick(c.id); },
     send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => { if (desk.linked.goes(c, why)) return; if (why === 'stopped' && !c.agent) desk.halted(c); line.over(c, why); };   /* Stop comes back before the last word of Claude: only now it has ended */
   const issues = new Issues({ pulls, store, flows: workflows, create: (projectId, text, mode, model) => { runner.connections.resolve(model); return desk.create(projectId, text, mode, model || ''); } });
+  const onComputer = new OnThisComputer(dataDir);
   const lessons = runner.lessons = desk.lessons = new Lessons({ store, runner });
   const report = new Report({ desk, dataDir, within: (p, f) => within(p, f) }), finder = new Finder({ rows: () => api['GET /api/chats'](), read: r => runner.codexChats.has(r.sessionId) ? runner.codexChats.read(r.sessionId) : null, ...findOptions });
   const space = new Space({ store, desk, dataDir, kit: process.env.BOTMATES_KIT || path.join(os.homedir(), '.botmates', 'kit') });
@@ -366,6 +368,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/schedules/run': async b => { const r = await schedules.run(schedules.one(b.id)); if (r.error) throw new UserError(r.error); return r; },
     'POST /api/schedules/remove': b => { schedules.remove(b.id); return {}; },
     'GET /api/usage': () => usage(store),
+    'GET /api/usage/computer': () => onComputer.get(),
     /* only whether somebody is signed in, never who */
     'GET /api/claude': () => { const f = findClaude(); return f ? new Promise(r => execFile(f, ['auth', 'status', '--json'], { timeout: 15000, env: childEnv() }, (e, out) => { let signed = null; try { signed = !!JSON.parse(out).loggedIn; } catch {} r({ there: true, signed }); }).stdin.end()) : { there: false, signed: false }; },
     'POST /api/claude/login': () => { if (!findClaude()) throw new UserError('Claude Code was not found on this computer. Install it first.'); terminal('sign-in', 'claude auth login'); return {}; },
