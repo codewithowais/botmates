@@ -18,4 +18,6 @@ test('the server ends when the app around it is gone, also while it still gets r
 test('only a page of BotMates is heard, and it can do nothing but send messages', () => {
   assert.match(app, /WebMessageReceived \+= \(o, e\) => \{ if \(!Ours\(e\.Source\)\) return;/); assert.match(app, /AreHostObjectsAllowed = false/); assert.match(app, /AreDevToolsEnabled = false/); assert.match(app, /PermissionRequested \+= .*State = CoreWebView2PermissionState\.Deny/); assert.match(app, /new\[\] \{ "https", "http", "mailto" \}/); assert.ok(!/AddHostObjectToScript/.test(app));
   assert.match(app, /SetCurrentProcessExplicitAppUserModelID\("io\.github\.codewithowais\.botmates"\)/); assert.ok(app.includes('botmates-hello:{Port}:{nonce}'));
+  /* every address with the key in it follows a proof of the server */
+  const at = [...app.matchAll(/\?key=\{Key\(\)\}/g)].map(m => m.index); assert.equal(at.length, 3); for (const i of at) assert.match(app.slice(Math.max(0, i - 420), i), /await Running\(\)/);
 });

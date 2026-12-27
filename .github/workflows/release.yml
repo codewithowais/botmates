@@ -88,13 +88,14 @@ jobs:
         run: |
           mkdir -p shots; export BOTMATES_SMOKE=$(cygpath -w "$PWD/shots"); (timeout 240 desktop/win-app/BotMates.exe 2>&1 || true) | sed 's/key=.*/key=/' | tee open.txt | tail -30; echo "::notice title=open::$(tail -12 open.txt | tr '\n' '|')"
           ls -la shots; [ -s shots/window.jpg ]; [ -s shots/edge.jpg ]; grep -q '^smoke: open, 2 side' open.txt; node .github/show.mjs shots windows
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-latest, path: "desktop/dist/BotMates-*.*", if-no-files-found: error }
       - name: Update it once, also from the last BotMates with a browser of its own
         timeout-minutes: 12
         run: |
           mkdir before; curl -fsSL -o before/old.exe https://github.com/codewithowais/botmates/releases/download/v0.17.0/BotMates-windows-x64.exe
+          echo "ba6f5d5e4d3afb809f4fffe1be337b8831712b6f041c848102590a2cb85997b7 *before/old.exe" | sha256sum -c -
           TRY_FROM=before/old.exe node .github/try-update.mjs
-      - uses: actions/upload-artifact@v4
-        with: { name: windows-latest, path: "desktop/dist/BotMates-*.*", if-no-files-found: error }
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [mac, desktop, windows]

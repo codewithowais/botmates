@@ -95,7 +95,7 @@ sealed class App : Form {
   }
   static int Whole(object v) => Convert.ToInt32(v);
   void Whole() { if (FormBorderStyle == FormBorderStyle.None) { FormBorderStyle = FormBorderStyle.Sizable; WindowState = before; if (before == FormWindowState.Normal) Bounds = bounds; } else { before = WindowState; bounds = Bounds; WindowState = FormWindowState.Normal; FormBorderStyle = FormBorderStyle.None; Bounds = Screen.FromControl(this).Bounds; } }
-  public void Come() { if (Hidden || leaving) return; if (bare) { Outside($"{Home}/?key={Key()}"); return; } Awake(true); Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); Native.SetForegroundWindow(Handle); }
+  public void Come() { if (Hidden || leaving) return; if (bare) { InBrowser(); return; } Awake(true); Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); Native.SetForegroundWindow(Handle); }
   /* A closed window needs little: the page stays, because it tells who waits, but it gives back what it can. */
   void Awake(bool yes) { try { if (page.CoreWebView2 != null) page.CoreWebView2.MemoryUsageTargetLevel = yes ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low; } catch { /* an older WebView2 */ } }
   protected override void OnFormClosing(FormClosingEventArgs e) {
@@ -107,7 +107,7 @@ sealed class App : Form {
 
   async Task Start() {
     string engine = null; try { engine = CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch (WebView2RuntimeNotFoundException) { }
-    if (engine == null) { Serve(); await Wait(); if (Smoke != null || Hidden) { Fail("WebView2 is missing."); return; } NoEngine(); return; }
+    if (engine == null) { Serve(); await Wait(); if (Smoke != null || Hidden) { Fail("WebView2 is missing."); return; } if (!await Running()) { Fail(last != "" ? last : $"Another program may be using port {Port}."); return; } NoEngine(); return; }
     Move2(); await Engine(); var w = page.CoreWebView2;
     var shown = new TaskCompletionSource<bool>(); EventHandler<CoreWebView2NavigationCompletedEventArgs> done = (s, e) => shown.TrySetResult(true); w.NavigationCompleted += done; w.Navigate(new Uri(Path.Combine(Folder, "native", "loading.html")).AbsoluteUri); await shown.Task; w.NavigationCompleted -= done;
     if (!await Running()) { Serve(); await Wait(); }
@@ -128,7 +128,12 @@ sealed class App : Form {
   /* Only some Windows 10 computers are without it. The agents work all the same, and any browser can show the page. */
   void NoEngine() {
     if (MessageBox.Show("BotMates shows its window with WebView2 from Microsoft, and this computer does not have it yet.\n\nYes opens Microsoft\u2019s download. Install it and open BotMates again.\nNo opens BotMates in your browser for now.", "One part of Windows is missing", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) { Outside("https://go.microsoft.com/fwlink/p/?LinkId=2124703"); leaving = true; Out(true); }
-    else { Outside($"{Home}/?key={Key()}"); bare = true; Hide(); }
+    else { bare = true; Hide(); InBrowser(); }
+  }
+  /* The key goes into an address only right after the server has proved that it is ours. */
+  async void InBrowser() {
+    if (!await Running()) { if (server == null) { Serve(); await Wait(); } if (!await Running()) { MessageBox.Show(last != "" ? last : $"Another program may be using port {Port}.", "BotMates cannot open", MessageBoxButtons.OK, MessageBoxIcon.Error); return; } }
+    Outside($"{Home}/?key={Key()}");
   }
   /* What was chosen in the BotMates before this one, which had a browser of its own: its small store has the same form, so it is taken over once. */
   void Move2() {
