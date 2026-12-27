@@ -8,6 +8,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFileSync, execSync } from 'node:child_process';
 import { Copies, looking, patience, roomOf, taskNote } from '../server/tasks.js';
+import { WIN } from '../server/platform.js';
 
 const place = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bm-new-')), away = d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 /* the very commands that the team is given */
@@ -121,4 +122,12 @@ test('whatever a project is called, its name runs nothing and the agent finds it
     for (const n of names) { const project = { id: 'p', path: path.join(root, 'p', n) }; fs.mkdirSync(project.path, { recursive: true }); fs.writeFileSync(path.join(project.path, 'a.txt'), 'one\n'); const { dir } = await c.make(project, randomUUID()); assert.match(path.basename(dir), /^\w[\w.-]*$/); fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n'); fs.writeFileSync(path.join(dir, 'b.txt'), 'b\n');
       const [diff, fresh] = told(project, dir); assert.match(diff, /-one\n\+two/, n); assert.equal(fresh, 'b.txt\n'); assert.deepEqual(fs.readdirSync(dir).sort(), ['.git', 'a.txt', 'b.txt']); assert.deepEqual((await c.add(project, dir)).conflicts, []); assert.equal(fs.readFileSync(path.join(project.path, 'a.txt'), 'utf8').trim(), 'two'); }
   } finally { away(root); }
+});
+
+test('a folder that became a link to another place is set back, and the other place stays as it is', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-link-'))), p = path.join(root, 'app'), far = path.join(root, 'far'); for (const [f, t] of [['app/src/b.txt', 'b\n'], ['far/b.txt', 'far\n']]) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); }
+  const c = new Copies(path.join(root, 'copies')), { dir } = await c.make({ id: 'p', path: p }, 't1'); await c.point(dir, 'point/1'); fs.rmSync(path.join(dir, 'src'), { recursive: true }); fs.symlinkSync(far, path.join(dir, 'src'), WIN ? 'junction' : undefined);
+  const b = await c.behind(dir, 'point/1'); await c.back(dir, 'point/1', b.tree);
+  assert.ok(!fs.lstatSync(path.join(dir, 'src')).isSymbolicLink()); assert.equal(fs.readFileSync(path.join(dir, 'src/b.txt'), 'utf8').trim(), 'b'); assert.deepEqual(fs.readdirSync(far), ['b.txt']); assert.equal(fs.readFileSync(path.join(far, 'b.txt'), 'utf8'), 'far\n');
+  const u = await c.behind(dir, 'undo'); await c.back(dir, 'undo', u.tree); if (!WIN) assert.equal(fs.readlinkSync(path.join(dir, 'src')), far); assert.deepEqual(fs.readdirSync(far), ['b.txt']); fs.rmSync(root, { recursive: true, force: true });
 });

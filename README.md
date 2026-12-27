@@ -211,6 +211,8 @@ The app for Windows and Linux is in `desktop/`: `cd desktop`, `npm install`, `np
 - Every request needs the private key in `data/key`. Programs you run under your own user can read that file, as they can read all your files.
 - A project can bring its own hooks, permissions and tool servers. BotMates shows them and asks before it uses them, unless you already trusted the folder in Claude Code.
 - "Ask me first" follows Claude Code's own rules: commands already allowed in your Claude settings run without asking.
+- Each task has a Git folder of its own that only BotMates writes. BotMates never runs Git with settings an agent has written.
+- QA can take pictures of plain web pages while Claude Code's sandbox stays on. No program an agent wrote is started for that, and the page reaches nothing but itself.
 - Keys for other services are in `data/connections.json`, which only your user can read. A key is sent only to the address you connected it to.
 - `data/` is not saved in Git. The downloaded app keeps the same things in `~/.botmates/data/`. The copies for tasks are in `~/.botmates/copies/` and go away with "Remove task".
 

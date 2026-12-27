@@ -51,7 +51,7 @@ async function build(copy, format, fill) {
   try { await run(program(), [...CALM, 'init', '-q', '-b', 'main', '--template=', `--object-format=${format}`], { cwd: copy, env: { ...around(copy, copy), GIT_DIR: half } }); fs.mkdirSync(path.join(half, 'info'), { recursive: true }); fs.mkdirSync(path.join(half, 'objects', 'info'), { recursive: true }); await fill(half); if (!real(copy)) throw new UserError('The copy of this task is gone.'); fs.writeFileSync(path.join(half, PLACE), fs.realpathSync(copy)); fs.renameSync(half, g); }
   catch (e) { fs.rmSync(half, { recursive: true, force: true }); throw e; }
 }
-/* A task from before 0.9.2 has all this in its copy. It is taken over once: objects as plain files, and names only where a commit stands behind them. Git does not run in the old folder, and its settings stay there. */
+/* A task from before 0.10 has all this in its copy. It is taken over once: objects as plain files, and names only where a commit stands behind them. Git does not run in the old folder, and its settings stay there. */
 const moving = new Map();
 function settle(copy) {
   if (real(roomOf(copy))) return; if (!real(copy)) throw new UserError('The copy of this task is gone.');
@@ -83,6 +83,9 @@ const SAME = ['-c', 'core.checkStat=minimal', '-c', 'core.trustctime=false'];
 /* Repositories inside the folder. They are never kept in an index: Git would start a second Git inside them, with their settings, at the next look. */
 const links = out => out.split('\0').filter(l => l.startsWith('160000')).map(l => l.slice(l.indexOf('\t') + 1)), inner = async (copy, folder, index) => links((await git(copy, folder, ['ls-files', '-s', '-z'], { index })).out);
 const strip = async (copy, folder, index) => { const nested = await inner(copy, folder, index); if (nested.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: nested.join('\0') + '\0' }); return nested; };
+/* Is this file of the folder on the disk? Not one that is only reached through a link in the way: that lies somewhere else. */
+const beyond = (folder, f) => { const p = f.split('/'); return p.slice(0, -1).some((_, i) => fs.lstatSync(path.join(folder, ...p.slice(0, i + 1)), { throwIfNoEntry: false })?.isSymbolicLink()); };
+const onDisk = (folder, f) => { try { return !beyond(folder, f) && !fs.lstatSync(path.join(folder, f)).isDirectory(); } catch { return false; } };
 /* The files in a folder as they are now, as a commit that no branch knows. The index stays, for a safe update of the same folder.
    from: the index of the folder this copy was just made from. */
 async function snapshot(copy, folder, from) {
@@ -97,7 +100,7 @@ async function snapshot(copy, folder, from) {
     if (again) {
       const ignored = async index => (await git(copy, folder, ['ls-files', '-c', '-i', '--exclude-standard', '-z'], { index })).out.split('\0').filter(Boolean), [now, hand] = await Promise.all([ignored(index), ignored(own)]), has = new Set(now), wanted = new Set(hand), out = now.filter(f => !wanted.has(f));
       if (out.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: out.join('\0') + '\0' });
-      const back = hand.filter(f => { if (has.has(f)) return false; try { return !fs.lstatSync(path.join(folder, f)).isDirectory(); } catch { return false; } });
+      const back = hand.filter(f => !has.has(f) && onDisk(folder, f));
       if (back.length) await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index, input: back.join('\0') });
     }
     await git(copy, folder, ['add', '-A'], { index, same: !!from });
@@ -243,12 +246,12 @@ export class Copies {
       const to = await rev(dir, `${point(name)}^{commit}`), tree = await rev(dir, `${to}^{tree}`), base = await rev(dir, `${to}^1`);
       if (now.tree !== expect) throw new UserError('The files changed since you opened this. Look at the list again.');
       /* A file of the older state that is ignored today is still a file on the disk: take it along, so it can be replaced and brought back. */
-      const plain = f => { try { return !fs.lstatSync(path.join(dir, f)).isDirectory(); } catch { return false; } }, hidden = (await only(dir, to, now.commit)).filter(plain); let was = now.tree;
+      const hidden = (await only(dir, to, now.commit)).filter(f => onDisk(dir, f)); let was = now.tree;
       if (hidden.length) { await git(dir, dir, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index, input: hidden.join('\0') }); was = (await git(dir, dir, ['write-tree'], { index })).out.trim(); }
       if (undo) await git(dir, dir, ['update-ref', point(undo), await commit(dir, was, await rev(dir, `${BASE}^{commit}`))]);
       try { await show(dir, dir, was, tree, now); } catch (e) { throw new UserError(`The files could not be set back: ${e.message}`); }
       /* What the older rules ignore was never part of that state, so it stays. */
-      const gone = await only(dir, was, tree), stay = gone.length ? (await git(dir, dir, ['check-ignore', '--no-index', '-z', '--stdin'], { ok: [1], input: gone.join('\0') })).out : '';
+      const gone = (await only(dir, was, tree)).filter(f => !beyond(dir, f)), stay = gone.length ? (await git(dir, dir, ['check-ignore', '--no-index', '-z', '--stdin'], { ok: [1], input: gone.join('\0') })).out : '';
       if (stay) { await git(dir, dir, ['read-tree', was], { index }); await git(dir, dir, ['checkout-index', '-f', '-z', '--stdin'], { index, input: stay }); }
       await setBase(dir, base);
       const after = await snapshot(dir, dir); after.done(); return { tree: after.tree };

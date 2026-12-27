@@ -1,18 +1,14 @@
-### Fixed in 0.9.1
+### New in 0.10
 
-- **Large windows stay large.** In 0.9.0 some of them, such as adding work to a project, shrank to a fifth of their size about two seconds after they opened.
+**Please update.** This version closes security holes that 0.9.1 and older have.
 
-### New in 0.9
-
-- **Small changes are done sooner:** one expert builds, then review and test run side by side. In our test on a real project a bug fix took 7 minutes instead of 19. Money, sign-in, saved data and larger work still get the full way.
-- **The board says more plainly what happened:** also when something changed after the review or the test, with a button to make up for it.
-- **Less work for your computer** while agents write: in our test the page needed about half to two thirds of the processor time it used before.
-- **Large projects no longer hold up the rest of the app** while BotMates checks what they bring along.
-- **Try it beside your own copy:** if the port is taken, BotMates proposes the same command with another port.
-- **More life:** papers fly into the project when you add finished work, and bots without work pass the time. The Calm setting switches this off.
-- **Clearer pages:** the first page, App Studio, the library and past chats.
-- **More Roman Urdu:** the Marketplace, pull requests, backup, updates and phone.
-- **Failures that come only from Claude Code's sandbox** are reported apart from real ones.
+- **What an agent leaves in a task can no longer reach past it.** BotMates looks at the changes of a task with Git, outside Claude Code's sandbox. An agent that was tricked, for example by a text it read, could have used that to run a program or to change files in another folder. Now each task has a Git folder that only BotMates writes. Tasks you already have are taken over by themselves. We know of nobody who was harmed by this.
+- **Say what was missed.** When you find a mistake the team let through, press "Something was missed" and write what. BotMates proposes a short rule, you change or keep it, and the right agents get it before their next work.
+- **Pictures while the sandbox stays on.** QA can take screenshots of plain web pages without switching Claude Code's sandbox off. An app with a server of its own cannot be shown this way yet.
+- **Clearer when something is wrong:** with Codex, another model or an API key, BotMates now says what happened and what to do.
+- **More honest:** a task you stopped no longer says "Finished", and a result without pictures says so.
+- **Text from GitHub** (issues, comments, logs) can no longer pass for a note of the system.
+- **Tried in a real browser on Mac, Windows and Linux** before every release: a project, a task, a question, adding the work, undoing it, settings and the phone size.
 
 **Choose your file**
 
