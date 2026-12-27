@@ -1,6 +1,7 @@
 /* Saving everything the owner made in one file, and putting it back. */
 import { DEFAULTS, ACCENTS, FONTS, SIZES, SCENES, pref, setPref } from '/prefs.js';
 import { inApp, onMac } from '/shell.js';
+import { tr } from '/lang.js';
 
 const NAMES = { projects: ['project', 'projects'], looks: ['look of an agent', 'looks of agents'], workflows: ['workflow', 'workflows'], schedules: ['schedule', 'schedules'], cards: ['dashboard card', 'dashboard cards'], settings: ['group of settings', 'groups of settings'], notes: ['note of your assistant', 'notes of your assistant'], apps: ['App Studio app', 'App Studio apps'] };
 const say = (k, n) => `${n} ${NAMES[k][n === 1 ? 0 : 1]}`;
@@ -15,20 +16,20 @@ export function backupSettings({ el, api, post, guard, toast, dialog, row, box, 
     const save = () => dialog('Save a backup', 'You get one file with your projects list, looks, workflows, schedules, dashboard cards, settings, the notes of your assistant and your App Studio apps.', [
       el('div', { className: 'askbox' }, el('b', {}, 'It holds private text'), el('p', {}, 'Anyone who has the file can read what you wrote. Keep it where only you can open it.')),
       el('p', { className: 'fine' }, 'Not in the file: API keys, sign-ins, chats, tasks, your own background picture, older versions of apps, and the files of your projects.')], 'Save the file', async () => {
-      const mine = inApp && onMac && !window.botmatesShell, r = await post('/api/backup', { page: pagePrefs(), keep: mine }), left = r.left.length ? ` Too large and left out: ${r.left.join(', ')}.` : '';
-      if (mine) return toast(`Saved as ${r.path}.${left}`);
-      const url = URL.createObjectURL(new Blob([JSON.stringify(r.file)], { type: 'application/json' })), a = el('a', { href: url, download: `BotMates backup ${new Date().toLocaleDateString('sv')}.json` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); toast(`The backup is saved.${left}`);
+      const mine = inApp && onMac && !window.botmatesShell, r = await post('/api/backup', { page: pagePrefs(), keep: mine }), left = r.left.length ? ` ${tr(`Too large and left out: ${r.left.join(', ')}.`)}` : '';
+      if (mine) return toast(tr(`Saved as ${r.path}.`) + left);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(r.file)], { type: 'application/json' })), a = el('a', { href: url, download: `BotMates backup ${new Date().toLocaleDateString('sv')}.json` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); toast(tr('The backup is saved.') + left);
     });
     async function open(f) {
       if (f.size > 60e6) throw new Error('This file is too large for a backup.'); const text = await f.text(), d = await post('/api/backup/look', { text }), kinds = Object.keys(NAMES).filter(k => d.counts[k]), lost = Object.values(d.skipped).reduce((a, n) => a + n, 0);
       if (!kinds.length) throw new Error('This backup is empty.'); const boxes = kinds.map(k => [k, el('input', { type: 'checkbox', checked: true })]), about = { projects: 'Only the list. The folders themselves are not in a backup', schedules: 'Switched off until you switch them on', workflows: 'With the permission "Ask me first"', settings: 'Also how this page looks', notes: 'Your assistant reads these. New lines are added to its memory', looks: '', cards: '', apps: 'An app that is here already is replaced. The one from now goes to its older versions' };
-      dialog('What is in this backup', [d.at && `Made on ${new Date(d.at).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}`, d.version && `with BotMates ${d.version}`].filter(Boolean).join(' ') || 'It does not say when it was made.', [
+      dialog('What is in this backup', [d.at && `Made on ${new Date(d.at).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}`, d.version && `with BotMates ${d.version}`].filter(Boolean).map(tr).join(' ') || 'It does not say when it was made.', [
         el('div', { className: 'tidy inside' }, ...boxes.map(([k, i]) => el('label', {}, i, el('span', { className: 'grow' }, el('b', {}, say(k, d.counts[k])), about[k] && el('small', {}, about[k]))))),
         ...(d.missing.length ? [el('div', { className: 'askbox' }, el('b', {}, `${d.missing.length} ${d.missing.length === 1 ? 'folder is' : 'folders are'} not on this computer`), el('p', {}, 'They are added and marked. Open such a project to choose where its folder is now.'), el('ul', { className: 'backlist' }, ...d.missing.slice(0, 50).map(m => el('li', {}, el('span', {}, m.name), el('code', { dir: 'ltr' }, m.path)))))] : []),
         ...(lost ? [el('p', { className: 'warn' }, `${lost} ${lost === 1 ? 'entry' : 'entries'} could not be read safely and will be left out.`)] : []),
         el('p', { className: 'fine' }, 'Nothing that is here now is deleted. The same thing in both places gets the version from the backup. You can undo it afterwards.')], 'Restore', async () => {
         const parts = boxes.filter(([, i]) => i.checked).map(([k]) => k); if (!parts.length) throw new Error('Choose at least one part.');
-        const r = await post('/api/backup/restore', { text, parts }); usePrefs(r.page); const left = Object.entries(r.left).map(([k, n]) => say(k, n)); toast(`Restored.${left.length ? ` Left out, because they do not fit here: ${left.join(', ')}.` : ''}`); await refresh(); if (b.isConnected) await fill(b);
+        const r = await post('/api/backup/restore', { text, parts }); usePrefs(r.page); const left = Object.entries(r.left).map(([k, n]) => tr(say(k, n))); toast(tr('Restored.') + (left.length ? ` ${tr(`Left out, because they do not fit here: ${left.join(', ')}.`)}` : '')); await refresh(); if (b.isConnected) await fill(b);
       }, true);
     }
     b.replaceChildren(box(row('Save a backup', 'One file with what you made in BotMates. Without keys and sign-ins.', button('Save a backup', save)), row('Restore', 'Shows what is inside first. You choose the parts.', el('span', {}, button('Choose a file', () => file.click()), file)),

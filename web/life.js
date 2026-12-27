@@ -12,6 +12,9 @@ const HOLDS = {
   think: ['', `<g class="cloud1"><circle cx="38" cy="8.500" r="1.500"/><circle cx="41.600" cy="4.800" r="2.100"/><circle cx="46" cy="0" r="2.900"/></g>${hand(2, 29.500, 37)}`],
   wait: ['', `<path d="M39.800 28.500 43.600 16" stroke="var(--skin,#777)" stroke-width="5.200" stroke-linecap="round"/><circle cx="44" cy="14.200" r="3.500" ${HAND}/>`],
   sad: ['face', '<path d="M13.700 19.700l5.200-2.500M34.300 19.700l-5.200-2.500M21.300 32.500q2.700-2.600 5.400 0" fill="none" stroke="var(--pen,#23212e)" stroke-width="1.600" stroke-linecap="round"/>'],
+  /* nobody has work: a ball, a yawn. Looking around needs no prop */
+  ball: ['', `<g class="ball"><circle cx="24" cy="39" r="4.400" fill="#fff" stroke="#454d61" stroke-width=".9"/><path d="M20.200 37.400q3.800 2.700 7.600 0M24 35v8" fill="none" stroke="#3f7cf0" stroke-width="1.500" stroke-linecap="round"/></g>${hand(1, 16.500, 43)}${hand(2, 31.500, 43)}`],
+  yawn: ['face', `<ellipse class="wide" cx="24" cy="31.500" rx="2.700" ry="3.400" fill="var(--pen,#23212e)"/>${hand(2, 31, 35.500)}`],
 };
 const sheets = new Map();
 function hold(does, low) { let t = sheets.get(does); if (!t) { t = document.createElement('template'); t.innerHTML = `<svg class="prop" viewBox="0 0 48 48" aria-hidden="true"><g>${HOLDS[does][1]}</g></svg>`; sheets.set(does, t); } const n = t.content.firstChild.cloneNode(true); if (HOLDS[does][0] && low) n.firstChild.setAttribute('transform', low); return n; }
@@ -25,7 +28,7 @@ const STATE = { waiting: 'wait', failed: 'sad', done: 'glad' };
 export function act(seal, state, text) {
   if (!seal || typeof state !== 'string' || seal.classList.contains('you')) return seal;
   const want = state === 'working' || state === 'running' ? wayOf(text) : STATE[state] || '', now = performance.now();
-  if (seal.want === want) return seal; seal.want = want;
+  if (seal.want === want) return seal; seal.want = want; if (want) worked = now; if (seal.idles) rest(seal);   /* work comes first */
   /* quick changes between steps would flicker */
   const early = seal.isConnected && ['type', 'read', 'test', 'phone', 'think'].includes(want) && seal.dataset.does ? 900 - (now - (seal.since || 0)) : 0; clearTimeout(seal.later);
   if (early > 0) seal.later = setTimeout(() => put(seal, seal.want), early); else put(seal, want); return seal;
@@ -46,8 +49,17 @@ const together = new WeakSet(); function align() { for (const a of document.getA
 let clock = 0, tick = 0;
 function start() { clock ||= setInterval(beat, 170); }
 function beat() {
-  const all = document.hidden || calm() ? [] : document.querySelectorAll('.seal[data-does]:not([data-does=glad],[data-does=sad])'); if (!all.length) { clearInterval(clock); clock = 0; return; } if (!(tick++ % 6)) align();
+  const all = document.hidden || calm() ? [] : document.querySelectorAll('.seal[data-does]:not([data-does=glad],[data-does=sad],[data-does=peep],[data-does=ball],[data-does=yawn])'); if (!all.length) { clearInterval(clock); clock = 0; return; } if (!(tick++ % 6)) align();
   for (const n of all) { const f = BEATS[n.dataset.does]; if (!f) continue; n.shift ??= Math.floor(Math.random() * 30); const v = String(f(tick + n.shift)); if (n.dataset.beat !== v) n.dataset.beat = v; }
+}
+/* Nobody has had work for a while and you are here: now and then one of them looks around, plays with a ball or yawns. It takes three seconds, then nothing moves again. */
+const BORED = 60000, IDLE = { peep: 2200, ball: 2600, yawn: 2400 }; let worked = performance.now(), turn = 0;
+const rest = seal => { clearTimeout(seal.idles); seal.idles = 0; if (seal.dataset.does in IDLE) put(seal, ''); };
+export function idle(seal, does) { if (calm() || !seal?.isConnected || seal.dataset.does || seal.classList.contains('you')) return false; put(seal, does); seal.idles = setTimeout(rest, IDLE[does], seal); return true; }
+export function bored(now = performance.now()) {
+  if (calm() || 'away' in root.dataset || now - worked < BORED || document.querySelector('.seal[data-does]:not([data-does=glad],[data-does=sad]),dialog[open]')) return null;
+  const all = [...document.querySelectorAll('.peek .seal,.crew .seal,.hello .seal,.trio .seal,.empty.with .seal,#edge .seal,.ear .seal')].filter(n => { const r = n.getBoundingClientRect(); return !n.dataset.does && !n.classList.contains('you') && r.width && r.top >= 0 && r.bottom <= innerHeight; }); if (!all.length) return null;
+  const n = all[Math.floor(Math.random() * all.length)], way = Object.keys(IDLE)[turn++ % 3], does = way === 'ball' && n.closest('.peek') ? 'peep' : way;   /* over the edge of a box the ball would not be seen */ return idle(n, does) ? n : null;
 }
 const root = document.documentElement, shown = () => { root.toggleAttribute('data-hidden', document.hidden); if (!document.hidden) start(); }; document.addEventListener('visibilitychange', shown); shown(); addEventListener('botmates-pref', start);
 
@@ -56,7 +68,7 @@ const NAP = 180000; let last = performance.now();
 export function wake() { last = performance.now(); if ('away' in root.dataset) delete root.dataset.away; }
 export const nap = () => { root.dataset.away = ''; };
 for (const t of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focus']) addEventListener(t, wake, { passive: true, capture: true });
-setInterval(() => { if (!document.hidden && performance.now() - last > NAP) nap(); }, 15000);
+let beats = 0; setInterval(() => { if (document.hidden) return; if (performance.now() - last > NAP) nap(); else if (++beats % 2) bored(); }, 15000);
 
 /* a press tickles */
 addEventListener('pointerdown', e => { if (calm()) return; const s = e.target.closest?.('.seal') || e.target.closest?.('.mate,.mini,.peek button,.lane button')?.querySelector('.seal'); if (!s || s.classList.contains('you') || s.classList.contains('tickled')) return; s.classList.add('tickled'); setTimeout(() => s.classList.remove('tickled'), 620); }, { passive: true, capture: true });

@@ -23,7 +23,7 @@ function rows(s) {
   for (const l of last) if (out.length < 4 && !seen.has(l.who)) { seen.add(l.who); out.push(l); }
   return out.slice(0, 6);
 }
-const says = r => r.state === 'waiting' ? tr('Needs your answer') : r.state === 'idle' ? r.home ? tr('Ready for your first task') : `${tr('Last')}: ${own(r.title) || tr('a chat')}` : own(r.title) || tr('Working'), busy = () => list.filter(r => r.state !== 'idle');
+const says = r => r.state === 'done' ? r.text : r.state === 'waiting' ? tr('Needs your answer') : r.state === 'idle' ? r.home ? tr('Ready for your first task') : `${tr('Last')}: ${own(r.title) || tr('a chat')}` : own(r.title) || tr('Working'), busy = () => list.filter(r => r.state !== 'idle');
 
 /* The app makes the window as large as needed. It grows before something opens, and shrinks when that is closed. */
 let size = {}, shrink = 0;
@@ -43,9 +43,9 @@ function drawSide() {
   const now = [...nodes, plus]; if (now.length !== edge.children.length || now.some((n, i) => edge.children[i] !== n)) slide(() => edge.children, () => edge.replaceChildren(...now)); sideState();
 }
 function sideState() {
-  const rest = !busy().length && !over; edge.classList.toggle('rest', rest); const at = over && edge.querySelector('.at'); tag.classList.toggle('on', !!at);
+  const rest = !busy().length && !over; edge.classList.toggle('rest', rest); const at = over ? edge.querySelector('.at') : glad && have.get(glad.id)?.node; tag.classList.toggle('on', !!at);
   if (at) { const r = at.getBoundingClientRect(); tag.className = `tag on ${at.say[2] || ''}`; tag.replaceChildren(el('b', {}, at.say[0]), el('small', {}, at.say[1])); tag.style.top = `${r.top + r.height / 2}px`; }
-  fit(over ? 292 : rest ? 38 : 68, edge.offsetHeight + CAP * 2, place.idle && !busy().length && !over);
+  fit(over || glad ? 292 : rest ? 38 : 68, edge.offsetHeight + CAP * 2, place.idle && !busy().length && !over);
 }
 
 /* ---------- at the top ---------- */
@@ -77,11 +77,17 @@ addEventListener('pointermove', e => { if (e.pointerType !== 'touch') point({ x:
 window.botmatesPoint = (x, y) => point(x == null ? null : { x, y });
 window.botmatesPlace = p => { Object.assign(place, p); document.documentElement.dataset.edge = place.edge; if (!first) (top ? topState : sideState)(); };
 
+/* at the side too, finished work says so once: its manager comes out, is glad and tells which task it was */
+let glad = null, gladly = 0;
+function proud(id, t) {
+  clearTimeout(gladly); glad = { id, who: null, state: 'done', title: t.title, place: t.place, projectId: t.projectId, text: `${tr('Finished')}: ${own(t.title)}` }; list = [glad, ...list.filter(r => r.id !== id)].slice(0, 6);
+  gladly = setTimeout(() => { glad = null; draw().catch(() => {}); }, 6000);
+}
 async function draw() {
-  const s = await api('GET', '/api/state'); if (rows(s).some(r => r.state !== 'idle')) wake(); if (setLooks(s.looks)) { have.clear(); earKey = ''; } list = rows(s);
+  const s = await api('GET', '/api/state'); if (rows(s).some(r => r.state !== 'idle')) wake(); if (setLooks(s.looks)) { have.clear(); earKey = ''; } list = rows(s); if (glad) list = [glad, ...list.filter(r => r.id !== glad.id)].slice(0, 6);
   /* finished work says so once */
   const now = new Map(s.projects.flatMap(p => p.tasks.map(t => [t.id, { state: t.state, title: t.title, files: t.files, projectId: p.id, place: p.name }])));
-  if (!first && top) for (const [id, t] of now) if (['ready', 'done'].includes(t.state) && ['working', 'waiting'].includes(was.get(id)?.state)) { note = { id, who: null, state: 'done', title: t.title, place: t.place, projectId: t.projectId, text: `${tr('Finished')}: ${own(t.title)}` }; setTimeout(() => { note = null; drawTop(); }, 6000); }
+  if (!first) for (const [id, t] of now) if (['ready', 'done'].includes(t.state) && ['working', 'waiting'].includes(was.get(id)?.state)) { if (!top) { proud(id, t); continue; } note = { id, who: null, state: 'done', title: t.title, place: t.place, projectId: t.projectId, text: `${tr('Finished')}: ${own(t.title)}` }; setTimeout(() => { note = null; drawTop(); }, 6000); }
   was = now; first = false; (top ? drawTop : drawSide)();
 }
 /* a hidden window does not move, so there everything is in its place at once */
