@@ -22,7 +22,7 @@ let serving, seen = ''; const github = http.createServer((q, r) => {
 /* a new version whose server ends at once */
 function broken(work) {
   const d = path.join(work, 'disk'), a = path.join(d, 'BotMates.app'), out = path.join(work, 'broken.dmg'); fs.mkdirSync(d); run('/usr/bin/ditto', path.join(dist, 'BotMates.app'), a); fs.writeFileSync(path.join(a, 'Contents/Resources/app/server/index.js'), 'throw new Error("does not start");');
-  run('/usr/bin/codesign', '--force', '--sign', '-', '--identifier', 'io.github.codewithowais.botmates', a); run('/usr/bin/hdiutil', 'create', '-volname', 'BotMates', '-srcfolder', d, '-fs', 'HFS+', '-format', 'ULFO', '-ov', out); fs.rmSync(d, { recursive: true }); return out;
+  run('/usr/bin/codesign', '--force', '--sign', '-', '--identifier', 'io.github.codewithowais.botmates', a); for (let n = 1; ; n++) try { run('/usr/bin/hdiutil', 'create', '-volname', 'BotMates', '-srcfolder', d, '-fs', 'HFS+', '-format', 'ULFO', '-ov', out); break; } catch (e) { if (n > 5) throw e; execFileSync('/bin/sleep', [String(n * 2)]); } fs.rmSync(d, { recursive: true }); return out;
 }
 async function round(name, bad) {
   const work = path.join(base, name), data = path.join(work, 'data'); fs.rmSync(work, { recursive: true, force: true }); fs.mkdirSync(work, { recursive: true }); let app, inside, start;

@@ -33,6 +33,8 @@ if (fs.existsSync(app)) fs.renameSync(app, path.join(work, 'old.app')); fs.renam
 if (pack) {
   /* a disk image with the app and a way to Applications */
   const disk = path.join(to, 'disk'), image = path.join(to, `BotMates-mac-${pack.arch === 'x64' ? 'intel' : 'apple-silicon'}.dmg`); fs.rmSync(disk, { recursive: true, force: true }); fs.mkdirSync(disk); run('cp', ['-R', app, disk]); fs.symlinkSync('/Applications', path.join(disk, 'Applications'));
-  sh('hdiutil', 'create', '-volname', 'BotMates', '-srcfolder', disk, '-fs', 'HFS+', '-format', 'ULFO', '-ov', image); fs.rmSync(disk, { recursive: true, force: true }); console.log(`${image}: ${Math.round(fs.statSync(image).size / 1e6)} MB`);
+  /* the disk tool is busy for a moment now and then */
+  for (let n = 1; ; n++) try { sh('hdiutil', 'create', '-volname', 'BotMates', '-srcfolder', disk, '-fs', 'HFS+', '-format', 'ULFO', '-ov', image); break; } catch (e) { if (n > 5) throw e; await new Promise(r => setTimeout(r, n * 2000)); }
+  fs.rmSync(disk, { recursive: true, force: true }); console.log(`${image}: ${Math.round(fs.statSync(image).size / 1e6)} MB`);
 }
 console.log(`BotMates.app is ready: ${app}`);
