@@ -244,7 +244,7 @@ kbd{font-size:13px}.c-artifact .sheet{font-size:13px}
   .proof figure{flex-basis:132px}.proof img{width:132px;height:82px}.cheer .faces .seal{width:34px;height:34px}
 }
 .reply.mid>:nth-last-child(2){margin-bottom:0}
-@media (max-width:860px){.models .plans article:not(:has(.acts)){flex-wrap:nowrap}.runs>summary{min-height:40px;display:flex;align-items:center}}
+@media (max-width:860px){.models .plans article:not(:has(.acts)){flex-wrap:nowrap}.runs>summary{padding:9px 0}.accents button{position:relative}.accents button::after{content:"";position:absolute;inset:-4px}}
 @media (max-width:860px){.win .proof>b{display:none}.win .proof figcaption{-webkit-line-clamp:1}.win .proof{padding-top:10px}}
 /* the page itself keeps the place, the same way in every browser: web/motion.js */
 #board{overflow-anchor:none}
