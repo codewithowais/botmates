@@ -6,6 +6,7 @@
 - **Fast presses do one thing.** Pressing Start three times made three tasks. Now it makes one.
 - **More fits on each page.** Smaller gaps and margins everywhere, two columns in small windows, and buttons that stay in view in long windows.
 - **Smoother.** The folding list glides as one piece, projects and agents fold with a movement, and at the start the bots go into the sign at the top.
+- **Starts faster.** The part behind the page is ready in about half the time (109 instead of 177 milliseconds on our Mac), because Claude's agent kit is read with the first chat. The first start after an update still reads all of it, to prove that the new version works.
 - **Fixed:** pages had no title before the first project was added. The More menu ran out of small windows and opened below the screen on a phone. The model stands beside an answer while it is written. After a lost connection you stay where you were reading.
 
 ### New in 0.21

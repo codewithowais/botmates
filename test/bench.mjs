@@ -83,7 +83,7 @@ async function browser(base) {
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' }), { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true }), page = (m, a) => call(m, a, sessionId);
   const run = async code => { const r = await page('Runtime.evaluate', { expression: `(async () => { ${code} })()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; };
   await page('Page.enable'); await page('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 2, mobile: false });
-  await page('Page.addScriptToEvaluateOnNewDocument', { source: `window.bench = { long: 0 }; new PerformanceObserver(l => { for (const e of l.getEntries()) bench.long += e.duration; }).observe({ entryTypes: ['longtask'] }); { const t = setInterval(() => { if (document.querySelector('#boot.gone')) { clearInterval(t); requestAnimationFrame(() => { bench.usable = performance.now(); }); } }, 4); }` });
+  await page('Page.addScriptToEvaluateOnNewDocument', { source: `window.bench = { long: 0 }; new PerformanceObserver(l => { for (const e of l.getEntries()) bench.long += e.duration; }).observe({ entryTypes: ['longtask'] }); { const t = setInterval(() => { if (document.querySelector('#railbody>*') && document.querySelector('#page>*')) { clearInterval(t); requestAnimationFrame(() => { bench.usable = performance.now(); }); } }, 4); }` });
   /* processor time of every process of this browser, in ms */
   const cpu = async () => (await call('SystemInfo.getProcessInfo')).processInfo.reduce((s, x) => s + x.cpuTime * 1000, 0);
   return { page, run, cpu, close() { ws.close(); p.kill(); } };
