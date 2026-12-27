@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { UserError } from './store.js';
+import { UserError, textOf } from './store.js';
 
 const sum = t => createHash('sha256').update(String(t || '')).digest();
 const read = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
@@ -59,10 +59,17 @@ export function rights(text) {
   }
   return '';
 }
-/* Codex reads .codex folders from the project up to the top of its Git repository. They can start programs, so every file in them is shown. */
-function codexFiles(dir) {
-  const files = [], seen = new Set(), home = os.homedir(); let bytes = 0;
-  const large = () => { throw new UserError('The .codex folder of this project is too large to check, so nothing was started. Make it smaller first.'); };
+/* The project and the folders above it, up to the top of its Git repository. Agents look there too. */
+function upward(dir) {
+  const above = [], home = os.homedir();
+  for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) { above.push(d); if (fs.existsSync(path.join(d, '.git'))) return above; }
+  return [dir];
+}
+const print = d => createHash('sha256').update(d).digest('hex');
+/* Every file in these folders, as [folder, the name to show]. */
+function filesIn(roots, what) {
+  const files = [], seen = new Set(); let bytes = 0;
+  const large = () => { throw new UserError(`The ${what} folder of this project is too large to check, so nothing was started. Make it smaller first.`); };
   const walk = (d, name) => {
     let real, l; try { real = fs.realpathSync.native(d); if (seen.has(real)) return; seen.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch (e) { if (e.code !== 'ENOENT') files.push({ n: `${name}/`, data: Buffer.from('This folder cannot be read') }); return; }
     for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) {
@@ -77,19 +84,40 @@ function codexFiles(dir) {
       files.push({ n, data: Buffer.concat([Buffer.from(from), data]) });
     }
   };
-  const above = []; let top = false; for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) { above.push(d); if (fs.existsSync(path.join(d, '.git'))) { top = true; break; } }
-  (top ? above : [dir]).forEach((d, i) => walk(path.join(d, '.codex'), `${'../'.repeat(i)}.codex`));
+  for (const [d, name] of roots) walk(d, name); return files;
+}
+/* Codex reads .codex folders from the project up to the top. They can start programs, so every file in them is shown. */
+function codexFiles(dir) {
+  const files = filesIn(upward(dir).map((d, i) => [path.join(d, '.codex'), `${'../'.repeat(i)}.codex`]), '.codex');
   /* What starts programs comes first and whole. Of the rest much is cut on the screen, but a change anywhere asks again. */
-  const print = d => createHash('sha256').update(d).digest('hex'), loaded = f => /^(\.\.\/)*\.codex\/(config\.toml|hooks\.json)$/iu.test(f.n), first = f => loaded(f) || /(^|\/)(config\.toml|hooks[^/]*)$|\/hooks\//iu.test(f.n), must = [...files.filter(loaded), ...files.filter(f => first(f) && !loaded(f))], sorted = [...must, ...files.filter(f => !first(f))], out = [];
+  const loaded = f => /^(\.\.\/)*\.codex\/(config\.toml|hooks\.json)$/iu.test(f.n), first = f => loaded(f) || /(^|\/)(config\.toml|hooks[^/]*)$|\/hooks\//iu.test(f.n), must = [...files.filter(loaded), ...files.filter(f => first(f) && !loaded(f))], sorted = [...must, ...files.filter(f => !first(f))], out = [];
   if (must.length > 60) throw new UserError('The .codex folder of this project has too many files that can start programs to show them all, so nothing was started.');
   for (const f of sorted.slice(0, 60)) { const t = f.data.toString('utf8'), cut = !first(f) && t.length > 20000; out.push([f.n, cut ? `Only the start of ${t.length} characters is shown. Fingerprint: ${print(f.data)}\n\n${t.slice(0, 20000)}` : t.includes('\ufffd') ? `Not all of this is text. Fingerprint: ${print(f.data)}\n\n${t}` : t || '(empty)']); }
   const rest = sorted.slice(60); if (rest.length) out.push(['.codex', `${rest.length} more files that are not shown here. Fingerprint: ${print(JSON.stringify(rest.map(f => [f.n, print(f.data)])))}\n${rest.map(f => f.n).join('\n')}`]);
   return out;
 }
+/* A file of the project that Claude Code would read. What is there but cannot be read is said, never taken as harmless. */
+function told(f) {
+  const text = textOf(f); if (text !== null) return { text };
+  try { const s = fs.statSync(f); if (s.isFile() && s.size > 5e6) throw new UserError(`${path.basename(f)} of this project is too large to check, so nothing was started. Make it smaller first.`); return { odd: s.isFile() ? 'This file cannot be read' : 'Not a normal file' }; }
+  catch (e) { if (e instanceof UserError) throw e; return ['ENOENT', 'ENOTDIR'].includes(e.code) ? { text: '' } : { odd: 'This file cannot be read' }; }
+}
+/* Skills in a folder further down begin to count when an agent opens a file there. Folders that Git leaves out by name do not count for Claude Code either. */
+const MOST = 20000;
+function further(dir) {
+  const lines = upward(dir).flatMap(d => (textOf(path.join(d, '.gitignore')) || '').split(/\r?\n/).map(l => l.trim())), kept = lines.filter(l => l.startsWith('!')), out = [], queue = [''];
+  const skip = new Set(['.git', ...lines.map(l => l.match(/^\/?([\w.-]+)\/?$/)?.[1]).filter(n => n && n !== '.claude' && !kept.some(k => k.includes(n)))]);
+  for (let i = 0; i < queue.length; i++) {
+    if (i >= MOST) return { out, more: true }; const at = queue[i]; let l; try { l = fs.readdirSync(path.join(dir, at), { withFileTypes: true }); } catch { continue; }
+    for (const e of l) { if (!e.isDirectory() || skip.has(e.name)) continue; const f = at ? `${at}/${e.name}` : e.name; if (e.name.toLowerCase() !== '.claude') queue.push(f); else if (at) out.push(f); }
+  }
+  return { out: out.sort(), more: false };
+}
 export function ownCommands(dir) {
-  const out = [], add = (file, what, text) => out.push({ file, what, text: typeof text === 'string' ? text : JSON.stringify(text, null, 1) });
-  for (const file of ['.claude/settings.json', '.claude/settings.local.json']) {
-    const raw = read(path.join(dir, file)); if (!raw.trim()) continue;
+  const out = [], add = (file, what, text) => out.push({ file, what, text: typeof text === 'string' ? text : JSON.stringify(text, null, 1) }), above = upward(dir), up = i => '../'.repeat(i);
+  /* the owner's own settings of a repository are read from its top as well */
+  for (const file of ['.claude/settings.json', '.claude/settings.local.json', ...(above.length > 1 ? [`${up(above.length - 1)}.claude/settings.local.json`] : [])]) {
+    const { text: raw, odd } = told(path.join(dir, file)); if (odd) { add(file, 'Settings that cannot be read', odd); continue; } if (!raw.trim()) continue;
     let s; try { s = JSON.parse(raw); } catch { add(file, 'Settings that cannot be read', raw); continue; }
     if (!s || typeof s !== 'object') continue;
     if (s.hooks && Object.keys(s.hooks).length) add(file, 'Commands that run by themselves', s.hooks);
@@ -97,11 +125,17 @@ export function ownCommands(dir) {
     if (Object.keys(rights).length) add(file, 'Allowed without asking', rights);
     const more = Object.fromEntries(Object.entries(s).filter(([k]) => !HARMLESS.has(k))); if (Object.keys(more).length) add(file, 'Other settings', more);
   }
-  const mcp = read(path.join(dir, '.mcp.json')); if (mcp.trim()) add('.mcp.json', 'Programs that start with Claude Code', mcp);
-  let home = dir; try { home = fs.realpathSync.native(dir); } catch { /* gone */ }
-  const seen = new Set(), look = f => { const head = rights(read(path.join(dir, f))); if (head) add(f, 'Rights of an agent, skill or command', head); };
+  const mcp = told(path.join(dir, '.mcp.json')); if (mcp.odd || mcp.text.trim()) add('.mcp.json', 'Programs that start with Claude Code', mcp.odd || mcp.text);
+  let home = dir; try { home = fs.realpathSync.native(above.at(-1)); } catch { /* gone */ }
+  const seen = new Set(), look = f => { const { text, odd } = told(path.join(dir, f)), head = odd || rights(text); if (head) add(f, 'Rights of an agent, skill or command', head); };
+  /* a skill folder can be a whole plugin, with programs that start by themselves */
+  const plugin = d => {
+    const files = filesIn([[path.join(dir, d), d]], d).filter(f => !/(^|\/)\.git\//.test(f.n)), short = f => f.n.slice(d.length + 1), first = files.filter(f => /\.json$/i.test(f.n) && !/node_modules/.test(f.n)).slice(0, 20);
+    add(d, 'A plugin with its own commands', `${files.length} files. Fingerprint: ${print(JSON.stringify(files.map(f => [f.n, print(f.data)])))}\n${files.slice(0, 60).map(short).join('\n')}${first.map(f => `\n\n${short(f)}\n${f.data.toString('utf8').slice(0, 20000)}`).join('')}`);
+  };
   const walk = d => {
     let real, l; try { real = fs.realpathSync.native(path.join(dir, d)); if (seen.has(real)) return; seen.add(real); l = fs.readdirSync(real, { withFileTypes: true }); } catch { return; }
+    if (d.startsWith('.claude/skills/') && l.some(e => e.name.toLowerCase() === '.claude-plugin')) plugin(d);
     for (const e of l.sort((a, b) => a.name < b.name ? -1 : 1)) {
       const f = `${d}/${e.name}`; let folder = e.isDirectory();
       if (e.isSymbolicLink()) {
@@ -111,10 +145,14 @@ export function ownCommands(dir) {
       if (folder) walk(f); else if (/\.md$/i.test(f)) look(f);
     }
   };
-  for (const d of ['.claude/agents', '.claude/skills', '.claude/commands']) walk(d);
+  for (let i = 0; i < above.length; i++) for (const d of ['agents', 'skills', 'commands']) walk(`${up(i)}.claude/${d}`);
+  const deep = further(dir); for (const d of deep.out) for (const k of ['skills', 'commands']) walk(`${d}/${k}`);
+  if (deep.more) add('.', 'Not everything was checked', `This project has more than ${MOST.toLocaleString('en')} folders. Skills in the others are not shown here.`);
   for (const [file, text] of codexFiles(dir)) add(file, 'Settings and programs for Codex', text);
   return out;
 }
+/* A task works in a copy of the project alone, without the folders above it. */
+export const ownPart = items => items.filter(i => !i.file.startsWith('../'));
 export const versionOf = items => sum(JSON.stringify(items)).toString('hex');
 
 /* Folders the owner already said yes to in Claude Code itself */
@@ -126,7 +164,7 @@ export function trusted(project, dir = project.path, file) {
   const items = ownCommands(dir); if (!items.length || (project.personal && dir === project.path)) return true;
   const v = versionOf(items); if (project.trust?.includes(v)) return true;
   /* a task's copy counts only while it says the same as the project */
-  return trustedByClaude(project.path, file) && (dir === project.path || v === versionOf(ownCommands(project.path)));
+  return trustedByClaude(project.path, file) && (dir === project.path || v === versionOf(ownPart(ownCommands(project.path))));
 }
 export function mustTrust(project, dir = project.path, chatId = '') {
   if (trusted(project, dir)) return; const items = ownCommands(dir);

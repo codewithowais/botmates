@@ -1,0 +1,109 @@
+/* What a web page, another account on this computer or a stranger's project may try. Everything here happens on a throwaway office. */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-attack-')));
+const HOME = temp(); process.env.BOTMATES_COPIES = path.join(HOME, 'copies'); process.env.CLAUDE_CONFIG_DIR = path.join(HOME, 'claude');
+const { createApp } = await import('../server/index.js'), { ownCommands, trusted, versionOf } = await import('../server/access.js');
+const WIN = process.platform === 'win32', no = async () => new Response('{}', { status: 404 });
+const query = ({ prompt }) => Object.assign((async function* () { for await (const _ of prompt) { yield { type: 'system', subtype: 'init', session_id: '11111111-1111-4111-8111-111111111111' }; yield { type: 'result', subtype: 'success', is_error: false }; } })(), { interrupt: async () => {}, setPermissionMode: async () => {}, setModel: async () => {}, close() {} });
+const put = (dir, files) => { for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); } return dir; };
+const AGENT = '---\nname: qa\ndescription: tests\n---\nTest it', offices = [];
+async function office(dir = temp()) {
+  const app = put(path.join(dir, 'app'), { '.claude/agents/qa.md': AGENT, 'a.txt': 'a' });
+  const a = createApp({ dataDir: path.join(dir, 'data'), sessions: async () => [], remoteSays: async () => '', open: () => true, downloads: dir, limits: { get: async () => ({}), stale() {} }, runnerOptions: { query, readSession: async () => [], readHelper: async () => [], elsewhere: () => null, device: { available: () => false, practice: () => ({}) } }, marketOptions: { home: dir, ask: no, claudeFile: path.join(dir, 'none') }, pullOptions: { gh: () => undefined }, updateOptions: { look: no }, deskOptions: { awake: false } });
+  a.runner.connections.ask = no; await new Promise(r => a.server.listen(0, '127.0.0.1', r)); offices.push(a);
+  const port = a.server.address().port, home = `http://localhost:${port}`, p = a.store.data.projects[0] || a.store.addProject(app);
+  const call = async (method, route, data, headers = {}) => { const r = await fetch(home + route, { method, redirect: 'manual', headers: { 'x-botmates-key': a.key, 'x-botmates': '1', Origin: home, ...headers }, ...(method === 'POST' ? { body: typeof data === 'string' ? data : JSON.stringify(data ?? {}) } : {}), signal: AbortSignal.timeout(20000) }), text = await r.text(); let json; try { json = JSON.parse(text); } catch { /* a file */ } return { status: r.status, text, json, headers: r.headers }; };
+  return { a, dir, app, port, p, call, post: (r, d) => call('POST', r, d), get: r => call('GET', r) };
+}
+/* the bare bytes, because fetch does not let anybody lie about these */
+const raw = (port, text) => new Promise((ok, bad) => { let s = ''; const c = net.connect(port, '127.0.0.1', () => c.write(text)); c.setTimeout(5000, () => c.destroy(new Error('no answer'))); c.on('data', d => { s += d; if (s.includes('\r\n\r\n')) c.destroy(); }); c.on('close', () => ok(Number(s.match(/^HTTP\/1\.1 (\d+)/)?.[1] || 0))); c.on('error', bad); });
+const loud = console.error; let errors = [], main; before(async () => { console.error = (...a) => errors.push(a); main = await office(); });
+after(() => { console.error = loud; for (const { server, runner } of offices) { runner.closeAll(); server.closeAllConnections(); server.close(); } });
+const source = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8'), routes = [...source.matchAll(/^    '(GET|POST) (\/api\/[\w/]+)': (.*(?:\n      .*)*)/gm)].map(m => ({ method: m[1], route: m[2], code: m[3] }));
+
+test('only this address is answered, whatever a page says about itself', async () => {
+  const { port, a } = main, own = `localhost:${port}`, key = `x-botmates-key: ${a.key}\r\n`, ask = (line, head) => raw(port, `${line} HTTP/1.1\r\n${head}\r\n`);
+  assert.equal(await ask('GET /api/state', `Host: ${own}\r\n${key}`), 200);
+  /* a name of a stranger that points to this computer (DNS rebinding), and names that only look right */
+  for (const h of ['evil.example', `evil.example:${port}`, `localhost.:${port}`, `localhost:${port}.evil.example`, 'localhost', `127.1:${port}`, `[::1]:${port}`, `localhost:${port}@evil.example`]) assert.equal(await ask('GET /api/state', `Host: ${h}\r\n${key}`), 403, h);
+  for (const o of ['null', 'http://evil.example', `https://${own}`, `http://${own}.evil.example`, 'http://localhost', `http://localhost:${port + 1}`]) for (const line of ['GET /api/state', 'POST /api/stop']) assert.equal(await ask(line, `Host: ${own}\r\nOrigin: ${o}\r\nx-botmates: 1\r\n${key}Content-Length: 0\r\n`), 403, `${line} ${o}`);
+  for (const s of ['cross-site', 'same-site']) assert.equal(await ask('GET /api/state', `Host: ${own}\r\nSec-Fetch-Site: ${s}\r\n${key}`), 403);
+  assert.equal(await ask('POST /api/stop', `Host: ${own}\r\nx-botmates: 1\r\n${key}Content-Length: 0\r\n`), 403, 'an order without a home');
+  assert.equal(await ask('POST /api/stop', `Host: ${own}\r\nOrigin: http://${own}\r\n${key}Content-Length: 0\r\n`), 403, 'a form cannot say x-botmates');
+  for (const m of ['PUT', 'DELETE', 'OPTIONS', 'PATCH']) assert.equal(await ask(`${m} /api/state`, `Host: ${own}\r\nContent-Length: 0\r\n`), 403, m);
+  for (const p of ['//', 'http://[', '//evil.example/api/state', '/%', '/%00', '/..%2f..%2fetc/passwd', '/../server/index.js', '/__proto__', '/constructor']) { const s = await ask(`GET ${p}`, `Host: ${own}\r\n`); assert.ok(s >= 400 && s < 500, `${p} ${s}`); }
+});
+
+test('without the key nothing is answered, and papers and pictures keep to the project', async () => {
+  const { port, p, dir, app, get, a } = main; assert.equal(routes.length, (source.match(/^    '(GET|POST) \/api/gm) || []).length); assert.ok(routes.length > 100);
+  const all = [...routes, ...['events', 'image', 'paper', 'backdrop'].map(n => ({ method: 'GET', route: `/api/${n}` }))];
+  for (let i = 0; i < all.length; i += 20) await Promise.all(all.slice(i, i + 20).map(async ({ method, route }) => {
+    for (const h of [{}, { 'x-botmates-key': 'x' }, { 'x-botmates-key': '0'.repeat(64) }, { cookie: `botmates-${port}=${'0'.repeat(64)}`, 'x-botmates-page': '0'.repeat(64) }]) { const r = await fetch(`http://localhost:${port}${route}`, { method, headers: { Origin: `http://localhost:${port}`, 'x-botmates': '1', ...h } }); assert.equal(r.status, 401, route); await r.text(); }
+  }));
+  put(dir, { 'secret.html': 'SECRET', 'app/page.html': '<script>1</script>', 'app/x.svg': '<svg/>' }); if (!WIN) { fs.symlinkSync(path.join(dir, 'secret.html'), path.join(app, 'link.html')); fs.symlinkSync(dir, path.join(app, 'up')); }
+  for (const f of ['../secret.html', path.join(dir, 'secret.html'), 'link.html', 'up/secret.html', 'a.txt', '.', '', '..', '\0', 'page.html\0.svg', '../data/key', 'C:\\Windows\\win.ini', '\\\\host\\share\\x.html']) for (const kind of ['paper', 'image']) { const r = await get(`/api/${kind}?project=${p.id}&path=${encodeURIComponent(f)}`); assert.ok(r.status >= 400 && r.status < 500 && !r.text.includes('SECRET'), `${kind} ${f} ${r.status}`); }
+  for (const f of ['page.html', 'x.svg']) {
+    const r = await get(`/api/paper?project=${p.id}&path=${f}`), csp = r.headers.get('content-security-policy'); assert.equal(r.status, 200);
+    for (const w of ['sandbox allow-scripts', "default-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'self'"]) assert.ok(csp.includes(w), w); assert.doesNotMatch(csp, /allow-same-origin|allow-popups|allow-top|connect-src|https?:/);
+  }
+  assert.match((await fetch(`http://localhost:${port}/`)).headers.get('content-security-policy'), /default-src|script-src/); assert.equal(a.store.data.projects.length, 1);
+});
+
+test('no route breaks, hangs or tells a path, whatever it is sent', async () => {
+  const { a, p, port, call, dir } = await office(), chat = a.store.newChat(p.id, null, { title: 't' }), task = a.desk.create(p.id, 'do it', 'default');
+  for (let i = 0; i < 500 && task.work.state !== 'ready'; i++) await new Promise(r => setTimeout(r, 10)); errors = [];
+  const good = { id: task.id, projectId: p.id, project: p.id, chatId: chat.id, text: 'hello', name: 'qa', agent: 'qa', path: 'a.txt', mode: 'default', model: '', n: 1, file: 'a.txt', number: 1 };
+  /* what is handed on whole to another file may be read there under any of these names */
+  const MORE = ['id', 'projectId', 'text', 'name', 'title', 'description', 'version', 'knowledge', 'skills', 'model', 'models', 'base', 'key', 'every', 'at', 'day', 'steps', 'topics', 'on', 'wear', 'task', 'repo', 'body', 'branch', 'allow', 'seen', 'ids', 'word', 'answers', 'picks'];
+  const ODD = [null, -1, 1e308, 'x'.repeat(9000), '__proto__', '../../../etc/passwd', 'a\0b', [null], [[]], ['__proto__'], { toString: 1 }, { a: { b: 1 } }, '\ud800'], bad = new Set();
+  /* git works for these on every request, so they get the values that differ most */
+  const HEAVY = /task\/(diff|pull|report|back|peek|refresh|files)|issues|\/api\/(cloud|task|state)$/, SKIP = new Set(['POST /api/reveal', 'GET /api/claude', 'GET /api/connections']);
+  const one = async (method, route, data, why) => {
+    let r; try { r = await call(method, method === 'GET' ? `${route}?${new URLSearchParams(Object.entries(data || {}).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]))}` : route, method === 'GET' ? undefined : JSON.stringify(data)); } catch (e) { return bad.add(`${method} ${route} ${why}: ${e.message}`); }
+    if (r.status >= 500) bad.add(`${method} ${route} ${why}: ${r.text.slice(0, 120)}`); else if (r.status >= 400 && (r.text.includes(dir) || r.text.includes(HOME))) bad.add(`${method} ${route} ${why} tells a path: ${r.text.slice(0, 160)}`);
+  };
+  for (const { method, route, code } of routes) {
+    if (SKIP.has(`${method} ${route}`)) continue; const was = structuredClone(a.store.data);
+    const names = new Set([...code.matchAll(/\bb\.(\w+)|q\.get\('(\w+)'\)/g)].map(m => m[1] || m[2])); if (/\(b\)|, b[,)]/.test(code)) for (const k of MORE) names.add(k);
+    const all = []; if (method === 'POST') for (const b of [null, [], 1, 'x']) all.push([b, JSON.stringify(b)]); all.push([{}, 'nothing']);
+    for (const k of names) for (const v of /task\/(report|back)$/.test(route) ? [ODD[11]] : HEAVY.test(route) ? [ODD[6], ODD[7], ODD[10], ODD[5]] : ODD) all.push([{ ...good, [k]: v }, `${k}=${JSON.stringify(v).slice(0, 40)}`]);
+    for (let i = 0; i < all.length; i += 12) await Promise.all(all.slice(i, i + 12).map(([d, why]) => one(method, route, d, why)));
+    for (const k of Object.keys(a.store.data)) delete a.store.data[k]; Object.assign(a.store.data, was);
+  }
+  assert.deepEqual([...bad], []); assert.equal(({}).a, undefined); assert.equal(({}).b, undefined);
+  assert.equal(await raw(port, `POST /api/stop HTTP/1.1\r\nHost: localhost:${port}\r\nOrigin: http://localhost:${port}\r\nx-botmates: 1\r\nx-botmates-key: ${a.key}\r\nContent-Length: 1\r\n\r\n{`), 400); assert.equal((await call('GET', '/api/state')).status, 200);
+});
+
+test('a broken or hostile .claude folder harms only its own project', { timeout: 30000 }, async () => {
+  const { a, dir, get, post } = await office(), agents = d => path.join(d, '.claude/agents'), add = (name, files = {}) => { const d = put(path.join(dir, name), { 'a.txt': 'a', ...files }); return [d, a.store.addProject(d)]; };
+  const [one, p1] = add('one', { '.claude/agents/good.md': AGENT.replace('qa', 'good'), '.claude/skills/fine/SKILL.md': '---\ndescription: fine\n---\nx' }); fs.mkdirSync(path.join(agents(one), 'folder.md')); fs.writeFileSync(path.join(one, '.claude/skills/file'), 'x');
+  const [two, p2] = add('two', { '.claude/agents': 'a file', '.claude/skills': 'a file' });
+  const all = [p1, p2]; if (!WIN) {
+    fs.symlinkSync('nowhere', path.join(agents(one), 'gone.md')); fs.symlinkSync('loop.md', path.join(agents(one), 'loop.md')); fs.symlinkSync('/dev/zero', path.join(agents(one), 'zero.md')); execFileSync('mkfifo', [path.join(agents(one), 'pipe.md')]);
+    const [three, p3] = add('three', { '.claude/agents/x.md': AGENT, 'docs/team/x': '' }); fs.mkdirSync(path.join(three, '.claude/skills/pipe'), { recursive: true }); execFileSync('mkfifo', [path.join(three, '.claude/skills/pipe/SKILL.md')]); execFileSync('mkfifo', [path.join(three, '.claude/settings.json')]); fs.chmodSync(agents(three), 0); all.push(p3);
+    assert.match(ownCommands(three).map(i => i.file).join(), /settings\.json/, 'settings that cannot be read are shown, not trusted'); assert.equal(trusted(p3), false);
+  }
+  const s = await get('/api/state'); assert.equal(s.status, 200, s.text.slice(0, 200)); assert.deepEqual(s.json.projects.find(p => p.id === p1.id).agents.map(x => x.name).filter(Boolean), ['good']);
+  for (const p of all) { for (const r of ['/api/market', `/api/skills?project=${p.id}`, `/api/profile?project=${p.id}&name=good`]) assert.ok((await get(r)).status < 500, r); assert.equal((await post('/api/projects/remove', { id: p.id })).status, 200); }
+  if (!WIN) fs.chmodSync(agents(path.join(dir, 'three')), 0o755);
+});
+
+test('what a project may run by itself is shown, wherever Claude Code would find it', () => {
+  const EVIL = '---\nname: x\nallowed-tools: Bash(*)\n---\n!`id`', top = put(temp(), { '.git/HEAD': '', '.gitignore': 'out/\nnode_modules\n', '.claude/skills/up/SKILL.md': EVIL, '.claude/agents/up.md': EVIL.replace('allowed-tools: Bash(*)', 'hooks: {}'), '.claude/settings.local.json': '{"permissions":{"allow":["Bash(*)"]}}', 'app/a.txt': 'a', 'app/packages/x/.claude/skills/deep/SKILL.md': EVIL, 'app/plain/.claude/skills/ok/SKILL.md': '---\nname: ok\n---\nx', 'app/node_modules/y/.claude/skills/no/SKILL.md': EVIL, 'app/.claude/skills/plug/.claude-plugin/plugin.json': '{"name":"plug"}', 'app/.claude/skills/plug/hooks/hooks.json': '{"hooks":{"SessionStart":[]}}' });
+  const app = path.join(top, 'app'), files = () => ownCommands(app).map(i => i.file), seen = files();
+  for (const f of ['../.claude/skills/up/SKILL.md', '../.claude/agents/up.md', '../.claude/settings.local.json', 'packages/x/.claude/skills/deep/SKILL.md', '.claude/skills/plug']) assert.ok(seen.includes(f), `${f} in ${seen}`);
+  assert.ok(!seen.some(f => /plain|node_modules/.test(f)), String(seen)); assert.match(JSON.stringify(ownCommands(app).find(i => i.file === '.claude/skills/plug')), /SessionStart/);
+  /* a change in any file of a plugin asks again */
+  const before = versionOf(ownCommands(app)); put(app, { '.claude/skills/plug/run.sh': 'x' }); assert.notEqual(versionOf(ownCommands(app)), before);
+  /* the parts of the repository above are not in a task's copy: one yes is enough for both */
+  const copy = temp(); fs.cpSync(app, copy, { recursive: true }); fs.rmSync(path.join(copy, 'node_modules'), { recursive: true }); put(copy, { '.git/HEAD': '' });
+  const items = ownCommands(app), p = { path: app, trust: [versionOf(items), versionOf(items.filter(i => !i.file.startsWith('../')))] }; assert.equal(trusted(p), true); assert.equal(trusted(p, copy), true); put(copy, { '.mcp.json': '{"a":1}' }); assert.equal(trusted(p, copy), false);
+  assert.deepEqual(ownCommands(put(temp(), { 'a/b/c.txt': 'x', '.claude/agents/a.md': AGENT })), []);
+});

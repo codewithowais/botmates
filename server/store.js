@@ -6,6 +6,10 @@ import { randomUUID } from 'node:crypto';
 
 export class UserError extends Error {}
 
+/* The text of a file somebody else may have made: never a pipe or a device, which would hold everything up for ever, and never too much. null when there is none to read. */
+export function textOf(file, most = 5e6) { try { const s = fs.statSync(file); return s.isFile() && s.size <= most ? fs.readFileSync(file, 'utf8') : null; } catch { return null; } }
+export const namesIn = dir => { try { return fs.readdirSync(dir).sort(); } catch { return []; } };
+
 export function parseAgent(source, fallbackName) {
   const m = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
   const head = {};
@@ -109,11 +113,12 @@ export class Store {
 
   agents(project) {
     const dir = path.join(project.path, '.claude', 'agents');
-    if (!fs.existsSync(dir)) return [];
-    return fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort().map(f => {
-      const file = path.join(dir, f), s = fs.statSync(file), mark = `${s.mtimeMs} ${s.ctimeMs} ${s.size} ${s.ino}`; let k = this.read.get(file);
-      if (k?.mark !== mark) this.read.set(file, k = { mark, agent: parseAgent(fs.readFileSync(file, 'utf8'), f.slice(0, -3)) });
-      return { ...k.agent };
+    /* one file that cannot be read leaves out one agent, not the whole office */
+    return namesIn(dir).filter(f => f.endsWith('.md')).flatMap(f => {
+      const file = path.join(dir, f); let s; try { s = fs.statSync(file); } catch { return []; }
+      const mark = `${s.mtimeMs} ${s.ctimeMs} ${s.size} ${s.ino}`; let k = this.read.get(file);
+      if (k?.mark !== mark) { const text = textOf(file); if (text === null) return []; this.read.set(file, k = { mark, agent: parseAgent(text, f.slice(0, -3)) }); }
+      return [{ ...k.agent }];
     });
   }
   hasSkill(project, name) { return fs.existsSync(path.join(project.path, '.claude', 'skills', name, 'SKILL.md')); }
