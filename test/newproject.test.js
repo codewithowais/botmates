@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Store, isFresh } from '../server/store.js';
+import { managerPrompt, rulesFor } from '../server/standards.js';
 import { proofOf } from '../server/progress.js';
 import { Desk } from '../server/desk.js';
 import { Budget } from '../server/budget.js';
@@ -81,4 +82,8 @@ test('a finished task shows its answer from the beginning', async () => {
   const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true), c = store.newChat(p.id, null, { work: { state: 'ready' } }); let state = 'idle'; const text = 'It works. ' + 'x'.repeat(5000) + ' the end';
   const runner = { live: new Map([[c.id, { items: [] }]]), status: () => state, requests: () => [], items: async () => [{ id: 'a', kind: 'text', text }] }, desk = new Desk({ store, runner, dataDir: dir, changed: () => {}, awake: false });
   assert.match((await desk.peek(c.id)).lines[0].text, /^It works\..*\u2026$/); state = 'working'; assert.match((await desk.peek(c.id)).lines[0].text, /the end$/);
+});
+test('the manager may not leave out a review or hide a step that did not happen', () => {
+  const m = managerPrompt([{ name: 'qa', title: 'x' }, { name: 'security-reviewer', title: 'y' }], false);
+  assert.match(m, /somebody who did not write it reads the diff before QA, also for a small change/); assert.match(m, /never reported is not done/); assert.match(m, /first say plainly which steps did not happen/); assert.match(m, /may not be a programmer/); assert.match(rulesFor('qa', '/p'), /three to five checks/);
 });

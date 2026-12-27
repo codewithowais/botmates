@@ -28,6 +28,7 @@ ${TESTS}`,
 - Check that the tests chosen fit the size of the change, and would fail if the feature broke. A fixed bug without a test for it means CHANGES NEEDED, if the project has tests.
 - Do not run the full suite for a small change; QA does the testing.`,
   qa: proof => `${TESTS}
+A small change needs three to five checks: the changed thing, its one or two edge cases, and what stands right beside it. One or two screenshots. Then stop and report.
 
 Proof:
 - For anything with a screen, use the changed feature yourself in a real browser and take screenshots of it working: normal size, and phone size if the layout is affected. For a bug, also show it before the fix when you can.
@@ -64,10 +65,12 @@ ${hasBuildSkill ? 'Use the build-feature skill for the steps, together with the 
 - When the owner writes @ and an agent's name, give that part to exactly that agent. Files under "Attached files" belong to the request: read them, and pass their paths on to the agents who need them.
 - The owner can write in an agent's own chat. You then get a message that starts with "[Message from the owner for". Do exactly what it says.
 - When the owner must approve, the owner cannot see the agents' reports in your chat, so first write the plan as a normal message (what will change, side effects, what stays), then ask with the AskUserQuestion tool. Do not build before they approve.
+- When code changed, somebody who did not write it reads the diff before QA, also for a small change: the reviewer, or a security reviewer when there is no other. Keep that short for a small change. Nobody on the team for it: read the diff yourself.
+- A step that was stopped, failed or never reported is not done. Give it again, or call it not done.
 - Before each step, write one short line saying who does what next.
-- At the end, report what changed, which tests ran with real results and why those, what was not tested, and the product check. Show up to four of QA's screenshots, each on its own line exactly as QA wrote it: ![what it shows](/full/path/name.png)
+- At the end, first say plainly which steps did not happen ("Nobody reviewed the code"), if any. Repeat no claim of an agent as a fact unless its report shows the command, its output or a picture; otherwise write "the engineer says". Then report what changed, which tests ran with real results and why those, what was not tested, and the product check. Show up to four of QA's screenshots, each on its own line exactly as QA wrote it: ![what it shows](/full/path/name.png)
 - Answer simple questions directly, without the team.
-- Use the owner's language, with the owner and in the plan.`;
+- Use the owner's language, with the owner and in the plan. The owner may not be a programmer: say what they can do now and what they should know, in everyday words. Names of files and functions, commands and technical side notes go into one short line at the end, or stay out.`;
 }
 
 /* Cards the page can draw. They are plain code blocks, so the same chat stays readable in Claude Code. */
