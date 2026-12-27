@@ -12,10 +12,11 @@ import { usedUp } from './resume.js';
 import { lightOptions } from './light.js';
 import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
+import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, CARDS, COMPUTER } from './standards.js';
 import { fence } from './fence.js';
-import { taskNote } from './tasks.js';
+import { taskNote, isLooking } from './tasks.js';
 import { computerServer, mac } from './computer.js';
 import { Pictures, pictureServer } from './pictures.js';
 import { ROLES } from './library.js';
@@ -212,7 +213,7 @@ export class Runner {
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
       const note = chat.work ? taskNote(project, dir) : '', computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio;
-      const l = { chat, mode, way: JSON.stringify(way), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
+      const l = { chat, mode, way: JSON.stringify(way), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), where: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
       if (way.codex) return this.startCodex(l, project, dir, way, note);
@@ -222,7 +223,7 @@ export class Runner {
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesFor(i.agent_type, this.proofDir(project)), this.lessons?.give(chat, project, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }], ...(chat.agent ? { SessionStart: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: [CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, taught, note].filter(Boolean).join('\n\n') } })] }] } : {}),
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
-          PreToolUse: [{ hooks: [async i => this.limit(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }] },
+          PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
@@ -422,9 +423,10 @@ export class Runner {
   busy(l) { clearTimeout(l.idle); if (!l.working) { l.working = true; l.since = Date.now(); this.changed(l); } }
 
   /* Asks the person. The promise stays open until they answer. */
-  ask(l, name, input, { signal, suggestions = [], title, decisionReason, agentID } = {}) {
+  ask(l, name, input, { signal, suggestions = [], title, decisionReason, agentID, toolUseID } = {}) {
+    if (name === 'Bash' && l.chat.work && isLooking(this.dirOf(l.chat), input)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
     return new Promise(resolve => {
-      const id = randomUUID();
+      const id = randomUUID(), cwd = l.where?.get(toolUseID); l.where?.delete(toolUseID);
       const question = name === 'AskUserQuestion';
       /* If the manager asks for approval without showing the plan, show the report it is based on. */
       const at = question && !agentID ? l.items.findLastIndex(i => i.who && i.status === 'done' && i.result) : -1;
@@ -432,7 +434,9 @@ export class Runner {
       /* "the plan above" is in the chat; the board shows only the question, so the text comes with it */
       const from = l.items.findLastIndex(i => i.kind === 'user'), said = question && !agentID ? l.items.slice(from + 1).findLast(i => i.kind === 'text')?.text || '' : '';
       const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null,
-        detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0 };
+        detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0,
+        /* what it is about in fixed words (web/asks.js), or null when that is not certain. The hook before each step says where the agent's shell stands. */
+        plain: question ? null : plainAsk(name, input, { dir: this.dirOf(l.chat), cwd })?.map(([what, names]) => [what, names.map(visible)]) || null, kinds: question ? null : kindsOf(name, input, { dir: this.dirOf(l.chat), cwd }), unboxed: unboxed(name, input) };
       const finish = r => { if (!l.pending.delete(id)) return; l.seen = Date.now(); signal?.removeEventListener('abort', onAbort); resolve(r); this.emit({ type: 'requests', chatId: l.chat.id, requests: this.requests(l.chat.id) }); this.changed(l); };
       const onAbort = () => finish({ behavior: 'deny', message: 'Cancelled.' });
       l.pending.set(id, { view, input, suggestions, finish });

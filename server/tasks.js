@@ -334,6 +334,17 @@ export const copiesRoot = dataDir => process.env.BOTMATES_COPIES || path.join(os
 
 /* What the agents ask the Git folder of their task, quoted for the shell. No rule allows it without a question: a rule matches by the beginning, and "git diff" can write files (--output). They run it themselves, inside their sandbox. Reviewer and QA look at the same moment, so looking writes nothing: --no-optional-locks. */
 export const looking = dir => { const word = p => `'${p.replaceAll('\\', '/').replaceAll("'", `'\\''`)}'`, g = `git --git-dir=${word(roomOf(dir))} --work-tree=${word(dir)} --no-optional-locks`; return [`${g} diff ${IGNORE} ${BASE}`, `${g} ls-files --others --exclude-standard`]; };
+/* Is this one of the two commands above, letter by letter? They only show what the task changed, and BotMates itself told the agent to use them, so nobody has to say yes to them.
+   Around them only: going to the task's own folder first, both in a row, a shorter list, and fewer lines of it. Anything else is asked as always, and so is a command that wants out of the sandbox. */
+export function isLooking(dir, input) {
+  let c = input?.command; if (typeof c !== 'string' || input.dangerouslyDisableSandbox || Object.keys(input).some(k => !['command', 'description', 'timeout'].includes(k))) return false;
+  const at = dir.replaceAll('\\', '/'); c = c.trim(); for (const d of [`'${at}'`, `"${at}"`, at]) if (/^[\w./:-]+$/.test(at) && c.startsWith(`cd ${d} && `)) { c = c.slice(d.length + 7); break; }
+  const one = looking(dir); for (;;) {
+    const own = one.find(x => c.startsWith(x)); if (!own) return false; c = c.slice(own.length);
+    if (own === one[0]) c = c.replace(/^ --(stat|name-only|name-status)(?=$|[ ;\n])/, ''); c = c.replace(/^ \| (head|tail) (-n ?)?-?\d{1,5}(?=$|[ ;\n])/, ''); if (!c) return true;
+    const next = /^( && |; ?|\n)/.exec(c); if (!next) return false; c = c.slice(next[0].length);
+  }
+}
 export const taskNote = (project, dir) => `This task has its own copy of the project: ${dir}
 Work only inside this copy. Never read or change ${project.path}; other tasks may be running at the same time in their own copies.
 - To see only what this task changed: ${looking(dir)[0]}

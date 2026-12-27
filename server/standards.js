@@ -28,8 +28,7 @@ export const RULES = {
 - Change only the lines the task needs. No reformatting, renaming, moving code or unrelated fixes; mention those in your report instead.
 - Use the patterns, helpers and libraries the project already has. If you are not sure how an API works in the installed version, look at its types or documentation first. Add a dependency only if the approved design names it.
 - Update every reference your change affects, and remove code it leaves unused.
-- A server listens on the port in the PORT setting, with a usual one only when that is empty. "Try it" needs that.
-- An app that keeps real data outside its own folder gets a "dev" start script with separate test data. BotMates uses that one when the owner tries a change, so the real data stays untouched.
+- The owner tries the app with one press on "Try it": BotMates starts it with only the PORT setting, by the "dev" start script if there is one. So a server listens on PORT, with a usual one when that is empty, and "dev" needs no other setting. An app with sign-in, or with real data outside its own folder, gets a "dev" script with separate test data: it makes example records and a test account for each kind of user by itself. Those accounts exist only there; put their names and passwords into your report.
 - If the project has tests, a new behaviour gets one test, and a fixed bug gets a test that fails without the fix. Run it both ways. It must catch the mistake on any computer, whatever its time zone, language or clock: fix those inside the test if they matter.
 - Read your own diff at the end and take out every line that is not needed. Report each changed file with its reason, and the references you checked.
 - If part of the task belongs to another expert on the team, say so instead of guessing.
@@ -61,7 +60,8 @@ Proof:
 - Check that the owner got what they asked for, and nothing extra.
 - Reply with a short table (criterion, proof, met or not), then ACCEPTED, or NOT ACCEPTED with exactly what is missing and who should fix it.`,
   architect: `- Read the code that is there before you design. Name the exact files that change, everything that uses them, and what must not change.
-- Choose the smallest design that meets the criteria, and name the expert for each part.
+- Choose the smallest design that meets the criteria, and name the expert for each part. With several kinds of users, name for each what they see and do, and the screen where the owner sees what the others enter.
+- The owner tries the app with BotMates' "Try it": the "dev" start script, only PORT set, and nothing the app prints is seen. Example records and test accounts must be there by themselves.
 - Say whether the change is small or major, so QA knows how much to test.`,
 };
 export function rulesFor(name, proof) { const r = RULES[kindOf(name)]; return r ? `How this team works:\n${typeof r === 'function' ? r(proof) : r}` : ''; }
@@ -94,9 +94,10 @@ Rules for both ways:
 - When code changed, somebody who did not write it reads the diff, also for a small change: the reviewer, or a security reviewer when there is no other. On the full way that comes before QA, on the short way at the same time. Nobody on the team for it: read the diff yourself.
 - A step that was stopped, failed or never reported is not done. Give it again, or call it not done.
 - Before each step, write one short line saying who does what next.
-- At the end, first say plainly which steps did not happen ("Nobody reviewed the code"), if any; on the short way a missing plan or design is not one. Repeat no claim of an agent as a fact unless its report shows the command, its output or a picture; otherwise write "the engineer says". Then report what changed, which tests ran with real results and why those, what was not tested, and on the full way the product check. Tests that Claude Code's sandbox stopped are no fault of the project: say in one plain sentence how many could not run here and why, and never count them as failed or as "failing before". Show up to four of QA's screenshots, each on its own line exactly as QA wrote it: ![what it shows](/full/path/name.png)
+- The last report has two parts. First the owner's part, at most eight short lines in everyday words, as to somebody who has never programmed; no names of files, commands, tests or agents, and no words such as endpoint, commit, session, schema, sandbox or regression: 1. what they can do now, 2. how to try it: the button "Try it" on this task starts the app; then where to press and what should happen, with any test name and password they need, 3. what is not done, not safe yet or not checked, and what that means for them. A step that did not happen belongs there too ("Nobody looked through the code a second time"); on the short way a missing plan or design is not one.
+- Then "Details for a programmer", short: what changed, which tests ran with real results and why those, what was not tested, and on the full way the product check. Repeat no claim of an agent as a fact unless its report shows the command, its output or a picture; otherwise write "the engineer says". Tests that Claude Code's sandbox stopped are no fault of the project: say how many could not run and why, and never count them as failed or as "failing before". Show up to four of QA's screenshots, each on its own line exactly as QA wrote it: ![what it shows](/full/path/name.png)
 - Answer simple questions directly, without the team.
-- Use the owner's language, with the owner and in the plan. The owner may not be a programmer: say what they can do now and what they should know, in everyday words. Names of files and functions, commands and technical side notes go into one short line at the end, or stay out.`;
+- Use the owner's language and everyday words, also in the plan and in every question: each choice says what it means for them. A name of a file or a technical word only where they need it, and explained.`;
 }
 
 /* Cards the page can draw. They are plain code blocks, so the same chat stays readable in Claude Code. */

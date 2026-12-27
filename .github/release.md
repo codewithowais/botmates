@@ -1,14 +1,15 @@
-### New in 0.10
+### New in 0.11
 
-**Please update.** This version closes security holes that 0.9.1 and older have.
+- **Questions you can understand.** With "Ask me first", BotMates says in plain words what a simple command does. For others it names the most such a program can do, such as "This deletes files", and shows the whole command. When it is not sure, it says so.
+- **Fewer questions.** BotMates' own command that only shows what a task changed is no longer asked.
+- **Reports start with your part:** what you can do now, what to try and what is not done. Technical details come after that.
+- **When "Try it" does not start,** press "Ask the team" and send the message it writes for you.
+- **Tasks start sooner on a Mac** in projects with a long Git history: 0.4 instead of 1.6 seconds in our test with 6,000 Git objects. Long chats open sooner too.
+- **Your bots show what happens:** a question comes up, your answer arrives, a step is finished, a lesson is learned. The Calm setting switches this off.
+- **A backup holds what your agents learned.** You read each lesson before it comes back.
+- **Why a chat stopped stays in the chat,** also after you open BotMates again.
 
-- **What an agent leaves in a task can no longer reach past it.** BotMates looks at the changes of a task with Git, outside Claude Code's sandbox. An agent that was tricked, for example by a text it read, could have used that to run a program or to change files in another folder. Now each task has a Git folder that only BotMates writes. Tasks you already have are taken over by themselves. We know of nobody who was harmed by this.
-- **Say what was missed.** When you find a mistake the team let through, press "Something was missed" and write what. BotMates proposes a short rule, you change or keep it, and the right agents get it before their next work.
-- **Pictures while the sandbox stays on.** QA can take screenshots of plain web pages without switching Claude Code's sandbox off. An app with a server of its own cannot be shown this way yet.
-- **Clearer when something is wrong:** with Codex, another model or an API key, BotMates now says what happened and what to do.
-- **More honest:** a task you stopped no longer says "Finished", and a result without pictures says so.
-- **Text from GitHub** (issues, comments, logs) can no longer pass for a note of the system.
-- **Tried in a real browser on Mac, Windows and Linux** before every release: a project, a task, a question, adding the work, undoing it, settings and the phone size.
+**Still on 0.9.1 or older? Please update.** 0.10 closed security holes that those versions have.
 
 **Choose your file**
 
