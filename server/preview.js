@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { WIN } from './platform.js';
 import { UserError } from './store.js';
+import { makePlace, ownEnv } from './owndata.js';
 
 const has = f => fs.existsSync(f), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
 /* How this app is probably started. The owner sees it and can change it. */
@@ -43,17 +44,20 @@ async function pages(copy) {
 
 export class Previews {
   constructor({ env = () => process.env, changed = () => {}, patience = 120000 } = {}) { Object.assign(this, { env, changed, patience }); this.all = new Map(); }
-  view(id) { const p = this.all.get(id); return p ? { state: p.state, url: p.url, error: p.error } : null; }
-  async start(id, dir, command) {
+  view(id) { const p = this.all.get(id); return p ? { state: p.state, url: p.url, error: p.error, own: !!p.own } : null; }
+  /* own: a folder of the task where the app gets an empty home of its own. Without it the app uses what it always uses. */
+  async start(id, dir, command, own = '') {
     command = String(command || '').trim(); if (command.length > 500 || /[\r\n\0]/.test(command)) throw new UserError('Write the command in one line.');
     if (!command && !pageIn(dir)) throw new UserError('Write the command that starts this app.');
     await this.stop(id); if ([...this.all.values()].filter(p => ['starting', 'open'].includes(p.state)).length >= 3) throw new UserError('Three apps are open already. Stop one first.');
     const p = { state: 'starting', url: '', error: '', said: '', end: () => {} }; this.all.set(id, p);
     if (!command) { try { const s = await pages(dir); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: s.url, end: s.end }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
     const port = await freePort(); if (this.all.get(id) !== p) return;
-    const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...this.env(), PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } });
+    let env = this.env(), place = null; if (own) try { place = makePlace(own); env = ownEnv(env, place.root, place.tmp); p.own = true; } catch (e) { Object.assign(p, { state: 'failed', error: `Its own empty data could not be prepared, so it was not started. ${e.message}` }); return this.changed(id); }
+    const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } });
     const hear = d => { p.said = (p.said + d).slice(-8000); }; child.stdout.on('data', hear); child.stderr.on('data', hear);
     let gone = false; p.over = new Promise(ok => { child.on('error', e => { p.said += e.message; gone = true; ok(); }); child.on('close', () => { gone = true; ok(); }); });
+    p.over.then(() => place?.clean());
     /* the command starts others; all of them end together */
     p.end = async () => { if (!child.pid || gone) return; const hit = s => { try { if (WIN) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {}); else process.kill(-child.pid, s); } catch { /* it has ended */ } }; hit('SIGTERM'); let t; await Promise.race([p.over, new Promise(ok => { t = setTimeout(ok, 2500); })]); clearTimeout(t); if (!gone) hit('SIGKILL'); };
     p.kill = () => { try { if (!gone && !WIN) process.kill(-child.pid, 'SIGKILL'); else if (!gone) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref(); } catch { /* it has ended */ } };

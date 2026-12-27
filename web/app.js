@@ -27,6 +27,7 @@ import { lineBox, lineShort } from '/line.js';
 import { issues } from '/issues.js';
 import { reports } from '/report.js';
 import { mic, read, stopListening, wasSpoken } from '/voice.js';
+import { dataChoice } from '/trial.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null && k !== false)); return n; };
@@ -431,12 +432,12 @@ function bringBack(t) {
 /* The app of a finished task, running from the task's own copy. */
 function drawTrial(j, t, act) {
   const a = t.app; j.trial.hidden = !a; if (!a) return j.trial.replaceChildren(); j.trial.className = `trial ${a.state}`;
-  const words = { starting: ['Starting the app', 'This can take a minute.'], open: ['The app of this task is running', 'It uses the copy, not your project.'], ended: ['The app has stopped', a.error], failed: ['The app did not start', a.error] }[a.state], stop = w => act(w, () => post('/api/task/try/stop', { id: t.id }));
+  const words = { starting: ['Starting the app', 'This can take a minute.'], open: ['The app of this task is running', a.own ? 'It uses the copy and its own empty data.' : 'It uses the copy, not your project.'], ended: ['The app has stopped', a.error], failed: ['The app did not start', a.error] }[a.state], stop = w => act(w, () => post('/api/task/try/stop', { id: t.id }));
   j.trial.replaceChildren(el('div', { className: 'grow' }, el('b', {}, words[0]), el(a.error ? 'pre' : 'small', {}, words[1])), ...(a.state === 'open' ? [el('a', { className: 'main', href: a.url, target: '_blank', rel: 'noreferrer' }, 'Open the app'), stop('Stop')] : a.state === 'starting' ? [stop('Stop')] : [act('Try again', () => tryApp(t), true), stop('Close')]));
 }
 async function tryApp(t) {
-  const d = await api('GET', `/api/task/try?id=${t.id}`), cmd = el('input', { value: d.command, placeholder: 'For example: npm run dev', autocomplete: 'off', spellcheck: false, maxLength: 500 });
-  dialog('Try it before you add it', 'This starts the app from the task\u2019s own copy, on a free port. Your project is not touched, but the app itself can do whatever it usually does, for example write to its database.', [field(d.page ? 'Command that starts the app. Empty shows its page directly' : 'Command that starts the app', cmd)], 'Start the app', async () => { await post('/api/task/try', { id: t.id, command: cmd.value }); if (board) openJobs.add(t.id), closedJobs.delete(t.id), await refresh(); else { showBoard(t.projectId); openJobs.add(t.id); closedJobs.delete(t.id); await refresh(); } });
+  const d = await api('GET', `/api/task/try?id=${t.id}`), cmd = el('input', { value: d.command, placeholder: 'For example: npm run dev', autocomplete: 'off', spellcheck: false, maxLength: 500 }), data = dataChoice(el, d, cmd);
+  dialog('Try it before you add it', 'This starts the app from the task\u2019s own copy, on a free port. The files of your project are not touched.', [field(d.page ? 'Command that starts the app. Empty shows its page directly' : 'Command that starts the app', cmd), data.box], 'Start the app', async () => { await post('/api/task/try', { id: t.id, command: cmd.value, own: data.own() }); if (board) openJobs.add(t.id), closedJobs.delete(t.id), await refresh(); else { showBoard(t.projectId); openJobs.add(t.id); closedJobs.delete(t.id); await refresh(); } });
 }
 /* Notes on changed lines, sent to the team together. */
 function lineNotes(t, onChange) {
