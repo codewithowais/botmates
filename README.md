@@ -44,7 +44,7 @@ Not sure yet? Open the changed app from the task's own copy with "Try it", or pr
 
 ![A note on a changed line](docs/notes.webp)
 
-From an empty folder to a working app, only with the buttons in BotMates, about 25 minutes of work for the first version:
+From an empty folder to a working app, only with the buttons in BotMates, about 28 minutes of work for the first version:
 
 ![Clinic Desk, an appointment book made by a team in BotMates](docs/clinic.webp)
 
@@ -106,6 +106,10 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Backup** of what you made in one file, without keys and sign-ins. Restore only the parts you choose.
 - **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. Switch it off under Settings, General.
 - **The cost of each task**, in tokens and as Claude Code's own estimate.
+- **A light start for teams** (Settings, General) leaves your own plugins and skills out of team chats. On a computer with many of them each chat began with about 45,000 instead of 57,000 tokens. Your other settings and permission rules stay as they are.
+- **Review it now.** If the team left out the review or the test, the task says so, with a button to make up for it.
+- **Long chats stay readable.** The steps between two answers stand behind one line that opens.
+- **Schedules you can see.** Each one shows a small clock that fills until its next run.
 - **Tidy up** removes finished tasks and their copies in one step.
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
 - **Rich answers.** Check lists, charts, before and after pictures, coloured changes and small working pages.

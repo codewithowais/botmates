@@ -17,13 +17,26 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Tab' && e.target.closest?.('.menu .pop,#places,.backto .pop')) e.target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 });
 
-const same = (box, a) => [...box.querySelectorAll(a.tag)].filter(seen).find(n => a.id ? n.id === a.id : a.k ? n.dataset.k === a.k : n.textContent === a.text && n.title === a.title);
-const mark = n => { const up = []; for (let q = n.parentElement; q && q !== document.body; q = q.parentElement) up.push(q); return { n, up, tag: n.tagName, id: n.id, k: n.dataset?.k, text: n.textContent, title: n.title }; };
-/* back to where it was; else to the same button in its new place; else to the piece of work it belonged to; else to the name of the page */
+/* What a button belongs to: a question of an agent, a task, a schedule. "Allow" of one question is not "Allow" of the next one, so the focus moves only inside the same one */
+const ROW = '[data-row],.slip,.job,li,tr,article,.pin', rowOf = n => { const q = n.closest(ROW); return q ? q.dataset.row || '?' : ''; };
+const same = (box, a) => { if (a.row === '?') return; const all = [...box.querySelectorAll(a.tag)].filter(n => seen(n) && rowOf(n) === a.row && (a.id ? n.id === a.id : a.k ? n.dataset.k === a.k : n.textContent === a.text && n.title === a.title)); return all.length === 1 ? all[0] : undefined; };
+const mark = n => { const up = []; for (let q = n.parentElement; q && q !== document.body; q = q.parentElement) up.push(q); return { n, up, tag: n.tagName, id: n.id, k: n.dataset?.k, text: n.textContent, title: n.title, row: rowOf(n), slip: !!n.closest('.slip') }; };
+/* Back to where it was, or to the same button of the same thing. If that is gone: to words that say what is there now (the next question, the task, the name of the page) or to the message box, never to a button that does something */
 function back(a) {
-  if (seen(a.n)) return a.n.focus(); const up = a.up.filter(q => q.isConnected);
-  const n = up.map(q => same(q, a)).find(Boolean) || [up.find(q => q.matches('.job'))?.querySelector('.top'), up.find(q => q.matches('.plans,.pins,.flows,.crew,#rail'))?.querySelector('button'), document.getElementById('text'), document.getElementById('pname'), document.getElementById('cname')].find(n => n && seen(n)); n?.focus({ preventScroll: true });
+  if (seen(a.n)) return a.n.focus(); const up = a.up.filter(q => q.isConnected), task = up.find(q => q.matches('.job')), next = a.slip && [task, document.getElementById('slips')].map(q => q && seen(q) && q.querySelector('.slip h3')).find(Boolean);
+  const n = up.map(q => same(q, a)).find(Boolean) || [next, task?.querySelector('.top'), document.getElementById('text'), document.getElementById('pname'), document.getElementById('cname')].find(n => n && seen(n)); n?.focus({ preventScroll: n !== next });
 }
+/* A key counts only for the button that had the focus when it went down: a key that is still held does nothing to what appears meanwhile.
+   A question that has just appeared cannot be answered in its first half second, by a key or by the mouse */
+let down = null; const born = new Map(), QUIET = 500;
+export const appears = (n, id) => { if (!born.has(id)) born.set(id, performance.now()); n.dataset.row = `ask:${id}`; return n; };
+addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; if (!e.repeat || !down) down = { n: e.target, again: e.repeat }; else down.again = true; if (e.repeat && (down.n !== e.target || e.target.closest?.('button,a,summary,[role=button]'))) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+addEventListener('keyup', () => setTimeout(() => { down = null; }), true); addEventListener('blur', () => { down = null; });
+addEventListener('click', e => {
+  const n = e.target.closest?.('button,a,summary,[role=button]'), slip = n?.closest('.slip'); if (!n || !e.isTrusted) return;
+  const early = slip && performance.now() - (born.get(slip.dataset.row?.slice(4)) ?? 0) < QUIET, held = down && e.detail === 0 && (down.again || down.n !== n && (slip ? down.n.closest?.('.slip') !== slip : !/^(INPUT|SELECT)$/.test(down.n.tagName)));
+  if (early || held) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
 /* draws something again and keeps the focus */
 export function holding(draw) { const f = document.activeElement; if (!f || f === document.body || !seen(f)) return draw(); const a = mark(f), r = draw(); if (lost()) back(a); return r; }
 /* where the focus was before a dialog opened */

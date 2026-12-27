@@ -3,7 +3,7 @@ import { CMD, onMac } from '/shell.js';
 import { icon } from '/icons.js';
 import { chime } from '/people.js';
 import { pref, setPref, saved, ACCENTS, FONTS, SIZES, SCENES } from '/prefs.js';
-import { seg, deal } from '/motion.js';
+import { seg, calm, OUT } from '/motion.js';
 import { LANGS, voices, read, where, canListen } from '/voice.js';
 import { see } from '/net.js';
 import { updatesPart } from '/updates.js';
@@ -41,7 +41,7 @@ export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, sta
     const save = guard(async () => { try { await post('/api/checkin', { on: on.checked, reminders: remind.checked, every: every.value, at: at.value, topics: topics.filter(([, i]) => i.checked).map(([t]) => t.id) }); show(); } catch (e) { await checkin(b); throw e; } }); on.onchange = remind.onchange = at.onchange = save; for (const [, i] of topics) i.onchange = save; show();
     b.replaceChildren(box(row('Remind me about things that wait', 'Once for each: a question after half an hour, finished work after a day. Uses nothing of your plan.', remind)), box(row('Daily message from your assistant', 'It writes first and tells you what matters today. Uses one short answer of your plan.', on), more), button('Send it now', async () => { const r = await post('/api/checkin/now'); await go.open(r); }));
   }
-  async function goOn(b) { const r = await api('GET', '/api/goon'); b.replaceChildren(box(row('Go on when the plan is full again', 'If your Claude plan is used up in the middle of a task, it continues by itself at the reset time, up to three times. BotMates must be open.', el('input', { type: 'checkbox', className: 'switch', checked: r.on, onchange: guard(e => post('/api/goon', { on: e.target.checked })) })))); }
+  async function goOn(b) { const r = await api('GET', '/api/goon'); b.replaceChildren(box(row('Go on when the plan is full again', 'If your Claude plan is used up in the middle of a task, it continues by itself at the reset time, up to three times. BotMates must be open.', el('input', { type: 'checkbox', className: 'switch', checked: r.on, onchange: guard(e => post('/api/goon', { on: e.target.checked })) })), row('Light start for teams', 'Your own plugins and skills stay out of team chats, so each chat begins shorter and your plan lasts longer. The project\u2019s own ones, your instructions and your permission rules stay. It counts from the next start of a chat.', el('input', { type: 'checkbox', className: 'switch', checked: r.light, onchange: guard(e => post('/api/light', { on: e.target.checked })) })))); }
   const wait = fill => { const b = el('div', { className: 'later' }, el('div', { className: 'bones' }, el('i'), el('i'))); fill(b).catch(e => b.replaceChildren(el('p', { className: 'err' }, e.message))); return b; };
   const budget = budgetSettings({ el, api, post, guard, toast, row, box }), backup = backupSettings({ el, api, post, guard, toast, dialog, row, box, button, refresh: go.refresh });
   const tellDock = () => mac.dock(), starts = [['', 'The project I used last'], ['all', 'All work'], ['dashboard', 'Dashboard'], ['studio', 'App Studio']];
@@ -64,8 +64,12 @@ export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, sta
   addEventListener('botmates-settings', e => { open = e.detail; });
   return function settings(page) {
     const nav = el('nav', { ariaLabel: 'Settings' }), pane = el('div', { className: 'pane' }), find = el('input', { type: 'search', placeholder: 'Search settings', ariaLabel: 'Search settings' });
-    const show = id => { open = id; mac.on = null; const p = PARTS.find(p => p[0] === id); find.value = ''; for (const b of nav.children) b.setAttribute('aria-current', b.id === `set-${id}`); pane.replaceChildren(el('h2', {}, p[1]), ...p[3]()); deal(pane.children, 24); };
-    nav.append(...PARTS.map(([id, name, sign]) => el('button', { type: 'button', id: `set-${id}`, onclick: () => show(id) }, icon(sign), name)));
+    const show = (id, from) => { const old = nav.querySelector('[aria-current=true]'), a = old?.getBoundingClientRect(), order = x => PARTS.findIndex(p => p[0] === x), way = Math.sign(order(id) - order(open)); open = id; mac.on = null; const p = PARTS.find(p => p[0] === id); find.value = ''; for (const b of nav.children) b.setAttribute('aria-current', b.id === `set-${id}`); pane.replaceChildren(el('h2', {}, p[1]), ...p[3]());
+      const b = nav.querySelector(`#set-${id}`), r = b.getBoundingClientRect(), z = document.body.currentCSSZoom || 1; if (nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2, behavior: calm() || !from ? 'auto' : 'smooth' }); if (!from || calm() || !way) return;
+      /* the new part comes from the side where it stands in the list, and the marker goes there */
+      const flat = a && Math.abs(a.top - r.top) < 4; pane.animate([{ opacity: 0, transform: flat ? `translate3d(${way * 26}px,0,0)` : `translate3d(0,${way * 26}px,0)` }, { opacity: 1, transform: 'none' }], { duration: 280, easing: OUT });
+      if (a && old !== b) b.animate([{ transform: `translate3d(${(a.left - r.left) / z}px,${(a.top - r.top) / z}px,0) scaleX(${a.width / r.width})` }, { transform: 'none' }], { duration: 280, easing: OUT, pseudoElement: '::before' }); };
+    nav.append(...PARTS.map(([id, name, sign]) => el('button', { type: 'button', id: `set-${id}`, onclick: () => show(id, true) }, icon(sign), name)));
     find.oninput = () => { const words = find.value.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return show(open); for (const b of nav.children) b.removeAttribute('aria-current');
       const hits = PARTS.flatMap(([id, name, , make]) => { const name2 = `${name} ${tr(name)}`.toLowerCase(), all = ['ahead', 'mac', 'updates', 'backup'].includes(id) ? [] : make().flatMap(n => [n, ...n.querySelectorAll('*')]).filter(n => n.words !== undefined), some = all.filter(n => words.every(w => `${name2} ${n.words}`.includes(w))); return some.length ? [title(name), box(...some)] : words.every(w => name2.includes(w)) ? [title(name), button(`Open ${tr(name)}`, () => show(id))] : []; });
       pane.replaceChildren(...(hits.length ? hits : [el('p', { className: 'empty' }, 'No setting has those words.')])); };

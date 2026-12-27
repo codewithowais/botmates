@@ -23,8 +23,11 @@ const inset = n => { const m = /^inset\(\S+ \S+ (-?[\d.]+)px/.exec(getComputedSt
 export function watch(n, stop) {
   if (calm() || !n.isConnected) return () => {}; const z = zoom(), rest = below(n, stop), was = rest.map(x => x.getBoundingClientRect().top), seen = n.getBoundingClientRect().height / z - inset(n); n.folding?.();
   for (const x of rest) x.moving?.cancel();
+  const page = n.closest('#board'), low = page && rest[0] && n.getBoundingClientRect().top < page.getBoundingClientRect().top + 90 && page.scrollTop > 40 && [rest[0].offsetTop, page.scrollTop];
   /* keep: a part that closes stays visible until it is covered */
   return keep => {
+    /* it began above what is on the screen: the page moves with it, so what the owner reads stays where it is */
+    if (low) { const d = rest[0].offsetTop - low[0] - (page.scrollTop - low[1]); if (Math.abs(d) > 1) page.scrollTop += d; }
     const now = n.getBoundingClientRect().height / z, more = Math.round((now - seen) * 10) / 10; let cut = 0;
     rest.forEach((x, i) => { const r = x.getBoundingClientRect(), d = (was[i] - r.top) / z; if (Math.abs(d) < 1 || Math.min(was[i], r.top) > innerHeight || Math.max(was[i], r.top) + r.height < 0) return; x.moving = x.animate([{ transform: `translate3d(0,${d}px,0)` }, { transform: 'none' }], { duration: TIME, easing: OUT }); });
     if (more > 1) cut = more; else if (more < -1 && keep) { keep.hidden = false; const full = n.getBoundingClientRect().height / z; cut = now - full; if (cut >= 0) { keep.hidden = true; return; } n.style.marginBottom = `${cut}px`; } else return;

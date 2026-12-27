@@ -25,6 +25,11 @@ export function gaps(t) {
   const done = n => t.steps?.[n]?.state === 'done'; if (!done(2)) return '';
   const left = [!done(3) && 'reviewed', !done(4) && 'tested'].filter(Boolean); return left.length ? `Not ${left.join(' and not ')}` : '';
 }
+/* one press for what was left out */
+export function makeUp(t) {
+  const done = n => t.steps?.[n]?.state === 'done'; if (!gaps(t) || t.direct || !(t.files > 0) || !['ready', 'added'].includes(t.state)) return null; const r = !done(3), q = !done(4);
+  return { words: r && q ? 'Review and test it now' : r ? 'Review it now' : 'Test it now', text: `${r ? 'Nobody has reviewed the changes of this task yet. Have an agent who did not write them read every changed line and each place that uses it.' : ''}${r && q ? ' Then ' : ''}${q ? `${r ? 'have' : 'Nobody has tested the changes of this task yet. Have'} QA try the changed parts with only the tests that fit, with a screenshot where something is on a screen.` : ''} Fix only real problems, and say plainly what was found.` };
+}
 /* the same in one plain sentence, for the team room */
 const DOES = [w => `${w} writes down what must be right in the end`, w => `${w} decides which parts to change`, w => `${w} builds it`, w => `${w} reads the changes and looks for mistakes`, w => `${w} tries out the result`, w => `${w} compares the result with your request`];
 export function tells(t, label) {
