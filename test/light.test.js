@@ -7,7 +7,7 @@ import { lightOptions } from '../server/light.js';
 
 test('a light start switches off plugins and nothing else', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')), home = path.join(d, 'home'), dir = path.join(d, 'p'), file = path.join(d, 'light.json'), put = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); }, go = () => { const o = lightOptions(dir, ['own'], file, home); return { ...o, settings: o.settings && JSON.parse(fs.readFileSync(o.settings, 'utf8')) }; };
-  assert.deepEqual(go(), { skills: ['own'], settings: undefined }); put(path.join(home, 'settings.json'), { permissions: { deny: ['Read(/x)'] }, env: { KEY: 'secret' }, enabledPlugins: { big: true, off: false, both: true } }); put(path.join(dir, '.claude/settings.json'), { enabledPlugins: { both: true } });
+  assert.deepEqual(go(), { skills: ['own'], settings: undefined }); assert.deepEqual(lightOptions(dir, ['a-b_1', 'x),Bash(*', 'a b', '-x', '', 'all\n', 'a'.repeat(80)], file, home).skills, ['a-b_1']); put(path.join(home, 'settings.json'), { permissions: { deny: ['Read(/x)'] }, env: { KEY: 'secret' }, enabledPlugins: { big: true, off: false, both: true } }); put(path.join(dir, '.claude/settings.json'), { enabledPlugins: { both: true } });
   assert.deepEqual(go(), { skills: ['own'], settings: { enabledPlugins: { big: false } } }); if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600); for (const bad of ['{ broken', '[]', 'null']) { put(path.join(home, 'settings.json'), bad); assert.equal(go().settings, undefined); }
 });
 
