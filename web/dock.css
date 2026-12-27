@@ -1,7 +1,7 @@
 /* Two small windows outside the main one. Both are black and grow out of the edge of the screen. Only position, size and opacity move. */
 html:has(.docked){background:none;color-scheme:dark}.docked{--night:#060607;display:block;margin:0;height:100vh;overflow:hidden;background:none;zoom:1;font:500 14px/1.3 var(--font,Familjen,system-ui,sans-serif);color:#f4f4f6;user-select:none;-webkit-user-select:none;cursor:default}
 .docked::before,.docked::after{display:none}.docked button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:default}.docked button:focus-visible{outline:2px solid #8ea8ff;outline-offset:2px}
-.docked small{display:block;font-size:12.5px;font-weight:400;color:#a9abb3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.docked b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.docked small{display:block;font-size:13px;font-weight:400;color:#a9abb3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.docked b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .docked .waiting small{color:#ffc36b}.plus{display:grid;place-items:center}.plus svg{width:20px;height:20px}
 
 /* ---------- at the side: one friend for each piece of work ---------- */
@@ -22,9 +22,9 @@ html:has(.docked){background:none;color-scheme:dark}.docked{--night:#060607;disp
 .ear{position:absolute;top:0;left:50%;height:var(--bar,32px);display:grid;place-items:center;width:40px;margin-left:-20px;transition:transform .5s cubic-bezier(.22,1.15,.36,1)}.ear.a{transform:translate3d(calc(var(--w)/-2 + 26px),0,0)}.ear.b{transform:translate3d(calc(var(--w)/2 - 26px),0,0)}
 .ear .seal{width:28px;height:28px}.ear .mate{display:block;padding:0;background:none}
 .load{display:flex;gap:3px;align-items:center}.load i{width:5px;height:5px;border-radius:50%;background:#7f9bff;animation:hop 1.1s ease-in-out infinite}.load i:nth-child(2){animation-delay:.14s}.load i:nth-child(3){animation-delay:.28s}@keyframes hop{30%{transform:translateY(-5px)}60%{transform:none}}
-.need{min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;display:grid;place-items:center;background:#ffb84d;color:#231600;font-size:12.5px;font-weight:700}.calmly{width:7px;height:7px;border-radius:50%;background:#3ecf8e}
+.need{min-width:20px;height:20px;padding:0 6px;box-sizing:border-box;border-radius:10px;display:grid;place-items:center;background:#ffb84d;color:#231600;font-size:13px;font-weight:700}.calmly{width:7px;height:7px;border-radius:50%;background:#3ecf8e}
 .view{padding:6px 12px 12px;opacity:0;transition:opacity .2s;pointer-events:none}.view[hidden]{display:none}#island.open .view,#island.said .view{opacity:1;pointer-events:auto;transition-delay:.12s}
-.row{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;text-align:left;padding:7px 10px!important;border-radius:16px}.row>span:nth-child(2){flex:1;min-width:0}.row .seal{width:38px;height:38px;flex:none}.row:is(.at,:focus-visible){background:#1d1e23}.row em{font-style:normal;font-size:12.5px;font-weight:600;padding:5px 11px;border-radius:12px;background:#ffb84d;color:#231600}
+.row{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;text-align:left;padding:7px 10px!important;border-radius:16px}.row>span:nth-child(2){flex:1;min-width:0}.row .seal{width:38px;height:38px;flex:none}.row:is(.at,:focus-visible){background:#1d1e23}.row em{font-style:normal;font-size:13px;font-weight:600;padding:5px 11px;border-radius:12px;background:#ffb84d;color:#231600}
 .feet{display:flex;gap:8px;padding:8px 6px 0}.feet button{flex:1;min-height:38px;border-radius:14px;background:#1d1e23;font-weight:600}.feet button:is(.at,:hover){background:#2b2d34}.feet button:first-child{background:#3557e0;color:#fff}.feet button:first-child:is(.at,:hover){background:#4668f0}
 .rest1{padding:8px 12px 4px;color:#a9abb3}
 :is([data-motion=calm],[data-still]) .docked *{transition:none!important;animation:none!important}@media (prefers-reduced-motion:reduce){.docked *{transition:none!important;animation:none!important}}
