@@ -1166,6 +1166,14 @@
       "Cleans up code without changing what it does": "Code saaf karti hai, us ka kaam badle baghair",
       "Before you ship": "Release se pehle",
       "A calm last check: go, or not yet": "Itminan se aakhri check: bhejein, ya abhi nahi",
+      "Modern interface": "Naya, modern design",
+      "Screens with a look of their own that fits the subject, in light and dark": "Aisi screens jin ka apna andaaz ho aur kaam se mel khaye, light aur dark dono mein",
+      "Clear flows": "Aasan raasta",
+      "People get through the main task without thinking, also when something goes wrong": "Log asal kaam bina soche kar lein, us waqt bhi jab kuch ghalat ho jaye",
+      "Motion with meaning": "Harkat ka maqsad",
+      "Small movements that show what happened, and nothing that is only in the way": "Choti harkatein jo batayein ke kya hua, aur aisi koi nahi jo sirf raaste mein aaye",
+      "Design check": "Design ki jaanch",
+      "Judges a screen from its picture and says exactly what has to go back": "Screen ko us ki tasveer se parakhti hai aur saaf batati hai ke kya wapas jana chahiye",
       "Break it": "Tor kar dekhein",
       "Tries the strange cases real people cause": "Woh ajeeb cases aazmati hai jo asli log karte hain"
     },
@@ -1936,7 +1944,9 @@
       "Install the downloaded file first.": "Pehle download ki hui file install karein.",
       "The update could not be started, so nothing was changed. Try again, or use the download page.": "Update shuru nahi ho saka, is liye kuch nahi badla. Dobara koshish karein, ya download page istemal karein.",
       "How": "Kaise",
-      "#{n} by": "#{n}, likhne wala"
+      "#{n} by": "#{n}, likhne wala",
+      "Skills used": "Istemal ki gayi skills",
+      "Instructions for a kind of work. An agent opens one by itself when the work needs it.": "Aik qisam ke kaam ki hidayat. Agent khud kholta hai jab kaam ko zaroorat ho."
     }
   }
 }

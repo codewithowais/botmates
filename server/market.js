@@ -14,6 +14,8 @@ const LIBRARY = path.join(path.dirname(fileURLToPath(import.meta.url)), '../libr
 export function ownSkills(dir = LIBRARY) {
   return fs.readdirSync(dir).filter(f => f.endsWith('.md')).sort().map(f => { const h = parseHead(fs.readFileSync(path.join(dir, f), 'utf8')), v = k => value(h, k); return { name: f.slice(0, -3), title: v('title'), about: v('about'), description: v('description'), group: v('group'), icon: v('icon'), color: v('color'), example: v('example'), body: h.body.trim() }; });
 }
+/* the longer parts of a skill, which it opens only when they are needed: library/skills/<name>/ */
+const partsOf = name => { const d = path.join(LIBRARY, name); return fs.existsSync(d) ? fs.readdirSync(d).filter(f => f.endsWith('.md')).map(f => [`${name}/${f}`, fs.readFileSync(path.join(d, f), 'utf8')]) : []; };
 const fileOf = s => `---\nname: ${s.name}\ndescription: ${JSON.stringify(s.description)}\n---\n${s.body}\n`;
 
 const MAX = { files: 40, one: 300e3, all: 1.5e6 };
@@ -30,7 +32,7 @@ export class Market {
     for (const [f, data] of files) { const to = path.join(made, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, data, { flag: 'wx' }); }
     fs.renameSync(made, dir); return { name };
   }
-  add(project, name) { return this.save(project, name, [['SKILL.md', this.text(name)]]); }
+  add(project, name) { return this.save(project, name, [['SKILL.md', this.text(name)], ...partsOf(name)]); }
 
   /* ---- from GitHub ---- */
   async get(url, json) {
