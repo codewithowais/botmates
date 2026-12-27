@@ -95,6 +95,8 @@ export const carried = c => neutral(c) ? { outside: neutral(c) } : {};
 /* What the person really typed, without the notes the app adds around it. Null when nothing is left. */
 /* the words of a message, without the list of files that went with it: for titles and previews */
 export const signedOut = text => /^\s*(not logged in|invalid api key)\W+please run \/login\s*$/i.test(String(text || ''));
+/* A title from the owner's words. It ends with a whole word, and shows that there is more. */
+export function titleFrom(text, max = 80) { const t = String(text ?? '').replace(/\s+/g, ' ').trim(); if (t.length <= max) return t; const s = t.slice(0, max - 1), at = s.lastIndexOf(' '); return `${(t[max - 1] === ' ' || at < max / 2 ? s : s.slice(0, at)).replace(/[\s,.;:\ud800-\udbff-]+$/, '')}\u2026`; }
 export const wordsOf = text => String(text ?? '').split('\n\nAttached files:\n')[0];
 /* A fact from BotMates that goes along with a message. The team reads it, the chat does not show it. A command must stay at the start of the text. */
 export const withNote = (text, note) => { const n = `<system-reminder>\nBotMates: ${note}\n</system-reminder>`; return text.startsWith('/') ? `${text}\n\n${n}` : `${n}\n\n${text}`; };

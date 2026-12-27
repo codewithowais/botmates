@@ -8,7 +8,7 @@ import { findPatch, teleport } from './cloud.js';
 import { mustTrust } from './access.js';
 import { UserError } from './store.js';
 import { progress, proofOf } from './progress.js';
-import { wordsOf } from './messages.js';
+import { titleFrom, wordsOf } from './messages.js';
 import { guess, pageIn } from './preview.js';
 import { shared } from './owndata.js';
 import { childEnv } from './shell.js';
@@ -79,7 +79,7 @@ export class Desk {
   create(projectId, text, mode, model = '') {
     const p = this.store.project(projectId); text = String(text || '').trim();
     if (!text) throw new UserError('Write what should be done.'); if (p.personal) throw new UserError('Tasks are for projects.'); mustTrust(p);
-    const c = this.store.newChat(projectId, null, { title: wordsOf(text).split('\n\nThis is a saved workflow.')[0].replace(/\s+/g, ' ').slice(0, 80), mode: mode || 'default', ...(model ? { model } : {}), work: { state: 'queued', text } });
+    const c = this.store.newChat(projectId, null, { title: titleFrom(wordsOf(text).split('\n\nThis is a saved workflow.')[0]), mode: mode || 'default', ...(model ? { model } : {}), work: { state: 'queued', text } });
     this.next(); return c;
   }
   /* Starts waiting tasks while there is room. */
