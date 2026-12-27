@@ -1,4 +1,5 @@
 /* Draws the small cards an agent can put in its answer. Everything goes in as text, never as HTML. */
+import { tr } from '/lang.js';
 import { SHOW } from '/shell.js';
 const svg = (tag, props = {}, ...kids) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) n.setAttribute(k, v); n.append(...kids); return n; };
 const list = (v, max = 40) => Array.isArray(v) ? v.slice(0, max) : [], str = v => v == null ? '' : String(v);
@@ -32,7 +33,7 @@ const MARKS = { pass: '✓', fail: '✕', skip: '–', todo: '' }, SAID = { pass
 const CARDS = {
   chart,
   stats: (el, d) => el('div', { className: 'c-stats' }, ...list(d.items, 6).map(i => el('div', { className: ['good', 'bad'].includes(i.tone) ? i.tone : '' }, el('b', { dir: 'auto' }, str(i.value)), el('span', { dir: 'auto' }, str(i.label)), i.note && el('small', { dir: 'auto' }, str(i.note))))),
-  checks: (el, d) => { const items = list(d.items), ok = items.filter(i => i.state === 'pass').length, bad = items.filter(i => i.state === 'fail').length; return el('div', { className: 'c-checks' }, el('div', { className: 'top' }, el('h4', { dir: 'auto' }, str(d.title) || 'Checks'), el('span', { className: bad ? 'bad' : '' }, bad ? `${bad} failed, ${ok} passed` : `${ok} of ${items.length} passed`)), el('ul', {}, ...items.map((i, n) => { const s = Object.hasOwn(MARKS, i.state) ? i.state : 'todo', li = el('li', { className: s }, el('i', { title: SAID[s] }, MARKS[s]), el('span', { dir: 'auto' }, str(i.text)), i.note && el('small', { dir: 'auto' }, str(i.note))); li.style.setProperty('--n', Math.min(n, 12)); return li; }))); },
+  checks: (el, d) => { const items = list(d.items), ok = items.filter(i => i.state === 'pass').length, bad = items.filter(i => i.state === 'fail').length; return el('div', { className: 'c-checks' }, el('div', { className: 'top' }, el('h4', { dir: 'auto' }, str(d.title) || tr('Checks')), el('span', { className: bad ? 'bad' : '' }, bad ? `${bad} failed, ${ok} passed` : `${ok} of ${items.length} passed`)), el('ul', {}, ...items.map((i, n) => { const s = Object.hasOwn(MARKS, i.state) ? i.state : 'todo', li = el('li', { className: s }, el('i', { role: 'img', title: SAID[s], ariaLabel: SAID[s] }, MARKS[s]), el('span', { dir: 'auto' }, str(i.text)), i.note && el('small', { dir: 'auto' }, str(i.note))); li.style.setProperty('--n', Math.min(n, 12)); return li; }))); },
   steps: (el, d) => el('div', { className: 'c-steps' }, head(el, d), el('ol', {}, ...list(d.items).map(i => el('li', { className: ['done', 'now'].includes(i.state) ? i.state : 'next' }, el('b', { dir: 'auto' }, str(i.title)), i.text && el('span', { dir: 'auto' }, str(i.text)))))),
   files: (el, d) => el('div', { className: 'c-files' }, head(el, d), el('ul', {}, ...list(d.items, 60).map(i => el('li', {}, el('code', {}, str(i.file)), el('span', { dir: 'auto' }, str(i.note)), el('small', {}, i.add != null && el('ins', {}, `+${num(i.add)}`), ' ', i.del != null && el('del', {}, `−${num(i.del)}`)))))),
   options: (el, d, c) => {
@@ -40,7 +41,7 @@ const CARDS = {
     return box;
   },
   compare: (el, d, c) => {
-    const range = el('input', { type: 'range', min: 0, max: 100, value: 50, oninput: () => box.style.setProperty('--at', range.value + '%') }); range.setAttribute('aria-label', 'Before and after');
+    const range = el('input', { type: 'range', min: 0, max: 100, value: 50, oninput: () => box.style.setProperty('--at', range.value + '%') }); range.setAttribute('aria-label', tr('Before and after'));
     const box = el('div', { className: 'frame' }, el('img', { src: c.picture(str(d.after)), alt: 'After' }), el('img', { className: 'was', src: c.picture(str(d.before)), alt: 'Before' }), el('i'), range, el('span', { className: 'l' }, 'Before'), el('span', { className: 'r' }, 'After')); box.style.setProperty('--at', '50%');
     return el('figure', { className: 'c-compare' }, head(el, d), box);
   },

@@ -1,9 +1,10 @@
 /* The limit in dollars: its settings, and the question when it is reached. */
+import { tr } from '/lang.js';
 const money = n => `$${n.toFixed(2)}`;
 export function budgetSettings({ el, api, post, guard, toast, row, box }) {
   return async function fill(b) {
-    const r = await api('GET', '/api/budget'), input = (k, name) => { const i = el('input', { type: 'number', min: 0, max: 10000, step: 'any', inputMode: 'decimal', value: r[k] || '', placeholder: 'Off' }); i.setAttribute('aria-label', name); i.onchange = save; return i; };
-    const today = el('small', { className: 'today' }), tell = x => { today.textContent = `Used today: about ${money(x.today)}`; };
+    const r = await api('GET', '/api/budget'), input = (k, name) => { const i = el('input', { type: 'number', min: 0, max: 10000, step: 'any', inputMode: 'decimal', value: r[k] || '', placeholder: 'Off' }); i.setAttribute('aria-label', tr(name)); i.onchange = save; return i; };
+    const today = el('small', { className: 'today' }), tell = x => { today.textContent = tr(`Used today: about ${money(x.today)}`); };
     const save = guard(async () => { try { tell(await post('/api/budget', { task: task.value, day: day.value })); toast('Saved.'); } catch (e) { await fill(b); throw e; } });
     const task = input('task', 'Limit for one task in dollars'), day = input('day', 'Limit for one day in dollars'), dollars = i => el('span', { className: 'dollars' }, '$', i); tell(r);
     const each = row('Limit for one task', 'At this price the task finishes its step, stops, and asks you. Empty means no limit.', dollars(task)), all = row('Limit for one day', 'For all work of BotMates together. New tasks wait too.', dollars(day)); all.firstChild.append(today);

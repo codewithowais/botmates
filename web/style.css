@@ -4,7 +4,7 @@
   --rail:light-dark(#f2f3f5,#16181b);--desk:light-dark(#fff,#1d1f23);--sheet:light-dark(#fff,#24272c);--column:light-dark(#f6f7f8,#24272c);--raise:light-dark(#e6e8ec,#31353b);
   --ink:light-dark(#1b1e22,#eceef0);--soft:light-dark(#5b626c,#a5acb5);--line:light-dark(#dfe2e6,#363a41);
   --go:light-dark(#1b1e22,#f0f1f3);--go-text:light-dark(#fff,#1b1e22);--link:light-dark(#2f55d4,#8ea8ff);
-  --busy:light-dark(#2f55d4,#8ea8ff);--good:light-dark(#1a7f5a,#5ccb9c);--stamp:light-dark(#935200,#f2b04c);--late:light-dark(#e08a00,#f2b04c);--late-text:#231500;--bad:light-dark(#b3321f,#ff9280);
+  --busy:light-dark(#2f55d4,#8ea8ff);--good:light-dark(#177450,#5ccb9c);--stamp:light-dark(#935200,#f2b04c);--late:light-dark(#e08a00,#f2b04c);--late-text:#231500;--bad:light-dark(#b3321f,#ff9280);
   --slip:light-dark(#fff8ea,#2d2820);--slip-line:light-dark(#efd29c,#5f4c28);--mine:light-dark(#e4e9ff,#2f3a6b);--code:light-dark(#eef0f3,#16181b);--shade:light-dark(rgb(27 30 34/.14),rgb(0 0 0/.5))}
 [data-theme=light]{color-scheme:light}[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box}
