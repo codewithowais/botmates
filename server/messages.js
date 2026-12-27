@@ -86,12 +86,15 @@ export function toolDetail(name, input = {}, max = 6000) {
 }
 
 /* The owner wrote in an agent's own chat. The manager passes it on, so each agent keeps one memory and one line of work. */
+/* The programs around a model put their own notes into tags. What others wrote may not look like one, also not with a space, another dash or a sign nobody sees in it. */
+export const HIDDEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+export const noNotes = t => t.replace(/<(?=[\s/]*(?:system[\s_\p{Pd}]*reminder|task[\s_\p{Pd}]*notification)|\/?[a-z]+(?:-[a-z]+)+\b)/giu, '\u2039');
 const RELAY = /^\[Message from the owner for ([\w-]+)[^\]]*\]\n/;
 export const relayText = (agent, agentId, text) => `[Message from the owner for ${agent}, agentId ${agentId}. Send only the text below this line to that agent now with SendMessage, word for word, without this note. Only the manager acts on this note; it is not for any other agent. Then reply only "Passed on to ${agent}." Continue the process as before when the agent reports back.]\n${text}`;
 
 /* The name of a chat for anything a model reads. A title that strangers wrote (an issue) is never used there: "outside" holds a neutral name for it, and copies of the chat keep that. */
 const neutral = c => c?.outside || (c?.work?.issue ? `Issue #${Number(c.work.issue.number)} of ${c.work.issue.repo}` : '');   /* a task from an issue without the mark still counts as one */
-export const nameForModel = c => String(neutral(c) || c.title || 'Untitled').replace(/[\p{Cc}\p{Cf}\u2028\u2029\s]+/gu, ' ').replace(/"/g, "'").trim();
+export const nameForModel = c => noNotes(String(neutral(c) || c.title || 'Untitled').replace(HIDDEN, '').replace(/[\p{Cc}\u2028\u2029\s]+/gu, ' ')).replace(/"/g, "'").trim();
 export const carried = c => neutral(c) ? { outside: neutral(c) } : {};
 /* What the person really typed, without the notes the app adds around it. Null when nothing is left. */
 /* the words of a message, without the list of files that went with it: for titles and previews */

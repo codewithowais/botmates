@@ -1,5 +1,6 @@
 /* What a user does, in a real browser, on this system: npm run browser
    BROWSER_SLOW=6 makes the page six times slower, like a small computer.
+   BROWSER_CALM=1 switches the movements off, as on Windows servers.
    The pictures land in the folder it names at the end (BOTMATES_PICTURES chooses another one). No Claude, no account and no internet are used. */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);   /* "node --test" also looks into this folder */
@@ -13,8 +14,13 @@ const same = (what, is, want) => { if (is !== want) throw new Error(`${what}: ${
 /* a picture of a page, and whether everything on it fits */
 const look = async name => { await p.still(); const off = await p.fits(); await p.picture(path.join(pictures, `${String(++shots).padStart(2, '0')}-${name}.png`)); if (off.length) bad(`${at}, ${name}`, off.join('\n')); };
 const step = async (name, f) => {
-  if (failed.length > 6) return; at = name; const t = Date.now(); try { await f(); } catch (e) { bad(name, e.message); await p.picture(path.join(pictures, `${String(++shots).padStart(2, '0')}-FAILED.png`)).catch(() => {}); await p.run(`document.querySelector('dialog[open]')?.close()`).catch(() => {}); }
+  if (failed.length > 6) return; at = name; const t = Date.now(); try { await f(); } catch (e) { bad(name, `${e.message}\n${await about().catch(x => x.message)}`); await p.picture(path.join(pictures, `${String(++shots).padStart(2, '0')}-FAILED.png`)).catch(() => {}); await p.run(`document.querySelector('dialog[open]')?.close()`).catch(() => {}); }
   if (p.wrong.length) bad(`${name}, in the browser`, p.wrong.splice(0).join('\n')); console.log(`${((Date.now() - t) / 1000).toFixed(1).padStart(5)} s  ${name}`);
+};
+/* what was going on when something was missing: the pictures of a run need a sign-in, these words do not */
+const about = async () => {
+  const c = o.store.data.chats.find(c => c.work), l = c && o.runner.live.get(c.id), words = await p.run(`[...document.querySelectorAll('dialog[open], .job, #thread, .toast')].filter(n => n.offsetParent || n.open).map(n => n.innerText).join(' / ')`);
+  return JSON.stringify({ task: c && { state: o.runner.status(c.id), work: c.work.state, error: c.work.error, interrupted: c.interrupted }, last: (l?.items || []).slice(-4).map(i => [i.kind, i.who, i.status, String(i.text || i.job || i.result || '').slice(0, 160)]), asks: c && o.runner.requests(c.id).length, presses: p.presses, toast: await p.text('#toast'), chosen: await p.run(`[...document.querySelectorAll('.slip :checked')].map(n => n.value).join()`), page: String(words).replace(/\s+/g, ' ').slice(0, 900) });
 };
 const go = (sel, words) => p.click(`#rail ${sel}`, words), work = 'export const applyCoupon', ask = 'Coupon codes in the cart', task = () => o.store.data.chats.find(c => c.work);
 /* any page by its name, also where the list on the left is hidden */

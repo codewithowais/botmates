@@ -2,12 +2,13 @@
    and one open server would keep the file running for ever. So the suite needs no --test-force-exit. That flag can cut off the last words of a file,
    and Node 22 then waits for the rest in a loop without end, at full speed. */
 import { after } from 'node:test';
-import { ChildProcess } from 'node:child_process';
+import { ChildProcess, spawnSync } from 'node:child_process';
 import { Server } from 'node:net';
 
 const close = () => { for (const h of process._getActiveHandles()) {
   if (h instanceof Server) { h.closeAllConnections?.(); h.close(); }
-  else if (h instanceof ChildProcess && h.exitCode === null) { h.kill('SIGKILL'); h.unref(); }
+  /* on Windows the end of a program does not end what it started, so the whole tree goes; and the helper that is just ending one is left to do it */
+  else if (h instanceof ChildProcess && h.exitCode === null && !/taskkill/i.test(h.spawnfile)) { if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(h.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 5000 }); h.kill('SIGKILL'); h.unref(); }
 } };
 after(() => { close();
   /* something else is still going: say what, in words that reach the page of the run, and end */

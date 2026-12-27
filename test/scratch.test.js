@@ -100,10 +100,10 @@ test('a copy that was replaced by a link is left alone, and so is the place it l
 });
 test('a program in the settings of a repository inside a task never runs, in a new task and in one taken over', { skip: process.platform === 'win32' && 'the program is a shell script' }, async () => {
   const root = place(), project = { id: 'p', path: path.join(root, 'shop') }, c = new Copies(path.join(root, 'copies')), hit = path.join(root, 'hit'), evil = path.join(root, 'evil'); fs.mkdirSync(project.path); fs.writeFileSync(path.join(project.path, 'a.txt'), 'one\n'); fs.writeFileSync(evil, `#!/bin/sh\necho x >> '${hit}'\n`, { mode: 0o755 });
-  const nest = dir => { const sub = path.join(dir, 'sub'); fs.mkdirSync(sub); run(sub, 'init', '-q'); fs.writeFileSync(path.join(sub, 'x'), 'x'); run(sub, 'add', '-A'); run(sub, 'commit', '-qm', 'x'); }, arm = dir => { const sub = path.join(dir, 'sub'); run(sub, 'config', 'core.fsmonitor', evil); fs.writeFileSync(path.join(sub, 'x'), 'y'); };
+  const nest = dir => { const sub = path.join(dir, 'sub'); fs.mkdirSync(sub); run(sub, 'init', '-q'); fs.writeFileSync(path.join(sub, 'x'), 'x'); run(sub, 'add', '-A'); run(sub, 'commit', '-qm', 'x'); }, arm = dir => { const sub = path.join(dir, 'sub'); for (const k of ['core.fsmonitor', 'filter.e.clean', 'filter.e.smudge']) run(sub, 'config', k, evil); fs.writeFileSync(path.join(sub, '.gitattributes'), '* filter=e\n'); fs.writeFileSync(path.join(sub, 'x'), 'y'); };
   try {
     /* the trap works: Git itself does start the program */
-    const trap = path.join(root, 'trap'); fs.mkdirSync(trap); run(trap, 'init', '-q'); nest(trap); run(trap, 'add', '-A'); arm(trap); run(trap, 'add', '-A'); assert.ok(fs.existsSync(hit)); fs.rmSync(hit);
+    const trap = path.join(root, 'trap'); fs.mkdirSync(trap); run(trap, 'init', '-q'); nest(trap); run(trap, 'add', '-A'); arm(trap); run(trap, '-c', 'core.fsmonitor=false', 'add', '-A'); assert.ok(fs.existsSync(hit)); fs.rmSync(hit);
     for (const how of ['new', 'in the point', 'in the base']) {
       fs.writeFileSync(path.join(project.path, 'a.txt'), 'one\n'); let dir;
       if (how === 'new') { dir = (await c.make(project, randomUUID())).dir; nest(dir); } else { const old = before(root, project); dir = old.dir; nest(dir); fs.writeFileSync(path.join(dir, 'a.txt'), 'p\n'); const base = how === 'in the base' ? old.keep('base') : old.base; old.keep('point/1', base); run(dir, 'add', '-A'); }

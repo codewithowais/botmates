@@ -10,7 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { findProgram, git as gitProgram } from './platform.js';
 import { UserError, slug } from './store.js';
 import { stageOf } from './progress.js';
-import { wordsOf } from './messages.js';
+import { wordsOf, noNotes, HIDDEN } from './messages.js';
 import { explain, roomOf } from './tasks.js';
 
 /* ---- the repository on GitHub ---- */
@@ -64,7 +64,7 @@ export function checksOf(rollup) {
 /* ---- words from outside, for the team ----
    Anyone may have written them. Each line is marked, nothing in it is invisible, and it cannot name files for Claude Code to read. */
 export function outside(text, max = 6000) {
-  const t = String(text || '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/\r\n?|[\v\f\x85\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n\t]|\p{Cf}/gu, '').replace(/(^|[^\w])@(?=[\w./~"'\\-])/gm, '$1@ ').replace(/<(?=\/?[a-z]+(-[a-z]+)+\b)/gi, '\u2039').trim();
+  const t = noNotes(String(text || '').replace(HIDDEN, '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/\r\n?|[\v\f\x85\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '').replace(/(^|[^\w])@(?=[\w./~"'\\-])/gm, '$1@ ')).trim();
   return (t.length > max ? `[start left out]\n${t.slice(-max)}` : t).split('\n').map(l => `> ${l}`).join('\n');
 }
 export function trimLog(text) {
