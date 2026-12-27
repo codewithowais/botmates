@@ -47,9 +47,11 @@ const seat = p => p.personal && p.name === 'Personal' ? 'My assistant' : p.name;
 const studioIs = id => !!state.studio && state.studio.id === id, project = () => state.projects.find(p => p.id === projectId) || (studioIs(projectId) ? state.studio : undefined);
 const whose = (name, id = chat?.projectId) => !name && studioIs(id) ? 'App maker' : label(name);
 const label = name => name ? name.split('-').map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ') : 'Manager';
+/* made once: making them is what takes the time, and a list has thousands of dates */
+const HOUR = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }), DAY = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short' }), YEAR = new Intl.DateTimeFormat([], { day: 'numeric', month: 'short', year: 'numeric' });
 function when(ms) {
   const d = new Date(ms), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5);
-  return days === 0 ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(days > 300 ? { year: 'numeric' } : {}) });
+  return days === 0 ? HOUR.format(d) : days === 1 ? 'Yesterday' : (days > 300 ? YEAR : DAY).format(d);
 }
 DOMPurify.addHook('afterSanitizeAttributes', n => { if (n.tagName === 'A') { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener noreferrer'); } });
 /* Screenshots named in a report are shown in it. The server only gives pictures from this project. */
@@ -233,13 +235,18 @@ function drawPastWork() {
 }
 const pastPage = on => { past = on; $('past').hidden = !on; if (on) { closeChat(); board = null; $('board').hidden = $('scroll').hidden = true; document.body.dataset.view = 'chat'; } };
 function drawStaff() { if (past) { $('pastname').textContent = all ? 'All past chats' : `Past chats in ${seat(project())}`; drawHistory(); } else if (board && !PAGES.has(board)) drawTeam(); }
+let nearEnd = null; const ROWS = 120;
 function drawHistory() {
   const source = all ? allChats : history;
-  if (!source) return $('list').replaceChildren(bones(6));
-  const q = $('find').value.trim().toLowerCase(), hits = source.filter(h => !q || `${h.title} ${h.place || ''}`.toLowerCase().includes(q));
-  $('list').replaceChildren(...(hits.length ? hits.map(h => el('button', { className: 'row old', onclick: guard(async () => all && !h.projectId ? showSaved(h) : showChat(await post('/api/history/open', { projectId, ...h }))) },
-    el('span', {}, el('b', { dir: 'auto' }, h.title), el('span', { className: 'sub' }, [all && h.place, h.chatId && label(h.agent), when(h.updatedAt)].filter(Boolean).join(', ')))))
-    : [el('p', { className: 'empty with' }, seal('docs-writer'), q ? 'No past chat has those words in its title or project.' : 'No past chats in this folder yet.')]));
+  const list = $('list'), q = $('find').value.trim().toLowerCase(); if (!source) { list.of = null; return list.replaceChildren(bones(6)); }
+  if (list.of === source && list.q === q) return; list.of = source; list.q = q;   /* news from elsewhere changes nothing here */
+  const hits = source.filter(h => !q || `${h.title} ${h.place || ''}`.toLowerCase().includes(q));
+  const row = h => el('button', { className: 'row old', onclick: guard(async () => all && !h.projectId ? showSaved(h) : showChat(await post('/api/history/open', { projectId, ...h }))) },
+    el('span', {}, el('b', { dir: 'auto' }, h.title), el('span', { className: 'sub' }, [all && h.place, h.chatId && label(h.agent), when(h.updatedAt)].filter(Boolean).join(', '))));
+  nearEnd?.disconnect(); if (!hits.length) return list.replaceChildren(el('p', { className: 'empty with' }, seal('docs-writer'), q ? 'No past chat has those words in its title or project.' : 'No past chats in this folder yet.'));
+  /* thousands of rows: the next ones are made when you come near the end */
+  const end = el('i'); let at = 0; const add = () => { end.before(...hits.slice(at, at += ROWS).map(row)); if (at >= hits.length) { nearEnd.disconnect(); end.remove(); } };
+  list.replaceChildren(end); nearEnd = new IntersectionObserver(l => { if (l.at(-1).isIntersecting) { add(); nearEnd.unobserve(end); if (end.isConnected) nearEnd.observe(end); } }, { root: list, rootMargin: '900px' }); nearEnd.observe(end); add();
 }
 async function showAll() { all = true; pastPage(true); $('find').value = ''; drawRail(); drawStaff(); allChats = await api('GET', '/api/chats'); if (all && past) drawStaff(); }
 /* A chat whose folder is not in BotMates, or is gone: read it here, or carry on in a project. */
@@ -258,7 +265,8 @@ function pickProject(id) { saved.set('used-' + id, Date.now()); if (id !== proje
 /* the first page: the project you used last */
 const newHere = () => !state.projects.some(p => !p.personal || p.tasks.length);
 const firstPage = () => { if (newHere() && !saved.get('project')) return showBoard('all'); if (PAGES.has(pref('start'))) return showBoard(pref('start')); const own = saved.get('project'), work = state.projects.filter(p => !p.personal); if (own && state.projects.some(p => p.id === own)) return pickProject(own); const p = work.sort((a, b) => lastUsed(b) - lastUsed(a))[0]; showBoard(p?.id || projectId); };
-async function refresh() { const old = new Map(state.projects.flatMap(p => p.tasks).map(t => [t.id, t])); state = await api('GET', '/api/state'); if (setLooks(state.looks)) { $('railbody').replaceChildren(); seats.clear(); jobs.clear(); $('page').querySelector('.crew')?.replaceChildren(); $('page').querySelector('.jobs')?.replaceChildren(); delete $('page').querySelector('.peek')?.dataset.of; delete $('cseal').dataset.who; $('steps').dataset.is = ''; $('now').dataset.who = ''; } for (const t of state.projects.flatMap(p => p.tasks)) news(old.get(t.id), t); if (!project()) projectId = state.projects[0]?.id; drawRail(); drawStaff(); if (chat?.id) { chat.task = taskOf(chat.id) || chat.task; const own = state.projects.flatMap(p => p.agents).find(a => a.chat?.id === chat.id)?.chat; if (own) { chat.interrupted = own.interrupted; chat.budget = own.budget; } drawHead(); } tellTrouble(); if (board) drawBoard(); }
+/* only: ids of the projects that changed; the others stay as they are */
+async function refresh(only) { const old = new Map(state.projects.flatMap(p => p.tasks).map(t => [t.id, t])), fresh = await api('GET', only ? `/api/state?projects=${only.join()}` : '/api/state'); if (only) { const got = new Map(fresh.projects.map(p => [p.id, p])); fresh.projects = state.projects.flatMap(p => only.includes(p.id) ? got.get(p.id) || [] : [p]); } state = fresh; if (setLooks(state.looks)) { $('railbody').replaceChildren(); seats.clear(); jobs.clear(); $('page').querySelector('.crew')?.replaceChildren(); $('page').querySelector('.jobs')?.replaceChildren(); delete $('page').querySelector('.peek')?.dataset.of; delete $('cseal').dataset.who; $('steps').dataset.is = ''; $('now').dataset.who = ''; } for (const t of state.projects.flatMap(p => p.tasks)) news(old.get(t.id), t); if (!project()) projectId = state.projects[0]?.id; drawRail(); drawStaff(); if (chat?.id) { chat.task = taskOf(chat.id) || chat.task; const own = state.projects.flatMap(p => p.agents).find(a => a.chat?.id === chat.id)?.chat; if (own) { chat.interrupted = own.interrupted; chat.budget = own.budget; } drawHead(); } tellTrouble(); if (board) drawBoard(); }
 
 /* ---------- chat ---------- */
 const openAgent = async name => showChat(await post('/api/open', { projectId, agent: name }));
@@ -270,7 +278,7 @@ let board = null; const jobs = new Map(), openJobs = new Set(), closedJobs = new
 const taskOf = id => state.projects.flatMap(p => p.tasks).find(t => t.id === id);
 const waits = p => new Set([...p.agents.filter(a => a.chat?.status === 'waiting').map(a => a.chat.id), ...p.tasks.filter(t => t.state === 'waiting').map(t => t.id)]).size;
 async function openIn(t, agent) {
-  await post('/api/select', { projectId: t.projectId, chatId: t.id }); projectId = t.projectId; saved.set('project', projectId); all = false; await refresh();
+  await post('/api/select', { projectId: t.projectId, chatId: t.id }); projectId = t.projectId; saved.set('project', projectId); all = false; await refresh(state.projects.some(p => p.id === projectId) ? [projectId] : null);
   if (agent && project().agents.some(a => a.name === agent)) await openAgent(agent); else await showChat({ id: t.id, projectId });
 }
 function showBoard(id) {
@@ -522,13 +530,19 @@ function earlier(first) {
   const mine = chat; let timer = 0; const piece = n => { if (chat !== mine || !first) return; const a = Math.max(0, first - n), made = mine.items.slice(a, first).map(draw), s = $('scroll'), rest = s.scrollHeight - s.scrollTop; nodes.get(mine.items[first].id).before(...made); s.scrollTop = s.scrollHeight - rest; first = a; }, step = () => { piece(12); if (chat === mine && first) timer = setTimeout(step, 20); else earlier.all = null; };
   earlier.all = () => { clearTimeout(timer); piece(first); earlier.all = null; }; timer = setTimeout(step, 60); earlier.stop = () => { clearTimeout(timer); first = 0; earlier.all = null; };
 }
+/* The whole of a long chat: its start is there at once, and the rest follows below in pieces short enough that nothing stands still. */
+function below(from) {
+  const mine = chat, to = mine.items.length, end = document.createComment(''); let timer = 0; $('thread').append(end);
+  const piece = long => { if (chat !== mine || !end.isConnected) return; const t = performance.now(), made = []; while (from < to && performance.now() - t < long) made.push(draw(mine.items[from++])); end.before(...made); if (stay) toEnd(); if (from >= to) { end.remove(); earlier.all = null; } else timer = setTimeout(piece, 0, 8); };
+  earlier.all = () => { clearTimeout(timer); piece(Infinity); }; earlier.stop = () => { clearTimeout(timer); end.remove(); earlier.all = null; }; timer = setTimeout(piece, 0, 8);
+}
 function drawThread(whole = false) {
   dropPen(); earlier.stop?.(); nodes.clear(); drawProcess();
   if (!chat.items.length) {
     const a = project()?.agents.find(a => a.name === (chat.agent || null));
     return void ($('thread').replaceChildren(el('div', { className: 'hello' }, seal(chat.agent), el('h3', {}, whose(chat.agent)), el('p', {}, studioIs(chat.projectId) ? 'The app is beside this chat. Tell me what should be different, and I change it.' : chat.agent ? `${a?.title || ''}${project()?.personal || works.get(chat.projectId)?.[chat.agent]?.length ? '' : '. No work yet.'}` : 'Tell me what you need. I give it to the right agents and check the result.'), el('div', { className: 'starters' }, ...tries(chat.agent).map(t => el('button', { type: 'button', className: 'quiet', onclick: () => { $('text').value = t; grow(); $('text').focus(); } }, t))))), drawPastWork());
   }
-  $('thread').replaceChildren(...(chat.hidden ? [el('button', { className: 'quiet more', onclick: guard(() => chat.old ? showSaved(chat.old, true) : showChat(chat, true)) }, `Show ${chat.hidden} earlier messages`)] : []), ...chat.items.slice(whole ? 0 : -24).map(draw)); drawPastWork(); if (!whole && chat.items.length > 24) earlier(chat.items.length - 24);
+  $('thread').replaceChildren(...(chat.hidden ? [el('button', { className: 'quiet more', onclick: guard(() => chat.old ? showSaved(chat.old, true) : showChat(chat, true)) }, `Show ${chat.hidden} earlier messages`)] : []), ...(whole ? chat.items.slice(0, 40) : chat.items.slice(-24)).map(draw)); drawPastWork(); if (whole) { if (chat.items.length > 40) below(40); } else if (chat.items.length > 24) earlier(chat.items.length - 24);
 }
 /* what an agent reported, in one line; the whole report opens below it */
 const firstWords = t => t.replace(/```[\s\S]*?(```|$)/g, '').split('\n').map(l => l.replace(/^[\s#>*\-\d.|]+/, '').replace(/[*_`|]/g, '').trim()).find(l => l.length > 12)?.slice(0, 180) || '';
@@ -627,7 +641,7 @@ function slip(r, after) {
 
 /* ---------- live updates ---------- */
 let lost = false, version = null, soonT = 0, drawT = 0;
-const soon = () => { clearTimeout(soonT); soonT = setTimeout(guard(refresh), 150); }, laterDraw = () => { drawT ||= setTimeout(() => { drawT = 0; drawRail(); if (board) drawBoard(); }, 60); };
+const due = new Set(), soon = id => { due.add(state.projects.some(p => p.id === id) ? id : ''); clearTimeout(soonT); soonT = setTimeout(guard(async () => { const ids = [...due]; due.clear(); await refresh(ids.includes('') ? null : ids); }), 150); }, laterDraw = () => { drawT ||= setTimeout(() => { drawT = 0; drawRail(); if (board) drawBoard(); }, 60); };
 listen({ open: guard(async () => { if (lost) { lost = false; await refresh(); if (chat?.id) await showChat(chat); } }), lost: () => { if (!lost) toast('Lost contact with BotMates. Trying again…'); lost = true; tellMac({ lost: true }); }, message: onNews });
 /* what was open and what was being written comes back after a restart */
 function keepForLater(where) { keepDraft(); try { where.setItem('botmates-back', JSON.stringify({ id: chat?.id, projectId, drafts: [...drafts] })); } catch { /* private window */ } }
@@ -639,7 +653,7 @@ function onNews(e) {
   }
   if (e.type === 'task') { const p = state.projects.find(p => p.id === e.projectId), i = p?.tasks.findIndex(t => t.id === e.task.id) ?? -1; if (i < 0) return soon(); const old = p.tasks[i]; p.tasks[i] = { ...old, ...e.task }; news(old, p.tasks[i]); if (chat?.id === e.task.id && chat.task) { chat.task = p.tasks[i]; drawTask(); } laterDraw(); return; }
   if (e.type === 'line') { if (chat?.id && chat.id === e.chatId) { chat.line = e.line; queue.draw(); } return; }
-  if (e.type === 'tasks') return soon(); if (e.type === 'update') return upd.on(e);
+  if (e.type === 'tasks') return soon(e.projectId); if (e.type === 'update') return upd.on(e);
   if (e.type === 'connections') return refresh().then(() => { if (board === 'models') drawPage(); if (chat?.id) models.fill($('model'), chat.model || ''); });
   if (e.type === 'trouble') { state.trouble = e.why; return tellTrouble(); } if (e.type === 'budget') return soon();
   if (e.type === 'pins') { if (board === 'dashboard') drawPage(); return; } if (e.type === 'limits') { setTimeout(() => loadPlan().catch(() => {}), 1500); return; }
@@ -844,5 +858,5 @@ $('feedback').onclick = () => {
 closeChat(); guard(async () => {
   let back = null; try { back = JSON.parse(sessionStorage.getItem('botmates-back') || localStorage.getItem('botmates-back')); for (const s of [sessionStorage, localStorage]) s.removeItem('botmates-back'); } catch { /* nothing saved */ }
   if (back) { projectId = back.projectId; for (const [k, v] of back.drafts) drafts.set(k, v); }
-  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else firstPage(); mac.dock(); loadPlan().catch(() => {}); upd.load(); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
+  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else firstPage(); mac.dock(); setTimeout(() => loadPlan().catch(() => {}), 2500);   /* this starts Claude Code, which would hold up the first seconds */ upd.load(); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
 })();

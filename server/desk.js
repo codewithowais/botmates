@@ -176,7 +176,7 @@ export class Desk {
       /* what was in the project at that time, for a pull request with all of the task */
       const parts = this.parts(c); c.work.parts = p.parts || parts;
       c.work.back = { undo: true, tree: r.tree, parts, said: `on ${new Date(p.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}, before an earlier message` };
-      this.tell(c, 'You set the files back to how they were before an earlier message. The chat stays as it is, and the team is told with your next message.'); this.store.save(); await this.count(c); this.changed(c.projectId); return {};
+      this.tell(c, 'You set the files back to how they were before an earlier message. The chat stays as it is, and the team is told with your next message.'); this.store.save(true); await this.count(c); this.changed(c.projectId); return {};
     });
   }
   /* Once, and only until the next message: after that the team has built on the older files. */
@@ -185,7 +185,7 @@ export class Desk {
       const c = this.settled(id), b = c.work.back; if (!b?.undo) throw new UserError('There is nothing to undo any more.');
       const { tree } = await this.copies.behind(c.work.dir, 'undo'); if (tree !== b.tree) throw new UserError('The files were changed since you went back, so this cannot be undone any more.');
       await this.copies.back(c.work.dir, 'undo', tree, null); await this.copies.forget(c.work.dir, 'undo'); if (b.parts) c.work.parts = b.parts; delete c.work.back;
-      this.tell(c, 'You undid going back. The files are as the team left them.'); this.store.save(); await this.count(c); this.changed(c.projectId); return {};
+      this.tell(c, 'You undid going back. The files are as the team left them.'); this.store.save(true); await this.count(c); this.changed(c.projectId); return {};
     });
   }
 
@@ -213,14 +213,14 @@ export class Desk {
     const c = this.settled(id); if (c.work.state === 'added' && c.work.undo && !(await this.count(c)).length) return { conflicts: [] };   /* added already, from another page */
     const r = await this.copies.add(this.free(c), c.work.dir);
     /* the parts that went into the project, for a pull request with all of the task */
-    if (!r.conflicts.length) { c.work.parts = [...this.parts(c), r.undo]; c.work.undo = r.undo; c.work.state = 'added'; c.work.files = 0; this.store.save(); this.changed(c.projectId); }
+    if (!r.conflicts.length) { c.work.parts = [...this.parts(c), r.undo]; c.work.undo = r.undo; c.work.state = 'added'; c.work.files = 0; this.store.save(true); this.changed(c.projectId); }
     return { conflicts: r.conflicts };
   }
   undo(id) { return this.alone(id, () => this.takeOut(id)); }
   async takeOut(id) {
     const c = this.settled(id); if (!c.work.undo) throw new UserError('There is nothing to take back.');
     const r = await this.copies.undo(this.free(c), c.work.dir, c.work.undo);
-    if (!r.conflicts.length) { const { after } = c.work.undo; c.work.parts = this.parts(c).filter(p => p.after !== after); delete c.work.undo; c.work.state = 'ready'; this.store.save(); await this.count(c); this.changed(c.projectId); }
+    if (!r.conflicts.length) { const { after } = c.work.undo; c.work.parts = this.parts(c).filter(p => p.after !== after); delete c.work.undo; c.work.state = 'ready'; this.store.save(true); await this.count(c); this.changed(c.projectId); }
     return r;
   }
   /* The project has moved on: bring that into the copy and let the team check its work against it. */
@@ -234,7 +234,7 @@ export class Desk {
     await this.sending.get(id);
     await this.alone(id, async () => {
       if (this.runner.status(id) !== 'idle') throw new UserError('The team is still working on this task. Stop it first.');
-      await this.previews?.stop(id); this.runner.close(id); fs.rmSync(this.cloudLog(id), { force: true }); this.drop(c); delete c.work.text; delete c.work.parts; delete c.goOnAt; c.work.state = 'removed'; this.store.save(); this.changed(c.projectId);
+      await this.previews?.stop(id); this.runner.close(id); fs.rmSync(this.cloudLog(id), { force: true }); this.drop(c); delete c.work.text; delete c.work.parts; delete c.goOnAt; c.work.state = 'removed'; this.store.save(true); this.changed(c.projectId);
     });
   }
 }

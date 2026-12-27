@@ -37,7 +37,7 @@ function serve() {
   p.stdout.on('data', hear); p.stderr.on('data', hear); p.on('error', e => { last = e.message; }); p.on('exit', code => { if (server === p) server = null; if (code === 75 && !leaving) { leaving = true; return void leave(true); } if (code && !last) last = log.replace(/\?key=\w+/g, '').trim().split('\n').slice(-4).join('\n'); });
 }
 async function open() {
-  if (!await running()) { serve(); while (server && !await running()) await pause(300); }
+  if (!await running()) { serve(); while (server && !await running()) await pause(120); }
   if (!await running()) { if (SMOKE) { console.error(last); return app.exit(1); } dialog.showErrorBox('BotMates cannot open', last || `Another program may be using port ${port}.`); leaving = true; return app.quit(); }
   ready = true; await win.loadURL(`${home}/?key=${key()}`); if (SMOKE) smoke().catch(e => { console.error(e); app.exit(1); });
 }

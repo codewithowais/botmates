@@ -123,7 +123,7 @@ export class Backup {
   take(next) {
     const d = this.store.data, now = new Map(d.projects.map(p => [p.id, p])); next.projects = next.projects.map(p => { const o = now.get(p.id); if (!o) return p; o.name = p.name; if (p.group) o.group = p.group; else delete o.group; return o; });
     if (this.studio.project && !next.projects.some(p => p.studio)) next.projects.push(this.studio.project);   /* made just now, for an app */
-    for (const k of ['projects', 'gone', 'looks', 'workflows', 'schedules', 'pins', 'budget']) d[k] = next[k]; for (const k of ['usual', 'goOn', 'checkin']) if (next[k] === null || next[k] === undefined) delete d[k]; else d[k] = next[k]; this.store.save();
+    for (const k of ['projects', 'gone', 'looks', 'workflows', 'schedules', 'pins', 'budget']) d[k] = next[k]; for (const k of ['usual', 'goOn', 'checkin']) if (next[k] === null || next[k] === undefined) delete d[k]; else d[k] = next[k]; this.store.save(true);
   }
 
   /* ---- taking the last restore back ---- */
@@ -142,7 +142,7 @@ export class Backup {
     if (u.parts.includes('settings')) for (const k of ['usual', 'goOn', 'checkin', 'budget']) if (was[k] === undefined) { if (k === 'budget') d.budget = { task: 0, day: 0 }; else if (k !== 'checkin') delete d[k]; } else d[k] = was[k];
     for (const a of u.apps) { const c = d.chats.find(c => c.id === a.id); if (!c?.dir) continue; if (a.made || a.gone) c.gone = true; if (a.made) continue; for (const f of ['app.html', 'saved.json']) { const b = path.join(this.dir, 'apps', `${a.id}-${f}`); if (fs.existsSync(b)) put(path.join(c.dir, f), fs.readFileSync(b)); else fs.rmSync(path.join(c.dir, f), { force: true }); } }
     const file = this.notesFile(), now = file && u.notes.length ? read(file, 5e6) : null; if (now !== null) { const out = [...u.notes], lines = now.split('\n').filter(l => { const i = out.indexOf(l); if (i < 0) return true; out.splice(i, 1); return false; }); put(file, lines.join('\n')); }
-    this.store.save(); fs.rmSync(this.dir, { recursive: true, force: true }); this.changed(); return { kept };
+    this.store.save(true); fs.rmSync(this.dir, { recursive: true, force: true }); this.changed(); return { kept };
   }
 
   /* The Mac app has no downloads of its own, so the file is written for it. */
