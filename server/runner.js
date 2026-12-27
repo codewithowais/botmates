@@ -453,6 +453,6 @@ export class Runner {
   closeAll() { for (const id of [...this.live.keys()]) this.close(id); }
 
   add(l, item) { item.at ||= Date.now(); l.items.push(item); this.emit({ type: 'item', chatId: l.chat.id, item }); }
-  note(chat, text) { chat.preview = text.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140); chat.updatedAt = Date.now(); this.store.save(); this.emit({ type: 'preview', chatId: chat.id, preview: chat.preview, updatedAt: chat.updatedAt }); }
+  note(chat, text) { chat.preview = (text.replace(/```ui-[\s\S]*?(```|$)/g, ' ').trim() || text).replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140); chat.updatedAt = Date.now(); this.store.save(); this.emit({ type: 'preview', chatId: chat.id, preview: chat.preview, updatedAt: chat.updatedAt }); }
   changed(l) { this.emit({ type: 'status', chatId: l.chat.id, status: this.status(l.chat.id), team: this.team(l.chat.id) }); }
 }

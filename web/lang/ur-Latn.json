@@ -695,7 +695,7 @@
       "Used today: about {money}": "Aaj istemal hua: taqreeban {money}"
     },
     "Settings: names": {
-      "Search settings": "Settings mein search karein",
+      "Search settings": "Settings mein dhoondein",
       "No setting has those words.": "In alfaaz wali koi setting nahi hai.",
       "General": "Aam",
       "Appearance": "Look",
@@ -941,7 +941,7 @@
       "Its {n} changed {file is|files are} not in the project and will be deleted with its copy.": "Is ki badli hui {n} files project mein nahi hain aur copy ke sath delete ho jayengi.",
       "Add a model…": "Model add karein…",
       "Picture not found: {name}": "Tasveer nahi mili: {name}",
-      "For example: tests that pass, by part of the app": "Misaal: app ke har hisse ke kitne tests pass hain",
+      "For example: tests that pass, by part": "Misaal: har hisse ke kitne tests pass hain",
       "How many tests pass, and which parts have none": "Kitne tests pass hain, aur kin hisson ke tests nahi",
       "Open TODO notes in the code, by folder": "Code mein baqi TODO notes, folder ke hisaab se",
       "Files changed most often in the last 30 days": "Pichle 30 din mein sab se zyada badli files",
