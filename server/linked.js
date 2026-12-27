@@ -26,23 +26,42 @@ export function ruleFor(rule, dir) {
   const m = FILES.exec(rule); if (!m || /^(\/\/|~\/)/.test(m[2])) return rule; const at = `/${bashDir(dir)}`, p = m[2];
   return `${m[1]}(${at}/${/^\.?\//.test(p) ? p.replace(/^\.?\//, '') : p.replace(/\/$/, '').includes('/') ? p : `**/${p}`})`;
 }
+const RULE = /^[\w*.:-]+(\([\s\S]+\))?$/;
+/* The walls around commands. Only what can be said again word for word: switches in the position that forbids, and plain lists of places. What only allows something is left behind.
+   Anything else, also what a later Claude Code may bring, is not translated: null, and nothing starts. */
+const WALLS = {
+  '': { on: ['enabled', 'failIfUnavailable'], off: ['allowUnsandboxedCommands', 'autoAllowBashIfSandboxed', 'enableWeakerNestedSandbox', 'enableWeakerNetworkIsolation', 'allowNestedUserNamespaces', 'allowNewRepositories', 'allowAppleEvents'], lists: [], gives: ['excludedCommands', 'ignoreViolations', 'ripgrep', 'bwrapPath', 'socatPath'] },
+  filesystem: { on: [], off: [], lists: ['denyRead', 'denyWrite'], gives: ['allowRead', 'allowWrite', 'allow'] },
+  network: { on: ['strictAllowlist'], off: ['allowAllUnixSockets', 'allowLocalBinding'], lists: ['deniedDomains'], gives: ['allowedDomains', 'allow', 'allowUnixSockets', 'allowLocalPorts', 'allowMachLookup'] },
+};
+export function wallsOf(box, dir) {
+  const out = {}, object = v => !!v && typeof v === 'object' && !Array.isArray(v); if (!object(box)) return null;
+  /* What a path begins with has meant different things, so both are closed */
+  const places = l => l.flatMap(p => /^(\/\/|~)/.test(p) ? [p] : p.startsWith('/') ? [p, path.join(dir, p)] : [path.join(dir, p)]);
+  for (const [part, w] of Object.entries(WALLS)) {
+    const from = part ? box[part] : box, to = part ? {} : out; if (from === undefined) continue; if (!object(from)) return null;
+    for (const [k, v] of Object.entries(from)) {
+      if (w.gives.includes(k) || !part && ['filesystem', 'network'].includes(k)) continue;
+      if (w.on.includes(k) || w.off.includes(k)) { if (typeof v !== 'boolean') return null; if (v === w.on.includes(k)) to[k] = v; }
+      else if (w.lists.includes(k)) { if (!Array.isArray(v) || !v.every(x => typeof x === 'string' && x.trim())) return null; to[k] = part === 'filesystem' ? places(v) : v; }
+      else return null;
+    }
+    if (part && Object.keys(to).length) out[part] = to;
+  }
+  /* a sandbox lets commands run without a question unless told otherwise: that right does not travel along */
+  if (out.enabled) out.autoAllowBashIfSandboxed = false; return out;
+}
 /* What the settings of a project forbid, or want to be asked about. Its rights and hooks are left behind. A file that cannot be understood may forbid something, so nothing starts on it. */
 /* from: where the settings are read. dir: the copy they count for */
 export function forbids(from, name = 'A project', dir = from) {
-  const out = { deny: [], ask: [], box: null, off: {}, top: {} }, list = v => Array.isArray(v) ? v.filter(x => typeof x === 'string') : [];
+  const out = { deny: [], ask: [], boxes: [], off: {}, top: {} };
   for (const f of ['.claude/settings.json', '.claude/settings.local.json']) {
     const at = path.join(from, f); if (!fs.lstatSync(at, { throwIfNoEntry: false })) continue; const raw = textOf(at); let s = null; try { s = raw?.trim() ? JSON.parse(raw) : raw === null ? null : {}; } catch { /* said below */ }
     if (!s || typeof s !== 'object') throw new UserError(`${f} of ${name} cannot be read, so it is not known what it forbids, and nothing was started. Repair the file first.`);
-    for (const k of ['deny', 'ask']) for (const r of list(s.permissions?.[k])) out[k].push(ruleFor(r, dir));
+    for (const k of ['deny', 'ask']) { const l = s.permissions?.[k] ?? []; if (!Array.isArray(l) || !l.every(r => typeof r === 'string' && RULE.test(r))) throw new UserError(`${f} of ${name} has a rule under "${k}" that BotMates does not understand, so nothing was started. Repair the file first.`); for (const r of l) out[k].push(ruleFor(r, dir)); }
     for (const k of ['disableBypassPermissionsMode', 'disableAutoMode']) if (s.permissions?.[k] === 'disable' || s[k] === 'disable') out.off[k] = 'disable';
     if (s.disableSkillShellExecution === true) out.top.disableSkillShellExecution = true;
-    /* the walls around commands, too. What a path begins with has meant different things, so both are closed */
-    const b = s.sandbox, walls = v => list(v).flatMap(p => /^(\/\/|~)/.test(p) ? [p] : p.startsWith('/') ? [p, path.join(dir, p)] : [path.join(dir, p)]);
-    if (b && typeof b === 'object') { const x = out.box ||= {}, f = x.filesystem ||= {}, n = x.network ||= {}; const only = (from, to, yes, no) => { for (const k of yes) if (from?.[k] === true) to[k] = true; for (const k of no) if (from?.[k] === false) to[k] = false; }, more = (to, k, l) => { if (l.length) to[k] = [...(to[k] || []), ...l]; }, objects = v => Array.isArray(v) ? v.filter(e => e && typeof e === 'object') : [];
-      /* of a switch only the side that forbids */
-      only(b, x, ['enabled', 'failIfUnavailable'], ['allowUnsandboxedCommands', 'autoAllowBashIfSandboxed', 'enableWeakerNestedSandbox', 'enableWeakerNetworkIsolation', 'allowNestedUserNamespaces', 'allowNewRepositories', 'allowAppleEvents']); only(b.network, n, ['strictAllowlist'], ['allowAllUnixSockets', 'allowLocalBinding']);
-      for (const k of ['denyRead', 'denyWrite']) more(f, k, walls(b.filesystem?.[k])); for (const k of ['deny', 'ask']) { more(f, k, [...walls(b.filesystem?.[k]), ...objects(b.filesystem?.[k]).map(e => ({ ...e, path: walls([e.path].flat()) }))]); more(n, k, [...list(b.network?.[k]), ...objects(b.network?.[k])]); } more(n, 'deniedDomains', list(b.network?.deniedDomains));
-      const c = b.credentials, files = objects(c?.files).flatMap(e => walls([e.path]).map(path => ({ ...e, path }))), envVars = objects(c?.envVars); if (files.length || envVars.length || c?.preset === 'standard') { const to = x.credentials ||= {}; more(to, 'files', files); more(to, 'envVars', envVars); if (c.preset === 'standard') to.preset = 'standard'; } }
+    if (s.sandbox !== undefined) { const b = wallsOf(s.sandbox, dir); if (!b) throw new UserError(`${f} of ${name} has settings for the sandbox that BotMates cannot carry over to linked projects for certain, so nothing was started. Give ${name} a task of its own instead.`); out.boxes.push(b); }
   }
   return out;
 }
@@ -97,7 +116,7 @@ export class Linked {
   async check(p, model) {
     if (this.runner.connections.who(model || this.runner.usual()) === 'codex') throw new UserError('Tasks for linked projects need Claude Code for now. Choose another model.');
     const again = () => { const now = this.store.project(p.id), list = now.linked.map(m => this.member(m.id)); this.apart(list); return list; };
-    for (const m of again()) { await mustTrust(m); again(); }
+    for (const m of again()) { await mustTrust(m); again(); } for (const m of again()) forbids(m.path, m.name);   /* said now, not after the copies are made */
   }
   /* does this task work with that project? */
   uses(c, id) { return !!c.work?.copies && (c.work.copies.some(k => k.id === id) || !!c.work.wanted?.includes(id)); }
@@ -173,11 +192,11 @@ ${c.work.copies.map(k => { const [changes, fresh] = looking(k.dir); return `- ${
     /* nothing an agent left there may count as settings of this start */
     fs.rmSync(room, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); fs.mkdirSync(room, { recursive: true });
     /* what the project itself forbids holds too, also when an agent has changed the settings in its copy */
-    for (const k of w.copies) for (const from of [k.dir, this.member(k.id, k.name).path]) { const f = forbids(from, k.name, k.dir); deny.push(...f.deny); ask.push(...f.ask); if (f.box) boxes.push(f.box); Object.assign(modes, f.off); Object.assign(top, f.top); }
-    const join = l => { const out = {}; for (const o of l) for (const [k, v] of Object.entries(o)) out[k] = Array.isArray(v) ? [...new Map([...(out[k] || []), ...v].map(e => [JSON.stringify(e), e])).values()] : v && typeof v === 'object' ? join([out[k] || {}, v]) : v; return out; }, box = boxes.length && join(boxes);
+    for (const k of w.copies) for (const from of [k.dir, this.member(k.id, k.name).path]) { const f = forbids(from, k.name, k.dir); deny.push(...f.deny); ask.push(...f.ask); boxes.push(...f.boxes); Object.assign(modes, f.off); Object.assign(top, f.top); }
+    const box = boxes.length && Object.assign({}, ...boxes); for (const part of box ? ['filesystem', 'network'] : []) { const all = boxes.map(b => b[part] || {}), to = Object.assign({}, ...all); for (const k of WALLS[part].lists) if (to[k]) to[k] = [...new Set(all.flatMap(o => o[k] || []))]; if (Object.keys(to).length) box[part] = to; }
     const file = path.join(home, '.settings.json'), skills = [...new Set(w.copies.flatMap(k => skillsFor({ path: k.dir }).filter(s => s.where === 'project').map(s => s.name)))], more = {};
     if (light) for (const k of w.copies.length ? w.copies : [{ dir: room }]) { const o = lightOptions(k.dir, skills, file); more.skills = o.skills; const s = o.settings ? Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).enabledPlugins) : []; off = off ? off.filter(x => s.includes(x)) : s; }
-    fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify({ permissions: { deny: [...new Set(deny)], ask: [...new Set(ask)], ...modes }, ...top, ...(box ? { sandbox: box } : {}), ...(off?.length ? { enabledPlugins: Object.fromEntries(off.map(p => [p, false])) } : {}) }), { mode: 0o600, flag: 'wx' });
+    fs.rmSync(file, { force: true }); fs.writeFileSync(file, JSON.stringify({ permissions: { deny: [...new Set(deny)], ask: [...new Set(ask)], ...modes }, ...top, ...(box && Object.keys(box).length ? { sandbox: box } : {}), ...(off?.length ? { enabledPlugins: Object.fromEntries(off.map(p => [p, false])) } : {}) }), { mode: 0o600, flag: 'wx' });
     const server = createSdkMcpServer({ name: 'projects', version: '1.0.0', alwaysLoad: true, tools: [tool('open', 'Asks BotMates for copies of linked projects, so that this task can work in them. Give all names you need at once, then end your turn.', { projects: z.array(z.string()).describe('names from the list of linked projects') }, async a => { try { return { content: [{ type: 'text', text: this.want(c, a.projects) }] }; } catch (e) { return { isError: true, content: [{ type: 'text', text: e.message }] }; } })] });
     return Object.assign(options, more, { cwd: room, settings: file, additionalDirectories: [...options.additionalDirectories, ...w.copies.map(k => k.dir)], env: { ...options.env, CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' }, mcpServers: { ...options.mcpServers, projects: server }, allowedTools: [...options.allowedTools, 'mcp__projects__open'],
       agents: Object.fromEntries(this.team(c).map(a => [a.name, { description: a.description || a.title || a.name, prompt: `You belong to the team of ${and(a.from)}, one of several linked projects. ${a.from.map(k => `The copy of ${k} is ${this.one(c, k).dir}.`).join(' ')} Go there first; paths in these instructions mean that folder.\n\n${a.instructions}`, ...(a.tools ? { tools: a.tools } : {}), ...(a.not.length ? { disallowedTools: a.not } : {}), ...(a.skills.length ? { skills: a.skills } : {}), ...(a.model ? { model: a.model } : {}), ...(a.turns ? { maxTurns: a.turns } : {}), ...(a.effort ? { effort: a.effort } : {}) }])) });

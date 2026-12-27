@@ -100,9 +100,14 @@ const linked = async (copy, folder, index) => {
 };
 /* A folder that has to make room for a file is emptied by Git, and that may not go on behind a link in it. */
 const holdsLink = d => { const s = fs.lstatSync(d, { throwIfNoEntry: false }); return !!s && (s.isSymbolicLink() || s.isDirectory() && fs.readdirSync(d).some(f => holdsLink(path.join(d, f)))); };
+/* Another repository in here, whose files Git does not show: they are in no state. */
+const isRepo = d => !!fs.lstatSync(path.join(d, '.git'), { throwIfNoEntry: false }), holdsRepo = d => real(d) && (isRepo(d) || fs.readdirSync(d).some(f => holdsRepo(path.join(d, f))));
+const repoAt = (folder, f) => { const p = f.split('/'); for (let i = 1; i < p.length; i++) { const d = p.slice(0, i).join('/'); if (!real(path.join(folder, d))) return ''; if (isRepo(path.join(folder, d))) return d; } return holdsRepo(path.join(folder, f)) ? f : ''; };
 /* Before anything is written: nothing goes through such a link, and none is replaced. A link that Git knows as a link stands in the state it had before; one that only seems to be a new name is a junction. */
 async function open(copy, folder, from, to) {
-  if (!WIN) return; const p = (await git(copy, copy, ['diff', '--name-status', '--no-renames', '-z', from, to])).out.split('\0');
+  if (!WIN && folder === copy) return; const p = (await git(copy, copy, ['diff', '--name-status', '--no-renames', '-z', from, to])).out.split('\0');
+  if (folder !== copy) for (let i = 0; i + 1 < p.length; i += 2) { const at = p[i] === 'D' ? '' : repoAt(folder, p[i + 1]); if (at) throw new UserError(`"${at}" in the project is another repository or holds one, so BotMates writes nothing there. Move it away first, then try again.`); }
+  if (!WIN) return;
   for (let i = 0; i + 1 < p.length; i += 2) { const f = p[i + 1], at = linkTo(folder, f) || ((p[i] === 'A' || p[i] !== 'D' && real(path.join(folder, f))) && holdsLink(path.join(folder, f)) ? f : ''); if (at) throw new UserError(`"${at}" is a link to another place or holds one, so BotMates writes nothing there. Remove the link first, then try again.`); }
 }
 /* Repositories inside the folder. They are never kept in an index: Git would start a second Git inside them, with their settings, at the next look. */
@@ -137,7 +142,8 @@ async function snapshot(copy, folder, from) {
 /* Files that Git ignores belong to no state. But where a step is about to write or delete one (a task may have changed the rules), what lies there is the owner's: an .env with passwords, for example.
    So it is taken into the state that was just looked at. Then a difference is a clash like any other, nothing is replaced unseen, and taking the step out brings it back. to: the states whose files may be written. */
 async function reveal(copy, folder, now, ...to) {
-  const at = new Set(); for (const t of to) for (const f of await only(copy, t, now.commit)) { const p = f.split('/'); for (let i = 1; i <= p.length; i++) { const n = p.slice(0, i).join('/'), s = fs.lstatSync(path.join(folder, n), { throwIfNoEntry: false }); if (!s) break; if (i < p.length && s.isDirectory()) continue; if ((s.isDirectory() || s.isFile() || s.isSymbolicLink()) && !(WIN && holdsLink(path.join(folder, n)))) at.add(n); break; } }
+  const at = new Set(); for (const t of to) for (const f of await only(copy, t, now.commit)) { const p = f.split('/'); for (let i = 1; i <= p.length; i++) { const n = p.slice(0, i).join('/'), s = fs.lstatSync(path.join(folder, n), { throwIfNoEntry: false }); if (!s) break; if (i < p.length && s.isDirectory()) { if (isRepo(path.join(folder, n))) break; continue; } if (s.isDirectory() && holdsRepo(path.join(folder, n))) break;   /* open() refuses both before a file is written */
+    if ((s.isDirectory() || s.isFile() || s.isSymbolicLink()) && !(WIN && holdsLink(path.join(folder, n)))) at.add(n); break; } }
   if (!at.size) return; await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index: now.index, input: [...at].join('\0') });
   await strip(copy, folder, now.index); now.tree = (await git(copy, folder, ['write-tree'], { index: now.index })).out.trim(); now.commit = await commit(copy, now.tree);
 }
