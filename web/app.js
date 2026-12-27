@@ -518,7 +518,7 @@ async function showChat(c, whole) {
   const n = ++opening, full = await api('GET', `/api/chat?id=${c.id}${whole ? '&all=1' : ''}`);
   if (n !== opening) return;
   const from = chat?.id; keepDraft(); leavePast(); stopListening(); chat = full; board = null; all = false; $('cmore').hidden = false; $('board').hidden = true; $('scroll').hidden = false; projectId = c.projectId; $('readonly').hidden = true; $('newchat').hidden = false; document.body.dataset.view = 'chat';
-  if (!state.projects.some(p => p.agents.some(a => a.chat?.id === c.id))) await refresh(); else { drawRail(); drawStaff(); }
+  if (!state.projects.some(p => p.agents.some(a => a.chat?.id === c.id))) await refresh(state.projects.some(p => p.id === projectId) ? [projectId] : null); else   /* only its own project changed */ { drawRail(); drawStaff(); }
   drawHead(); drawThread(!!whole); drawSlips(); $('composer').hidden = false; if (from !== c.id) { fly($('cseal').firstChild); if (!calm()) $('thread').animate([{ opacity: 0, transform: 'translate3d(16px,0,0)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: OUT }); }
   $('mode').value = chat.mode || saved.get('mode') || 'default'; models.fill($('model'), chat.model || ''); if (chatFiles.of !== c.id) { chatFiles.clear(); chatFiles.of = c.id; }
   $('text').value = drafts.get(c.id) || ''; grow();
@@ -918,8 +918,10 @@ function organize() {
 $('feedback').onclick = () => lessons.missed({ projectId: chat.projectId, chatId: chat.id, agent: chat.agent, title: chat.agent ? '' : chat.title });
 $('learned').onclick = () => lessons.learned(chat.projectId, chat.agent);
 
+/* The browser prepares the reading of formatted text at its first use, which would be felt when the first chat opens. So it reads a line of each kind before, while nothing else goes on. */
+const warm = () => (globalThis.requestIdleCallback || (f => setTimeout(f, 1200)))(() => { const t = '# a\n\nb **c** `d` [e](https://f.g) _h_\nb\n===\n\n- i\n- [ ] j\n\n1. k\n\n> l\n\n| m | n |\n|---|---|\n| o | p |\n\n```js\nq\n```\n\n<b>r</b>\n'; for (let i = 0; i < 3; i++) marked.parse(t, { gfm: true, breaks: true }); }, { timeout: 4000 });
 closeChat(); guard(async () => {
   let back = null; try { back = JSON.parse(sessionStorage.getItem('botmates-back') || localStorage.getItem('botmates-back')); for (const s of [sessionStorage, localStorage]) s.removeItem('botmates-back'); } catch { /* nothing saved */ }
   if (back) { projectId = back.projectId; for (const [k, v] of back.drafts) drafts.set(k, v); }
-  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else if (back && (PAGES.has(back.board) || state.projects.some(p => p.id === back.board))) showBoard(back.board); else firstPage(); mac.dock(); setTimeout(() => loadPlan().catch(() => {}), 2500);   /* this starts Claude Code, which would hold up the first seconds */ upd.load(); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
+  await refresh(); if (back?.id) await showChat({ id: back.id, projectId }); else if (back && (PAGES.has(back.board) || state.projects.some(p => p.id === back.board))) showBoard(back.board); else firstPage(); mac.dock(); setTimeout(() => loadPlan().catch(() => {}), 2500);   /* this starts Claude Code, which would hold up the first seconds */ upd.load(); warm(); $('boot')?.classList.add('gone'); setTimeout(() => document.querySelector('#boot.gone')?.remove(), 400);
 })();
