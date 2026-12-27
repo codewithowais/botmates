@@ -112,6 +112,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Schedules you can see.** Each one shows a small clock that fills until its next run.
 - **English and Roman Urdu.** Choose the language in Settings. Another language is one file in `web/lang/`.
 - **Works with the keyboard alone**, and tells screen readers when a task is done or a question waits.
+- **It asks before a project runs its own things.** Before a project's own commands, skills or plugins can run, BotMates shows them and asks. It also looks in the folders above and below the project.
 - **Tidy up** removes finished tasks and their copies in one step.
 - **Talk to any agent.** Type `@` to name an agent and `/` to use a skill. Paste, drop or choose files and screenshots.
 - **Rich answers.** Check lists, charts, before and after pictures, coloured changes and small working pages.

@@ -6,14 +6,14 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { WIN } from './platform.js';
-import { UserError } from './store.js';
+import { UserError, textOf } from './store.js';
 import { makePlace, ownEnv } from './owndata.js';
 
 const has = f => fs.existsSync(f), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
 /* How this app is probably started. The owner sees it and can change it. */
 export function guess(dir) {
   try {
-    const s = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts || {}, name = ['dev', 'start', 'serve', 'preview'].find(n => typeof s[n] === 'string');
+    const s = JSON.parse(textOf(path.join(dir, 'package.json'))).scripts || {}, name = ['dev', 'start', 'serve', 'preview'].find(n => typeof s[n] === 'string');
     if (name) return `${has(path.join(dir, 'pnpm-lock.yaml')) ? 'pnpm' : has(path.join(dir, 'yarn.lock')) ? 'yarn' : has(path.join(dir, 'bun.lock')) || has(path.join(dir, 'bun.lockb')) ? 'bun' : 'npm'} run ${name}`;
   } catch { /* no package.json, or it cannot be read */ }
   if (has(path.join(dir, 'manage.py'))) return WIN ? 'python manage.py runserver' : 'python3 manage.py runserver';

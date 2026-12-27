@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { UserError } from './store.js';
+import { UserError, textOf } from './store.js';
 import { WIN, copyFolder, git as program } from './platform.js';
 
 const run = (cmd, args, opt = {}) => new Promise((resolve, reject) => { const p = execFile(cmd, args, { maxBuffer: 256 << 20, ...opt }, (e, out, err) => e && !opt.ok?.includes(e.code) ? reject(Object.assign(new Error((err || e.message).trim().slice(0, 600)), { code: e.code })) : resolve({ out, code: e ? e.code : 0 })); if (opt.input !== undefined) { p.stdin.on('error', () => {}); p.stdin.end(opt.input); } });
@@ -25,10 +25,10 @@ function calm(env, set) {
 }
 /* git with a private index, so neither the project's nor the copy's own staging area is touched */
 const around = (copy, tree) => ({ ...process.env, GIT_DIR: path.join(copy, '.git'), GIT_WORK_TREE: tree, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', GIT_AUTHOR_NAME: 'BotMates', GIT_AUTHOR_EMAIL: 'botmates@localhost', GIT_COMMITTER_NAME: 'BotMates', GIT_COMMITTER_EMAIL: 'botmates@localhost' });
-/* quiet: the rules, when they were read a moment ago for the same step */
-async function git(copy, tree, args, { index, ok, quiet, input, same } = {}) {
+/* The rules are read again for every command. Files change between two commands, and there are many ways in which the settings of Git can come out of those files. */
+async function git(copy, tree, args, { index, ok, input, same } = {}) {
   const env = around(copy, tree); if (index) env.GIT_INDEX_FILE = index;
-  calm(env, quiet || await rules(copy, env)); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...args.slice(1)];
+  calm(env, await rules(copy, env)); if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', ...args.slice(1)];
   return run(program(), ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', '-c', 'core.autocrlf=false', ...(WIN ? ['-c', 'core.longpaths=true'] : []), '-c', 'commit.gpgsign=false', '-c', 'advice.addEmbeddedRepo=false', ...(same ? SAME : []), ...args], { cwd: tree, env, ok, input });
 }
 /* Git's index knows each file by its size, times and place on the disk, and reads only files where one of them is new. In a copy every place on the disk is new,
@@ -45,22 +45,22 @@ async function snapshot(copy, folder, from) {
   const done = () => { for (const f of [index, `${index}.lock`, `${index}.kept`]) fs.rmSync(f, { force: true }); };
   try {
     /* Windows gives Git neither the time a file was swapped nor its number, so a file with the size and time of another could go unseen: there all files are read. */
-    const again = !WIN && !from && looks.get(kept) === mark && fs.existsSync(kept), quiet = await rules(copy, around(copy, folder));
+    const again = !WIN && !from && looks.get(kept) === mark && fs.existsSync(kept);
     if (from) takeIndex(from, index); else if (again) takeIndex(kept, index); else if (mark) takeIndex(own, index);
     /* Ignored files belong to it only when somebody added them by hand, and only the copy's own index knows that: the kept one is put right in both directions. */
     if (again) {
-      const ignored = async index => (await git(copy, folder, ['ls-files', '-c', '-i', '--exclude-standard', '-z'], { index, quiet })).out.split('\0').filter(Boolean), [now, hand] = await Promise.all([ignored(index), mark ? ignored(own) : []]), has = new Set(now), wanted = new Set(hand), out = now.filter(f => !wanted.has(f));
-      if (out.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, quiet, input: out.join('\0') + '\0' });
+      const ignored = async index => (await git(copy, folder, ['ls-files', '-c', '-i', '--exclude-standard', '-z'], { index })).out.split('\0').filter(Boolean), [now, hand] = await Promise.all([ignored(index), mark ? ignored(own) : []]), has = new Set(now), wanted = new Set(hand), out = now.filter(f => !wanted.has(f));
+      if (out.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: out.join('\0') + '\0' });
       const back = hand.filter(f => { if (has.has(f)) return false; try { return !fs.lstatSync(path.join(folder, f)).isDirectory(); } catch { return false; } });
-      if (back.length) await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index, quiet, input: back.join('\0') });
+      if (back.length) await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index, input: back.join('\0') });
     }
-    await git(copy, folder, ['add', '-A'], { index, quiet, same: !!from });
+    await git(copy, folder, ['add', '-A'], { index, same: !!from });
     if (!from && fs.existsSync(index)) { takeIndex(index, `${index}.kept`); fs.renameSync(`${index}.kept`, kept); looks.set(kept, mark); }
-    const tree = (await git(copy, folder, ['write-tree'], { index, quiet })).out.trim();
-    return { index, tree, quiet, commit: await commit(copy, tree, '', quiet), done };
+    const tree = (await git(copy, folder, ['write-tree'], { index })).out.trim();
+    return { index, tree, commit: await commit(copy, tree), done };
   } catch (e) { done(); throw e; }
 }
-const commit = async (copy, tree, parent, quiet) => (await git(copy, copy, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', 'BotMates'], { quiet })).out.trim();
+const commit = async (copy, tree, parent) => (await git(copy, copy, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', 'BotMates'])).out.trim();
 const rev = async (copy, name) => (await git(copy, copy, ['rev-parse', '--verify', name])).out.trim(), point = name => `refs/botmates/${name}`;
 /* files that are in one state and not in the other */
 const only = async (copy, has, not) => (await git(copy, copy, ['diff', '--name-only', '--no-renames', '--diff-filter=D', '-z', has, not])).out.split('\0').filter(Boolean);
@@ -68,7 +68,7 @@ async function merge(copy, base, ours, theirs) {
   const { out, code } = await git(copy, copy, ['merge-tree', '--write-tree', '--name-only', '-z', '--no-messages', `--merge-base=${base}`, ours, theirs], { ok: [1] });
   const [tree, ...files] = out.split('\0').filter(Boolean); return { tree, conflicts: code === 1 ? [...new Set(files)] : [] };
 }
-const show = (copy, folder, from, to, index) => git(copy, folder, ['read-tree', '-m', '-u', from, to], { index });
+const show = (copy, folder, from, to, { index }) => git(copy, folder, ['read-tree', '-m', '-u', from, to], { index });
 
 /* What Git says about one file: the lines without the technical head, and in words what the lines alone do not show. A file that becomes another kind has two parts.
    Only \n ends a line, and each block has as many lines as its head says. So nothing written in a file can pass for a head and make lines disappear. */
@@ -115,12 +115,15 @@ export class Copies {
         fs.rmSync(g, { force: true }); await run(program(), ['init', '-q', '-b', 'main', dir]);
         fs.mkdirSync(path.join(g, 'info'), { recursive: true }); fs.writeFileSync(path.join(g, 'info', 'exclude'), SKIP.join('\n') + '\n');
       }
+      /* the settings of the copy are a file of its own, never a link into the files that the task changes */
+      if (fs.existsSync(path.join(g, 'commondir'))) throw new UserError('The Git folder of this project borrows from another one, so it cannot be copied safely. Clone the project into its own folder and add that one.');
+      for (const f of ['config', 'config.worktree']) { const at = path.join(g, f); if (!fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) continue; const text = textOf(at, 1e6); fs.rmSync(at); if (text !== null) fs.writeFileSync(at, text); }
       for (const f of ['index.lock', 'HEAD.lock']) fs.rmSync(path.join(g, f), { force: true });
       const there = await snapshot(dir, project.path); let mine; try { mine = await snapshot(dir, dir, there.index); mine.done(); } finally { there.done(); }
-      const nested = (await git(dir, dir, ['ls-tree', '-r', mine.tree], { quiet: mine.quiet })).out.split('\n').filter(l => l.startsWith('160000')).map(l => l.split('\t')[1]);
+      const nested = (await git(dir, dir, ['ls-tree', '-r', mine.tree])).out.split('\n').filter(l => l.startsWith('160000')).map(l => l.split('\t')[1]);
       if (nested.length) throw new UserError(`This folder has other repositories inside it (${nested.slice(0, 3).join(', ')}). Add that folder as its own project, and start the task there.`);
       if (there.tree !== mine.tree) throw Object.assign(new UserError('The project was changing while it was being copied. Try again in a moment.'), { moving: true });
-      await git(dir, dir, ['update-ref', BASE, mine.commit], { quiet: mine.quiet });
+      await git(dir, dir, ['update-ref', BASE, mine.commit]);
       return { dir };
     } catch (e) { fs.rmSync(home, { recursive: true, force: true }); throw e; }
   }
@@ -128,20 +131,20 @@ export class Copies {
   /* Makes the copy what it was at the start plus this change. */
   async apply(dir, patch) {
     const now = await snapshot(dir, dir), file = path.join(dir, '.git', 'botmates.patch');
-    try { await show(dir, dir, now.tree, (await git(dir, dir, ['rev-parse', `${BASE}^{tree}`])).out.trim(), now.index); fs.writeFileSync(file, patch); if (patch.length) await git(dir, dir, ['apply', '--whitespace=nowarn', file]); }
+    try { await show(dir, dir, now.tree, await rev(dir, `${BASE}^{tree}`), now); fs.writeFileSync(file, patch); if (patch.length) await git(dir, dir, ['apply', '--whitespace=nowarn', file]); }
     finally { now.done(); fs.rmSync(file, { force: true }); }
   }
   async changes(dir) {
     const now = await snapshot(dir, dir); now.done();
-    const rows = (await git(dir, dir, ['diff', '--numstat', '--no-renames', '-z', BASE, now.commit], { quiet: now.quiet })).out.split('\0').filter(Boolean);
+    const rows = (await git(dir, dir, ['diff', '--numstat', '--no-renames', '-z', BASE, now.commit])).out.split('\0').filter(Boolean);
     return rows.map(r => { const [add, del, ...f] = r.split('\t'); return { file: f.join('\t'), add: Number(add) || 0, del: Number(del) || 0, binary: add === '-' }; });
   }
   async diff(dir, file) {
     const now = await snapshot(dir, dir); now.done();
-    return explain((await git(dir, dir, ['diff', '--no-renames', BASE, now.commit, '--', `:(top,literal)${file}`], { quiet: now.quiet })).out);
+    return explain((await git(dir, dir, ['diff', '--no-renames', BASE, now.commit, '--', `:(top,literal)${file}`])).out);
   }
   /* What the task changed, as two states: before and now */
-  span(project, dir) { return this.lock(project.id, async () => { const now = await snapshot(dir, dir); now.done(); return { from: (await git(dir, dir, ['rev-parse', `${BASE}^{commit}`], { quiet: now.quiet })).out.trim(), to: now.commit, tree: now.tree }; }); }
+  span(project, dir) { return this.lock(project.id, async () => { const now = await snapshot(dir, dir); now.done(); return { from: (await git(dir, dir, ['rev-parse', `${BASE}^{commit}`])).out.trim(), to: now.commit, tree: now.tree }; }); }
   /* ---- points to go back to ----
      Each is a commit no branch knows, kept by a name of its own so Git does not collect it. Its parent is what the task was compared with at that time:
      going back restores that too, so an older copy can never look like a wish to undo what the project got meanwhile. */
@@ -159,17 +162,18 @@ export class Copies {
     return { tree: now.tree, files };
   }
   async back(dir, name, expect, undo = 'undo') {
-    const to = await rev(dir, `${point(name)}^{commit}`), tree = await rev(dir, `${to}^{tree}`), base = await rev(dir, `${to}^1`), now = await snapshot(dir, dir);
+    const now = await snapshot(dir, dir), { index } = now;
     try {
+      const to = await rev(dir, `${point(name)}^{commit}`), tree = await rev(dir, `${to}^{tree}`), base = await rev(dir, `${to}^1`);
       if (now.tree !== expect) throw new UserError('The files changed since you opened this. Look at the list again.');
       /* A file of the older state that is ignored today is still a file on the disk: take it along, so it can be replaced and brought back. */
-      const plain = f => { try { return !fs.lstatSync(path.join(dir, f)).isDirectory(); } catch { return false; } }, quiet = (await only(dir, to, now.commit)).filter(plain); let was = now.tree;
-      if (quiet.length) { await git(dir, dir, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index: now.index, input: quiet.join('\0') }); was = (await git(dir, dir, ['write-tree'], { index: now.index })).out.trim(); }
+      const plain = f => { try { return !fs.lstatSync(path.join(dir, f)).isDirectory(); } catch { return false; } }, hidden = (await only(dir, to, now.commit)).filter(plain); let was = now.tree;
+      if (hidden.length) { await git(dir, dir, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index, input: hidden.join('\0') }); was = (await git(dir, dir, ['write-tree'], { index })).out.trim(); }
       if (undo) await git(dir, dir, ['update-ref', point(undo), await commit(dir, was, await rev(dir, `${BASE}^{commit}`))]);
-      try { await show(dir, dir, was, tree, now.index); } catch (e) { throw new UserError(`The files could not be set back: ${e.message}`); }
+      try { await show(dir, dir, was, tree, now); } catch (e) { throw new UserError(`The files could not be set back: ${e.message}`); }
       /* What the older rules ignore was never part of that state, so it stays. */
       const gone = await only(dir, was, tree), stay = gone.length ? (await git(dir, dir, ['check-ignore', '--no-index', '-z', '--stdin'], { ok: [1], input: gone.join('\0') })).out : '';
-      if (stay) { await git(dir, dir, ['read-tree', was], { index: now.index }); await git(dir, dir, ['checkout-index', '-f', '-z', '--stdin'], { index: now.index, input: stay }); }
+      if (stay) { await git(dir, dir, ['read-tree', was], { index }); await git(dir, dir, ['checkout-index', '-f', '-z', '--stdin'], { index, input: stay }); }
       await git(dir, dir, ['update-ref', BASE, base]);
       const after = await snapshot(dir, dir); after.done(); return { tree: after.tree };
     } finally { now.done(); }
@@ -177,7 +181,7 @@ export class Copies {
   /* Has the project moved on since this task last matched it? */
   async moved(project, dir) {
     const p = await snapshot(dir, project.path); p.done();
-    return (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', BASE, p.commit], { quiet: p.quiet })).out.split('\0').filter(Boolean);
+    return (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', BASE, p.commit])).out.split('\0').filter(Boolean);
   }
 
   /* Puts the task's changes into the project. With a conflict nothing is changed. */
@@ -186,8 +190,8 @@ export class Copies {
       const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path);
       try {
         const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { conflicts: m.conflicts };
-        await show(dir, project.path, there.tree, m.tree, there.index);
-        await show(dir, dir, mine.tree, m.tree, mine.index);   /* the copy now equals the project, so the task can go on from here */
+        await show(dir, project.path, there.tree, m.tree, there);
+        await show(dir, dir, mine.tree, m.tree, mine);   /* the copy now equals the project, so the task can go on from here */
         const after = await commit(dir, m.tree); await git(dir, dir, ['update-ref', BASE, after]);
         return { conflicts: [], undo: { before: there.commit, after } };
       } finally { mine.done(); there.done(); }
@@ -199,7 +203,7 @@ export class Copies {
       const there = await snapshot(dir, project.path);
       try {
         const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { conflicts: m.conflicts };
-        await show(dir, project.path, there.tree, m.tree, there.index);
+        await show(dir, project.path, there.tree, m.tree, there);
         await git(dir, dir, ['update-ref', BASE, await commit(dir, m.tree)]);   /* the work stays in the copy and can be added again */
         return { conflicts: [] };
       } finally { there.done(); }
@@ -211,7 +215,7 @@ export class Copies {
       const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path); there.done();
       try {
         const m = await merge(dir, BASE, mine.commit, there.commit);
-        await show(dir, dir, mine.tree, m.tree, mine.index); await git(dir, dir, ['update-ref', BASE, there.commit]);
+        await show(dir, dir, mine.tree, m.tree, mine); await git(dir, dir, ['update-ref', BASE, there.commit]);
         return { conflicts: m.conflicts };
       } finally { mine.done(); }
     });

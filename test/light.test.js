@@ -22,3 +22,10 @@ test('the runner uses the light start only when the owner switched it on', async
   const { versionOf, ownCommands } = await import('../server/access.js'); p.trust = [versionOf(ownCommands(p.path))];
   for (const light of [false, true]) { seen.length = 0; store.data.light = light; const r = new Runner(store, () => {}, { query: q, elsewhere: () => null }), c = store.newChat(p.id, null); await r.send(c, 'hi', 'default'); r.closeAll?.(); assert.ok(seen.length); for (const o of seen) assert.deepEqual(o.skills, light ? ['own'] : undefined); }
 });
+
+test('on a Mac with an Apple chip a git made for Intel gives way, but only to one that works', { skip: process.platform === 'win32' }, async () => {
+  const { quickGit, intelOnly } = await import('../server/platform.js'), d = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')), put = (n, cpu) => { const b = Buffer.alloc(16); b.writeUInt32LE(0xfeedfacf, 0); b.writeUInt32LE(cpu, 4); fs.writeFileSync(path.join(d, n), b, { mode: 0o755 }); return path.join(d, n); };
+  const intel = put('intel', 0x01000007), apple = put('apple', 0x0100000c), yes = () => true; assert.ok(intelOnly(intel) && !intelOnly(apple) && !intelOnly(path.join(d, 'none')));
+  assert.equal(quickGit({ arch: 'arm64', usual: intel, other: apple, check: yes }), apple);
+  for (const o of [{ arch: 'x64' }, { usual: apple }, { other: intel }, { other: path.join(d, 'none') }, { check: () => false }, { check: undefined }]) assert.equal(quickGit({ arch: 'arm64', usual: intel, other: apple, check: yes, ...o }), 'git');
+});

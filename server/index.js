@@ -28,7 +28,7 @@ import { CheckIn } from './checkin.js';
 import { versionNow, updateCommand } from './update.js';
 import { Updates } from './updater.js';
 import { LEAVE, mark } from './swap.js';
-import { accessKey, sameKey, hasKey, maySee, proves, Tickets, cookieName, mustTrust, ownCommands, versionOf } from './access.js';
+import { accessKey, sameKey, hasKey, maySee, proves, Tickets, cookieName, mustTrust, ownCommands, ownPart, versionOf } from './access.js';
 import { execFile } from 'node:child_process';
 import { Previews } from './preview.js';
 import { Pulls } from './pulls.js';
@@ -40,6 +40,7 @@ import { Line } from './line.js';
 import { Issues } from './issues.js';
 import { Report } from './report.js';
 import { Finder } from './find.js';
+import { fields, address } from './shape.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const nm = p => path.join(root, 'node_modules', p);
@@ -75,7 +76,7 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
   let s = ''; req.setEncoding('utf8');
   /* the rest is read and dropped, so the page still gets the answer */
   let over = false; req.on('data', d => { if (over) return; s += d; if (s.length > max) { over = true; s = ''; reject(new UserError('That message is too long.')); } });
-  req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch { reject(new UserError('The request could not be read.')); } });
+  req.on('end', () => { let b; try { b = JSON.parse(s || '{}'); } catch { b = null; } try { resolve(fields(b)); } catch (e) { reject(e); } });
   req.on('error', reject);
 });
 
@@ -201,8 +202,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     /* The owner has read what the project would run. The version makes sure it is still the same. */
     'POST /api/projects/trust': b => {
       const p = store.project(b.projectId), c = b.chatId && store.chat(b.chatId); if (c && c.projectId !== p.id) throw new UserError('That chat was not found.');
-      const v = versionOf(ownCommands(c ? runner.dirOf(c) : p.path)); if (v !== b.version) throw new UserError('This changed since you opened it. Try again to see the new state.');
-      p.trust = [...(p.trust || []).filter(x => x !== v), v].slice(-20); store.save(); return {};
+      const items = ownCommands(c ? runner.dirOf(c) : p.path), v = versionOf(items); if (v !== b.version) throw new UserError('This changed since you opened it. Try again to see the new state.');
+      const yes = [versionOf(ownPart(items)), v]; p.trust = [...(p.trust || []).filter(x => !yes.includes(x)), ...new Set(yes)].slice(-20); store.save(); return {};
     },
     'POST /api/projects/remove': b => {
       for (const c of store.data.chats) if (c.projectId === b.id && runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.');
@@ -417,7 +418,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     const send = (code, data) => { res.writeHead(code, { ...HEADERS, 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
     try {
       if (!allowed(req, server.address().port)) return send(403, { error: 'BotMates only answers its own page on this computer.' });
-      const url = new URL(req.url, 'http://localhost'), port = server.address().port;
+      const url = address(req.url), port = server.address().port;
       /* The link with the key signs this browser in once; after that the page has a cookie no script can read. */
       if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('key')) {
         if (!sameKey(url.searchParams.get('key'), key)) return send(403, { error: 'This link is not valid any more.' });

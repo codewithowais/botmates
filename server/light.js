@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { textOf } from './store.js';
 
-const read = f => { try { const o = JSON.parse(fs.readFileSync(f, 'utf8')); return o && typeof o === 'object' ? o : {}; } catch { return {}; } }, on = o => Object.entries(o.enabledPlugins && typeof o.enabledPlugins === 'object' ? o.enabledPlugins : {}).filter(([, v]) => v).map(([k]) => k);
+const read = f => { try { const o = JSON.parse(textOf(f)); return o && typeof o === 'object' ? o : {}; } catch { return {}; } }, on = o => Object.entries(o.enabledPlugins && typeof o.enabledPlugins === 'object' ? o.enabledPlugins : {}).filter(([, v]) => v).map(([k]) => k);
 /* dir: the folder the chat works in. skills: the project's own ones. file: where to write; a command line can be read by others on this computer */
 export function lightOptions(dir, skills, file, home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')) {
   /* each name becomes part of a permission rule, and a folder in a project may be called anything */
