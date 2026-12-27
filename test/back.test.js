@@ -49,6 +49,6 @@ test('going back after the work was added never takes anything out of the projec
 test('only the newest 30 points of a task are kept', LINUXLIKE, async () => {
   const { dir, store, project } = setup(); fs.writeFileSync(path.join(project.path, 'a.txt'), '1'); const { desk, go, r } = crew(store, dir, await parts2()), t = await desk.create(project.id, 'a.txt=1'); await work2(t, desk, go);
   for (let i = 0; i < 32; i++) { const k = await desk.before(t, `m${i}`); k.sent(); k.free(); } assert.equal(t.work.points.length, 30); assert.equal(t.work.points[0].n, 4);
-  const { execFileSync: x } = await import('node:child_process'), names = () => x('git', ['-C', t.work.dir, 'for-each-ref', '--format=%(refname)', 'refs/botmates/point'], { encoding: 'utf8' }).trim().split('\n'); await soon2(() => names().length === 30); assert.ok(!names().includes('refs/botmates/point/3')); r.close(t.id);
+  const { execFileSync: x } = await import('node:child_process'), names = () => x('git', ['--git-dir', path.join(path.dirname(t.work.dir), '.botmates-git'), 'for-each-ref', '--format=%(refname)', 'refs/botmates/point'], { encoding: 'utf8' }).trim().split('\n'); await soon2(() => names().length === 30); assert.ok(!names().includes('refs/botmates/point/3')); r.close(t.id);
 });
 });

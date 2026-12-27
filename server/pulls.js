@@ -11,7 +11,7 @@ import { findProgram, git as gitProgram } from './platform.js';
 import { UserError, slug } from './store.js';
 import { stageOf } from './progress.js';
 import { wordsOf } from './messages.js';
-import { explain } from './tasks.js';
+import { explain, roomOf } from './tasks.js';
 
 /* ---- the repository on GitHub ---- */
 export function repoOf(remote) {
@@ -79,7 +79,7 @@ ${STRANGE}
 ${items.map((x, i) => `${i + 1}.\n${outside(`${x.who}${x.where ? `, ${x.where}` : ''}`, 300)}\n${outside(x.text || (kind === 'checks' ? 'There is no log to show for this check.' : ''))}`).join('\n\n')}`;
 
 /* ---- programs ---- */
-const start = (cmd, args, { input = '', ...opt }) => new Promise(done => { const p = execFile(cmd, args, { maxBuffer: 256 << 20, windowsHide: true, encoding: 'buffer', ...opt }, (e, out, err) => done({ code: e ? e.code ?? 1 : 0, raw: out, out: String(out), err: String(err || e?.message || ''), late: !!e?.killed })); p.stdin.on('error', () => {}); p.stdin.end(input); });
+const start = (cmd, args, { input = '', ...opt }) => new Promise(done => { const p = execFile(cmd, args, { maxBuffer: 256 << 20, windowsHide: true, encoding: 'buffer', ...opt, timeout: opt.timeout || 300000 }, (e, out, err) => done({ code: e ? e.code ?? 1 : 0, raw: out, out: String(out), err: String(err || e?.message || ''), late: !!e?.killed })); p.stdin.on('error', () => {}); p.stdin.end(input); });
 /* Nothing from around this program may steer Git: no settings of a project, no hooks, no questions in a window nobody sees. */
 const QUIET = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', 'core.quotePath=false', 'core.precomposeUnicode=false', 'core.autocrlf=false', 'gc.auto=0', 'maintenance.auto=false', 'merge.renames=false', 'merge.directoryRenames=false', 'push.followTags=false', 'push.gpgSign=false', 'push.recurseSubmodules=no', 'core.askPass='].flatMap(x => ['-c', x]);
 const alone = extra => { const env = {}; for (const [k, v] of Object.entries(process.env)) if (!/^(GIT_|SSH_ASKPASS|GCM_)/i.test(k) || /^GIT_(CONFIG_(GLOBAL|SYSTEM|NOSYSTEM)|SSL_\w+|EXEC_PATH)$/i.test(k)) env[k] = v; return { ...env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GCM_INTERACTIVE: 'never', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', GIT_PAGER: 'cat', LC_ALL: 'C', ...extra }; };
@@ -122,12 +122,12 @@ export class Pulls {
   /* What was already added to the project has left the copy's list of changes, so the desk remembers those parts. */
   parts(c) { return this.desk.parts(c); }
   async spans(c) { const s = await this.desk.copies.span(this.store.project(c.projectId), c.work.dir); return { all: [...this.parts(c).map(p => ({ from: p.before, to: p.after })), s], seen: createHash('sha256').update(JSON.stringify([this.parts(c), s.from, s.tree])).digest('hex') }; }
-  /* The small repository beside the copy. It borrows the objects of the copy and knows no settings but its own and the owner's. */
+  /* The small repository beside the copy. It borrows the objects of the task's own Git folder and knows no settings but its own and the owner's. */
   async room(c) {
     const dir = path.join(path.dirname(c.work.dir), '.botmates-pr'), g = (args, o = {}) => start(gitProgram(), [...QUIET, ...(o.set || []), ...args], { cwd: path.dirname(c.work.dir), input: o.input, timeout: o.timeout, env: alone({ GIT_DIR: dir, GIT_AUTHOR_NAME: 'BotMates', GIT_AUTHOR_EMAIL: 'botmates@localhost', GIT_COMMITTER_NAME: 'BotMates', GIT_COMMITTER_EMAIL: 'botmates@localhost', ...o.env }) });
     const must = async (args, o) => { const r = await g(args, o); if (r.code && !o?.ok?.includes(r.code)) throw new Error(r.err.trim().slice(0, 600) || `git ${args[0]} did not work`); return o?.raw ? r : r.out.replace(/\n$/, ''); };
     if (!fs.existsSync(path.join(dir, 'HEAD'))) await must(['init', '-q', '--bare', '--template=', '--object-format=sha1', dir]);
-    fs.mkdirSync(path.join(dir, 'objects', 'info'), { recursive: true }); fs.writeFileSync(path.join(dir, 'objects', 'info', 'alternates'), `${path.join(c.work.dir, '.git', 'objects').replaceAll('\\', '/')}\n`); return { dir, g, must };
+    fs.mkdirSync(path.join(dir, 'objects', 'info'), { recursive: true }); fs.writeFileSync(path.join(dir, 'objects', 'info', 'alternates'), `${path.join(roomOf(c.work.dir), 'objects').replaceAll('\\', '/')}\n`); return { dir, g, must };
   }
   /* The changed files between two states, with their lines counted */
   async delta(room, from, to) {
@@ -225,7 +225,7 @@ export class Pulls {
     const [who, room, { all, seen }] = await Promise.all([this.who(project), this.room(c), this.spans(c)]), files = await this.files(c, room, all); if (!files.length) throw new UserError('This task changed no files.');
     const usual = line(info.defaultBranchRef?.name, 100) || 'main', here = await this.own(project, 'symbolic-ref', '--short', '-q', 'HEAD'), known = b => this.own(project, 'rev-parse', '--verify', '-q', `refs/remotes/${remote}/${b}`), base = more ? pr.base : here && here !== usual && await known(here) ? here : usual;
     /* what stays here: only counted, to tell the owner */
-    const there = await known(base), commits = there ? Number(await this.own(project, 'rev-list', '--count', `${there}..HEAD`)) || 0 : 0, head = await this.own(project, 'rev-parse', 'HEAD^{tree}'), loose = head ? (await start(gitProgram(), ['-C', c.work.dir, '-c', 'core.fsmonitor=false', 'diff-tree', '-r', '--name-only', '--no-renames', '-z', head, all[0].from], { env: alone() })).out.split('\0').filter(Boolean).length : 0;
+    const there = await known(base), commits = there ? Number(await this.own(project, 'rev-list', '--count', `${there}..HEAD`)) || 0 : 0, head = await this.own(project, 'rev-parse', 'HEAD^{tree}'), loose = head ? (await room.g(['diff-tree', '-r', '--name-only', '--no-renames', '-z', head, all[0].from])).out.split('\0').filter(Boolean).length : 0;
     const items = await this.desk.runner.items(c).catch(() => []), tidy = t => String(t || '').replaceAll(c.work.dir, '.').replaceAll(project.path, '.').replaceAll(os.homedir(), '~'), from = c.work.issue?.repo === repo ? c.work.issue : null, asked = from ? `Issue #${from.number}: ${from.title}` : tidy(wordsOf(items.find(i => i.kind === 'user')?.text || c.title)).trim(), qa = items.findLast(i => i.who && stageOf(i.who) === 4 && i.status === 'done')?.result, first = line(from ? from.title : asked.split('\n')[0], 300);
     const title = first.length <= 72 ? first : first.slice(0, 72).replace(/\s+\S*$/, ''), said = tidy(qa).replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\n{2,}/g, '\n').trim().slice(0, 700), shown = files.filter(f => !f.risk);
     return { gh: 'ready', update: more, repo, public: info.visibility === 'PUBLIC', parent: info.isFork && info.parent ? line(`${info.parent.owner?.login || ''}/${info.parent.name || ''}`, 200) : '', seen, who, files: files.map(({ file, add, del, risk }) => ({ file, add, del, risk })), stays: { commits, files: loose }, base, bases: [...new Set([base, usual])], number: more ? pr.number : 0, branch: more ? pr.branch : pr?.branch && !pr.number ? pr.branch : `botmates/${slug(title) || `task-${id.slice(0, 8)}`}`, title: title || 'Changes from a task', allowed: files.filter(f => f.risk && this.yes(pr, f)).map(f => f.file), history: more || !pr?.number ? pr?.sent || [] : [],

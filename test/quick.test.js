@@ -54,6 +54,6 @@ test('an agent hears about the sandbox when its output shows the sign, once, and
   const g = await fence()({ hook_event_name: 'PostToolUseFailure', error: 'Exit code 1\n<sandbox_violations>\ndeny' }); assert.equal(g.hookSpecificOutput.hookEventName, 'PostToolUseFailure'); assert.doesNotMatch(HINT, /disable|outside the sandbox/i);
 });
 test('looking at the changes of a task writes nothing, so two can look at the same moment', () => {
-  const note = taskNote({ path: '/p' }, '/copy'); assert.doesNotMatch(note, /git add/); assert.match(note, /--no-optional-locks diff refs\/botmates\/base/); assert.match(note, /ls-files --others --exclude-standard/);
+  const note = taskNote({ path: '/p' }, '/copy'); assert.doesNotMatch(note, /git add/); assert.match(note, /--no-optional-locks diff refs\/botmates\/base/); assert.match(note, /ls-files --others --exclude-standard/); assert.match(note, /git --git-dir="\/\.botmates-git" --work-tree="\/copy"/);
   const m = managerPrompt(TEAM, false); /* a real run once took a change of rounding for small, because it was one line */ assert.match(m, /money \(also a price, a total, tax, a discount or rounding\)/); assert.match(m, /takes a picture in this first round\. Only when a browser cannot run here/); assert.match(m, /That happens once\. A second time only when/);
 });
