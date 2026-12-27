@@ -1,15 +1,14 @@
-### New in 0.11
+### New in 0.12
 
-- **Questions you can understand.** With "Ask me first", BotMates says in plain words what a simple command does. For others it names the most such a program can do, such as "This deletes files", and shows the whole command. When it is not sure, it says so.
-- **Fewer questions.** BotMates' own command that only shows what a task changed is no longer asked.
-- **Reports start with your part:** what you can do now, what to try and what is not done. Technical details come after that.
-- **When "Try it" does not start,** press "Ask the team" and send the message it writes for you.
-- **Tasks start sooner on a Mac** in projects with a long Git history: 0.4 instead of 1.6 seconds in our test with 6,000 Git objects. Long chats open sooner too.
-- **Your bots show what happens:** a question comes up, your answer arrives, a step is finished, a lesson is learned. The Calm setting switches this off.
-- **A backup holds what your agents learned.** You read each lesson before it comes back.
-- **Why a chat stopped stays in the chat,** also after you open BotMates again.
+**Please update.** This version fixes a fault in which adding a task could replace your files, see the first point.
 
-**Still on 0.9.1 or older? Please update.** 0.10 closed security holes that those versions have.
+- **Files your project ignores are safe.** If a task changed `.gitignore`, "Add to project" could replace or delete an ignored file of yours, such as `.env`, without a word. Now BotMates tells you about the clash and leaves your file alone.
+- **Changes no longer stay hidden.** Changes to files that Git was told to skip are now shown and added like all others.
+- **Link projects that belong together,** such as a web page, its API and a shared library. One request can change all of them, each in its own copy, and you add the result to all of them or to none. This is new: "Try it", pull requests and the cloud do not work for linked projects yet.
+- **Big projects open their changes sooner.** The first count of changes took 0.17 instead of 5.3 seconds in our test with 20,000 files.
+- **Leave a chat while an answer is written** without an error on the page.
+
+**Still on 0.9.1 or older?** 0.10 also closed security holes that those versions have.
 
 **Choose your file**
 
