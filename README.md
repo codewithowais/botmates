@@ -32,7 +32,7 @@ A request goes through the team, and QA shows its screenshots:
 
 - **The same process every time.** Plan, design, build, review, test, final check. The rules are the same for each project and agent, so your app stays consistent.
 - **Small changes take a short way.** One expert builds, then review and test run side by side. Money, sign-in, saved data and larger work get the full way.
-- **Finished means tested, with proof.** QA uses the changed screen in a real browser. Its screenshots are on the task, and a product check compares them with your request.
+- **Finished means tested, with proof.** QA uses the changed screen in a real browser: it writes, clicks and loads the page again. Its screenshots are on the task, and a product check compares them with your request.
 - **Tokens go where they count.** Only the agents and tests that a change needs. Each agent keeps its own memory, work that goes in circles is stopped, and you see the use of each project. A big task with every expert can still use more than one quick answer.
 - **Nobody approves their own work.** One agent writes the code, another reads each changed line.
 - **Nothing gets mixed up.** Each task works in its own copy of the project. Your files change only when you press "Add to project", and you can undo it.

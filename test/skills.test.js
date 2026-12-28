@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SHELF, eyeOf, screenRules, screenPlan, designSkills, skillIn, mayRead, ownFolders } from '../server/skills.js';
+import { SHELF, eyeOf, screenRules, screenPlan, designSkills, skillIn, mayRead, ownFolders, unseen } from '../server/skills.js';
 import { ownSkills } from '../server/market.js';
 import { describeTool } from '../server/messages.js';
 import { ROLES } from '../server/library.js';
@@ -84,4 +84,9 @@ test('the camera lets go of its browser, also when a part of that lives on', asy
   /* a stand-in that hands its lines to a helper and ends */
   const run = (b, f, o) => { child = spawn(process.execPath, ['-e', `const p = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 4000)'], { stdio: ['ignore', 'ignore', 'ignore', 3, 4], detached: true, windowsHide: true }); p.unref(); process.exit(0)`], o); return child; };
   await assert.rejects(snap({ browser: 'x', home: temp(), port: 1, url: 'http://localhost:1/', width: 10, height: 10, patience: 1500, run })); assert.ok(child.stdio[3].destroyed && child.stdio[4].destroyed);
+});
+
+test('a model that reads only text gets no picture file, and everything else as before', async () => {
+  let blind = true; const go = unseen(() => blind, async () => 'as before'), read = f => go({ tool_name: 'Read', tool_input: { file_path: f } }), no = await read('/p/a.PNG'); assert.equal(no.hookSpecificOutput.permissionDecision, 'deny'); assert.match(no.hookSpecificOutput.permissionDecisionReason, /cannot see pictures/);
+  assert.equal(await read('/p/a.js'), 'as before'); assert.equal(await go({}), 'as before'); blind = false; assert.equal(await read('/p/a.png'), 'as before');
 });

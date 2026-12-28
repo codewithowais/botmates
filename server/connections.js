@@ -82,7 +82,7 @@ export class Connections {
   /* What can be chosen there. The names we know are the answer when the service has no list. */
   async models(b) {
     const c = this.draft(b), k = KINDS[c.kind]; if (!this.asks(c)) return { models: k.models };
-    const names = await this.names(c), sizes = Object.fromEntries(names.flatMap(m => { const n = this.sizes.get(`${c.base} ${m}`); return n ? [[m, n]] : []; })); return { sizes, models: [...new Set([...k.models.filter(m => names.includes(m)), ...names])].slice(0, 600) };
+    const names = await this.names(c), sizes = Object.fromEntries(names.flatMap(m => { const n = this.sizes.get(`${c.base} ${m}`); return n ? [[m, n]] : []; })); return { sizes, blind: names.filter(m => this.eyes.get(`${c.base} ${m}`) === false), models: [...new Set([...k.models.filter(m => names.includes(m)), ...names])].slice(0, 600) };
   }
   /* Two services keep their list at a fixed address. Somebody who uses another address for them must not have the key sent there. */
   asks(c) { const k = KINDS[c.kind]; if (!k?.list) return false; try { return new URL(k.list(c.base)).origin === new URL(c.base).origin; } catch { return false; } }
@@ -91,15 +91,18 @@ export class Connections {
     const j = await this.call(c, KINDS[c.kind].list(c.base)), all = Array.isArray(j) ? j : j?.models || j?.data || [];
     /* how much each model can hold, where the service says so */
     const sizes = this.sizes ||= new Map(); for (const m of all) { const n = Number(m.context_length || m.context_window || m.max_context_length || m.limit?.context || m.top_provider?.context_length); if (n >= 1000 && n < 1e8) sizes.set(`${c.base} ${String(m.id || m.name || m.model || '').replace(/^models\//, '')}`, n); }
+    /* and whether it can see pictures; only what a service really says counts */
+    const eyes = this.eyes ||= new Map(); for (const m of all) { const of = m.architecture?.input_modalities || m.input_modalities, sees = Array.isArray(of) ? of.includes('image') : typeof m.capabilities?.vision === 'boolean' ? m.capabilities.vision : null; if (sees !== null) eyes.set(`${c.base} ${String(m.id || m.name || m.model || '').replace(/^models\//, '')}`, sees); }
     return [...new Set(all.filter(m => !m.supported_parameters || m.supported_parameters.includes('tools')).map(m => String(m.id || m.name || m.model || '').replace(/^models\//, '')).filter(m => NAME.test(m)).filter(m => !/embed|whisper|tts|moderation|rerank|transcri|ocr|stable-diffusion|flux|imagine|image-gen|guard/i.test(m)).filter(m => c.kind !== 'opencode' || !/free|big-pickle/.test(m)).filter(m => c.kind !== 'gemini' || /^gemini/.test(m) && !/embed|image|tts|audio|live|robotics|veo|transcribe/.test(m)).sort((a, b) => /:free$/.test(b) - /:free$/.test(a)))];
   }
-  measure(c) { const has = Object.fromEntries(c.models.flatMap(m => { const n = this.sizes?.get(`${c.base} ${m}`) || c.sizes?.[m]; return n ? [[m, n]] : []; })); if (Object.keys(has).length) c.sizes = has; else delete c.sizes; }
+  measure(c) { const has = Object.fromEntries(c.models.flatMap(m => { const n = this.sizes?.get(`${c.base} ${m}`) || c.sizes?.[m]; return n ? [[m, n]] : []; })); if (Object.keys(has).length) c.sizes = has; else delete c.sizes;
+    const blind = c.models.filter(m => this.eyes?.has(`${c.base} ${m}`) ? !this.eyes.get(`${c.base} ${m}`) : c.blind?.includes(m)); if (blind.length) c.blind = blind; else delete c.blind; }
   /* Looks again at what every service has. The owner's choice always stays, and what is not there now is marked: nothing may quietly move to another service. On this computer everything that is loaded can be chosen as well. Says whether something is different. */
   async refresh() {
     let news = false; await Promise.all(this.all.map(async c => {
       if (!this.asks(c)) return; let names; try { names = await this.names(c); } catch { return; }   /* it is away: what is known stays */
-      if (!names.length || !this.all.includes(c)) return; const was = JSON.stringify([c.models, c.gone, c.sizes]); if (KINDS[c.kind].local) c.models = [...new Set([...c.models, ...names.filter(m => NAME.test(m))])].slice(0, 60); const gone = c.models.filter(m => !names.includes(m)); if (gone.length) c.gone = gone; else delete c.gone; this.measure(c);
-      if (was !== JSON.stringify([c.models, c.gone, c.sizes])) news = true;
+      if (!names.length || !this.all.includes(c)) return; const was = JSON.stringify([c.models, c.gone, c.sizes, c.blind]); if (KINDS[c.kind].local) c.models = [...new Set([...c.models, ...names.filter(m => NAME.test(m))])].slice(0, 60); const gone = c.models.filter(m => !names.includes(m)); if (gone.length) c.gone = gone; else delete c.gone; this.measure(c);
+      if (was !== JSON.stringify([c.models, c.gone, c.sizes, c.blind])) news = true;
     })); if (news) this.save(); return news;
   }
   /* One tiny question, to see that key and model work */
@@ -122,6 +125,8 @@ export class Connections {
   away(c) { return KINDS[c.kind].local ? `${c.name} is not running at ${c.base}.` : `${c.name} cannot be reached. Check the address and the internet.`; }
   valid(choice) { try { this.resolve(choice, true); return true; } catch { return false; } }
   /* Who answers: 'claude', 'codex' or the id of a connection */
+  /* true when it is known that this model reads only text: from the list of its service, or because it refused a picture before */
+  blind(choice = '') { const [, id, ...rest] = String(choice || '').split(':'), c = /^c:/.test(choice || '') && this.all.find(x => x.id === id), m = rest.join(':'); return !!c && (!!c.blind?.includes(m) || this.bridge.blind.has(`${id} ${m}`)); }
   who(choice = '') { return /^codex(:|$)/.test(choice || '') ? 'codex' : /^c:/.test(choice || '') ? choice.split(':')[1] : 'claude'; }
   /* asking: only whether it can be chosen, also while the way there is still being opened */
   resolve(choice, asking) {

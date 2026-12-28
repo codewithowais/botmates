@@ -100,7 +100,8 @@ test('Codex works with its own login, keeps the chat, and only writes when it ma
 test('the pictures of the last QA round are found', async () => {
   const { proofOf } = await import('../server/progress.js'), qa = (result, status = 'done') => ({ kind: 'tool', who: 'qa-engineer', status, result });
   assert.deepEqual(proofOf([{ kind: 'user', text: 'a' }, qa('![old](/p/0.png)'), { kind: 'user', text: 'b' }, qa('![one](/p/1.png)\n![one](/p/1.png) ![two](/p/2 x.webp) ![no](rel.png) ![no](/etc/passwd)'), qa('all good')]), [{ alt: 'one', path: '/p/1.png' }, { alt: 'two', path: '/p/2 x.webp' }]);
-  assert.deepEqual(proofOf([{ kind: 'user', text: 'a' }, { kind: 'text', text: '![x](/p/3.png)' }, { kind: 'text', text: 'bye' }]).length, 1); assert.deepEqual(proofOf([]), []);
+  assert.deepEqual(proofOf([{ kind: 'user', text: 'a' }, { kind: 'text', text: '![x](/p/3.png)' }, { kind: 'text', text: 'bye' }]).length, 1);
+  assert.deepEqual(proofOf([{ kind: 'user', text: 'a' }, qa('Taken - `/d/my data/proof/90/index-html-1280-4b6d27e4.png`. Not /etc/x-1280-4b6d27e4.png')]), [{ alt: 'index, 1280', path: '/d/my data/proof/90/index-html-1280-4b6d27e4.png' }]); assert.deepEqual(proofOf([]), []);
 });
 test('the server proves itself before it gets the key, and a browser never holds the key', async () => {
   const { proves, Tickets } = await import('../server/access.js'), dir = path.join(temp(), 'd'), a = make({ dataDir: dir, sessions: async () => [] }), raw = globalThis.fetch; await new Promise(r => a.server.listen(0, '127.0.0.1', r)); const port = a.server.address().port, u = `http://127.0.0.1:${port}`, nonce = 'ab'.repeat(32);

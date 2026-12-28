@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { UNSEEN } from './bridge.js';
 import { placeOf } from './platform.js';
 import { parseHead, value, skillsFor } from './profile.js';
 import { kindOf } from './standards.js';
@@ -62,6 +63,8 @@ export function skillIn(tool, input = {}) {
 export const ownFolders = (project, home) => yours(designSkills(project, skillsFor(project, home)), home).map(f => path.dirname(f));
 /* The skills lie outside the project, and nobody should be asked whether an agent may read the instructions BotMates gave it. Only text files, and only on our shelf or the owner's design skills that were named:
    where the file really lies counts, so a link leads nowhere else. */
+/* A model that reads only text gets words instead of a picture, before the file is opened. blind() is asked each time: the model of a chat can change. */
+export const unseen = (blind, then) => async i => blind() && /\.(png|jpe?g|webp|gif)$/i.test(String(i.tool_input?.file_path || '')) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: UNSEEN } } : then(i);
 export function mayRead(named = []) {
   const under = (f, d) => { const p = placeOf(d); return f.startsWith(p + path.sep); };
   return async i => { const f = i.tool_input?.file_path; if (i.tool_name !== 'Read' || typeof f !== 'string' || !path.isAbsolute(f)) return {}; const at = placeOf(f); if (!at.endsWith('.md') || ![SHELF, ...named].some(d => under(at, d))) return {};

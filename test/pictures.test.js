@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { Pictures, keep, pathOf, sizeOf } from '../server/pictures.js';
+import { stepsOf } from '../server/hands.js';
 import { findBrowser, flags, gate, others, snap } from '../server/camera.js';
 import { copyFolder } from '../server/platform.js';
 import { Runner } from '../server/runner.js';
@@ -155,4 +156,20 @@ test('a real browser: the page is shown, and no way leads out of the app', async
     await assert.rejects(start(() => {}, { run: (...a) => { const c = spawn(...a); setTimeout(() => c.kill('SIGKILL'), 1200); return c; } }), /ended before/);
     assert.deepEqual(hits, []);
   } finally { other.end(); }
+});
+
+test('steps are plain words, and only the known ones', () => {
+  assert.deepEqual(stepsOf(undefined), []); assert.deepEqual(stepsOf([{ do: 'click', on: 'Add' }, { do: 'press', on: 'Enter', ok: false }]), [{ do: 'click', on: 'Add', text: '', ok: true }, { do: 'press', on: '', text: 'Enter', ok: false }]);
+  for (const bad of ['x', [null], [{ do: 'run', text: 'alert(1)' }], [{ do: 'click' }], [{ do: 'click', on: 5 }], [{ do: 'press', text: 'F12' }], [{ do: 'write', on: 'a', text: 'x'.repeat(2001) }], Array(21).fill({ do: 'read' })]) assert.throws(() => stepsOf(bad), /step/i);
+});
+test('a real browser: the page is used like a person uses it, and what cannot be pressed is said', async t => {
+  if (!browser) return t.skip('no browser'); const TODO = `<h1>Todos</h1><form id="f"><label>New todo <input id="t"></label><button>Add</button></form><ul id="l"></ul><button id="wipe">Clear all</button><button disabled>Off</button><button style="display:none">Secret</button><div style="position:relative;width:200px;height:40px"><button style="width:200px;height:40px">Under</button><div id="veil" style="position:absolute;inset:0"></div></div>
+<select aria-label="Colour"><option>Red<option>Blue</select><input type="date" aria-label="Day"><input type="password" aria-label="Pass" value="hush"><a href="mailto:a@example.com">Write us</a><a href="/two">Second</a><button onclick="document.title='x';this.textContent='Menu is open'">Menu</button><menu>x</menu><a href="http://example.com/">Away</a><button onclick="nothing.here()">Broken</button>
+<script>let all = JSON.parse(localStorage.todos || '[]'); const draw = () => { l.replaceChildren(...all.map((x, i) => { const n = document.createElement('li'), b = document.createElement('button'); n.append(x + ' '); b.textContent = 'Delete ' + x; b.onclick = () => { all.splice(i, 1); keep(); }; n.append(b); return n; })); }, keep = () => { localStorage.todos = JSON.stringify(all); draw(); }; f.onsubmit = e => { e.preventDefault(); all.push(document.getElementById('t').value); keep(); }; wipe.onclick = () => { if (confirm('Really?')) { all = []; keep(); } }; draw();</script>`;
+  const go = steps => start((q, a) => { a.setHeader('Content-Type', 'text/html'); a.end(q.url === '/two' ? '<h1>Page two</h1>' : TODO); }, { steps: stepsOf(steps) }), say = (d, on, text) => ({ do: d, ...(on ? { on } : {}), ...(text === undefined ? {} : { text }) }); let r;
+  try { r = await go([say('write', 'New todo', 'Milk'), say('click', 'Add'), say('write', '#t', 'Bread'), say('press', '', 'Enter'), say('click', 'Delete Milk'), say('reload'), say('read'), say('choose', 'Colour', 'Blue'), say('write', 'Day', '2027-02-03')]); } catch (e) { if (/ended before/.test(e.message)) return t.skip(e.message); throw e; }
+  assert.equal(r.did.failed, false, r.did.lines.join('\n')); assert.match(r.did.words, /Bread/); assert.doesNotMatch(r.did.words, /Milk|hush|Secret/); assert.match(r.did.words, /\[Colour: Blue\].*\[Day: 2027-02-03\]/); assert.equal(r.at, '/');
+  const [all, no, two] = await Promise.all([go([say('write', 'New todo', 'A'), say('click', 'Add'), { do: 'click', on: 'Clear all', ok: false }, say('read'), say('click', 'Clear all'), say('click', 'Broken')]), Promise.all([['click', 'Off', /switched off/], ['click', 'Secret', /cannot be seen/], ['click', 'Under', /covered by <div id="veil">/], ['click', 'Nowhere', /not found/], ['click', 'Write us', /another program/], ['choose', 'Colour', /no choice "Green".*Red, Blue/]].map(async ([d, on, why]) => { const x = await go([say(d, on, d === 'choose' ? 'Green' : undefined), say('click', 'Add')]); assert.equal(x.did.failed, true, on); assert.equal(x.did.lines.length, 1); assert.match(x.did.lines[0], why); })), go([say('click', 'Menu'), say('read'), say('click', 'Second')])]);
+  assert.match(all.did.lines[3], /Delete A/); assert.doesNotMatch(all.did.words, /Delete A/); assert.match(all.said.join('\n'), /"Really\?", and the answer was Cancel[\s\S]*"Really\?", and the answer was OK[\s\S]*Error in the page: ReferenceError/); assert.match(two.did.lines[1], /Menu is open/); assert.equal(two.at, '/two'); assert.match(two.did.words, /Page two/);
+  await assert.rejects(go([say('click', 'Away')]), /outside this app/);
 });

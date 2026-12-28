@@ -1,0 +1,65 @@
+/* What QA can do with a page before its picture is taken: click, write, choose, press a key, load it again, read it. It happens in the same locked browser (server/camera.js), so it reaches the task's own page and nothing else.
+   The page is asked in a world of its own, where the scripts of the page cannot change what BotMates looks for. A thing is only pressed when a person could press it too: it is seen, switched on, and nothing lies over it. */
+export const DOES = ['click', 'write', 'choose', 'press', 'reload', 'read'], MOST = 20;
+const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35], Space: [32, ' ', ' '] };
+/* Only plain words and numbers come through. */
+export function stepsOf(list) {
+  if (list === undefined) return []; if (!Array.isArray(list) || list.length > MOST) throw new Error(`Give up to ${MOST} steps.`);
+  return list.map((s, i) => { const bad = why => { throw new Error(`Step ${i + 1}: ${why}`); }, words = (k, max) => s[k] === undefined ? '' : typeof s[k] === 'string' && s[k].length <= max ? s[k] : bad(`"${k}" is too long or no text.`);
+    if (!s || !DOES.includes(s.do)) bad(`"do" is one of ${DOES.join(', ')}.`); const on = words('on', 300), text = words('text', 2000); if (['click', 'write', 'choose'].includes(s.do) && !on.trim()) bad('"on" is missing: the words on the thing, or a CSS selector.');
+    const key = text || on; if (s.do === 'press' && !KEYS[key]) bad(`"text" is one of ${Object.keys(KEYS).join(', ')}.`); return { do: s.do, on: s.do === 'press' ? '' : on, text: s.do === 'press' ? key : text, ok: s.ok !== false }; });
+}
+/* These two run inside the page. */
+function find(on, kind) {
+  const FIELD = 'input,textarea,select,[contenteditable=""],[contenteditable=true]', plain = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase(), want = plain(on), seen = n => n.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && n.getClientRects().length > 0;
+  const names = n => [n.ariaLabel, n.innerText, n.placeholder, n.title, n.alt, n.name, /^(submit|button|reset)$/.test(n.type) && n.value, ...[...n.labels || []].map(l => l.innerText), ...(n.getAttribute('aria-labelledby') || '').split(/\s+/).map(i => i && document.getElementById(i)?.innerText)].map(plain).filter(Boolean);
+  const take = l => l.find(seen); /* "Menu" and "Code" are names of buttons and of HTML too: one plain word is looked for as a name first */
+  let n = null, hidden = false; const word = /^[a-z]+\d?$/i.test(on.trim()), pick = () => { try { const l = [...document.querySelectorAll(on)]; n = take(l); hidden ||= !n && l.length > 0; } catch { /* words, and no selector */ } }; if (!word) pick();
+  if (!n) { const l = [...document.querySelectorAll(kind === 'click' ? `button,a,summary,label,option,[role],[onclick],[tabindex],${FIELD}` : kind === 'choose' ? 'select' : FIELD)]; n = take(l.filter(x => names(x).includes(want))) || take(l.filter(x => names(x).some(t => t.includes(want))).sort((a, b) => a.innerText.length - b.innerText.length)); hidden ||= !n && l.some(x => names(x).includes(want)); }
+  if (!n && kind === 'click') { const l = [...document.body.querySelectorAll('*')].filter(x => plain(x.innerText) === want); n = take(l.reverse()); }
+  if (!n && word && !hidden) pick(); if (!n) return { no: hidden ? 'is on the page, but it cannot be seen' : 'was not found' };
+  const link = n.closest('a[href]'); if (kind === 'click' && link && !/^(https?|blob|javascript|data):$/.test(link.protocol)) return { no: `opens another program (${link.protocol.slice(0, 20)}), so it was not pressed` };
+  if (n.disabled || n.closest('fieldset[disabled],[inert]')) return { no: 'is switched off' }; if (kind === 'write' && n.readOnly) return { no: 'cannot be changed' }; if (n.type === 'file') return { no: 'asks for a file, and there is none to give' };
+  n.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  if (kind === 'choose') { if (n.tagName !== 'SELECT') return { no: 'is no list to choose from' }; return { choose: true }; }
+  const r = [...n.getClientRects()].find(r => r.width && r.height) || n.getBoundingClientRect(), x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)); let top = document.elementFromPoint(x, y); while (top?.shadowRoot?.elementFromPoint(x, y) && top.shadowRoot.elementFromPoint(x, y) !== top) top = top.shadowRoot.elementFromPoint(x, y);
+  const mine = top && (n === top || n.contains(top) || top.contains(n) || [...n.labels || []].some(l => l.contains(top)) || n.tagName === 'LABEL' && n.control === top); if (!mine) return { no: `is covered by ${top ? `<${top.tagName.toLowerCase()}${top.id ? ` id="${top.id.slice(0, 40)}"` : ''}>` : 'something'}, so nobody could press it` };
+  const special = n.tagName === 'INPUT' && /^(date|time|datetime-local|month|week|range|color)$/.test(n.type); if (special && kind === 'write') n.focus(); return { x, y, special: special && kind === 'write' };
+}
+/* gives a value as if a person had chosen it; the field that was found before has the focus */
+function put(on, text, kind) {
+  const plain = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase(), said = () => { n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); }; let n = document.activeElement;
+  if (kind === 'choose') { const names = s => [s.ariaLabel, s.name, s.title, ...[...s.labels || []].map(l => l.innerText)].map(plain); let l = []; try { l = [...document.querySelectorAll(on)].filter(s => s.tagName === 'SELECT'); } catch { /* words */ } if (!l.length) { const all = [...document.querySelectorAll('select')]; l = all.filter(s => names(s).includes(plain(on))); if (!l.length) l = all.filter(s => names(s).some(t => t.includes(plain(on)))); } n = l.find(s => s.checkVisibility()); if (!n) return 'was not found';
+    const o = [...n.options].find(o => plain(o.text) === plain(text) || o.value === text); if (!o) return `has no choice "${text.slice(0, 60)}". It has: ${[...n.options].slice(0, 12).map(o => o.text.trim().slice(0, 40)).join(', ')}`; if (o.disabled) return `does not let "${text.slice(0, 60)}" be chosen`; n.focus(); n.value = o.value; said(); return ''; }
+  if (kind === 'all') { if (n.select) n.select(); else getSelection().selectAllChildren(n); return ''; }
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, text); said(); return n.value ? '' : `does not take "${text.slice(0, 60)}"`;
+}
+/* The words on the page, with what stands in its fields: a model that sees no pictures can check with them. */
+function words() {
+  const fields = [...document.querySelectorAll('input,textarea,select')].filter(n => n.type !== 'password' && n.type !== 'hidden' && n.checkVisibility()).slice(0, 40).map(n => `[${(n.ariaLabel || n.labels?.[0]?.innerText || n.placeholder || n.name || n.id || n.type || '').trim().slice(0, 40)}: ${/^(checkbox|radio)$/.test(n.type) ? n.checked ? 'on' : 'off' : String(n.tagName === 'SELECT' ? n.selectedOptions[0]?.text : n.value).slice(0, 80)}${n.disabled ? ', switched off' : ''}]`);
+  return `${(document.body?.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 2500)}${fields.length ? `\n${fields.join(' ')}` : ''}`;
+}
+const rest = ms => new Promise(r => setTimeout(r, ms));
+/* ask: speaks to this page. check(): throws when the page has left the app. Gives back a line for each step; the first one that fails ends them, because the next ones build on it. */
+export async function act(ask, steps, { check, again, answer, settle = 300 }) {
+  const inside = async (f, ...args) => { const { frameTree } = await ask('Page.getFrameTree'), { executionContextId } = await ask('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'botmates' }), r = await ask('Runtime.callFunctionOn', { functionDeclaration: String(f), executionContextId, returnByValue: true, arguments: args.map(value => ({ value })) }); if (r.exceptionDetails) throw new Error('The page could not be read.'); return r.result.value; };
+  const calm = async () => { await rest(settle); for (let i = 0; i < 40; i++) { try { if (await inside(function () { return document.readyState; }) === 'complete') break; } catch { /* the page is changing */ } await rest(100); } await check(); };
+  const out = []; let failed = false;
+  for (const [i, s] of steps.entries()) {
+    const name = `${i + 1}. ${s.do}${s.on ? ` "${s.on.slice(0, 80)}"` : ''}${s.text ? `: ${s.text.slice(0, 80)}` : ''}`, no = why => { out.push(`${name} - FAILED, it ${why}.`); failed = true; }; answer(s.ok);
+    if (s.do === 'read') { out.push(`${name}:\n${await inside(words)}`); continue; }
+    if (s.do === 'reload') await again();
+    else if (s.do === 'press') { const [code, text, key] = KEYS[s.text], k = { key: key || s.text, code: s.text, windowsVirtualKeyCode: code }; await ask('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...k, ...(text ? { text } : {}) }); await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); }
+    else {
+      const at = await inside(find, s.on, s.do); if (at.no) { no(at.no); break; }
+      if (at.choose) { const why = await inside(put, s.on, s.text, 'choose'); if (why) { no(why); break; } }
+      else {
+        const mouse = (type, more) => ask('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, ...more });
+        if (!at.special) { await mouse('mouseMoved'); await mouse('mousePressed', { button: 'left', clickCount: 1 }); await mouse('mouseReleased', { button: 'left', clickCount: 1 }); }
+        if (s.do === 'write') { if (at.special) { const why = await inside(put, s.on, s.text, 'value'); if (why) { no(why); break; } } else { await inside(put, s.on, '', 'all'); if (s.text) await ask('Input.insertText', { text: s.text }); else await ask('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 }); } }
+      }
+    }
+    await calm(); out.push(`${name} - done`);
+  }
+  answer(false); return { lines: out, failed, words: await inside(words) };
+}

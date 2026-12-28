@@ -1955,6 +1955,8 @@
       "This task cannot take messages any more.": "Yeh kaam ab message nahi le sakta.",
       "This message is not in line any more. It was sent or removed.": "Yeh message ab line mein nahi hai. Bhej diya gaya ya hata diya gaya.",
       "This message is too long to wait in line. Shorten it to 60,000 characters.": "Yeh message line mein rakhne ke liye bohat lamba hai. Ise 60,000 characters tak chota karein.",
+      "Text only": "Sirf text",
+      "QA cannot look at its own screenshots with this model. You still get them.": "Is model ke sath QA apne screenshots khud nahi dekh sakta. Aap ko woh phir bhi milte hain.",
       "Up to {n} messages can wait in line.": "Line mein {n} messages tak intezar kar sakte hain.",
       "This message was changed on another page meanwhile. Look at it again.": "Is dauran yeh message kisi aur page par badla gaya. Ise dobara dekhein.",
       "The team has asked you something. Answer that first.": "Team ne aap se kuch poocha hai. Pehle us ka jawab dein.",

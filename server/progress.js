@@ -37,6 +37,8 @@ export function proofOf(whole, busy = false) {
   const items = settled(whole, busy);
   const from = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), now = items.slice(Math.max(0, from)), find = t => [...String(t || '').matchAll(/!\[([^\]\n]*)\]\(((?:\/|[A-Za-z]:[\\/])[^)\n]+?\.(?:png|jpe?g|webp|gif))\)/gi)].map(m => ({ alt: m[1].slice(0, 120), path: m[2] }));
   const qa = now.findLast(i => i.who && stageOf(i.who) === 4 && i.status === 'done' && find(i.result).length), all = qa ? find(qa.result) : find(now.findLast(i => i.kind === 'text' && find(i.text).length)?.text);
+  /* some models name the file and do not show it: the names that BotMates gives its own pictures are known */
+  if (!all.length) for (const i of now.filter(i => i.who && stageOf(i.who) === 4 && i.status === 'done').slice(-1)) for (const m of String(i.result || '').matchAll(/(?<![\w.:/\\])((?:\/|[A-Za-z]:[\\/])[^\n`"'<>()]*?[\\/]proof[\\/][^\n`"'<>()\\/]+[\\/]([\w-]+)-(\d{3,4})-[0-9a-f]{8}\.png)/g)) all.push({ alt: `${m[2].replace(/-html$/, '').replace(/-/g, ' ')}, ${m[3]}`, path: m[1] });
   return [...new Map(all.map(p => [p.path, p])).values()].slice(0, 8);
 }
 /* After a stop: whose work was cut off. Without this the manager may go on as if a review had been done. */

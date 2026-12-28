@@ -1,6 +1,7 @@
 /* Drives the Chrome or Edge that is already on this computer, over its own debugging protocol and Node's WebSocket. Nothing has to be installed.
    Nothing here waits for a fixed time: every step waits until the page is in the state it needs, and says what was missing when that takes too long. */
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawn } from 'node:child_process';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { guard } from '../../server/platform.js';
+import { spawn } from 'node:child_process';
 
 const WIN = process.platform === 'win32', MAC = process.platform === 'darwin', LONG = 20000, pause = ms => new Promise(r => setTimeout(r, ms));
 export function findBrowser() {
@@ -15,7 +16,7 @@ export async function until(what, look, ms = LONG) { const end = Date.now() + ms
 export async function openBrowser(program = findBrowser()) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-browser-'));
   const begin = async more => {
-    const child = spawn(program, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${home}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--use-mock-keychain', '--password-store=basic', '--mute-audio', '--force-device-scale-factor=1', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    const child = spawn(program, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${home}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--use-mock-keychain', '--password-store=basic', '--mute-audio', '--force-device-scale-factor=1', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true }); guard(child);   /* a check that is cut off leaves no browser behind */
     let said = ''; child.stderr.on('data', d => { said = (said + d).slice(-1500); }); child.on('error', e => { said += e.message; child.failed = true; });
     const note = path.join(home, 'DevToolsActivePort'), at = await until('the browser to start', () => { if (child.failed || child.exitCode !== null) return 'gone'; const [port, way] = fs.readFileSync(note, 'utf8').split('\n'); return way && `ws://127.0.0.1:${port}${way.trim()}`; }, 60000);
     return at === 'gone' ? { said } : { child, at };

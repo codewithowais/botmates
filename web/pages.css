@@ -476,3 +476,6 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 .usage .keys{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:var(--t3);line-height:var(--lh);color:var(--soft);font-variant-numeric:tabular-nums}.usage .keys b{color:var(--ink);font-weight:650}.usage .keys>b{min-width:84px}.usage :is(.keys,.key) i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:6px}
 .usage .bars.parts i{display:flex;flex-direction:column-reverse;gap:2px;background:none;overflow:hidden}.bars.parts em{display:block;flex:0 1 0;min-height:1px}.usage .bars.parts>div{outline-offset:2px;border-radius:var(--r1)}
 @media (forced-colors:active){.usage :is(.bars em,.keys i,.key i){forced-color-adjust:none}}
+/* on a phone the lines that open and close a report are wide enough for a finger */
+@media (max-width:860px){:is(.slip,dialog) summary{min-height:44px;align-content:center}}
+@media (max-width:480px){.usual{flex-wrap:wrap}.usual>.grow{flex-basis:100%}}

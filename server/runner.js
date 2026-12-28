@@ -17,7 +17,7 @@ import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
 import { managerPrompt, rulesFor, rulesBeside, CARDS, COMPUTER } from './standards.js';
-import { codeRules, screenRules, screenPlan, mayRead, ownFolders, skillIn } from './skills.js';
+import { codeRules, screenRules, screenPlan, mayRead, ownFolders, skillIn, unseen } from './skills.js';
 import { fence } from './fence.js';
 import { taskNote, isLooking } from './tasks.js';
 import { computerServer, computer as own } from './computer.js';
@@ -258,11 +258,11 @@ export class Runner {
         return screenRules(project, a.was || name, { team, dir: dirs[0], looks, list: dirs.flatMap(d => skillsFor({ path: d })).filter((x, i, all) => all.findIndex(y => y.name === x.name) === i) }); };
       const atFence = fence(), walls = ownCopy(chat) && wallsFor(dir, path.dirname(this.store.file)), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
       const options = {
-        ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...childEnv(), ...way.env },
+        ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, /* a task's copy is a folder for once: notes that Claude Code keeps for a folder would never be read again */ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...(chat.work ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {}), ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
-          PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }, { matcher: 'Read', hooks: [mayRead(ownFolders(linked ? { path: dir } : project))] }] },
+          PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */

@@ -1,7 +1,7 @@
 /* Screenshots for QA when Claude Code's sandbox stops a browser. BotMates takes the picture (server/camera.js), and the sandbox stays on.
    Only for plain pages. Nothing that agents wrote ever runs outside the sandbox for a picture, except the page itself inside the browser: an app with a server of its own is refused.
    (Asking the owner for a yes was tried and taken out: between the yes and the start, and after it, the agent can change what runs. And inside the sandbox an app cannot listen, not on a port and not on a socket.)
-   The agent asks for a path and a size, nothing else. It names no address, no port, no command, no file and no browser. */
+   The agent asks for a path, a size and what to do on the page (server/hands.js), nothing else. It names no address, no port, no command, no file and no browser. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -9,6 +9,7 @@ import { sdk, z } from './kit.js';
 import { guess, pageIn, pages } from './preview.js';
 import { copyFolder, placeOf } from './platform.js';
 import { findBrowser, snap } from './camera.js';
+import { DOES, MOST, stepsOf } from './hands.js';
 
 export const SIZE = { width: [320, 1920, 1280], height: [320, 3000, 800] };
 /* The page inside the app. Anything that could be read as another address is refused, not repaired. */
@@ -41,8 +42,8 @@ export class Pictures {
     const p = this.line.then(() => this.one(job, want, cut.signal, go)); this.line = p.catch(() => {});
     return p.finally(() => { mine.delete(cut); if (!mine.size && this.jobs.get(job.id) === mine) this.jobs.delete(job.id); });
   }
-  async one(job, { path: at, width, height, dark, from } = {}, signal, go) {
-    at = pathOf(at); width = sizeOf('width', width); height = sizeOf('height', height); fromOf(from); go();
+  async one(job, { path: at, width, height, dark, from, steps } = {}, signal, go) {
+    at = pathOf(at); width = sizeOf('width', width); height = sizeOf('height', height); fromOf(from); steps = stepsOf(steps); go();
     const browser = this.browser(); if (!browser) throw new Error('No Chrome, Edge, Chromium or Brave was found on this computer, so no picture can be taken. Say so in your report.');
     fs.mkdirSync(this.room, { recursive: true, mode: 0o700 }); for (const d of fs.readdirSync(this.room)) if (d.startsWith('shot-')) clear(path.join(this.room, d));   /* left behind by a crash */
     const own = fs.mkdtempSync(path.join(this.room, 'shot-')), still = path.join(own, 'app'); let s;
@@ -53,8 +54,8 @@ export class Pictures {
       if (job.command || guess(still)) throw new Error('This app has a start command, so it needs a program of its own, and BotMates runs none for a picture. If the sandbox stops your own browser too, there can be no picture: say so in your report, and that the owner can look with "Try it".');
       if (!pageIn(still)) throw new Error('There is no index.html, so there is no page to show.');
       s = await pages(still); go(); const base = `http://localhost:${s.port}`, home = path.join(own, 'browser'); fs.mkdirSync(home, { mode: 0o700 });
-      const shot = await this.shoot({ browser, home, port: s.port, url: base + pathOf(at, base), first: s.url, width, height, dark: dark === true, from: fromOf(from), signal }); go();
-      return { file: keep(job.root, job.project, at, width, shot.png), status: shot.status, at: shot.at, refused: shot.refused, width, height };
+      const shot = await this.shoot({ browser, home, port: s.port, url: base + pathOf(at, base), first: s.url, width, height, dark: dark === true, from: fromOf(from), steps, signal }); go();
+      return { file: keep(job.root, job.project, at, width, shot.png), status: shot.status, at: shot.at, refused: shot.refused, did: shot.did, said: shot.said || [], width, height };
     } finally { s?.end(); clear(own); }
   }
   /* also the ones that still wait in line */
@@ -66,12 +67,13 @@ export class Pictures {
 /* projects: their names, when the task has a copy of several (server/linked.js) */
 export function pictureServer(pictures, job, projects) {
   return sdk.createSdkMcpServer({ name: 'app', version: '1.0.0', alwaysLoad: true, tools: [
-    sdk.tool('picture', 'Takes a screenshot of one page of the app in this task\'s copy, in a real browser, and saves it as proof, also when the sandbox stops your own browser. Only for plain pages (an index.html with its scripts and styles); an app that needs a server or a start command is refused. It cannot click, type or sign in, and the page starts with empty data. Look at the picture with Read before you use it.',
-      { ...(projects ? { project: z.enum(projects).describe('the project the page belongs to') } : {}), path: z.string().optional().describe('page in the app, such as /about.html; the start page if left out'), width: z.number().optional().describe('320 to 1920, usually 1280, or 390 for a phone'), height: z.number().optional().describe('320 to 3000, usually 800'), from: z.number().optional().describe('for a long page: how many pixels from the top the picture begins, usually 0'), dark: z.boolean().optional().describe('true shows the page as somebody with a dark screen sees it') },
+    sdk.tool('picture', 'Takes a screenshot of one page of the app in this task\'s copy, in a real browser, and saves it as proof, also when the sandbox stops your own browser. Only for plain pages (an index.html with its scripts and styles); an app that needs a server or a start command is refused. Each call opens the page new, with empty data, does your steps one after the other and then takes the picture, so one call holds a whole test: write, click, reload, read. You also get what became of each step, the errors of the page and its words at the end. Look at the picture with Read before you use it.',
+      { ...(projects ? { project: z.enum(projects).describe('the project the page belongs to') } : {}), path: z.string().optional().describe('page in the app, such as /about.html; the start page if left out'), width: z.number().optional().describe('320 to 1920, usually 1280, or 390 for a phone'), height: z.number().optional().describe('320 to 3000, usually 800'), from: z.number().optional().describe('for a long page: how many pixels from the top the picture begins, usually 0'), dark: z.boolean().optional().describe('true shows the page as somebody with a dark screen sees it'),
+        steps: z.array(z.object({ do: z.enum(DOES), on: z.string().optional().describe('for click, write and choose: the words on the thing (its text, label or placeholder), or a CSS selector'), text: z.string().optional().describe('what to write or to choose; for press the key, such as Enter'), ok: z.boolean().optional().describe('false answers a question box of the page with Cancel, otherwise OK') })).max(MOST).optional().describe('what to do on the page before the picture, like a person') },
       async a => {
         try {
-          const r = await pictures.take(job(a.project), a), notes = [r.status >= 400 && `The page answered with ${r.status}, so this may be an error page.`, r.at !== pathOf(a.path) && `The page went on to ${r.at.slice(0, 200)}.`, r.refused.length && `Refused, because only this app may be opened: ${r.refused.slice(0, 5).join(', ')}.`].filter(Boolean);
-          return { content: [{ type: 'text', text: [`Saved: ${r.file}`, `${r.width} x ${r.height}${a.dark ? ', dark' : ''}${a.from ? `, from ${a.from}` : ''}`, ...notes].join('\n') }] };
+          const r = await pictures.take(job(a.project), a), notes = [r.status >= 400 && `The page answered with ${r.status}, so this may be an error page.`, r.at !== pathOf(a.path) && `The page went on to ${r.at.slice(0, 200)}.`, r.refused.length && `Refused, because only this app may be opened: ${r.refused.slice(0, 5).join(', ')}.`, ...r.said].filter(Boolean);
+          return { content: [{ type: 'text', text: [`Saved: ${r.file}`, `${r.width} x ${r.height}${a.dark ? ', dark' : ''}${a.from ? `, from ${a.from}` : ''}`, ...notes, ...(r.did ? ['', ...r.did.lines, ...(r.did.failed ? ['The steps after it were not done.'] : []), ...(a.steps.at(-1).do === 'read' && !r.did.failed ? [] : ['', 'The words on the page now:', r.did.words])] : [])].join('\n') }] };
         } catch (e) { return { isError: true, content: [{ type: 'text', text: e.message }] }; }
       }, { searchHint: 'screenshot of the app in a browser, proof picture for QA' }),
   ] });
