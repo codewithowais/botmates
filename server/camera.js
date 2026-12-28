@@ -58,6 +58,8 @@ export function others(mine) {
   const all = new Set(); return { list: () => [...all], add(url) { if (all.size >= 20 || typeof url !== 'string' || !/^(https?|wss?):/i.test(url)) return; let u; try { u = new URL(url); } catch { return void all.add('an address that cannot be read'); } if (!mine(u)) all.add(u.origin.slice(0, 200)); } };
 }
 const rest = ms => new Promise(r => setTimeout(r, ms));
+/* Where its pages may go, in the browser's own settings. The gate sees only what goes over the network; this also stops a link, a key or a script that would open another program of the owner (mailto: and the like) or a file. */
+export function lock(home, port) { const d = path.join(home, 'Default'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'Preferences'), JSON.stringify({ policy: { url_blocklist: ['*'], url_allowlist: [`http://localhost:${port}`, `http://127.0.0.1:${port}`, 'about:*', 'data:*', 'blob:*'] } })); }
 export const flags = (proxy, home) => ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${home}`, `--proxy-server=http://127.0.0.1:${proxy}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic',
   '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-breakpad', '--use-mock-keychain', '--password-store=basic', '--hide-scrollbars', '--mute-audio', 'about:blank'];
 
@@ -68,7 +70,7 @@ export async function snap({ browser, home, port, url, first = '', width, height
   const door = await gate(port); let child, late, cut = () => {};
   try {
     if (signal?.aborted) throw new Error('The work was stopped.');
-    child = run(browser, flags(door.port, home), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true }); child.on('error', () => {});   /* it could not be started */
+    lock(home, port); child = run(browser, flags(door.port, home), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true }); child.on('error', () => {});   /* it could not be started */
     const b = talk(child), slow = new Promise((ok, no) => { late = setTimeout(() => no(new Error('The page did not finish loading in time.')), patience); cut = () => { child.kill('SIGKILL'); no(new Error('The work was stopped.')); }; signal?.addEventListener('abort', cut); });
     const job = async () => {
       const { targetId } = await b.ask('Target.createTarget', { url: 'about:blank' }), { sessionId } = await b.ask('Target.attachToTarget', { targetId, flatten: true }), ask = (m, p) => b.ask(m, p, sessionId);

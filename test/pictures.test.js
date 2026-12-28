@@ -120,7 +120,7 @@ const acted = act => () => { const c = new EventEmitter(), out = new PassThrough
     send({ id: m.id, result: { targetId: 't', sessionId: 's', frameTree: { frame: { id: 'f', url, securityOrigin: url.slice(0, -1) } }, data: PNG.toString('base64') } }); } }); return c; };
 test('nothing that a page or a browser says can end the server, only this picture', async () => {
   const app = await serve((q, a) => a.end('still here')), alive = async () => { const r = await fetch(`http://127.0.0.1:${app.port}/`); assert.equal(await r.text(), 'still here'); }, loose = []; acted.port = app.port;
-  const heard = e => loose.push(e), shoot = act => snap({ browser: 'x', home: os.tmpdir(), port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 4000, settle: 20, run: acted(act) }), at = (m, what) => m.method === 'Page.navigate' && what(), asks = (send, url) => send({ sessionId: 's', method: 'Network.requestWillBeSent', params: { request: { url } } });
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-own-')), heard = e => loose.push(e), shoot = act => snap({ browser: 'x', home: own, port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 4000, settle: 20, run: acted(act) }), at = (m, what) => m.method === 'Page.navigate' && what(), asks = (send, url) => send({ sessionId: 's', method: 'Network.requestWillBeSent', params: { request: { url } } });
   process.on('uncaughtException', heard); process.on('unhandledRejection', heard);
   try {
     /* addresses Node cannot read, and thousands of them */
@@ -131,7 +131,7 @@ test('nothing that a page or a browser says can end the server, only this pictur
     /* gone in the middle, in several ways */
     for (const what of [c => c.kill(), c => c.emit('error', new Error('x')), c => c.stdio[4].destroy(new Error('x')), c => c.stdio[3].destroy(new Error('x'))]) { await assert.rejects(shoot((m, send, c) => at(m, () => what(c))), /ended before/); await alive(); }
     /* one that does not exist */
-    await assert.rejects(snap({ browser: path.join(os.tmpdir(), 'no-such-browser'), home: os.tmpdir(), port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 4000 }), /ended before|in time/); await alive();
+    await assert.rejects(snap({ browser: path.join(os.tmpdir(), 'no-such-browser'), home: own, port: app.port, url: `http://localhost:${app.port}/`, width: 390, height: 500, patience: 4000 }), /ended before|in time/); await alive();
     const o = others(() => false); for (const x of [null, 5, {}, undefined, 'javascript:1']) o.add(x); assert.deepEqual(o.list(), []);
     await new Promise(r => setTimeout(r, 100)); assert.deepEqual(loose, []);
   } finally { process.off('uncaughtException', heard); process.off('unhandledRejection', heard); app.end(); }
@@ -172,4 +172,7 @@ test('a real browser: the page is used like a person uses it, and what cannot be
   const [all, no, two] = await Promise.all([go([say('write', 'New todo', 'A'), say('click', 'Add'), { do: 'click', on: 'Clear all', ok: false }, say('read'), say('click', 'Clear all'), say('click', 'Broken')]), Promise.all([['click', 'Off', /switched off/], ['click', 'Secret', /cannot be seen/], ['click', 'Under', /covered by <div id="veil">/], ['click', 'Nowhere', /not found/], ['click', 'Write us', /another program/], ['choose', 'Colour', /no choice "Green".*Red, Blue/]].map(async ([d, on, why]) => { const x = await go([say(d, on, d === 'choose' ? 'Green' : undefined), say('click', 'Add')]); assert.equal(x.did.failed, true, on); assert.equal(x.did.lines.length, 1); assert.match(x.did.lines[0], why); })), go([say('click', 'Menu'), say('read'), say('click', 'Second')])]);
   assert.match(all.did.lines[3], /Delete A/); assert.doesNotMatch(all.did.words, /Delete A/); assert.match(all.said.join('\n'), /"Really\?", and the answer was Cancel[\s\S]*"Really\?", and the answer was OK[\s\S]*Error in the page: ReferenceError/); assert.match(two.did.lines[1], /Menu is open/); assert.equal(two.at, '/two'); assert.match(two.did.words, /Page two/);
   await assert.rejects(go([say('click', 'Away')]), /outside this app/);
+  /* no other program and no file is opened, by a script, a key or in a frame either. A made-up kind of address: nothing on this computer answers to it, and without the lock the page would just stay */
+  const to = (js, steps) => start((q, a) => { a.setHeader('Content-Type', 'text/html'); a.end(`<a id="a" href="bmtest:x">x</a><button onclick="${js}">Go</button>`); }, { steps: stepsOf(steps) }), press = [say('click', 'Go')];
+  await Promise.all([to("location.href='bmtest:x'", press), to("document.getElementById('a').click()", press), to("document.getElementById('a').focus()", [...press, say('press', '', 'Enter')])].map(p => assert.rejects(p, /outside this app/)));
 });
