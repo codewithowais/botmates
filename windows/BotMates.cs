@@ -203,7 +203,9 @@ sealed class App : Form {
 
   /* For the checks on GitHub: opens everything, takes pictures and ends. */
   async Task Check() {
-    await Task.Delay(8000); async Task save(string n, CoreWebView2 w) { using (var m = new MemoryStream()) { await w.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, m); m.Position = 0; using (var i = new Bitmap(m)) Jpeg(n, i); } }
+    /* a busy computer needs longer, so it waits for the page and not for a time */
+    for (int i = 0; i < 60; i++) { await Task.Delay(1000); try { if (await page.CoreWebView2.ExecuteScriptAsync("!!document.querySelector('#page') && !document.querySelector('#boot')?.offsetParent") == "true") break; } catch { } } await Task.Delay(4000);
+    async Task save(string n, CoreWebView2 w) { using (var m = new MemoryStream()) { await w.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, m); m.Position = 0; using (var i = new Bitmap(m)) Jpeg(n, i); } }
     await save("window", page.CoreWebView2); var state = await Ask(); if (state == null || !state.ContainsKey("projects")) throw new Exception("The page did not open."); var seen = await page.CoreWebView2.ExecuteScriptAsync("[typeof window.botmatesShell?.send, !!document.querySelector('#page'), !document.querySelector('#boot')?.offsetParent, typeof window.botmatesOpen].join()"); if (seen != "\"function,true,true,function\"") throw new Exception("The page is not complete: " + seen);
     Dock2(Js.Deserialize<Dictionary<string, object>>("{\"on\":true,\"island\":true,\"edge\":\"right\"}")); await Task.Delay(5000); foreach (var k in sides) await save(k.Key, k.Value.Web); PlaceAll();
     /* the pointer is handed on by hand, so it is tried: a move and a press must arrive in the page of the dock, at the right place */
