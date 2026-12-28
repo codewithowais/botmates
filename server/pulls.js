@@ -315,6 +315,8 @@ export class Pulls {
   async log(pr, job) { for (const a of [['run', 'view', `--repo=github.com/${pr.repo}`, `--job=${job}`, '--log-failed'], ['api', '--hostname=github.com', `repos/${pr.repo}/actions/jobs/${job}/logs`]]) try { const t = trimLog(await this.gh(a)); if (t) return t; } catch { /* the log may be gone or not ready; the other way is tried */ } return ''; }
   async give(id, kind, ids, word) {
     const c = this.desk.settled(id), key = `${id} ${kind}`, list = this.read.get(key); if (!list || !word || list.word !== word || Date.now() - list.at > 1800000) throw new UserError('This list is not the newest any more. Open it again to see what the team would get.'); const items = list.items.filter(x => (ids || []).includes(x.id)); if (!items.length) throw new UserError('Mark at least one.');
+    /* others wrote this: from here on the team asks before it acts, so it starts again without the rights of its own copy (server/walls.js) */
+    if (!c.strange) { c.strange = true; this.desk.store.save(); this.desk.runner.close(c.id); }
     const r = await this.desk.runner.send(c, forTeam(kind, c.work.pr.number, items), c.mode || 'default') || {}; if (!r.elsewhere) this.read.delete(key); return r;
   }
 }

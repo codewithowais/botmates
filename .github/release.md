@@ -1,6 +1,6 @@
 ### New in 0.23
 
-- **Far fewer questions.** A task has its own copy of your project, so the team now works in it without asking. You approve the plan, and you are asked before anything outside the copy, such as the internet. In our test, one small change asked 14 times before and once now. Commands pass only inside Claude Code's sandbox: on a Mac, and on Linux where its programs are installed. Windows still asks about commands. Tasks from GitHub issues ask as before.
+- **Far fewer questions.** A task has its own copy of your project, so the team now works in it without asking. You approve the plan, and you are asked before anything outside the copy, such as the internet. In our test, one small change asked 14 times before and once now. Commands pass only inside Claude Code's sandbox: on a Mac, and on Linux where its programs are installed. Windows still asks about commands. Tasks that read the words of others on GitHub (an issue, or comments on a pull request) ask as before.
 - **"Tested" is only said when it was.** If QA could not try something, the task says "Not tested" or "Only partly tested", with one button to test it now. Before, a stopped test could still show "Built, reviewed and tested".
 - **A question is the first thing you see.** It stands at the top of its task, and its buttons stay in view however long it is.
 - **Plainer questions.** No code about the sandbox, the agent's own words before the command, and connecting to an address has its own question.

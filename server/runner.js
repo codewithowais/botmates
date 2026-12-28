@@ -11,7 +11,7 @@ import { keepNotice, withNotices } from './notices.js';
 import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
 import { usedUp } from './resume.js';
 import { lightOptions, UNUSED, brief } from './light.js';
-import { insideWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
+import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
 import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
@@ -387,6 +387,7 @@ export class Runner {
 
   handle(l, m) {
     const { chat } = l;
+    if (m.type === 'system' && m.subtype === 'init') l.version = m.claude_code_version;
     if (m.session_id && m.type === 'system' && m.subtype === 'init' && chat.sessionId !== m.session_id) { chat.sessionId = m.session_id; delete chat.copyOf; this.store.save(); }
     if (m.type === 'system' && /^task_(started|progress|notification)$/.test(m.subtype)) return this.helper(l, m);
     if (m.type === 'rate_limit_event') return void this.limited?.(m.rate_limit_info);
@@ -480,7 +481,7 @@ export class Runner {
 
   /* Asks the person. The promise stays open until they answer. */
   ask(l, name, input, { signal, suggestions = [], title, decisionReason, agentID, toolUseID, matchedAskRule } = {}) {
-    if (l.walls && !matchedAskRule && l.mode !== 'plan' && insideWalls(name, input) && wallsHold(this.dirOf(l.chat))) return Promise.resolve({ behavior: 'allow', updatedInput: input });
+    if (l.walls && knowsWalls(l.version) && ownCopy(l.chat) && !matchedAskRule && l.mode !== 'plan' && insideWalls(name, input) && wallsHold(this.dirOf(l.chat))) return Promise.resolve({ behavior: 'allow', updatedInput: input });
     const many = l.chat.work?.copies; if (name === 'Bash' && l.chat.work && (many ? many.some(k => isLooking(k.dir, input)) : isLooking(this.dirOf(l.chat), input))) return Promise.resolve({ behavior: 'allow', updatedInput: input });
     return new Promise(resolve => {
       const id = randomUUID(), cwd = l.where?.get(toolUseID); l.where?.delete(toolUseID); const spot = many && this.linked.spot(l.chat, cwd, input), dir = many ? spot?.dir || '' : this.dirOf(l.chat);

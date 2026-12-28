@@ -1,7 +1,7 @@
 /* Work inside a task's own copy, and what the owner is told about the test. */
 import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { Store } from '../server/store.js'; import { Runner, askClaudeCode } from '../server/runner.js'; import { wallsFor, ownCopy, wallsHold, insideWalls } from '../server/walls.js'; import { kit } from '../server/kit.js';
+import { Store } from '../server/store.js'; import { Runner, askClaudeCode } from '../server/runner.js'; import { wallsFor, ownCopy, wallsHold, insideWalls, knowsWalls } from '../server/walls.js'; import { kit } from '../server/kit.js';
 import { progress, triedOf } from '../server/progress.js'; import { gaps, proud, makeUp } from '../web/board.js'; import { kindsOf } from '../server/plain.js'; import { toolDetail, askTitle } from '../server/messages.js'; import { rulesFor } from '../server/standards.js';
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-'))), until = async (f, n = 1000) => { for (let i = 0; i < n; i++) { if (f()) return; await new Promise(r => setTimeout(r, 10)); } throw new Error('timed out'); };
 const write = (f, o) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); };
@@ -11,7 +11,7 @@ test('in its own copy a team works without questions, and only there', async () 
   const r = new Runner(store, () => {}, { elsewhere: () => null, query: ({ prompt, options }) => { seen.push(options); return Object.assign((async function* () { for await (const _ of prompt) { yield { type: 'system', subtype: 'init', session_id: crypto.randomUUID() }; yield { type: 'result', subtype: 'success', usage: {} }; } })(), { interrupt: async () => {}, setPermissionMode: async m => { modes.push(m); }, close() {} }); } });
   const go = async (extra, mode = 'default') => { const c = store.newChat(p.id, null, extra); await r.send(c, 'go', mode); await until(() => r.status(c.id) === 'idle'); return [c, seen.at(-1)]; }, work = more => ({ work: { state: 'ready', dir: copy, ...more } });
   const [c, own] = await go(work()); assert.equal(own.permissionMode, 'acceptEdits'); assert.equal(own.settings.sandbox.autoAllowBashIfSandboxed, true); assert.equal(r.live.get(c.id).mode, 'default');
-  for (const f of ['key', 'connections.json', 'state.json']) assert.ok(own.settings.sandbox.filesystem.denyRead.includes(path.join(d, 'data', f)));
+  assert.deepEqual(own.settings.sandbox.filesystem.denyRead, [path.join(d, 'data')]); assert.ok(own.settings.sandbox.filesystem.allowRead.includes(path.join(d, 'data', 'proof'))); for (const f of own.settings.sandbox.filesystem.allowRead) assert.doesNotMatch(f, /data$|key|json/);
   await r.setMode(c, 'plan'); await r.setMode(c, 'default'); assert.deepEqual(modes, ['plan', 'acceptEdits']);
   /* the project itself, and work that began with the words of a stranger, ask as before */
   for (const x of [{}, work({ issue: { number: 1, repo: 'a/b' } }), { ...work(), outside: 'Issue 1' }]) { const [, o] = await go(x); assert.equal(o.permissionMode, 'default'); assert.equal(o.settings.sandbox, undefined); }
@@ -28,6 +28,8 @@ test('a command that Claude Code cannot take apart passes only where the walls s
   assert.equal(wallsHold(copy, at), true); set({ permissions: { allow: ['Read'] }, sandbox: { enabled: true } }); assert.equal(wallsHold(copy, at), true); assert.equal(wallsHold(copy, { ...at, mac: false }), false);
   for (const o of [{ permissions: { deny: ['Bash(git push:*)'] } }, { permissions: { ask: ['Bash(rm:*)'] } }, { sandbox: { excludedCommands: ['docker'] } }, '{']) { set(o); assert.equal(wallsHold(copy, at), false, JSON.stringify(o)); }
   set({}); write(path.join(at.office, 'managed-settings.json'), {}); assert.equal(wallsHold(copy, at), false);
+  for (const [v, ok] of [['2.1.358', true], ['2.1.400', true], ['2.2.0', true], ['3.0.0', true], ['2.1.357', false], ['2.0.900', false], ['1.9.999', false], ['', false], [undefined, false]]) assert.equal(knowsWalls(v), ok, v);
+  assert.equal(ownCopy({ work: {}, strange: true }), false); assert.equal(ownCopy({ work: {} }), true);
   assert.equal(insideWalls('Bash', { command: 'x' }), true); for (const [n, i] of [['Bash', { command: 'x', dangerouslyDisableSandbox: true }], ['Bash', { command: 'x', odd: 1 }], ['Monitor', { command: 'x' }], ['Write', { command: 'x' }], ['Bash', {}]]) assert.equal(insideWalls(n, i), false);
 });
 test('"tested" is only said when something was tested', () => {

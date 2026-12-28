@@ -97,7 +97,7 @@ export const relayText = (agent, agentId, text) => `[Message from the owner for 
 /* The name of a chat for anything a model reads. A title that strangers wrote (an issue) is never used there: "outside" holds a neutral name for it, and copies of the chat keep that. */
 const neutral = c => c?.outside || (c?.work?.issue ? `Issue #${Number(c.work.issue.number)} of ${c.work.issue.repo}` : '');   /* a task from an issue without the mark still counts as one */
 export const nameForModel = c => noNotes(String(neutral(c) || c.title || 'Untitled').replace(HIDDEN, '').replace(/[\p{Cc}\u2028\u2029\s]+/gu, ' ')).replace(/"/g, "'").trim();
-export const carried = c => neutral(c) ? { outside: neutral(c) } : {};
+export const carried = c => ({ ...(neutral(c) ? { outside: neutral(c) } : {}), ...(c?.strange ? { strange: true } : {}) });   /* strange: the task has read what others wrote on its pull request */
 /* What the person really typed, without the notes the app adds around it. Null when nothing is left. */
 /* the words of a message, without the list of files that went with it: for titles and previews */
 export const signedOut = text => /^\s*(not logged in|invalid api key)\W+please run \/login\s*$/i.test(String(text || ''));
