@@ -2,7 +2,7 @@
 
 - **QA uses your page like a person.** For plain pages BotMates now writes, clicks, chooses, presses keys and loads the page again in a real browser, and says what became of each step. Before, it could only take a picture when the sandbox stopped QA's own browser, so many small tasks ended with "Only partly tested". The browser still starts empty and reaches nothing but the task's own page.
 - **Free models that read only text finish their tasks.** Kilo's free model stopped at Test, because its service refuses every message with a picture in it. Such a model now gets a note instead and checks with the words on the page, and may not say that it looked. Models shows "Text only" beside it when you connect a service.
-- **Fixed:** the task said "There are no pictures of it" although QA had taken some and only named the file. Claude Code no longer keeps notes for the copy of each task, which nobody would read again. On a phone, the lines that open a report are large enough for a finger, and the model for new work has the full width.
+- **Fixed:** the task said "There are no pictures of it" although QA had taken some and only named the file. Claude Code no longer keeps notes for the copy of each task, which nobody would read again. If BotMates ended all of a sudden while "Try it" or Codex was just starting, a part of it could go on in the background; now it ends too. On a phone, the lines that open a report are large enough for a finger, and the model for new work has the full width.
 
 ### New in 0.23
 

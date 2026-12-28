@@ -26,6 +26,11 @@ test('free models of OpenCode are not offered: they may only be used inside its 
   const c = new Connections(temp(), async () => new Response(JSON.stringify({ data: [{ id: 'big-pickle' }, { id: 'iceman-free' }, { id: 'claude-sonnet-5-6' }] }))); assert.deepEqual((await c.models({ kind: 'opencode', key: 'k' })).models, ['claude-sonnet-5-6']);
   assert.throws(() => c.draft({ kind: 'opencode' }), /API key/); assert.throws(() => c.draft({ kind: 'commandcode' }), /API key/); assert.ok(KINDS.kilo.open);
 });
+test('nothing lives on when BotMates ends while a program is starting others', { skip: process.platform === 'win32' && 'needs a Unix shell' }, async () => {
+  const { spawn } = await import('node:child_process'), at = new URL('../server/platform.js', import.meta.url).href, code = `const { guard } = await import(${JSON.stringify(at)}), { spawn } = await import('node:child_process'); for (let i = 0; i < 12; i++) console.log(guard(spawn('/bin/sh', ['-c', 'sleep 60 & sleep 60 & sleep 60 & wait'], { detached: true, stdio: 'ignore' }), true).pid); process.kill(process.pid, 'SIGKILL');`;
+  const p = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] }); let t = ''; p.stdout.on('data', d => { t += d; }); await new Promise(r => p.once('close', r)); const all = t.trim().split('\n').map(Number), lives = n => { try { process.kill(-n, 0); return true; } catch { return false; } };
+  assert.equal(all.length, 12); await until(() => !all.some(lives));
+});
 test('what BotMates started ends with it, also after a crash, and the guard goes when the program ends by itself', { skip: process.platform === 'win32' && 'needs a Unix shell' }, async () => {
   const { spawn, execFileSync } = await import('node:child_process'), tag = `guard-${process.pid}-${Date.now()}`, at = new URL('../server/platform.js', import.meta.url).href, run = what => { try { return execFileSync('/bin/ps', ['-axo', 'args=']).toString().split('\n').filter(l => l.includes(what)); } catch { return []; } };
   const code = `const { guard } = await import(${JSON.stringify(at)}), { spawn } = await import('node:child_process'); const c = guard(spawn('/bin/sh', ['-c', 'sleep 60 & wait', process.argv[1]], { detached: true, stdio: 'ignore' }), true); console.log(c.pid); setInterval(() => {}, 1000);`;

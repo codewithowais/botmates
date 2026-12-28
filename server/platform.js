@@ -81,9 +81,10 @@ export function copyFolder(from, to, file = false, still = false) {
 export const CLAUDE = [path.join('@anthropic-ai', 'claude-code', 'bin', 'claude.exe')];
 
 /* A program that BotMates started must not live on when BotMates is gone all of a sudden, after a crash or a forced end. A tiny shell waits on a pipe that only BotMates holds: when that closes, it ends the program.
+   It looks again until nobody is left: a program that is starting another one in that very moment would leave it behind.
    group: with everything the program has started. When the program ends by itself, the shell goes too. */
 export function guard(child, group = false) {
-  if (WIN || !child.pid) return child; const w = spawn('/bin/sh', ['-c', `read -r _; kill -KILL "$1"`, 'botmates-guard', group ? `-${child.pid}` : String(child.pid)], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+  if (WIN || !child.pid) return child; const w = spawn('/bin/sh', ['-c', `read -r _; for i in 1 2 3 4 5 6; do kill -KILL "$1" || exit; sleep 0.2; done`, 'botmates-guard', group ? `-${child.pid}` : String(child.pid)], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
   w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); child.once('close', () => w.kill('SIGKILL')); return child;
 }
 /* The same without a gap. A guard that is started second comes too late when BotMates ends in that very moment (on Linux that is easy to hit). So one shell starts the guard and then becomes the program itself, under the same number.
