@@ -1,6 +1,7 @@
 /* Runs chats through the Claude Agent SDK, using the Claude Code already installed and signed in on this computer. */
 import { mustTrust } from './access.js';
-import { CLAUDE, findProgram, placeOf } from './platform.js';
+import { spawn } from 'node:child_process';
+import { CLAUDE, findProgram, guard, placeOf } from './platform.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,6 +12,7 @@ import { keepNotice, withNotices } from './notices.js';
 import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
 import { usedUp } from './resume.js';
 import { lightOptions, UNUSED, brief } from './light.js';
+import { insideWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
 import { cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
@@ -36,7 +38,11 @@ const MODES = new Set(['default', 'acceptEdits', 'auto', 'plan']);
 /* Each open chat has a Claude Code of its own, 200 MB and more. The last ones used stay open for a quick answer; how many depends on the memory of this computer. */
 export const warm = (total = os.totalmem()) => total < 12e9 ? 1 : total < 24e9 ? 2 : 4;
 /* The settings go along as they always did, so an older Claude Code can read them too. Nothing secret is in them. */
-const askClaudeCode = ({ prompt, options }) => sdk.query({ prompt, options: { settingsDelivery: 'argv', ...options } });
+/* Claude Code is started here and not by the agent kit, so that it can be guarded: after a crash of BotMates it would work on, ask nobody and use up the plan. The end of what it wrote about an error is kept, for the owner. */
+export const askClaudeCode = ({ prompt, options }) => {
+  let tail = ''; const start = ({ command, args, cwd, env, signal }) => { const c = spawn(command, args, { cwd, env, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); c.stderr.setEncoding('utf8').on('data', t => { tail = (tail + t).slice(-2000); }).on('error', () => {}); return guard(c, false, true); };
+  const q = sdk.query({ prompt, options: { settingsDelivery: 'argv', spawnClaudeCodeProcess: start, ...options } }); q.tail = () => tail.trim(); return q;
+};
 const IDLE_CLOSE_MS = 8 * 60 * 1000, FLOW = 40;
 /* Hard stops, so that work can never go round for ever. All of them count from the owner's last message.
    agents: how often agents may be started or sent back. same: how often one agent may repeat the very same step without changing a file.
@@ -160,7 +166,8 @@ export class Runner {
   asideKind() { const k = this.kindOf(this.store.data.usual || ''); return k === 'codex' ? 'claude' : k; }
   aside() { return { model: 'sonnet', ...this.way(), strictMcpConfig: true }; }
   /* "Work without asking" is judged by a Claude model. Other models may change files alone, and ask for the rest. */
-  modeFor(chat, mode) { return mode === 'auto' && !this.connections.resolve(chat.model).claude ? 'acceptEdits' : mode; }
+  /* In its own copy a team changes files without a question: server/walls.js */
+  modeFor(chat, mode) { return mode === 'auto' && !this.connections.resolve(chat.model).claude || mode === 'default' && ownCopy(chat) ? 'acceptEdits' : mode; }
 
   /* A task works in its own copy of the project. */
   dirOf(chat) { return chat.work?.dir || chat.dir || this.store.project(chat.projectId).path; }
@@ -250,7 +257,7 @@ export class Runner {
       const how = name => { if (!linked) return codeRules(name, dir); const a = crew.find(a => a.name === name); return a ? codeRules(a.was || name, linked.one(chat, a.from[0]).dir) : ''; };
       const screens = name => { if (!linked) return screenRules(project, name, { team, dir, looks }); const a = crew.find(a => a.name === name); if (!a) return ''; const dirs = a.from.map(k => linked.one(chat, k).dir);
         return screenRules(project, a.was || name, { team, dir: dirs[0], looks, list: dirs.flatMap(d => skillsFor({ path: d })).filter((x, i, all) => all.findIndex(y => y.name === x.name) === i) }); };
-      const atFence = fence(), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
+      const atFence = fence(), walls = ownCopy(chat) && wallsFor(dir, path.dirname(this.store.file)), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
       const options = {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
@@ -263,15 +270,15 @@ export class Runner {
         allowedTools: [...(project.personal ? [`Edit(/${project.path}/memory.md)`] : []), ...(computer ? ['mcp__computer__look', 'mcp__computer__act'] : []), ...(photo ? ['mcp__app__picture'] : [])],
         ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}),
         /* a studio app is one file: no commands, so nothing waits for a yes */
-        disallowedTools: project.studio ? ['Bash', 'Agent', 'Task', ...UNUSED] : UNUSED, settings: brief(),
+        disallowedTools: project.studio ? ['Bash', 'Agent', 'Task', ...UNUSED] : UNUSED, settings: { ...brief(), ...(walls ? { sandbox: walls } : {}) },
         /* the words stand behind the agent's own instructions; a hook at the start of a session is not called for it */
         ...(chat.agent ? { agent: chat.agent } : {}), systemPrompt: { type: 'preset', preset: 'claude_code', append: [chat.agent ? '' : project.studio ? STUDIO : managerPrompt(crew, this.store.hasSkill(project, 'build-feature')), linked?.prompt(chat), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, chat.agent && !project.personal && rulesBeside(crew.find(a => a.name === chat.agent), chat.agent, this.proofDir(project)), chat.agent ? [screens(chat.agent), !project.personal && how(chat.agent)].filter(Boolean).join('\n\n') : project.personal ? '' : crew.length ? screenPlan(crew) : linked ? '' : project.studio ? screens('engineer') : [screens('engineer'), how('engineer')].join('\n\n'), taught, note].filter(Boolean).join('\n\n') },
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
       };
       if (linked) linked.options(chat, project, options, !!this.store.data.light && !!way.claude);
       /* another service has less room and often a small daily limit, so there a team always starts light. Skills that an agent of the team was given come along. */
-      else if ((this.store.data.light || !way.claude) && !project.personal && !project.studio) Object.assign(options, lightOptions(dir, skillsFor(project).filter(s => s.where === 'project' || crew.some(a => a.skills?.includes(s.name))).map(s => s.name), path.join(path.dirname(this.store.file), 'light.json')));
-      l.priced = !!way.claude; l.resumed = !!options.resume; l.query = this.query({ prompt: l.inbox, options });
+      else if ((this.store.data.light || !way.claude) && !project.personal && !project.studio) Object.assign(options, lightOptions(dir, skillsFor(project).filter(s => s.where === 'project' || crew.some(a => a.skills?.includes(s.name))).map(s => s.name), path.join(path.dirname(this.store.file), 'light.json'), undefined, walls ? { sandbox: walls } : {}));
+      l.walls = !!walls && !linked; l.priced = !!way.claude; l.resumed = !!options.resume; l.query = this.query({ prompt: l.inbox, options });
       this.live.set(chat.id, l);
       this.read(l);
       return l;
@@ -348,7 +355,7 @@ export class Runner {
   async read(l) {
     let over; this.running.set(l, new Promise(r => { over = r; })); this.watch(l);
     try { for await (const m of l.query) { if (l.closed) break; l.seen = Date.now(); l.told = false; try { this.handle(l, m); this.budget?.hear(l, m); } catch (e) { console.error('A message of an agent could not be handled:', e); } } }   /* one bad message must not cut the owner off from work that goes on */
-    catch (e) { if (!l.stopping && !l.working) this.say(l, `Claude Code stopped: ${e.message}`); }
+    catch (e) { if (!l.stopping && !l.working) this.say(l, `Claude Code stopped: ${[e.message, l.query.tail?.()].filter(Boolean).join('\n')}`); }
     /* It ended in the middle of work: say so, never look finished */
     if (l.working && !l.stopping && !l.closed) {
       for (const t of l.tools.values()) if (t.status === 'running') { t.status = 'failed'; delete t.now; this.emit({ type: 'item', chatId: l.chat.id, item: t }); }
@@ -473,7 +480,8 @@ export class Runner {
   busy(l) { clearTimeout(l.idle); if (!l.working) { l.working = true; l.since = Date.now(); this.changed(l); } }
 
   /* Asks the person. The promise stays open until they answer. */
-  ask(l, name, input, { signal, suggestions = [], title, decisionReason, agentID, toolUseID } = {}) {
+  ask(l, name, input, { signal, suggestions = [], title, decisionReason, agentID, toolUseID, matchedAskRule } = {}) {
+    if (l.walls && !matchedAskRule && l.mode !== 'plan' && insideWalls(name, input) && wallsHold(this.dirOf(l.chat))) return Promise.resolve({ behavior: 'allow', updatedInput: input });
     const many = l.chat.work?.copies; if (name === 'Bash' && l.chat.work && (many ? many.some(k => isLooking(k.dir, input)) : isLooking(this.dirOf(l.chat), input))) return Promise.resolve({ behavior: 'allow', updatedInput: input });
     return new Promise(resolve => {
       const id = randomUUID(), cwd = l.where?.get(toolUseID); l.where?.delete(toolUseID); const spot = many && this.linked.spot(l.chat, cwd, input), dir = many ? spot?.dir || '' : this.dirOf(l.chat);

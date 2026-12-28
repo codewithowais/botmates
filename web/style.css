@@ -90,7 +90,7 @@ kbd{font:550 var(--t1) Familjen,system-ui;color:var(--soft);border:1px solid var
 
 /* ---------- the open page lies on the frame like a sheet ---------- */
 #desk{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;margin:0;background:var(--desk);border:0 solid light-dark(var(--line),transparent);border-left-width:1px;border-radius:var(--r3) 0 0 var(--r3);overflow:hidden}
-#board{flex:1;overflow-y:auto;padding:0 32px 48px}
+#board{--low:48px;flex:1;overflow-y:auto;padding:0 32px var(--low)}
 #board>header{position:sticky;top:0;z-index:4;background:var(--desk);display:flex;align-items:center;gap:12px;padding:16px 0 12px;max-width:var(--wide);margin:0 auto}#board>header>div:not(.menu){flex:1;min-width:0}
 #board h1{font-size:var(--t7);letter-spacing:-.015em;line-height:1.2;font-weight:650;overflow-wrap:anywhere}#psub{color:var(--soft);font-size:var(--t4)}#psub:empty{display:none}
 #page{max-width:var(--wide);margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 348px;grid-template-rows:auto 1fr;gap:24px 32px;padding-top:4px;align-items:start}#page>*{min-width:0}#page h2{font-size:var(--t5);line-height:var(--lh);margin-bottom:8px;font-weight:650}
@@ -214,12 +214,12 @@ summary::-webkit-details-marker{display:none}
 select{border:1px solid var(--line);border-radius:var(--r2);background-color:var(--sheet);color:var(--ink);padding:5px 8px}
 
 /* a question for the owner */
-.slip{position:relative;overflow:hidden;background:var(--slip);border:1px solid var(--slip-line);border-radius:var(--r3);padding:15px 18px;margin-bottom:10px;animation:arrive var(--comes) var(--out)}
+.slip{position:relative;overflow:clip;background:var(--slip);border:1px solid var(--slip-line);border-radius:var(--r3);padding:15px 18px;margin-bottom:10px;animation:arrive var(--comes) var(--out)}
 #slips{max-height:46vh;overflow-y:auto}#slips .more{margin:0 0 8px;font-size:var(--t3);color:var(--soft)}
 .slip .report{margin:0 0 12px;border-bottom:1px solid var(--slip-line)}.slip .report summary{font-weight:650;cursor:pointer}.slip .report .reply{padding:6px 0 10px;max-height:34vh;overflow-y:auto;font-size:var(--t4)}
 .slip h3{font-size:var(--t5);line-height:var(--lh);margin:0 0 4px;overflow-wrap:anywhere;font-weight:650}.slip p{font-size:var(--t3);color:var(--soft);margin:0 0 6px}
 .slip pre{margin:6px 0 12px;max-height:130px;overflow-y:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-.slip .acts{display:flex;flex-wrap:wrap;gap:8px}
+.slip .acts{display:flex;flex-wrap:wrap;gap:8px}.slip>.acts{position:sticky;bottom:calc(-1*var(--low,0px));z-index:1;background:var(--slip);margin:0 -18px -15px;padding:10px 18px 15px!important}.slip>.acts:not(:last-child){margin-bottom:0;padding-bottom:10px!important}
 .slip fieldset{border:0;padding:0;margin:0 0 12px}.slip legend{font-weight:650;padding:0;margin-bottom:4px}
 .slip fieldset label{display:block;padding:5px 0}.slip small{color:var(--soft);display:block;padding-left:24px;font-size:var(--t3)}
 .slip input[type=text]{width:100%;padding:8px 11px;border:1px solid var(--slip-line);border-radius:var(--r2);background:var(--desk)}
@@ -364,7 +364,7 @@ body.withpaper #chead{padding-left:14px;padding-right:14px}
 body.withpaper{grid-template-columns:minmax(340px,1fr) minmax(380px,1.15fr)}body.withpaper #rail{display:none}body.withpaper #desk{border-radius:0}
 #paper{border:1px solid var(--line);border-width:0 0 0 1px;margin:0;overflow:hidden}
 #paper.big{position:fixed;inset:0;z-index:5;border:0;margin:0;border-radius:0}
-@media (max-width:1240px){#page:not(.single):has(.team2){grid-template-columns:minmax(0,1fr) 300px;gap:24px 24px}#board{padding:0 24px 40px}}
+@media (max-width:1240px){#page:not(.single):has(.team2){grid-template-columns:minmax(0,1fr) 300px;gap:24px 24px}#board{--low:40px;padding:0 24px var(--low)}}
 @media (max-width:980px){body.withpaper{grid-template-columns:minmax(0,1fr)}#paper{position:fixed;inset:0 0 0 auto;width:min(760px,100vw);z-index:5;margin:0;border-radius:0;box-shadow:0 0 40px var(--shade)}#paper.big{width:auto}}
 @media (max-width:1080px){#page:not(.single):has(.team2){grid-template-columns:minmax(0,1fr);grid-template-rows:none}#page:not(.single) .team2{grid-column:1;grid-row:auto}.crew{grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}}
 #page.single .crew{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
@@ -380,7 +380,7 @@ body.withpaper{grid-template-columns:minmax(340px,1fr) minmax(380px,1.15fr)}body
   body,body.withpaper{grid-template-columns:minmax(0,1fr)}#desk,body.withpaper #desk{margin:0;border:0;border-radius:0}
   body[data-view=staff] #desk,body[data-view=chat] #rail{display:none}body[data-view=staff]{background:var(--rail)}#board h1{font-size:var(--t7)}#past{padding:0 12px}
   .hatch,.why{grid-template-columns:minmax(0,1fr);gap:12px}.proof{padding-left:16px}.usual select{width:100%}
-  #board{padding:0 14px 24px}.crew{grid-template-columns:minmax(0,1fr)!important}.job .way{display:none}.job .head{flex-wrap:wrap}.job .top{flex-basis:100%}.job .acts{padding:0 6px 0 26px;flex-wrap:wrap}.lane .name{font-size:var(--t1)}.lane small{display:none}.lane li+li::before,.lane li+li.past::after{right:calc(50% + 20px);left:calc(-50% + 20px)}.write{flex-wrap:wrap}.write textarea{flex-basis:100%;order:-1}.write select{flex:1}
+  #board{--low:24px;padding:0 14px var(--low)}.crew{grid-template-columns:minmax(0,1fr)!important}.job .way{display:none}.job .head{flex-wrap:wrap}.job .top{flex-basis:100%}.job .acts{padding:0 6px 0 26px;flex-wrap:wrap}.lane .name{font-size:var(--t1)}.lane small{display:none}.lane li+li::before,.lane li+li.past::after{right:calc(50% + 20px);left:calc(-50% + 20px)}.write{flex-wrap:wrap}.write textarea{flex-basis:100%;order:-1}.write select{flex:1}
   .plans article{flex-wrap:wrap}.plans .acts{flex-basis:100%;margin-left:46px}.bars small{display:none}.bars{gap:2px}.bars span{font-size:0}.bars>div:nth-child(3n+1) span{font-size:var(--t1);white-space:nowrap}.usage table{font-size:var(--t3)}.usage :is(th,td):nth-child(4){display:none}
   #paper header #paperfile,#paper header #paperbig{display:none}
   .back{display:grid}#chead{padding:8px 10px;gap:8px}#composer{padding:4px 10px 10px}#thread{padding:16px 14px}.perm select{max-width:118px}.given .reply{padding-left:16px}.given .state{flex-direction:column;align-items:flex-end;gap:0}.given .state .quiet{margin-right:-10px}

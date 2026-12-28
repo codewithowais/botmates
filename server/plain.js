@@ -13,7 +13,7 @@ const COMMAND = /^[\x20-\x7e]{1,2000}$/, MAX = 3, AMOUNT = /^\d{1,6}$/;
 /* flags that change nothing worth telling, and flags with a number behind them */
 const READS = { pwd: [/^$/], ls: [/^-[1aAhlrRtSd]+$/], cat: [/^$/], head: [/^-\d+$/, ['-n', '-c']], tail: [/^-\d+$/, ['-n', '-c']], wc: [/^-[lwc]+$/] };
 const PROGRAMS = { npm: 'packages', npx: 'packages', yarn: 'packages', pnpm: 'packages', node: 'code', python: 'code', python3: 'code', deno: 'code', bun: 'code', git: 'git', rm: 'delete', rmdir: 'delete', cp: 'copy', mv: 'copy', grep: 'search', find: 'find', curl: 'net', wget: 'net' };
-const TOOLS = { Write: 'write', Edit: 'edit', WebFetch: 'open', WebSearch: 'ask' };
+const TOOLS = { SandboxNetworkAccess: 'net', Write: 'write', Edit: 'edit', WebFetch: 'open', WebSearch: 'ask' };
 /* names that often hold passwords or keys. Too many is fine, one too few is not. */
 const SECRET = /(^|\/)(id_\w+|environ)(\/|$|\.)|\.(env|pem|key|p12|pfx|kdbx|jks|keychain(-db)?)$|credential|secret|passw|token|keychain|cookie|wallet/i;
 
@@ -22,6 +22,8 @@ function wordsOf(command) {
   if (typeof command !== 'string' || !COMMAND.test(command)) return null; const parts = [[]]; let i = 0;
   while (i < command.length) {
     const rest = command.slice(i), gap = /^ +/.exec(rest); if (gap) { i += gap[0].length; continue; }
+    /* throwing error messages away, or showing them with the rest, changes nothing */
+    const quiet = parts.at(-1).length && /^2>(\/dev\/null|&1)(?=[ ;|&]|$)/.exec(rest); if (quiet) { parts.quiet = true; i += quiet[0].length; continue; }
     const join = /^(&&|;|\|)(?=[ ]|$|[\w'"])/.exec(rest); if (join) { if (!parts.at(-1).length) return null; parts.push(Object.assign([], { pipe: join[1] === '|', then: join[1] === '&&' })); i += join[0].length; continue; }
     const m = /^'([^']*)'(?=[ ;|&]|$)/.exec(rest) || /^"([\w ./@+,:*-]*)"(?=[ ;|&]|$)/.exec(rest) || /^([\w./@+,:-]+)(?=[ ;|&]|$)/.exec(rest); if (!m || !m[1]) return null;
     /* the name of the program always stands there bare */
@@ -60,7 +62,7 @@ function folderOf([, ...words], at) { const p = words[0] === '-p' ? words.slice(
 export const bashDir = dir => WIN ? `/${dir[0].toLowerCase()}${dir.slice(2).replace(/\\/g, '/')}` : dir;
 const native = w => WIN && /^\/[a-z]\//i.test(w) ? `${w[1].toUpperCase()}:${w.slice(2)}` : w;
 function plainShell(all, { dir, cwd }) {
-  let parts = all; if (!parts || !dir) return null;
+  let parts = all; if (!parts || parts.quiet || !dir) return null;
   /* Agents often go to the project's own folder first. Then it is known where the rest happens, but only if that step has to work before the next one starts. */
   if (parts[0][0] === 'cd') { const [, to, more] = parts[0]; parts = parts.slice(1); if (more || !parts[0]?.then || to !== bashDir(dir)) return null; cwd = dir; }
   const says = []; for (const [i, p] of parts.entries()) {
@@ -83,6 +85,7 @@ export function kindsOf(name, input, { dir = '', cwd = '' } = {}) {
   if (!thing(input)) return null; if (Object.hasOwn(TOOLS, name)) return [TOOLS[name]]; const parts = name === 'Bash' && only(input, SHELL) && wordsOf(input.command); if (!parts) return null;
   const kinds = new Set(); for (const p of parts) {
     if (p[0] === 'cd') { const to = p.length === 2 && !p.pipe && [...kinds].every(k => k === 'look') && find(native(p[1]), { dir, cwd: cwd || (native(p[1]) !== p[1] || path.isAbsolute(p[1]) ? dir : '') }); if (!to?.stat?.isDirectory()) return null; cwd = path.join(dir, to.name); }
+    else if (p[0] === 'echo') continue;   /* prints a line between the others */
     else if (Object.hasOwn(PROGRAMS, p[0])) kinds.add(PROGRAMS[p[0]]);
     else if (!Object.hasOwn(READS, p[0])) return null; else if (!(p.pipe && lookOf(p, { dir, cwd }, true))) kinds.add('look');
   }

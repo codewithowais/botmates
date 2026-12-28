@@ -81,8 +81,8 @@ export function copyFolder(from, to, file = false, still = false) {
 export const CLAUDE = [path.join('@anthropic-ai', 'claude-code', 'bin', 'claude.exe')];
 
 /* A program that BotMates started must not live on when BotMates is gone all of a sudden, after a crash or a forced end. A tiny shell waits on a pipe that only BotMates holds: when that closes, it ends the program.
-   group: with everything the program has started. When the program ends by itself, the shell goes too. */
-export function guard(child, group = false) {
-  if (WIN || !child.pid) return child; const w = spawn('/bin/sh', ['-c', 'read -r _; kill -KILL "$1"', 'botmates-guard', group ? `-${child.pid}` : String(child.pid)], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+   group: with everything the program has started. gently: it is asked first and has three seconds to end what it started itself. When the program ends by itself, the shell goes too. */
+export function guard(child, group = false, gently = false) {
+  if (WIN || !child.pid) return child; const w = spawn('/bin/sh', ['-c', `read -r _; ${gently ? 'kill -TERM "$1"; for i in 1 2 3; do sleep 1; kill -0 "$1" 2>/dev/null || exit 0; done; ' : ''}kill -KILL "$1"`, 'botmates-guard', group ? `-${child.pid}` : String(child.pid)], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
   w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); child.once('close', () => w.kill('SIGKILL')); return child;
 }

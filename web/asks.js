@@ -27,7 +27,7 @@ export const MOST = {
   open: 'This opens an address on the internet. What stands in the address goes to that website.',
   ask: 'This searches the internet. The words below go to a search service.',
 };
-const UNSURE = 'BotMates cannot say in plain words what this does. If you are not sure, press Deny and ask for an explanation.';
+const UNSURE = 'This is a command for the computer. BotMates cannot check what it does. If the words of the agent do not make it clear, press Deny and ask.';
 const most = r => r.kinds?.length && r.kinds.every(k => Object.hasOwn(MOST, k)) ? r.kinds.map(k => MOST[k]) : /^(Bash|PowerShell|Monitor|Read|MultiEdit|NotebookEdit)$/.test(r.tool) ? [UNSURE] : [];
 const known = r => r.plain?.length && r.plain.every(([what]) => Object.hasOwn(SAYS, what));
 /* the same words for somebody who hears the page */
@@ -44,7 +44,9 @@ export function askedFor(el, r, who) {
   }
   out.push(el('h3', { ariaLevel: 2, tabIndex: -1 }, r.title), ...most(r).map(t => el('p', { className: 'unsure' }, t)));
   if (loose) out.push(loose); if (r.reason) out.push(el('p', {}, r.reason)); if (r.helper) out.push(el('p', {}, r.helper === 'helper' ? 'Asked by a helper working for this agent.' : `Asked by ${who}.`));
-  if (whole) out.push(whole); if (words) out.push(words); return out;
+  if (words) out.push(words); if (whole) out.push(whole); return out;
 }
 /* the line below a menu of permissions, as long as this one is chosen */
-export function meansLine(el, menu) { const p = el('p', { className: 'fine means' }, FREELY_MEANS), tell = () => { p.hidden = menu.value !== 'auto'; }; menu.addEventListener('change', tell); tell(); return p; }
+/* what "Ask me first" means for a task: server/walls.js */
+export const TASK_MEANS = 'You approve the plan. In its own copy of the project the team then works without asking. It asks before anything outside, like the internet.';
+export function meansLine(el, menu) { const p = el('p', { className: 'fine means' }), tell = () => { const t = { auto: FREELY_MEANS, default: TASK_MEANS }[menu.value]; p.hidden = !t; p.textContent = t ? tr(t) : ''; }; menu.addEventListener('change', tell); tell(); return p; }

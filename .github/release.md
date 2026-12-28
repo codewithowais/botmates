@@ -1,3 +1,12 @@
+### New in 0.23
+
+- **Far fewer questions.** A task has its own copy of your project, so the team now works in it without asking. You approve the plan, and you are asked before anything outside the copy, such as the internet. In our test, one small change asked 14 times before and once now. Commands pass only inside Claude Code's sandbox: on a Mac, and on Linux where its programs are installed. Windows still asks about commands. Tasks from GitHub issues ask as before.
+- **"Tested" is only said when it was.** If QA could not try something, the task says "Not tested" or "Only partly tested", with one button to test it now. Before, a stopped test could still show "Built, reviewed and tested".
+- **A question is the first thing you see.** It stands at the top of its task, and its buttons stay in view however long it is.
+- **Plainer questions.** No code about the sandbox, the agent's own words before the command, and connecting to an address has its own question.
+- **Nothing works on in secret.** If BotMates ended all of a sudden on a Mac or Linux, Claude Code could go on in the background and use up your plan. It now ends too.
+- **Fixed:** the memory sign beside the message box looked like something loading; it is a small bar now. Short messages in a chat stand at the top, not between the talk and your answer.
+
 ### New in 0.22
 
 - **Usage says which number is what.** Work done in BotMates is shown by service: Claude, Codex, Ollama and the others, each with its own colour, day by day. Below it stands everything Claude Code did on this computer in the last 14 days, also outside BotMates. For that only the numbers in Claude Code's own records are read, never what was written, and nothing leaves your computer. "% of plan left" is your whole Claude plan. The service is known for work from this version on. Codex is counted inside BotMates only.

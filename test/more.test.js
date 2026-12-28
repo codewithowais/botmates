@@ -23,7 +23,7 @@ const team = () => {
       for await (const m of prompt) {
         t.got.push(m.message.content); yield { type: 'system', subtype: 'init', session_id: '11111111-1111-4111-8111-111111111111' };
         const free = new Promise(r => { t.go = r; }), r = await Promise.race([free, gone]); t.go = null;
-        if (r.ask) await options.canUseTool('Bash', { command: 'ls' }, { signal: new AbortController().signal, suggestions: [] });
+        if (r.ask) await options.canUseTool('Bash', { command: 'ls', dangerouslyDisableSandbox: true }, { signal: new AbortController().signal, suggestions: [] });
         if (r.die) throw new Error('gone'); yield { type: 'assistant', message: { content: [{ type: 'text', text: 'Done.' }] } }; yield { type: 'result', subtype: 'success', ...(r.error ? { is_error: true, result: r.error } : {}) };
       } })(), { interrupt: async () => stop(), setPermissionMode: async () => {}, close: stop }); } };
   return t;

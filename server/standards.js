@@ -55,7 +55,9 @@ Proof:
 - Look at every screenshot before you use it. It must show the changed thing, not just the page.
 - Save them where this project keeps test proof, otherwise in ${proof}. Never save passwords, keys or real customers' data in a picture.
 - Put each one in your report on its own line, with its full path: ![what it shows](/full/path/name.png)
-- If there is no screen, give the command and its real output instead. If a screenshot was not possible, say why.`,
+- If there is no screen, give the command and its real output instead. If a screenshot was not possible, say why.
+- One refused command does not end the test: leave that command out and check the rest another way.
+- The last line of your report, in English and exactly like this, tells the owner what they may rely on. "TESTED: yes" when you used the changed thing yourself, or ran its tests, and saw the result. "TESTED: partly" when something the owner asked for was not tried; name what. What you left out beside that belongs in the report, not in this line. "TESTED: no" when nothing was tried; reading the code is not a test.`,
   product: `When you are asked for the product check, after QA:
 - Change nothing. Read the owner's request, the acceptance criteria, the diff and QA's report.
 - Go through every criterion. Open QA's screenshots and proof files yourself; a "pass" without proof does not count.
