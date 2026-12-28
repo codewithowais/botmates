@@ -47,11 +47,11 @@ test('a slip says things in words: no code for the protection, and commands with
 });
 test('Claude Code does not outlive BotMates, and its last words are kept', { skip: process.platform === 'win32' && 'needs a Unix shell' }, async () => {
   const { spawn } = await import('node:child_process'), d = temp(), fake = path.join(d, 'claude'), pid = path.join(d, 'pid'); await kit();
-  /* it does not listen when it is asked to end, like a program in the middle of a request */
-  fs.writeFileSync(fake, `#!/bin/sh\ntrap '' TERM\necho $$ > '${pid}'\nwhile :; do sleep 0.2; done\n`, { mode: 0o755 });
+  /* it does not listen when it is asked to end, like a program in the middle of a request; and it ends BotMates in its very first moment, when a watcher that comes later would be too late */
+  fs.writeFileSync(fake, `#!/bin/sh\ntrap '' TERM\necho $$ > '${pid}'\nkill -KILL $PPID\nwhile :; do sleep 0.2; done\n`, { mode: 0o755 });
   const code = `const { kit } = await import(${JSON.stringify(new URL('../server/kit.js', import.meta.url).href)}), { askClaudeCode } = await import(${JSON.stringify(new URL('../server/runner.js', import.meta.url).href)}); await kit(); const q = askClaudeCode({ prompt: (async function* () { await new Promise(() => {}); })(), options: { pathToClaudeCodeExecutable: ${JSON.stringify(fake)}, cwd: ${JSON.stringify(d)} } }); (async () => { for await (const _ of q); })().catch(() => {}); setInterval(() => {}, 1000);`;
   const p = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'ignore', 'inherit'] }); await until(() => fs.existsSync(pid) && fs.readFileSync(pid, 'utf8').trim()); const n = Number(fs.readFileSync(pid, 'utf8')), alive = () => { try { process.kill(n, 0); return true; } catch { return false; } };
-  assert.ok(alive()); p.kill('SIGKILL'); await until(() => !alive());
+  await until(() => p.signalCode === 'SIGKILL'); await until(() => !alive());
   fs.writeFileSync(fake, '#!/bin/sh\necho "the reason" >&2\nexit 3\n', { mode: 0o755 }); const q = askClaudeCode({ prompt: (async function* () { await new Promise(() => {}); })(), options: { pathToClaudeCodeExecutable: fake, cwd: d } });
   await assert.rejects((async () => { for await (const _ of q); })(), /code 3/); await until(() => q.tail() === 'the reason');
 });

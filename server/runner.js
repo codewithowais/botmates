@@ -1,7 +1,6 @@
 /* Runs chats through the Claude Agent SDK, using the Claude Code already installed and signed in on this computer. */
 import { mustTrust } from './access.js';
-import { spawn } from 'node:child_process';
-import { CLAUDE, findProgram, guard, placeOf } from './platform.js';
+import { CLAUDE, findProgram, spawnGuarded, placeOf } from './platform.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,7 +39,7 @@ export const warm = (total = os.totalmem()) => total < 12e9 ? 1 : total < 24e9 ?
 /* The settings go along as they always did, so an older Claude Code can read them too. Nothing secret is in them. */
 /* Claude Code is started here and not by the agent kit, so that it can be guarded: after a crash of BotMates it would work on, ask nobody and use up the plan. The end of what it wrote about an error is kept, for the owner. */
 export const askClaudeCode = ({ prompt, options }) => {
-  let tail = ''; const start = ({ command, args, cwd, env, signal }) => { const c = spawn(command, args, { cwd, env, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); c.stderr.setEncoding('utf8').on('data', t => { tail = (tail + t).slice(-2000); }).on('error', () => {}); return guard(c, false, true); };
+  let tail = ''; const start = ({ command, args, cwd, env, signal }) => { const c = spawnGuarded(command, args, { cwd, env, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); c.stderr.setEncoding('utf8').on('data', t => { tail = (tail + t).slice(-2000); }).on('error', () => {}); return c; };
   const q = sdk.query({ prompt, options: { settingsDelivery: 'argv', spawnClaudeCodeProcess: start, ...options } }); q.tail = () => tail.trim(); return q;
 };
 const IDLE_CLOSE_MS = 8 * 60 * 1000, FLOW = 40;
