@@ -22,7 +22,7 @@ export function findBrowser({ env = process.env, home = os.homedir(), has = ther
 /* The gate: a proxy for exactly one port of this computer */
 export async function gate(port) {
   const ours = (host, p) => ['localhost', '127.0.0.1'].includes(String(host).toLowerCase()) && Number(p || 80) === port, socks = new Set();
-  const to = { host: 'localhost', port, autoSelectFamily: true };
+  const to = { host: '127.0.0.1', port };   /* where the page's own server is. The name "localhost" also means ::1, and there another program can have the same number */
   const s = http.createServer((req, res) => {
     let u; try { u = new URL(req.url); } catch { /* not an address for a proxy */ }
     if (!u || u.protocol !== 'http:' || !ours(u.hostname, u.port)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('Not this app'); }
