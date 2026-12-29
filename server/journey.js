@@ -4,7 +4,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { isBuiltin } from 'node:module';
 import { UserError } from './store.js';
 import { SHELF } from './skills.js';
 import { settled, stageOf, triedOf } from './progress.js';
@@ -22,35 +21,15 @@ const SELF = ['preinstall', 'install', 'postinstall', 'prepublish', 'postpublish
 /* npm reads a file with a mark at its start too. A file that is there and cannot be read here is never taken for harmless. */
 const selfRun = (t, side) => { if (t === null) t = '{}'; try { const s = JSON.parse(t.replace(/^\uFEFF/, ''))?.scripts || {}; return JSON.stringify(SELF.map(k => s[k] || '')); } catch { return side; } };
 const plain = f => { try { return fs.lstatSync(f).isFile() ? fs.readFileSync(f, 'utf8') : ''; } catch (e) { return e.code === 'ENOENT' ? null : ''; } };
-/* What the self-running scripts of one package.json (in folder d) start: each file, and what it brings in. sure: false when that cannot be said for certain, and then nothing is taken for harmless. */
-const TAME = /^(husky|tsc|echo|exit|true|:)$/, ENDS = ['', '.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.json', '/index.js', '/index.mjs', '/index.ts'];
-const HIDDEN = /\b(child_process|worker_threads|createRequire|getBuiltinModule|eval|Function)\b|['"`](node:)?(vm|module|cluster)['"`]|\b(require|import)\s*\(\s*(?!\s*(['"])[^'"]*\5\s*\))/;
-async function started(d, scripts, read) {
-  const files = new Set(), done = new Set(); let sure = true;
-  const file = async (from, name) => {
-    const at = path.posix.normalize(path.posix.join(from, name)); if (at.startsWith('..') || /^(\/|[a-z]:)/i.test(name)) { sure = false; return; }
-    for (const e of ENDS) { const f = at + e; if (files.has(f)) return; const t = await read(f); if (t === null) continue; if (t === '') { if (e) continue; sure = false; return; } files.add(f); if (/\.json$/.test(f)) return;
-      if (!/\.[cm]?[jt]s$/.test(f) || HIDDEN.test(t)) { sure = false; return; }
-      for (const m of t.matchAll(/\b(?:from|import|require\s*\(|import\s*\()\s*(['"])([^'"\n]+)\1/g)) { if (/^\.\.?(\/|$)/.test(m[2])) await file(path.posix.dirname(f), m[2]); else if (!isBuiltin(m[2])) sure = false; } return; }
-    sure = false;
-  };
-  const run = async name => {
-    if (done.has(name)) return; done.add(name); const cmd = scripts[name]; if (!cmd) return; if (typeof cmd !== 'string' || /[`$()<>\\%]/.test(cmd)) { sure = false; return; }
-    for (const part of cmd.split(/&&|\|\||[;|&\n]/)) {
-      const w = part.trim().split(/\s+/).filter(Boolean).map(x => x.replace(/^(['"])(.*)\1$/, '$2')); while (/^\w+=/.test(w[0] || '')) { if (/^(NODE_|BASH_ENV|ENV=|PATH=|npm_)/i.test(w[0])) sure = false; w.shift(); } if (!w.length || TAME.test(w[0])) continue;
-      if (/^(npm|yarn|pnpm|bun)$/.test(w[0])) { const n = /^(run|run-script)$/.test(w[1]) ? w[2] : w[1]; if (!n || !Object.hasOwn(scripts, n)) sure = false; else for (const x of [`pre${n}`, n, `post${n}`]) await run(x); }
-      else if (/^(node|tsx|bun)$/.test(w[0]) && w[1] && !w[1].startsWith('-')) await file(d, w[1]); else if (/^\.\.?\//.test(w[0])) await file(d, w[0]); else sure = false;
-    }
-  };
-  for (const n of SELF) await run(n); return { files, sure };
-}
-/* The files of a step that npm would run without being asked: a package.json with other such scripts, and what such a script starts. read: gives a file as it was checked, or null. packages: every package.json that is there. */
+/* The files of a step that npm would run without being asked. Which files such a script reaches in the end cannot be said for certain by reading it (it may call others, build a name, start a tool with a setting of its own).
+   So nothing is guessed: where a package.json has a script like that, each step waits for the owner with all its files. Only husky alone is known: it turns on .husky, and that waits anyway. read: gives a file as it was checked, or null. packages: every package.json that is there. */
+const KNOWN = /^\s*husky(\s+install)?(\s*\|\|\s*(true|exit 0))?\s*$/;
 export async function hooks(files, read, project, packages = []) {
-  const names = files.map(f => String(f?.file ?? f).replaceAll('\\', '/')), out = new Set(), isPack = f => /(^|\/)package\.json$/i.test(f), all = new Set(['package.json', ...packages, ...names.filter(isPack)]);
+  const names = files.map(f => String(f?.file ?? f).replaceAll('\\', '/')), isPack = f => /(^|\/)package\.json$/i.test(f), out = new Set();
   for (const f of names) if (isPack(f) && selfRun(await read(f), 'copy') !== selfRun(plain(path.join(project, f)), 'project')) out.add(f);
-  for (const f of all) {
-    let scripts; try { scripts = JSON.parse(String(await read(f) ?? '{}').replace(/^\uFEFF/, ''))?.scripts || {}; } catch { continue; } if (!SELF.some(n => scripts[n])) continue;
-    const { files: run, sure } = await started(path.posix.dirname(f), scripts, read); for (const n of names) if (run.has(n) || !sure && code(n) && !isPack(n)) out.add(n);
+  for (const f of new Set(['package.json', ...packages, ...names.filter(isPack)])) {
+    const t = await read(f); if (t === null) continue; let own; try { const s = JSON.parse(t.replace(/^\uFEFF/, ''))?.scripts || {}; own = SELF.some(n => s[n] && !KNOWN.test(s[n])); } catch { own = true; }
+    if (own) return [...new Set([...out, ...names])];
   }
   return [...out];
 }
@@ -74,7 +53,7 @@ export function phasesOf(text, file = FILE) {
 }
 /* Whether a phase is really finished: its own last word, and the review and the test after the last change, looked for in the whole task. '' means yes. */
 /* the last word of a report, on a line of its own beginning. "Types: PASS" and "PASS tests/a.test.js" are about one thing only, not the verdict. */
-const VERDICT = /^[\s>*_`#-]*(?:([\w -]{1,40})[*_`]*:[\s*_`]*)?(APPROVED|CHANGES NEEDED|PASS|FAIL)\b(?!\s+[\w@.-]*[/.]\w)/gm, SAYS = /verdict|result|decision|conclusion|status|overall|review|^qa/i;
+const VERDICT = /^[\s>*_`#-]*(?:([\w -]{1,40})[*_`]*:[\s*_`]*)?(CHANGES NEEDED|FAIL|(?:APPROVED|PASS)(?!\s+[\w@.-]*[/.]\w))\b/gm, SAYS = /verdict|result|decision|conclusion|status|overall|review|^qa/i;
 const verdict = i => [...String(i.result || '').matchAll(VERDICT)].filter(m => !m[1] || SAYS.test(m[1]) || m[1].trim() === i.who || /^(CH|FAIL)/.test(m[2])).at(-1)?.[2] || '';
 const HELPERS = /^(Explore|Plan|claude-code-guide)$/;
 export function missing(all, team = [], files = []) {

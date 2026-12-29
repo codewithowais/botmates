@@ -2233,7 +2233,7 @@
       "The limit in dollars for this product is reached.": "Is product ki dollar wali limit poori ho gayi.",
       "You paused it. The next step waits.": "Aap ne roka hai. Agla marhala intezar mein hai.",
       "This step is reviewed and tested. Look at it, then add it to your project.": "Ye marhala review aur test ho chuka hai. Dekh lein, phir project mein add karein.",
-      "This step is ready, but it changes files that steer your agents or run by themselves. Look at them before you add it.": "Ye marhala tayyar hai, magar aisi files badalta hai jo agents ko chalati hain ya khud chalti hain. Add karne se pehle unhein dekh lein.",
+      "This step is ready, but it changes files that steer your agents, or that may run by themselves. Look at them before you add it.": "Ye marhala tayyar hai, magar aisi files badalta hai jo agents ko chalati hain, ya khud chal sakti hain. Add karne se pehle unhein dekh lein.",
       "Your project changed in the same places. Open the task and bring in the changes.": "Project mein unhi jaghon par tabdeeli hui hai. Kaam kholein aur tabdeeliyan le aayein.",
       "The team tried again and could not finish this step.": "Team ne dobara koshish ki aur ye marhala mukammal nahi kar saki.",
       "Add it and go on": "Add karein aur aage barhein",
