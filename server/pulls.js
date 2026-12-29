@@ -11,7 +11,7 @@ import { findProgram, git as gitProgram } from './platform.js';
 import { UserError, slug } from './store.js';
 import { stageOf } from './progress.js';
 import { wordsOf, noNotes, HIDDEN } from './messages.js';
-import { explain, roomOf } from './tasks.js';
+import { explain, roomOf, codedIn } from './tasks.js';
 
 /* ---- the repository on GitHub ---- */
 export function repoOf(remote) {
@@ -164,10 +164,10 @@ export class Pulls {
   async merge(room, base, ours, theirs) { const r = await room.must(['merge-tree', '--write-tree', '--name-only', '-z', '--no-messages', `--merge-base=${base}`, ours, theirs], { ok: [1], raw: true }), [tree, ...f] = r.out.split('\0').filter(Boolean); return { tree, conflicts: r.code === 1 ? [...new Set(f)] : [] }; }
   /* The files of the task with the reason why one may be a secret. The key stands for exactly this content and reason, so a yes is never carried over to something else. */
   async files(c, room, spans) {
-    const by = new Map(), ds = await Promise.all(spans.map(s => this.change(room, s))), t = await this.texts(room, ds.flat().flatMap(x => [x.was.id, x.is.id])), get = x => t.has(x.id) ? t.get(x.id) : '';
+    const coded = c.work?.dir ? codedIn(c.work.dir) : new Set(), by = new Map(), ds = await Promise.all(spans.map(s => this.change(room, s))), t = await this.texts(room, ds.flat().flatMap(x => [x.was.id, x.is.id])), get = x => t.has(x.id) ? t.get(x.id) : '';
     for (const x of ds.flat()) {
       const o = by.get(x.file) || { file: x.file, add: 0, del: 0, ids: [] }; by.set(x.file, o); o.add += x.add; o.del += x.del; if (NONE.test(x.is.id)) continue; o.ids.push(x.is.id);
-      if (x.is.mode === '160000') { o.never = 'other repositories'; continue; } const risk = riskIn(x.file, get(x.is), get(x.was) ?? ''); if (risk) o.risk = risk; if (get(x.is)?.toString('latin1', 0, 30).startsWith('version https://git-lfs')) o.never = 'Git LFS files';
+      if (x.is.mode === '160000') { o.never = 'other repositories'; continue; } const risk = riskIn(x.file, get(x.is), get(x.was) ?? ''); if (risk) o.risk = risk; if (get(x.is)?.toString('latin1', 0, 30).startsWith('version https://git-lfs')) o.never = 'Git LFS files'; if (coded.has(x.file)) o.never = 'files that a Git filter of this project changes';
     }
     /* the same content under a harmless name: copied or renamed from any such file of the project, also one that is gone now */
     const list = [...by.values()].sort((a, b) => a.file < b.file ? -1 : 1), trees = await Promise.all([...new Set(spans.flatMap(s => [s.from, s.to]))].map(t => this.holds(room, t))), from = new Map([...list.filter(f => f.risk).flatMap(f => f.ids.map(i => [i, f.file])), ...trees.flatMap(m => [...m].map(([r, x]) => [x.id, Buffer.from(r, 'latin1').toString()]).filter(([, n]) => NAMES.test(n)))].filter(([i]) => i !== EMPTY)); for (const f of list) { const i = !f.risk && f.ids.find(i => from.has(i)); if (i) f.risk = `It has the same content as ${line(from.get(i), 200)}, a file that often holds keys or passwords.`; }
@@ -242,6 +242,7 @@ export class Pulls {
   save(c, now) { this.store.save(now); this.desk.changed(c.projectId); }
   send(id, b) { return this.one(id, 'Sending to GitHub', c => { const p = c.work.pr; return p?.number && !['merged', 'closed'].includes(p.state) ? this.update(c, b) : this.open(c, b); }); }
   async ready(c, b) {
+    this.desk.solved(c);
     const project = this.store.project(c.projectId), { repo } = await this.sure(project); if (repo !== b.repo) throw new UserError(`This project now belongs to ${repo} on GitHub. Open this again to see the new state.`);
     const [who, room, { all, seen }] = await Promise.all([this.who(project), this.room(c), this.spans(c)]); if (seen !== b.seen) throw new UserError('The changes are not the same any more as when you opened this. Close it and look again.');
     const files = await this.files(c, room, all), may = new Set((Array.isArray(b.allow) ? b.allow : []).map(String)), without = new Set(files.filter(f => f.risk && !may.has(f.file)).map(f => f.file)), never = files.filter(f => f.never && !without.has(f.file));

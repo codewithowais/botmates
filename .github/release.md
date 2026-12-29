@@ -1,3 +1,15 @@
+### New in 0.31
+
+This version is about one thing: what you wrote yourself is safe when a task is added, taken out and added again. Please update.
+
+- **Undo, then Add again, keeps your own work.** When you changed files after adding a task, took the task out and added it again, your changes were taken back without a word. Now only the work of the task goes in and out.
+- **Closed in the middle of Add or Undo:** the project gets back what it had, and the task says so. Until now Undo could say that it had worked and take out nothing.
+- **Added more than once?** Undo takes out the last time, and pressing it again the one before. There used to be no way back for the earlier ones.
+- **Clashes are not forgotten.** Files with conflict marks cannot go into your project before the team has finished with them, also when the team could not be told. When you and a task changed the same picture, the team gets both versions; yours used to be replaced.
+- **Changes that were not seen before:** a new name that differs only in capitals, a file that becomes a folder, and work in "build" or "dist" where your repository keeps those folders, or where nothing makes them again.
+- **Part of a larger repository:** the ignore rules of the folders above count too, so a local database there is no longer replaced by the one from a test.
+- **Windows line endings, git-crypt and Git LFS:** one changed line is shown as one line, and taking a task out leaves your files in the form they had. Files that such a program encrypts are not sent with a pull request.
+
 ### New in 0.30
 
 - **The team grows with the project.** When a project has got screens, an API or another kind of work that nobody on the team is made for, its page offers the fitting expert. Add them with one press, or say "Not needed" and it does not ask again. The team also goes on without them.

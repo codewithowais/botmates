@@ -233,11 +233,11 @@ ${c.work.copies.map(k => { const [changes, fresh] = looking(k.dir); return `- ${
   }
   kept(c, left) { return left.length ? ` These files were changed by somebody else in the same moment and were left as they are: ${left.map(l => `${this.key(c, l.id)}/${l.file}`).join(', ')}. Look at them.` : ''; }
   finish(c, note) {
-    const w = c.work; if (note.kind === 'add') { w.undo = { many: note.moves.map(m => ({ id: m.id, before: m.before, after: m.after })) }; w.state = 'added'; w.files = 0; for (const k of w.copies) k.files = 0; } else { delete w.undo; w.state = 'ready'; }
+    const w = c.work, same = after => w.undo?.many[0]?.after === after; if (note.kind === 'add') { if (!same(note.moves[0]?.after)) w.undo = { many: note.moves.map(m => ({ id: m.id, before: m.before, after: m.after })), ...(w.undo ? { last: w.undo } : {}) }; w.state = 'added'; w.files = 0; for (const k of w.copies) k.files = 0; } else { if (!note.of || same(note.of)) { if (w.undo?.last) w.undo = w.undo.last; else delete w.undo; } w.state = 'ready'; }
     this.store.save(true); if (this.store.trouble) return;   /* the notes of BotMates are not on the disk yet: the note of this step stays, and says the same at the next start */ fs.rmSync(this.file(c.id), { force: true });
   }
-  async add(c) { await this.mend(c); if (c.work.state === 'added' && c.work.undo && !(await this.desk.count(c)).length) return { conflicts: [] }; const r = await this.step(c, 'add', this.whole(c), planAdd); this.desk.changed(c.projectId); return r; }
-  async undo(c) { await this.mend(c); const u = c.work.undo?.many; if (!u) throw new UserError('There is nothing to take back.'); const r = await this.step(c, 'undo', this.whole(c, u.map(x => x.id)), x => planUndo({ ...x, ...u.find(y => y.id === x.id) })); if (!r.conflicts.length) await this.desk.count(c); this.desk.changed(c.projectId); return r; }
+  async add(c) { await this.mend(c); if (c.work.state === 'added' && c.work.undo && !(await this.desk.count(c)).length) return { conflicts: [] }; this.desk.solved(c); const r = await this.step(c, 'add', this.whole(c), x => planAdd(x)); this.desk.changed(c.projectId); return r; }
+  async undo(c) { await this.mend(c); const u = c.work.undo?.many; if (!u) throw new UserError('There is nothing to take back.'); const r = await this.step(c, 'undo', this.whole(c, u.map(x => x.id)), x => planUndo({ ...x, ...u.find(y => y.id === x.id) }), { of: u[0].after }); if (!r.conflicts.length) await this.desk.count(c); this.desk.changed(c.projectId); return r; }
 
   /* ---- a step that was cut off ---- */
   /* At the start, before anything else gets at these projects */
@@ -271,5 +271,6 @@ ${c.work.copies.map(k => { const [changes, fresh] = looking(k.dir); return `- ${
     catch (e) { for (const [k, tree] of done.reverse()) await this.copies.back(k.dir, undo, tree, null); throw e; }
     return { tree: done.map(x => x[1]).join('.') };
   }
-  async refresh(c) { await this.mend(c); const list = this.whole(c), conflicts = []; for (const x of list) conflicts.push(...(await this.copies.refresh(this.member(x.id), x.dir)).conflicts.map(f => `${this.key(c, x.id)}/${f}`)); return { conflicts }; }
+  async refresh(c) { await this.mend(c); const list = this.whole(c), conflicts = [], clash = [], name = (x, f) => `${this.key(c, x.id)}/${f}`;
+    for (const x of list) { const r = await this.copies.refresh(this.member(x.id), x.dir), l = r.clash.map(k => ({ ...k, id: x.id, name: name(x, k.file) })); conflicts.push(...r.conflicts.map(f => name(x, f))); clash.push(...l); this.desk.clashed(c, l); } return { conflicts, clash }; }
 }

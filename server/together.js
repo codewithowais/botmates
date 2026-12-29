@@ -24,10 +24,10 @@ const entries = async (dir, state, files) => { const at = new Map(); if (files.l
 const text = async (dir, entry) => /^100/.test(entry || '') ? (await git(dir, dir, ['cat-file', 'blob', entry.split(' ')[1]], { raw: true })).out : null;
 
 /* What is in the folder of one project now, and what adding would make of it. Nothing is written. */
-export async function planAdd({ id, path: folder, dir }) {
+export async function planAdd({ id, path: folder, dir }, empty = false) {
   const mine = await snapshot(dir, dir); let there;
   try {
-    const base = await rev(dir, `${BASE}^{commit}`); if (!(await changed(dir, base, mine.commit)).length) { mine.done(); return null; }
+    const base = await rev(dir, `${BASE}^{commit}`); if (!empty && !(await changed(dir, base, mine.commit)).length) { mine.done(); return null; }
     there = await snapshot(dir, folder); const own = await reveal(dir, folder, there, [mine.commit]); if (own.length) return { id, conflicts: own, done() { mine.done(); there.done(); } }; const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { id, conflicts: m.conflicts, done() { mine.done(); there.done(); } };
     await clear(dir, folder, there.tree, m.tree); await clear(dir, dir, mine.tree, m.tree); const after = await commit(dir, m.tree);
     return { id, conflicts: [], move: { id, path: folder, dir, before: there.commit, after, mine: mine.commit, baseBefore: base, baseAfter: after }, files: there, copy: mine, done() { mine.done(); there.done(); } };
@@ -38,7 +38,10 @@ export async function planUndo({ id, path: folder, dir, before, after }) {
   try {
     const own = await reveal(dir, folder, there, [before], { known: [before, after] }); if (own.length) return { id, conflicts: own, done: there.done }; const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { id, conflicts: m.conflicts, done: there.done };
     await clear(dir, folder, there.tree, m.tree); const to = await commit(dir, m.tree);
-    return { id, conflicts: [], move: { id, path: folder, dir, before: there.commit, after: to, mine: '', baseBefore: await rev(dir, `${BASE}^{commit}`), baseAfter: to }, files: there, done: there.done };
+    /* From now on the task is compared with what it was compared with before, without its own work. Never with the project as it is now: the copy did not get what the owner wrote since,
+       and that would look as if the task had taken it out. */
+    const base = await rev(dir, `${BASE}^{commit}`), less = await merge(dir, after, base, before), next = less.conflicts.length ? before : await commit(dir, less.tree);
+    return { id, conflicts: [], move: { id, path: folder, dir, before: there.commit, after: to, mine: '', baseBefore: base, baseAfter: next }, files: there, done: there.done };
   } catch (e) { there.done(); throw e; }
 }
 

@@ -9,6 +9,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { UserError, textOf } from './store.js';
 import { MAC, WIN, cloneWhole, copyFolder, git as program } from './platform.js';
+import { planAdd, planUndo, carryOut, backOut, readNote } from './together.js';
 
 /* No Git command may hold a project for ever, for example because a pipe lies where a file should be. First asked to end, so it can tidy up. */
 export const patience = { ms: 5 * 60e3 };
@@ -18,7 +19,7 @@ const run = (cmd, args, opt = {}) => new Promise((resolve, reject) => {
   if (opt.begun) opt.begun(p.pid);
 });
 const BASE = 'refs/botmates/base';
-const SKIP = ['node_modules/', '.env', '.env.*', '!.env.example', 'dist/', 'build/', '.next/', '.venv/', 'venv/', '__pycache__/', '.DS_Store'];
+const MADE = ['dist/', 'build/'], SKIP = ['node_modules/', '.env', '.env.*', '!.env.example', ...MADE, '.next/', '.venv/', 'venv/', '__pycache__/', '.DS_Store'];
 
 /* ---- the Git folder of a task ----
    The copy belongs to the agent, with everything in its .git: settings, links, names. Git runs here outside the agent's sandbox, so it never uses that folder. Each task has a second Git folder beside the copy,
@@ -120,7 +121,23 @@ async function open(copy, folder, from, to) {
 }
 /* Repositories inside the folder. They are never kept in an index: Git would start a second Git inside them, with their settings, at the next look. */
 const links = out => out.split('\0').filter(l => l.startsWith('160000')).map(l => l.slice(l.indexOf('\t') + 1)), inner = async (copy, folder, index) => links((await git(copy, folder, ['ls-files', '-s', '-z'], { index })).out);
-const strip = async (copy, folder, index) => { const nested = await inner(copy, folder, index); if (nested.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: nested.join('\0') + '\0' }); return nested; };
+const strip = async (copy, folder, index, out) => { const nested = out === undefined ? await inner(copy, folder, index) : links(out); if (nested.length) await git(copy, folder, ['update-index', '--force-remove', '-z', '--stdin'], { index, input: nested.join('\0') + '\0' }); return nested; };
+/* On a Mac and on Windows "button.js" and "Button.js" are one file, and Git keeps the name it knew first. So a new name that differs only there would be lost, and the app would break where they are two.
+   The names of the folder on the disk are the right ones. */
+const loose = copy => /^\s*ignorecase\s*=\s*true\s*$/im.test(String(plainFile(path.join(roomOf(copy), 'config')) || ''));
+const fold = f => f.normalize('NFC').toLowerCase();
+async function rename(copy, folder, index, out) {
+  if (!loose(copy)) return; const rows = out.split('\0'), dirs = new Map([['', '']]), held = new Map(), lines = []; let names = null;
+  /* nearly every name is there letter by letter, and only what is not is looked at closer */
+  const list = d => { if (!held.has(d)) { let all = []; try { all = fs.readdirSync(path.join(folder, d)); } catch { /* a link or a file by now */ } held.set(d, new Set(all)); } return held.get(d); };
+  const one = (d, n) => { const all = list(d); if (all.has(n)) return n; const like = [...all].filter(x => fold(x) === fold(n)); return like.length === 1 && like[0].normalize('NFC') !== n.normalize('NFC') ? like[0] : n; };
+  const split = f => { const i = f.lastIndexOf('/'); return [i < 0 ? '' : f.slice(0, i), f.slice(i + 1)]; }, dirOf = d => { if (!dirs.has(d)) { const [up, n] = split(d), at = dirOf(up); dirs.set(d, at ? `${at}/${one(at, n)}` : one(at, n)); } return dirs.get(d); };
+  for (const l of rows) {
+    if (!l || l.startsWith('160000')) continue; const at = l.indexOf('\t'), f = l.slice(at + 1), [d, n] = split(f), dir = dirOf(d), is = one(dir, n); if (dir === d && is === n) continue;
+    const to = dir ? `${dir}/${is}` : is; names ||= new Set(rows.map(x => x.slice(x.indexOf('\t') + 1))); if (names.has(to)) continue; const [mode, id] = l.slice(0, at).split(' '); lines.push(`0 ${'0'.repeat(id.length)}\t${f}`, `${mode} ${id}\t${to}`);
+  }
+  if (!lines.length) return; await git(copy, folder, ['update-index', '-z', '--index-info'], { index, input: lines.join('\0') + '\0' }); await git(copy, folder, ['update-index', '-q', '--refresh'], { index, ok: [1] });   /* so that Git knows them as unchanged when it writes there */
+}
 /* Is this file of the folder on the disk? Not one that is only reached through a link in the way: that lies somewhere else. */
 const onDisk = (folder, f) => { try { const at = path.join(folder, f), s = fs.lstatSync(at); return !linkTo(folder, f) && !s.isDirectory() && !(WIN && s.isSymbolicLink() && fs.statSync(at, { throwIfNoEntry: false })?.isDirectory()); } catch { return false; } };
 /* The files in a folder as they are now, as a commit that no branch knows. The index stays, for a safe update of the same folder.
@@ -145,7 +162,7 @@ async function snapshot(copy, folder, from) {
       if (back.length) await git(copy, folder, ['--literal-pathspecs', 'add', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { index, input: back.join('\0') });
     }
     const far = await linked(copy, folder, index); await git(copy, folder, ['add', '-A', ...(far.length ? ['--pathspec-from-file=-', '--pathspec-file-nul'] : [])], { index, same: !!from, input: far.length ? [':(top)', ...far.map(d => `:(top,exclude,literal)${d}`)].join('\0') : undefined });
-    const nested = await strip(copy, folder, index);
+    const { out } = await git(copy, folder, ['ls-files', '-s', '-z'], { index }), nested = await strip(copy, folder, index, out); await rename(copy, folder, index, out);
     if (!from && fs.existsSync(index)) { takeIndex(index, `${index}.kept`); fs.renameSync(`${index}.kept`, kept); looks.add(kept); }
     const tree = (await git(copy, folder, ['write-tree'], { index })).out.trim();
     return { index, tree, commit: await commit(copy, tree), done, nested };
@@ -155,8 +172,11 @@ async function snapshot(copy, folder, from) {
    lying: which of them are in the way of these states. reveal: where one differs, it is a clash, and its text stays out of the folder of the task, which agents can read. One that is the same in a known state gives
    nothing away: it is taken into the state that was just looked at, and taking the step out brings it back. part: after a step that was cut off the others are taken in all the same, and so is one that is only the beginning of a known text. */
 async function lying(copy, folder, now, to) {
+  /* what the state holds is no ignored file: a file that becomes a folder, a folder that becomes a file, or a name that only gets other capitals */
+  let has = null; const key = loose(copy) ? fold : f => f, held = async () => has ||= new Set((await git(copy, copy, ['ls-tree', '-r', '-z', '--name-only', '--full-tree', now.commit])).out.split('\0').filter(Boolean).map(key));
+  const whole = (n, all) => fs.readdirSync(path.join(folder, n), { withFileTypes: true }).every(e => e.isDirectory() ? whole(`${n}/${e.name}`, all) : all.has(key(`${n}/${e.name}`)));
   const at = new Set(); for (const t of to) for (const f of await only(copy, t, now.commit)) { const p = f.split('/'); for (let i = 1; i <= p.length; i++) { const n = p.slice(0, i).join('/'), s = fs.lstatSync(path.join(folder, n), { throwIfNoEntry: false }); if (!s) break; if (i < p.length && s.isDirectory()) { if (isRepo(path.join(folder, n))) break; continue; } if (s.isDirectory() && holdsRepo(path.join(folder, n))) break;   /* open() refuses both before a file is written */
-    if ((s.isDirectory() || s.isFile() || s.isSymbolicLink()) && !(WIN && holdsLink(path.join(folder, n)))) at.add(n); break; } }
+    if ((s.isDirectory() || s.isFile() || s.isSymbolicLink()) && !(WIN && holdsLink(path.join(folder, n)))) { const all = await held(); if (!(s.isDirectory() ? whole(n, all) : all.has(key(n)))) at.add(n); } break; } }
   return [...at];
 }
 async function differing(copy, folder, at, known) {
@@ -228,6 +248,44 @@ export function explain(out, max = 200000) {
   over(); const text = shown.length ? shown.join('\n') + '\n' : ''; return { diff: text.slice(0, max), cut: text.length > max, notes };
 }
 
+/* In a folder without Git: what a program makes again is left out. Where nothing makes it, "build" is a folder like any other. */
+const MAKERS = ['package.json', 'Makefile', 'CMakeLists.txt', 'Cargo.toml', 'go.mod', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'pyproject.toml', 'setup.py', 'pubspec.yaml', 'composer.json'];
+const skipOf = folder => MAKERS.some(f => fs.existsSync(path.join(folder, f))) ? SKIP : SKIP.filter(l => !MADE.includes(l) || !real(path.join(folder, l)));
+/* A project can be a part of a repository above it, or a second working folder of one. Then its own rules say what is ignored, and what it follows is followed here too, also in a folder with a name such as "build".
+   Only looked at, with the settings of the owner. */
+export const ruleBelow = (line, way) => {
+  let l = line.replace(/\r$/, ''); if (!l.trim() || l.startsWith('#')) return null; const no = l.startsWith('!') ? '!' : ''; if (no) l = l.slice(1); const body = l.replace(/\/\s*$/, '');
+  if (!body.includes('/')) return no + l; if (body.startsWith('**/') || body.startsWith('/**/')) return no + l.replace(/^\//, '');
+  const parts = l.replace(/^\//, '').split('/'), like = (p, n) => { try { return new RegExp(`^${p.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.')}$`).test(n); } catch { return p === n; } };
+  for (const n of way) { if (parts[0] === '**') return `${no}/${parts.join('/')}`; if (!parts.length || !like(parts.shift(), n)) return null; } const rest = parts.join('/'); return rest ? `${no}/${rest}` : null;
+};
+async function outer(folder) {
+  const env = {}; for (const [k, v] of Object.entries(process.env)) if (!/^GIT_/i.test(k) || /^GIT_(CONFIG_(GLOBAL|SYSTEM|NOSYSTEM)|EXEC_PATH)$/i.test(k)) env[k] = v; const ask = async (...a) => (await run(program(), [...CALM, ...a], { cwd: folder, env })).out;
+  try {
+    const rows = (await ask('ls-files', '-s', '-z')).split('\0').filter(l => l && !l.startsWith('160000')); if (!rows.length) return null;
+    const top = (await ask('rev-parse', '--show-toplevel')).replace(/\r?\n$/, ''), way = (await ask('rev-parse', '--show-prefix')).trim().split('/').filter(Boolean), info = path.resolve(folder, (await ask('rev-parse', '--git-path', 'info/exclude')).trim()), rules = [], take = (file, w) => { for (const l of (textOf(file, 1e6) || '').split('\n')) { const r = ruleBelow(l, w); if (r) rules.push(r); } };
+    take(info, way); for (let i = 0; i < way.length; i++) take(path.join(top, ...way.slice(0, i), '.gitignore'), way.slice(i)); return { rows, rules };
+  } catch { return null; }
+}
+/* Git can keep a file in another form than it lies in the folder: other line ends, or what a program of the project makes of it (git-crypt, Git LFS). BotMates reads and writes the files as they are.
+   So what the index of the owner says about those is not used: they are read once from the folder. Else each of them would look changed as a whole, and taking a task out would write the other form. */
+const CODED = 'coded';
+async function plain(dir, half, from) {
+  const env = { ...around(dir, dir), GIT_DIR: half }, ask = async (a, o) => (await run(program(), [...CALM, ...a], { cwd: dir, env, ...o })).out, own = {}; for (const [k, v] of Object.entries(env)) if (!/^GIT_(DIR|WORK_TREE)$/.test(k)) own[k] = v;
+  let ends = ''; try { ends = (await run(program(), ['config', '--get', 'core.autocrlf'], { cwd: from, env: own, ok: [1] })).out.trim(); } catch { /* no settings that can be read */ }
+  const names = (await ask(['ls-files', '-z'])).split('\0').filter(Boolean); if (!names.length) return; const by = new Map(), out = (await ask(['check-attr', '--stdin', '-z', 'filter'], { input: names.join('\0') + '\0' })).split('\0');
+  for (let i = 0; i + 2 < out.length; i += 3) if (!['unspecified', 'unset', 'set', ''].includes(out[i + 2])) by.set(out[i + 2], [...(by.get(out[i + 2]) || []), out[i]]);
+  const coded = []; for (const [n, files] of by) if (!(await ask(['config', '--get-regexp', `^filter\\.${n.replace(/[^\w-]/g, '\\$&')}\\.(clean|process)$`], { ok: [1] })).trim()) coded.push(...files);
+  if (coded.length) fs.writeFileSync(path.join(half, CODED), coded.join('\0')); const all = /^(true|input|yes|on|1)$/i.test(ends), some = new Set(coded); if (!all && !some.size) return;
+  const rows = (await ask(['ls-files', '-s', '-z'])).split('\0').filter(l => l && (all || some.has(l.slice(l.indexOf('\t') + 1)))); if (rows.length) await ask(['update-index', '-z', '--index-info'], { input: rows.join('\0') + '\0' });
+}
+/* the files of this task that lie in the folder in another form than in the repository, by a program that BotMates does not start */
+export const codedIn = dir => new Set(String(plainFile(path.join(roomOf(dir), CODED)) || '').split('\0').filter(Boolean));
+const kept = left => left.length ? ` These files were changed by somebody else in the same moment and were left as they are: ${left.map(l => l.file).join(', ')}. Look at them.` : '';
+/* The marks Git leaves where two changes clash */
+const marked = text => { const t = text.toString('latin1'); return /^<{7}( |\r?$)/m.test(t) && /^>{7}( |\r?$)/m.test(t); };
+/* Does this file of a clash still wait for somebody to choose? */
+export const unsolved = (dir, { file, beside }) => { if (beside) return !!fs.lstatSync(path.join(dir, beside), { throwIfNoEntry: false }); const t = linkTo(dir, file) ? null : plainFile(path.join(dir, file)); return !!t && marked(t); };
 /* The name of a copy stands in commands, so it has only letters, digits and a few signs, whatever the project is called. */
 const plainName = n => n.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'project';
 export class Copies {
@@ -248,15 +306,16 @@ export class Copies {
       const from = project.path; await copyFolder(from, dir);   /* whether it is complete is checked below */
       const g = path.join(dir, '.git');
       if (fs.lstatSync(g, { throwIfNoEntry: false })?.isSymbolicLink()) throw new UserError('The Git folder of this project is a link to another place, so it cannot be copied safely. Clone the project into its own folder and add that one.');
-      if (!fs.existsSync(g) || !fs.statSync(g).isDirectory()) {
+      let above = null; if (!fs.existsSync(g) || !fs.statSync(g).isDirectory()) {
+        above = await outer(from);
         fs.rmSync(g, { force: true }); await run(program(), ['init', '-q', '-b', 'main', dir]);
-        fs.mkdirSync(path.join(g, 'info'), { recursive: true }); fs.writeFileSync(path.join(g, 'info', 'exclude'), SKIP.join('\n') + '\n');
+        fs.mkdirSync(path.join(g, 'info'), { recursive: true }); fs.writeFileSync(path.join(g, 'info', 'exclude'), (above ? above.rules : skipOf(from)).join('\n') + '\n');
       }
       /* the settings of the copy are a file of its own, never a link into the files that the task changes */
       if (fs.existsSync(path.join(g, 'commondir'))) throw new UserError('The Git folder of this project borrows from another one, so it cannot be copied safely. Clone the project into its own folder and add that one.');
       for (const f of ['config', 'config.worktree']) { const at = path.join(g, f); if (!fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) continue; const text = textOf(at, 1e6); fs.rmSync(at); if (text !== null) fs.writeFileSync(at, text); }
       for (const f of ['index.lock', 'HEAD.lock']) fs.rmSync(path.join(g, f), { force: true });
-      await this.room(dir, path.join(from, '.git'));
+      await this.room(dir, path.join(from, '.git'), from, above?.rows);
       const inside = l => { if (l.length) throw new UserError(`This folder has other repositories inside it (${l.slice(0, 3).join(', ')}). Add that folder as its own project, and start the task there.`); };
       if (fs.existsSync(path.join(roomOf(dir), 'index'))) inside(await inner(dir, dir)); const there = await snapshot(dir, project.path);
       try {
@@ -270,17 +329,18 @@ export class Copies {
   }
 
   /* The Git folder of a new task. No agent has seen the copy yet, so a few plain values may come from the project's settings; programs, included files and hooks do not. */
-  async room(dir, theirs) {
+  async room(dir, theirs, from = dir, rows = null) {
     const g = path.join(dir, '.git'), set = new Map((await run(program(), ['config', '--file', path.join(g, 'config'), '--no-includes', '-z', '--get-regexp', '^(core\\.(filemode|ignorecase|precomposeunicode|symlinks|excludesfile)|extensions\\.objectformat)$'], { ok: [1] })).out.split('\0').filter(Boolean).map(l => l.split('\n')));
     await build(dir, set.get('extensions.objectformat') === 'sha256' ? 'sha256' : 'sha1', async half => {
       for (const [k, v] of set) if (k.startsWith('core.') && v) await run(program(), ['config', '--file', path.join(half, 'config'), k, v]);
       for (const f of ['exclude', 'attributes']) { const t = textOf(path.join(g, 'info', f), 1e6); if (t) fs.writeFileSync(path.join(half, 'info', f), t); }
       for (const f of fs.readdirSync(g).filter(f => f === 'index' || /^sharedindex\.[0-9a-f]+$/.test(f))) { const at = path.join(g, f); if (fs.lstatSync(at).isFile()) takeIndex(at, path.join(half, f)); }
+      if (rows?.length) await run(program(), [...CALM, 'update-index', '--add', '-z', '--index-info'], { cwd: dir, env: { ...around(dir, dir), GIT_DIR: half }, input: rows.join('\0') + '\0' });
       /* the objects come last, so none that the index names is missing */
       if (!real(theirs)) return; const own = path.join(theirs, 'objects'); await gatherAll(own, path.join(half, 'objects'), ['info']); fs.mkdirSync(path.join(half, 'objects', 'info'), { recursive: true }); fs.mkdirSync(path.join(half, 'lfs'), { recursive: true }); await gatherAll(path.join(theirs, 'lfs', 'objects'), path.join(half, 'lfs', 'objects'));
       const lent = String(plainFile(path.join(own, 'info', 'alternates')) ?? '').split('\n').filter(l => l && !l.startsWith('#')); if (lent.length) fs.writeFileSync(path.join(half, 'objects', 'info', 'alternates'), lent.map(l => path.resolve(own, l).replaceAll('\\', '/')).join('\n') + '\n');
       /* The owner may have told Git not to look at some files (assume-unchanged, skip-worktree). Here every change to a file that is there counts, or the work of a task would be missing without a word. */
-      if (fs.existsSync(path.join(half, 'index'))) { const o = { cwd: dir, env: { ...around(dir, dir), GIT_DIR: half } }, l = (await run(program(), [...CALM, 'ls-files', '-v', '-z'], o)).out.split('\0').filter(f => /^[a-zS]/.test(f) && fs.lstatSync(path.join(dir, f.slice(2)), { throwIfNoEntry: false })), clear = (what, list) => list.length && run(program(), [...CALM, 'update-index', what, '-z', '--stdin'], { ...o, input: list.map(f => f.slice(2)).join('\0') + '\0' }); await clear('--no-assume-unchanged', l.filter(f => /^[a-z]/.test(f))); await clear('--no-skip-worktree', l.filter(f => /^[Ss]/.test(f))); }
+      if (fs.existsSync(path.join(half, 'index'))) { const o = { cwd: dir, env: { ...around(dir, dir), GIT_DIR: half } }, l = (await run(program(), [...CALM, 'ls-files', '-v', '-z'], o)).out.split('\0').filter(f => /^[a-zS]/.test(f) && fs.lstatSync(path.join(dir, f.slice(2)), { throwIfNoEntry: false })), clear = (what, list) => list.length && run(program(), [...CALM, 'update-index', what, '-z', '--stdin'], { ...o, input: list.map(f => f.slice(2)).join('\0') + '\0' }); await clear('--no-assume-unchanged', l.filter(f => /^[a-z]/.test(f))); await clear('--no-skip-worktree', l.filter(f => /^[Ss]/.test(f))); await plain(dir, half, from); }
     });
   }
 
@@ -343,44 +403,53 @@ export class Copies {
     return (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', BASE, p.commit])).out.split('\0').filter(Boolean);
   }
 
-  /* Puts the task's changes into the project. With a conflict nothing is changed. */
-  add(project, dir) {
+  /* Puts the task's changes into the project. With a conflict nothing is changed.
+     Like a step over several projects (together.js): a note of it goes to the disk first. When BotMates ends in the middle, the project gets back what it had. record: writes the step down before the note goes. */
+  add(project, dir, record) { return this.step(project, dir, 'add', () => planAdd({ id: project.id, path: project.path, dir }, true), record); }
+  /* Takes one task's changes out again and keeps everything that was changed since. The work stays in the copy and can be added again. */
+  undo(project, dir, { before, after }, record) { return this.step(project, dir, 'undo', () => planUndo({ id: project.id, path: project.path, dir, before, after }), record, { of: after }); }
+  noteOf(dir) { return path.join(path.dirname(dir), 'step.json'); }
+  step(project, dir, kind, plan, record, more) {
     return this.lock(project.id, async () => {
-      const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path);
+      await this.repair(project, dir, record); const p = await plan(), file = this.noteOf(dir);
       try {
-        const own = await reveal(dir, project.path, there, [mine.commit]); if (own.length) return { conflicts: own }; const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { conflicts: m.conflicts };
-        await open(dir, dir, mine.tree, m.tree);   /* both are looked at before one is written */
-        await show(dir, project.path, there.tree, m.tree, there);
-        await show(dir, dir, mine.tree, m.tree, mine);   /* the copy now equals the project, so the task can go on from here */
-        const after = await commit(dir, m.tree); await setBase(dir, after);
-        return { conflicts: [], undo: { before: there.commit, after } };
-      } finally { mine.done(); there.done(); }
+        if (p.conflicts.length) return { conflicts: p.conflicts }; let note;
+        try { note = await carryOut(kind, [p], file, more, this.write); }
+        catch (e) { if (!e.stuck) throw e; throw new UserError(e.stuck.length ? `${e.message} The project could not be put back yet: ${e.stuck[0].why} BotMates tries again before anything else happens with this task.` : `Nothing was ${kind === 'add' ? 'added' : 'taken out'}: ${e.message}${kept(e.left)}`); }
+        this.finish(file, note, record); return { conflicts: [], ...(kind === 'add' ? { undo: { before: p.move.before, after: p.move.after } } : {}) };
+      } finally { p.done(); }
     });
   }
-  /* Takes one task's changes out again and keeps everything that was changed since. */
-  undo(project, dir, { before, after }) {
-    return this.lock(project.id, async () => {
-      const there = await snapshot(dir, project.path);
-      try {
-        const own = await reveal(dir, project.path, there, [before], { known: [before, after] }); if (own.length) return { conflicts: own }; const m = await merge(dir, after, there.commit, before); if (m.conflicts.length) return { conflicts: m.conflicts };
-        await show(dir, project.path, there.tree, m.tree, there);
-        await setBase(dir, await commit(dir, m.tree));   /* the work stays in the copy and can be added again */
-        return { conflicts: [] };
-      } finally { there.done(); }
-    });
+  /* The note goes when the step is written down, which "record" says. Without that it stays, and says the same at the next start. */
+  finish(file, note, record) { if (record?.(note.kind, note.kind === 'add' ? { before: note.moves[0].before, after: note.moves[0].after } : { after: note.of }) !== false) fs.rmSync(file, { force: true }); }
+  /* A step that was cut off. Gives back what is to be said about it. */
+  async repair(project, dir, record) {
+    const file = this.noteOf(dir), note = readNote(file); if (!note) return ''; if (note.phase === 'done') { this.finish(file, note, record); return ''; }
+    const { left, stuck } = await backOut(note, () => project.path); if (stuck.length) throw new UserError(`BotMates was closed while it ${note.kind === 'add' ? 'added this task' : 'took this task out'}, and the project could not be put back yet: ${stuck[0].why} Nothing else happens with this task until that works.`);
+    fs.rmSync(file, { force: true }); return `BotMates was closed while it ${note.kind === 'add' ? 'added this task to the project' : 'took this task out of the project'}. The project is as it was before that, and the task still has its work.${kept(left)}`;
   }
-  /* Brings the project's newer state into the copy. Files that clash get the usual conflict marks, for the team to solve. */
+  mend(project, dir, record) { return fs.existsSync(this.noteOf(dir)) ? this.lock(project.id, () => this.repair(project, dir, record)) : ''; }
+  /* Brings the project's newer state into the copy. Files that clash get the usual conflict marks, for the team to solve.
+     A picture has no lines to mark. The project's version is put beside it under a name of its own, or it would be gone without a word at the next adding. */
   refresh(project, dir) {
     return this.lock(project.id, async () => {
-      const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path);
+      await this.repair(project, dir); const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path), side = `${mine.index}-side`;
       try {
         /* What the project ignores may be a secret, so its text never goes into a copy that agents read. The owner hears which file it is; one that is the same in the copy already gives nothing away. */
         const other = await differing(dir, project.path, await lying(dir, project.path, there, [mine.commit]), [mine.commit]);
         if (other.length) throw new UserError(`Your project ignores ${other.slice(0, 3).map(f => `"${f}"`).join(', ')}${other.length > 3 ? ` and ${other.length - 3} more` : ''}, but this task has its own version. BotMates does not show yours to the team, because such files can hold passwords. Ask the team to take it out of the task and to ignore it again.`);
-        const m = await merge(dir, BASE, mine.commit, there.commit);
-        await show(dir, dir, mine.tree, m.tree, mine); await setBase(dir, there.commit);
-        return { conflicts: m.conflicts };
-      } finally { mine.done(); there.done(); }
+        const m = await merge(dir, BASE, mine.commit, there.commit), clash = [], add = []; let to = m.tree;
+        const at = async (state, f) => /^(\d+) blob ([0-9a-f]+)\t/.exec((await git(dir, dir, ['ls-tree', '-z', '--full-tree', state, '--', `:(top,literal)${f}`])).out);
+        for (const f of m.conflicts) {
+          const [a, b, c] = [await at(mine.commit, f), await at(there.commit, f), await at(to, f)]; if (!a || !b) { clash.push({ file: f, gone: a ? 'project' : b ? 'task' : 'both' }); continue; }
+          if (c && marked((await git(dir, dir, ['cat-file', 'blob', c[2]], { raw: true })).out)) { clash.push({ file: f }); continue; }
+          const p = path.posix.parse(f); let n = 1, beside; do beside = path.posix.join(p.dir, `${p.name}.from-project${n > 1 ? `-${n}` : ''}${p.ext}`); while (n++ < 50 && (await at(to, beside) || fs.lstatSync(path.join(dir, beside), { throwIfNoEntry: false })));
+          add.push(`${b[1]} ${b[2]}\t${beside}`); clash.push({ file: f, beside });
+        }
+        if (add.length) { await git(dir, dir, ['read-tree', to], { index: side }); await git(dir, dir, ['update-index', '--add', '-z', '--index-info'], { index: side, input: add.join('\0') + '\0' }); to = (await git(dir, dir, ['write-tree'], { index: side })).out.trim(); }
+        await show(dir, dir, mine.tree, to, mine); await setBase(dir, there.commit);
+        return { conflicts: m.conflicts, clash };
+      } finally { mine.done(); there.done(); for (const f of [side, `${side}.lock`]) fs.rmSync(f, { force: true }); }
     });
   }
   remove(id) { for (const k of looks) if (k.startsWith(path.join(this.root, id) + path.sep)) looks.delete(k); if (!/^[0-9a-f-]{36}$/i.test(id)) return; const dir = path.join(this.root, id);
