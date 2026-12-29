@@ -1,13 +1,14 @@
 /* What QA can do with a page before its picture is taken: click, write, choose, press a key, load it again, read it. It happens in the same locked browser (server/camera.js), so it reaches the task's own page and nothing else.
    The page is asked in a world of its own, where the scripts of the page cannot change what BotMates looks for. A thing is only pressed when a person could press it too: it is seen, switched on, and nothing lies over it. */
-export const DOES = ['click', 'write', 'choose', 'press', 'reload', 'read'], MOST = 20;
+export const DOES = ['click', 'write', 'choose', 'press', 'open', 'reload', 'read'], MOST = 20;
 const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35], Space: [32, ' ', ' '] };
 /* Only plain words and numbers come through. */
 export function stepsOf(list) {
   if (list === undefined) return []; if (!Array.isArray(list) || list.length > MOST) throw new Error(`Give up to ${MOST} steps.`);
   return list.map((s, i) => { const bad = why => { throw new Error(`Step ${i + 1}: ${why}`); }, words = (k, max) => s[k] === undefined ? '' : typeof s[k] === 'string' && s[k].length <= max ? s[k] : bad(`"${k}" is too long or no text.`);
     if (!s || !DOES.includes(s.do)) bad(`"do" is one of ${DOES.join(', ')}.`); const on = words('on', 300), text = words('text', 2000); if (['click', 'write', 'choose'].includes(s.do) && !on.trim()) bad('"on" is missing: the words on the thing, or a CSS selector.');
-    const key = text || on; if (s.do === 'press' && !KEYS[key]) bad(`"text" is one of ${Object.keys(KEYS).join(', ')}.`); return { do: s.do, on: s.do === 'press' ? '' : on, text: s.do === 'press' ? key : text, ok: s.ok !== false }; });
+    if (s.do === 'open' && (!text.startsWith('/') || text.startsWith('//') || /[\\\x00-\x20\x7f]/.test(text))) bad('"text" is the path of a page in this app, for example /students.');
+    const key = text || on; if (s.do === 'press' && !KEYS[key]) bad(`"text" is one of ${Object.keys(KEYS).join(', ')}.`); return { do: s.do, on: ['press', 'open'].includes(s.do) ? '' : on, text: s.do === 'press' ? key : text, ok: s.ok !== false }; });
 }
 /* These two run inside the page. */
 function find(on, kind) {
@@ -41,7 +42,7 @@ function words() {
 }
 const rest = ms => new Promise(r => setTimeout(r, ms));
 /* ask: speaks to this page. check(): throws when the page has left the app. Gives back a line for each step; the first one that fails ends them, because the next ones build on it. */
-export async function act(ask, steps, { check, again, answer, settle = 300 }) {
+export async function act(ask, steps, { check, again, open, answer, settle = 300 }) {
   const inside = async (f, ...args) => { const { frameTree } = await ask('Page.getFrameTree'), { executionContextId } = await ask('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'botmates' }), r = await ask('Runtime.callFunctionOn', { functionDeclaration: String(f), executionContextId, returnByValue: true, arguments: args.map(value => ({ value })) }); if (r.exceptionDetails) throw new Error('The page could not be read.'); return r.result.value; };
   const calm = async () => { await rest(settle); for (let i = 0; i < 40; i++) { try { if (await inside(function () { return document.readyState; }) === 'complete') break; } catch { /* the page is changing */ } await rest(100); } await check(); };
   const out = []; let failed = false;
@@ -49,6 +50,7 @@ export async function act(ask, steps, { check, again, answer, settle = 300 }) {
     const name = `${i + 1}. ${s.do}${s.on ? ` "${s.on.slice(0, 80)}"` : ''}${s.text ? `: ${s.text.slice(0, 80)}` : ''}`, no = why => { out.push(`${name} - FAILED, it ${why}.`); failed = true; }; answer(s.ok);
     if (s.do === 'read') { out.push(`${name}:\n${await inside(words)}`); continue; }
     if (s.do === 'reload') await again();
+    else if (s.do === 'open') await open(s.text);
     else if (s.do === 'press') { const [code, text, key] = KEYS[s.text], k = { key: key || s.text, code: s.text, windowsVirtualKeyCode: code }; await ask('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...k, ...(text ? { text } : {}) }); await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); }
     else {
       const at = await inside(find, s.on, s.do); if (at.no) { no(at.no); break; }

@@ -1,0 +1,22 @@
+/* Whose server is it? An agent may start its app inside its own sandbox, where it can listen on a port. Before BotMates opens the locked browser on that port, it asks the system which program listens there,
+   and shows it only when this task's own Claude Code started it. BotMates itself, the owner's database page or the app of another task are never shown.
+   Only on a Mac: on Linux the sandbox has a network of its own that nobody outside can reach, and Windows has no sandbox. */
+import { execFile } from 'node:child_process';
+import { MAC } from './platform.js';
+
+const say = (cmd, args) => new Promise(r => execFile(cmd, args, { timeout: 10000, maxBuffer: 16 << 20, env: {} }, (e, out) => r(String(out || ''))));   /* lsof ends with 1 when it finds nothing */
+/* all: the number of each program and of the one that started it */
+export function under(pid, root, all) { if (!(root > 1)) return false; for (let i = 0; i < 100 && pid > 1; i++) { if (pid === root) return true; pid = all.get(pid); } return false; }
+const HOSTS = { '127.0.0.1': '127.0.0.1', '*': '127.0.0.1', '[::1]': '::1' };
+/* Gives the address to go to, and a key that says which program it was. Throws the reason in plain words. */
+export async function listener(port, root) {
+  if (!MAC) throw new Error('Here BotMates cannot look at an app that you started yourself. If your own browser does not work either, say in your report that nobody saw it, and that the owner can look with "Try it".');
+  const out = await say('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn']), found = []; let pid = 0;
+  for (const l of out.split('\n')) if (l[0] === 'p') pid = Number(l.slice(1)); else if (l[0] === 'n') found.push([pid, l.slice(1).replace(/:\d+$/, '')]);
+  if (!found.length) throw new Error(`Nothing listens on port ${port}. Start the app first, with Bash and run_in_background: true, and wait until it answers.`);
+  const all = new Map((await say('/bin/ps', ['-axo', 'pid=,ppid='])).split('\n').map(l => l.trim().split(/\s+/).map(Number)));
+  /* everybody on this port, not only one of them: two programs can share a number on different addresses */
+  if (!found.every(([p]) => under(p, root, all))) throw new Error(`The program on port ${port} was not started by this task, so it is not shown. Start the app yourself on a free port, with Bash and run_in_background: true (not with "&"), and give that port.`);
+  const host = found.map(([, h]) => HOSTS[h]).filter(Boolean).sort()[0]; if (!host) throw new Error(`The app on port ${port} does not listen on this computer's own address (127.0.0.1).`);
+  return { host, key: found.map(f => f.join(' ')).sort().join(',') };
+}

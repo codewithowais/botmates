@@ -20,9 +20,9 @@ export function findBrowser({ env = process.env, home = os.homedir(), has = ther
 }
 
 /* The gate: a proxy for exactly one port of this computer */
-export async function gate(port) {
+export async function gate(port, host = '127.0.0.1') {
   const ours = (host, p) => ['localhost', '127.0.0.1'].includes(String(host).toLowerCase()) && Number(p || 80) === port, socks = new Set();
-  const to = { host: '127.0.0.1', port };   /* where the page's own server is. The name "localhost" also means ::1, and there another program can have the same number */
+  const to = { host, port };   /* where the page's own server is. The name "localhost" means 127.0.0.1 and ::1, and there two programs can have the same number, so only one of them is ever asked */
   const s = http.createServer((req, res) => {
     let u; try { u = new URL(req.url); } catch { /* not an address for a proxy */ }
     if (!u || u.protocol !== 'http:' || !ours(u.hostname, u.port)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('Not this app'); }
@@ -63,11 +63,11 @@ export function lock(home, port) { const d = path.join(home, 'Default'); fs.mkdi
 export const flags = (proxy, home) => ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${home}`, `--proxy-server=http://127.0.0.1:${proxy}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic',
   '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-breakpad', '--use-mock-keychain', '--password-store=basic', '--hide-scrollbars', '--mute-audio', 'about:blank'];
 
-/* url: the page, on http://localhost:port. first: an address of the same app that has to be opened before. home: an empty folder for the browser, where no agent can write. Gives back the picture, or throws the reason in plain words. */
-export async function snap({ browser, home, port, url, first = '', width, height, dark = false, from = 0, steps = [], signal, patience = 30000, settle = 700, run = spawn }) {
+/* url: the page, on http://localhost:port. host: the one address where its server listens. first: an address of the same app that has to be opened before. home: an empty folder for the browser, where no agent can write. Gives back the picture, or throws the reason in plain words. */
+export async function snap({ browser, home, port, host, url, first = '', width, height, dark = false, from = 0, steps = [], signal, patience = 30000, settle = 700, run = spawn }) {
   const ours = u => ['http:', 'ws:'].includes(u.protocol) && ['localhost', '127.0.0.1'].includes(u.hostname) && Number(u.port || 80) === port, mine = u => { try { return new URL(u).protocol === 'http:' && ours(new URL(u)); } catch { return false; } };
   if (!mine(url) || (first && !mine(first))) throw new Error('That is not a page of this app.');
-  const door = await gate(port); let child, late, cut = () => {};
+  const door = await gate(port, host); let child, late, cut = () => {};
   try {
     if (signal?.aborted) throw new Error('The work was stopped.');
     lock(home, port); child = run(browser, flags(door.port, home), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true }); child.on('error', () => {});   /* it could not be started */
@@ -93,7 +93,7 @@ export async function snap({ browser, home, port, url, first = '', width, height
       /* The browser says itself whose page it shows. That is compared letter by letter, not an address that was read a second time here. */
       const where = async () => { const { frame } = (await ask('Page.getFrameTree')).frameTree; if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(frame.securityOrigin) || !mine(frame.url)) throw new Error('The page went on to an address outside this app. That was refused.'); return frame.url + (frame.urlFragment || ''); };
       await where(); const again = async () => { const done = new Promise(r => { loaded = r; }); await ask('Page.reload'); await done; };
-      const did = steps.length ? await act(ask, steps, { check: where, again, answer: v => { yes = v; }, settle: Math.min(300, settle) }) : null, at = await where();
+      const did = steps.length ? await act(ask, steps, { check: where, again, open: to => go(`http://localhost:${port}${to}`), answer: v => { yes = v; }, settle: Math.min(300, settle) }) : null, at = await where();
       /* the part of a long page that begins so far down, or its end */
       const tall = from && (await ask('Page.getLayoutMetrics')).cssContentSize.height, y = Math.max(0, Math.min(from, tall - height));
       const { data } = await ask('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!y, ...(y ? { clip: { x: 0, y, width, height, scale: 1 } } : {}) });

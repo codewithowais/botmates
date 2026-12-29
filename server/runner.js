@@ -39,8 +39,8 @@ export const warm = (total = os.totalmem()) => total < 12e9 ? 1 : total < 24e9 ?
 /* The settings go along as they always did, so an older Claude Code can read them too. Nothing secret is in them. */
 /* Claude Code is started here and not by the agent kit, so that it can be guarded: after a crash of BotMates it would work on, ask nobody and use up the plan. The end of what it wrote about an error is kept, for the owner. */
 export const askClaudeCode = ({ prompt, options }) => {
-  let tail = ''; const start = ({ command, args, cwd, env, signal }) => { const c = spawnGuarded(command, args, { cwd, env, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); c.stderr.setEncoding('utf8').on('data', t => { tail = (tail + t).slice(-2000); }).on('error', () => {}); return c; };
-  const q = sdk.query({ prompt, options: { settingsDelivery: 'argv', spawnClaudeCodeProcess: start, ...options } }); q.tail = () => tail.trim(); return q;
+  let tail = '', pid; const start = ({ command, args, cwd, env, signal }) => { const c = spawnGuarded(command, args, { cwd, env, signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); pid = c.pid; c.stderr.setEncoding('utf8').on('data', t => { tail = (tail + t).slice(-2000); }).on('error', () => {}); return c; };
+  const q = sdk.query({ prompt, options: { settingsDelivery: 'argv', spawnClaudeCodeProcess: start, ...options } }); q.tail = () => tail.trim(); q.pid = () => pid; return q;
 };
 const IDLE_CLOSE_MS = 8 * 60 * 1000, FLOW = 40;
 /* Hard stops, so that work can never go round for ever. All of them count from the owner's last message.
@@ -342,7 +342,7 @@ export class Runner {
   }
 
   /* What the camera may know about this task (server/pictures.js) */
-  photoJob(l, project, dir) { return { id: l.chat.id, dir, root: this.proofRoot, project: project.id, command: project.tryWith, off: () => l.stopping || !!l.closed }; }
+  photoJob(l, project, dir) { return { id: l.chat.id, dir, root: this.proofRoot, project: project.id, command: project.tryWith, pid: l.query?.pid?.(), off: () => l.stopping || !!l.closed }; }
   /* Two chats must not change the same project's files at once. The one that started first keeps going. */
   taken(l) {
     const first = [...this.live.values()].find(o => o !== l && this.dirOf(o.chat) === this.dirOf(l.chat) && this.status(o.chat.id) !== 'idle' && o.since < l.since);

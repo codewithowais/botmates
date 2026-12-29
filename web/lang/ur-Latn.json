@@ -570,6 +570,8 @@
       "Another service, OpenAI format": "Koi aur service, OpenAI format",
       "Put your own account ID into the address.": "Address mein apni account ID likhein.",
       "This service is being connected. Try again in a moment.": "Yeh service jur rahi hai. Thori der mein dobara koshish karein.",
+      "Keep customers apart": "Har company ka data alag rakho",
+      "Makes sure no company ever sees the data of another": "Khayal rakhta hai ke koi company doosri ka data kabhi na dekhe",
       "Code well": "Achha code likho",
       "Writes code that is right, safe and easy to change": "Aisa code likhta hai jo sahi, mehfooz aur badalne mein aasan ho",
       "Shorten it now": "Abhi chhota karein",

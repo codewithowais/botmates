@@ -40,8 +40,9 @@ ${eye === 'build' ? 'Before you report, look at the screen at 1280 and 390 and r
 }
 /* Good practice for code, the same way: one line for who writes or reviews code, and the skill itself only when the change is worth it */
 export function codeRules(name, dir) {
-  const kind = kindOf(name); if (!['builder', 'reviewer'].includes(kind) || eyeOf(name) === 'design' || /writer|docs|copy/.test(name)) return ''; const own = path.join(dir, '.claude', 'skills', 'code-well', 'SKILL.md');
-  return `Code. ${kind === 'reviewer' ? 'When you review' : 'Before you write'} more than about ten lines of code, read ${fs.existsSync(own) ? own : path.join(SHELF, 'code-well.md')} once: the first part and the part that fits the change. The project's own way wins over it.`;
+  const kind = kindOf(name); if (!['builder', 'reviewer'].includes(kind) || eyeOf(name) === 'design' || /writer|docs|copy/.test(name)) return ''; const own = path.join(dir, '.claude', 'skills', 'code-well', 'SKILL.md'), apart = path.join(dir, '.claude', 'skills', 'keep-customers-apart', 'SKILL.md');
+  return `Code. ${kind === 'reviewer' ? 'When you review' : 'Before you write'} more than about ten lines of code, read ${fs.existsSync(own) ? own : path.join(SHELF, 'code-well.md')} once: the first part and the part that fits the change. The project's own way wins over it.
+Does the app hold data of several companies, teams or customers that must not see each other? Then read ${fs.existsSync(apart) ? apart : path.join(SHELF, 'keep-customers-apart.md')} too, before you touch anything that reads or saves data.`;
 }
 /* For the manager, only when somebody on the team makes screens */
 export function screenPlan(agents) {
