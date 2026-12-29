@@ -24,8 +24,8 @@ const entries = async (dir, state, files) => { const at = new Map(); if (files.l
 const text = async (dir, entry) => /^100/.test(entry || '') ? (await git(dir, dir, ['cat-file', 'blob', entry.split(' ')[1]], { raw: true })).out : null;
 
 /* What is in the folder of one project now, and what adding would make of it. Nothing is written. */
-export async function planAdd({ id, path: folder, dir }, empty = false) {
-  const mine = await snapshot(dir, dir); let there;
+export async function planAdd({ id, path: folder, dir }, empty = false, want = '') {
+  const mine = await snapshot(dir, dir); let there; if (want && mine.tree !== want) return { id, moved: true, conflicts: [], done: mine.done };
   try {
     const base = await rev(dir, `${BASE}^{commit}`); if (!empty && !(await changed(dir, base, mine.commit)).length) { mine.done(); return null; }
     there = await snapshot(dir, folder); const own = await reveal(dir, folder, there, [mine.commit]); if (own.length) return { id, conflicts: own, done() { mine.done(); there.done(); } }; const m = await merge(dir, BASE, there.commit, mine.commit); if (m.conflicts.length) return { id, conflicts: m.conflicts, done() { mine.done(); there.done(); } };

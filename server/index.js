@@ -37,6 +37,7 @@ import { Previews } from './preview.js';
 import { Pulls } from './pulls.js';
 import { Resume } from './resume.js';
 import { crewFor, lacking } from './crew.js';
+import { Journeys } from './journey.js';
 import { ROLES, instructionsFor } from './library.js';
 import { Budget } from './budget.js';
 import { Backup } from './backup.js';
@@ -57,7 +58,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art', 'journey'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -90,7 +91,7 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
 const needs = (files, first, all = []) => { all.push(first); for (const [, u] of String(files.get(first)).matchAll(/^import\s[^'"]*['"](\/[\w./-]+)['"]/gm)) if (files.has(u) && !all.includes(u)) needs(files, u, all); return all; };
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, linePause } = {}) {
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, linePause, journeyPatience, journeyPause } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
@@ -100,25 +101,26 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const store = new Store(dataDir, { later: 400 }), clients = new Set(), key = accessKey(dataDir), tickets = new Tickets(dataDir);
   /* A page that sleeps stops reading. What waits for it must not fill the memory: it is cut off, and gets everything fresh when it asks again. */
   const send = e => { if (!clients.size) return; const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (c.writableLength > 16e6) { clients.delete(c); c.destroy(); } else c.write(line); };
-  let desk, checkin; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
+  let desk, checkin, journeys; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'item' && !e.agent) journeys?.saw(e.chatId, e.item); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
-  desk = new Desk({ store, runner, dataDir, changed: projectId => send({ type: 'tasks', projectId }), news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
+  desk = new Desk({ store, runner, dataDir, changed: projectId => { send({ type: 'tasks', projectId }); journeys?.poke(projectId); }, news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
   desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); runner.linked = desk.linked; desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
   const claude = new ClaudeModels(dataDir, async () => (await kit(), askClaude)(runner.query, { cwd: dataDir, env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }), () => send({ type: 'connections' }));
   /* new models show up by themselves: at the start, and when somebody looks at the list. A press on the button asks at once. */
   let looked = 0; const newModels = async (now = false) => { const soon = !now && Date.now() - looked < 10 * 60000; if (!soon) looked = Date.now(); const [a, b] = await Promise.allSettled([claude.refresh(now), soon ? false : runner.connections.refresh()]); if (b.value) send({ type: 'connections' }); if (a.reason) console.error('The list of Claude models could not be read:', a.reason.message); return { claude: a.status === 'fulfilled' }; };
-  const budget = runner.budget = desk.budget = new Budget({ store, runner, changed: c => { if (c) return send({ type: 'tasks', projectId: c.projectId }); send({ type: 'budget' }); desk.next(); }, tell: (c, title) => send({ type: 'nudge', title, text: c.title || '', chatId: c.id, projectId: c.projectId }) });
+  const budget = runner.budget = desk.budget = new Budget({ store, runner, changed: c => { if (c) { journeys?.poke(c.projectId); return send({ type: 'tasks', projectId: c.projectId }); } send({ type: 'budget' }); desk.next(); }, tell: (c, title) => send({ type: 'nudge', title, text: c.title || '', chatId: c.id, projectId: c.projectId }) });
   store.onTrouble = why => send({ type: 'trouble', why });
   const schedules = new Schedules(store, s => desk.create(s.projectId, s.text, s.mode), () => send({ type: 'schedules' }));
   const workflows = new Workflows(store, (w, text) => desk.create(w.projectId, text, w.mode), () => send({ type: 'workflows' }));
   const market = new Market(marketOptions), board = new Dashboard(store, () => send({ type: 'pins' })), shelf = new Shelf(store, runner), studio = new Studio(store, dataDir);
   const limits = askLimits || new Limits({ query: runner.query, options: () => ({ env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }) });
   runner.heard = (chat, text) => { if (chat.agent) return; board.heard(chat, text); shelf.heard(chat, text); }; runner.limited = () => { limits.stale(); send({ type: 'limits' }); };
-  const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => send({ type: 'tasks', projectId: c.projectId }), go: c => api['POST /api/continue']({ chatId: c.id }), room: () => desk.busy() < desk.atOnce }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true); runner.lost = c => resume.lost(c);
+  const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => { send({ type: 'tasks', projectId: c.projectId }); journeys?.poke(c.projectId); }, go: c => api['POST /api/continue']({ chatId: c.id }), room: () => desk.busy() < desk.atOnce }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true); runner.lost = c => resume.lost(c);
   /* messages that wait behind the work of a chat */
-  const line = desk.line = new Line({ store, runner, closing: () => desk.closing, ...(linePause === undefined ? {} : { pause: linePause }), changed: c => { send({ type: 'line', chatId: c.id, line: line.view(c) }); if (c.work) desk.tick(c.id); },
-    send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => { if (desk.linked.goes(c, why)) return; if (why === 'stopped' && !c.agent) desk.halted(c); line.over(c, why); if (!why) resume.settled(c); };   /* Stop comes back before the last word of Claude: only now it has ended */
+  const line = desk.line = new Line({ store, runner, closing: () => desk.closing, ...(linePause === undefined ? {} : { pause: linePause }), changed: c => { send({ type: 'line', chatId: c.id, line: line.view(c) }); if (c.work) { desk.tick(c.id); journeys?.poke(c.projectId); } },
+    send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => { if (c.work && !c.agent) { if (why === 'circle') c.circle = true; else delete c.circle; } if (desk.linked.goes(c, why)) return; if (why === 'stopped' && !c.agent) desk.halted(c); line.over(c, why); if (!why) resume.settled(c); };   /* Stop comes back before the last word of Claude: only now it has ended */
   const issues = new Issues({ pulls, store, flows: workflows, create: (projectId, text, mode, model) => { runner.connections.resolve(model); return desk.create(projectId, text, mode, model || ''); } });
+  journeys = desk.journeys = new Journeys({ store, desk, runner, changed: projectId => send({ type: 'tasks', projectId }), resume: c => c.interrupted === 'budget' ? api['POST /api/budget/more']({ chatId: c.id, go: true }) : api['POST /api/continue']({ chatId: c.id }), ...(journeyPause === undefined ? {} : { delay: journeyPause }), ...(journeyPatience === undefined ? {} : { patience: journeyPatience }) }); journeys.wake();
   const onComputer = new OnThisComputer(dataDir);
   const lessons = runner.lessons = desk.lessons = new Lessons({ store, runner });
   const report = new Report({ desk, dataDir, within: (p, f) => within(p, f) }), finder = new Finder({ rows: () => api['GET /api/chats'](), read: r => runner.codexChats.has(r.sessionId) ? runner.codexChats.read(r.sessionId) : null, ...findOptions });
@@ -150,7 +152,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
     projects: store.data.projects.filter(p => !p.studio && (!only || only.has(p.id))).map(p => {
       const missing = !fs.existsSync(p.path);
-      return { ...p, missing, fresh: !missing && !p.linked && isFresh(p.path), tasks: desk.list(p.id), ...(p.linked && !missing ? { left: desk.linked.left(p) } : {}),
+      return { ...p, missing, fresh: !missing && !p.linked && isFresh(p.path), tasks: desk.list(p.id), journey: journeys.view(p.id), ...(p.linked && !missing ? { left: desk.linked.left(p) } : {}),
         agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(({ instructions, file, ...a }) => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
     }),
   });
@@ -315,6 +317,11 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/models/refresh': b => newModels(b.now === true),
     'POST /api/upload': b => { const p = store.project(b.projectId); return { path: keepFile(path.join(runner.proofDir(p), 'added'), b.name, b.data) }; },
     'GET /api/skills': q => skillsFor(store.project(q.get('project'))).map(({ name, about, where }) => ({ name, about: String(about || '').slice(0, 160), where })),
+    'POST /api/journey/start': b => { runner.connections.resolve(b.model); return journeys.start(b); },
+    'POST /api/journey/agree': async b => { await journeys.agree(b.id, { auto: b.auto === true, most: b.most, seen: b.seen }); return {}; },
+    'POST /api/journey/go': async b => { await journeys.go(b.id, b.seen); return {}; },
+    'POST /api/journey/pause': b => { journeys.pause(b.id); return {}; },
+    'POST /api/journey/end': b => { journeys.end(b.id); return {}; },
     'GET /api/workflows': () => workflows.list(),
     'POST /api/workflows': b => workflows.save(b),
     'POST /api/workflows/run': b => workflows.run(b.id, b.note),
@@ -415,7 +422,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/goon': b => { if (b.chatId) resume.clear(store.chat(b.chatId)); else resume.turn(b.on); return {}; },
     'GET /api/task/diff': q => desk.diff(q.get('id'), q.get('file'), q.get('project')),
     'POST /api/task/add': b => { resume.clear(store.chat(b.id)); return desk.add(b.id); },
-    'POST /api/task/undo': b => { resume.clear(store.chat(b.id)); return desk.undo(b.id); },
+    'POST /api/task/undo': async b => { resume.clear(store.chat(b.id)); const r = await desk.undo(b.id); if (!r?.conflicts?.length) journeys.undone(b.id); return r; },
     'POST /api/task/refresh': b => desk.refresh(b.id),
     'POST /api/task/remove': async b => { await desk.remove(b.id); line.drop(store.chat(b.id)); return {}; },
     'POST /api/continue/all': async () => ({ going: await resume.all() }),

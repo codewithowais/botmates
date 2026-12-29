@@ -235,10 +235,10 @@ export class Desk {
     if (this.store.data.chats.some(o => o.projectId === p.id && !o.work && this.runner.status(o.id) !== 'idle')) throw new UserError('Somebody is working directly in this project right now. Try again when that is finished.');
     return p;
   }
-  add(id) { return this.alone(id, async () => { const c = this.settled(id); if (!c.work.copies) await this.mend(c); return c.work.copies ? this.linked.add(c) : this.join(id); }); }
-  async join(id) {
+  add(id, want) { return this.alone(id, async () => { const c = this.settled(id); if (!c.work.copies) await this.mend(c); return c.work.copies ? this.linked.add(c) : this.join(id, want); }); }
+  async join(id, want) {
     const c = this.settled(id); if (c.work.state === 'added' && c.work.undo && !(await this.count(c)).length) return { conflicts: [] };   /* added already, from another page */
-    this.solved(c); const r = await this.copies.add(this.free(c), c.work.dir, this.record(c)); return { conflicts: r.conflicts };
+    this.solved(c); const r = await this.copies.add(this.free(c), c.work.dir, this.record(c), want); return r.moved ? r : { conflicts: r.conflicts };
   }
   undo(id) { return this.alone(id, async () => { const c = this.settled(id); if (!c.work.copies) await this.mend(c); return c.work.copies ? this.linked.undo(c) : this.takeOut(id); }); }
   async takeOut(id) {

@@ -12,6 +12,7 @@ export function kindOf(name = '') {
 export const SANDBOX = `Failures that come from Claude Code's sandbox:
 - Commands may run inside a sandbox ("echo $SANDBOX_RUNTIME" says 1 there). It stops opening ports, writing outside the project, other programs and the internet. Signs: EPERM, "operation not permitted", "listen EPERM", <sandbox_violations>, a blocked host.
 - When tests fail, read the error of each kind of failure once before you compare anything. Those with such a sign are not a mistake in the project and not a result of the change. Report them apart, with their number and the sign: "61 tests could not run inside Claude Code's sandbox (EPERM: writing to /tmp)". Never write "failing tests" or "failed before too" for them, and do not repair them. A failure without such a sign is an ordinary failure, also when it was there before.
+- On a Mac a database server such as Postgres cannot start in there ("could not create shared memory segment"). Look whether one runs already on its usual port or the one the project names, and use a database of your own in it. If none runs, tell the owner the one command that starts it.
 - Do not turn the sandbox off to make tests pass. Say what could not be checked because of it.`;
 
 const TESTS = `Choose tests by the size of the change:

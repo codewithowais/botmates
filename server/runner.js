@@ -44,10 +44,10 @@ export const askClaudeCode = ({ prompt, options }) => {
 };
 const IDLE_CLOSE_MS = 8 * 60 * 1000, FLOW = 40;
 /* Hard stops, so that work can never go round for ever. All of them count from the owner's last message.
-   agents: how often agents may be started or sent back. same: how often one agent may repeat the very same step without changing a file.
+   agents: how often agents may be started or sent back; phase: the same for a step of a whole product, which is many parts of work with a review each. same: how often one agent may repeat the very same step without changing a file.
    repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. */
 export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, then send your message again.';
-const LIMITS = { agents: 25, same: 8, repeat: 25, quiet: 15, pause: 1500 };
+const LIMITS = { agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500 };
 /* With several projects a name alone does not say which one is meant */
 const inProject = (says, spot) => !spot || !says ? says : says.every(([, names]) => names.length) ? says.map(([what, names]) => [what, names.map(n => `${spot.key}/${n}`)]) : null;
 const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', isEdit = n => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n);
@@ -318,7 +318,7 @@ export class Runner {
   limit(l, { tool_name: name, tool_input: input, agent_id: who = '' }) {
     const c = l.count, max = this.limits; let why = '';
     const broke = this.budget?.refuse(l); if (broke) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${broke}` } };
-    if (isAgentCall(name) && !who) { if (c.agents >= max.agents) why = `Agents were already started ${c.agents} times for this request. Start no more.`; else c.agents++; }
+    if (isAgentCall(name) && !who) { if (c.agents >= (l.chat.phase ? Math.max(max.phase, max.agents) : max.agents)) why = `Agents were already started ${c.agents} times for this request. Start no more.`; else c.agents++; }
     else if (name !== 'mcp__computer__look') {
       const key = `${who} ${name} ${JSON.stringify(input)}`, n = c.steps.get(key) || { same: 0, all: 0 }; n.same++; n.all++; c.steps.set(key, n);
       if (isEdit(name) || name === 'mcp__computer__act') for (const [k, s] of c.steps) if (k !== key) s.same = 0;

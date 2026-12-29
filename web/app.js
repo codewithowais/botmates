@@ -45,6 +45,7 @@ import { SOON, waits as busyOn, atWork, coming, placeOf, grows, goesBack, opens,
 import { dress } from '/art.js';
 import { fold } from '/fold.js';
 import { about as jobOf } from '/about.js';
+import { products } from '/journey.js';
 import { askedFor, heardAs, meansLine, FREELY, FREELY_MEANS } from '/asks.js';
 
 const $ = id => document.getElementById(id);
@@ -376,6 +377,7 @@ function paintBoard() {
   if (box.firstChild && !box.querySelector('.jobs')) box.replaceChildren();   /* a welcome, or a folder that is back */
   if (!box.firstChild) box.append(...(!every && !p.personal ? [ask(p)] : []), el('section', { className: 'work2' }, every ? '' : el('h2', {}, 'Work'), el('div', { className: 'glance', role: 'group', ariaLabel: 'At a glance', hidden: true }), el('div', { className: 'jobs' }), el('div', { className: 'none' })), ...(every ? [] : [el('section', { className: 'team2' }, el('div', { className: 'teamhead' }, el('h2', {}, 'Team'), !p.personal && !p.linked && fold([el('button', { type: 'button', onclick: () => $('newagent').click() }, 'New agent'), el('button', { type: 'button', onclick: () => $('addagent').click() }, 'Add several experts')], 'Add to the team', 'plus', 'Add')), el('div', { className: 'crew', role: 'list', ariaLabel: 'Team' }))]));
   if (!every && p.linked) { const old = box.querySelector('.members'), is = linked.sign(p); if (old?.dataset.is !== is) { const n = linked.section(p); n.dataset.is = is; if (old) old.replaceWith(n); else box.querySelector('.team2').before(n); } }
+  if (!every && !p.personal) whole.draw(box, p);
   if (!every) drawTeam(); if (!every && !p.personal) askNow(box, p);
   /* a hundred finished tasks are not drawn at once: a few, then more on request. What the owner opened stays */
   const older = list.filter(t => rank(t) === 5), more = box.dataset.older === board ? Number(box.dataset.more) : 0, hide = [...list.filter(t => rank(t) === 4).slice(8 + more), ...older.slice((every ? 5 : 3) + more)].filter(t => !openJobs.has(t.id)), rows = list.filter(t => !hide.includes(t));
@@ -496,6 +498,7 @@ const lessons = learning({ el, api, post, guard, toast, label, when, learnt: nam
 const missedIn = t => lessons.missed({ projectId: t.projectId, chatId: t.id, title: t.title });
 const saveReport = reports({ el, post, guard, toast, dialog: (...a) => dialog(...a) });
 const hub = pulls({ el, api, post, guard, toast, live, dialog: (...a) => dialog(...a), field: (...a) => field(...a), close: () => $('dlg').close(), refresh: () => refresh(), openIn: t => openIn(t) });
+const whole = products({ el, icon, post, guard, toast, seal, money, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: () => refresh(), open: id => { openJobs.add(id); closedJobs.delete(id); drawBoard(); const n = jobs.get(id)?.node; n?.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }); jobs.get(id)?.top.focus({ preventScroll: true }); } });
 const fromGitHub = issues({ el, api, post, guard, toast, when, hub, models, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: () => refresh() });
 
 /* ---------- tasks ---------- */

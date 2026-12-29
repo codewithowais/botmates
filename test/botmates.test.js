@@ -229,6 +229,8 @@ test('work that goes round in circles is refused, then stopped', async () => {
   assert.equal(l.count.over, 3); await many(2, 'Agent', { prompt: 'x' });
   await until(() => l.items.some(i => /same work kept repeating/.test(i.text || ''))); assert.equal(r.requests(c.id).length, 0);
   await r.send(c, 'again'); assert.equal(r.live.get(c.id).count.agents, 0); r.close(c.id);
+  /* a step of a whole product is many parts of work: it has more room, but an end too */
+  const p = store.newChat(project.id, null), big = {}, q = new Runner(store, () => {}, { query: fake(big), limits: { agents: 2, phase: 4, pause: 0 } }); p.phase = true; await q.send(p, 'go'); await until(() => q.requests(p.id).length); const starts = []; for (let i = 0; i < 5; i++) starts.push((await big.options.hooks.PreToolUse[0].hooks[0]({ tool_name: 'Agent', tool_input: { prompt: `${i}` } })).hookSpecificOutput?.permissionDecision || 'ok'); assert.equal(starts.join(), 'ok,ok,ok,ok,deny'); q.close(p.id);
 });
 test('a long silence is reported once', async () => {
   const { store, project } = setup(), r = new Runner(store, () => {}, { query: ({ prompt }) => Object.assign((async function* () { for await (const _ of prompt) { yield { type: 'system', subtype: 'init', session_id: 's' }; await new Promise(() => {}); } })(), { setPermissionMode: async () => {}, close() {}, interrupt: async () => {} }), limits: { quiet: 0.0005 } }), c = store.newChat(project.id, null);

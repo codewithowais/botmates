@@ -15,6 +15,7 @@ const REPORT = `The coupon works in the cart.
 -const total = sum(items);
 +const total = applyCoupon(sum(items), code);
 \`\`\``;
+export const PRODUCT = { name: 'Clinic Desk', about: 'Bookings for many clinics, each one with its own patients.', phases: [{ title: 'Clinics, sign-in and rights', goal: 'A clinic signs up, invites its people, and nobody sees another clinic.', checks: ['Reception cannot open the settings', 'Clinic A gets "not found" for a patient of clinic B'] }, { title: 'Appointments for each day', goal: 'Reception books, moves and cancels an appointment.', checks: ['Two bookings for the same time are refused'] }] };
 export const LINKED = 'orderNote', QUESTION = 'Which coupons should work?', CHOICE = 'One coupon for each order';
 
 export const ASKS = [
@@ -32,6 +33,8 @@ function team({ proof, pace = 0 }) {
     async function* work() {
       for await (const m of prompt) {
         again(); const text = String(m.message.content), id = randomUUID().slice(0, 8); yield { type: 'system', subtype: 'init', session_id: own }; keep({ type: 'user', message: { role: 'user', content: text } });
+        /* a whole product: first only the plan, then each step is an ordinary task that ends with its own word */
+        const whole = /^This is phase /m.test(text); if (/^Plan a whole product/.test(text)) { const f = path.join(options.cwd, 'docs/product/phases.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(path.join(path.dirname(f), 'PLAN.md'), '# Clinic Desk\n'); fs.writeFileSync(f, JSON.stringify(PRODUCT)); yield says([{ type: 'text', text: 'The plan has two steps.' }]); yield { type: 'result', subtype: 'success' }; continue; }
         if (/SHORT/.test(text)) { yield says([{ type: 'text', text: `The answer of ${now}.` }]); yield { type: 'result', subtype: 'success' }; continue; }
         if (/HOLD/.test(text)) { yield says([{ type: 'text', text: 'I am looking at it.' }]); await stopped; yield { type: 'result', subtype: 'success' }; continue; }
         /* linked projects: first it asks for the copies, and when it has them it changes one line in each */
@@ -43,7 +46,7 @@ function team({ proof, pace = 0 }) {
         if (/MAY I/.test(text)) { const got = [], off = new AbortController(); stopped.then(() => off.abort());   /* as Claude Code does it: who is stopped asks no more */ for (const [i, [name, input]] of ASKS.entries()) { const toolUseID = `${id}-ask${i}`; await options.hooks.PreToolUse[0].hooks[0]({ tool_name: name, tool_input: input, tool_use_id: toolUseID, cwd: options.cwd }); got.push((await options.canUseTool(name, input, { signal: off.signal, suggestions: [], toolUseID, matchedAskRule: { source: 'userSettings', toolName: name } /* the owner wants to be asked: without this a Mac lets them pass inside the sandbox */ })).behavior); } yield says([{ type: 'text', text: `Asked: ${got.join(', ')}` }]); yield { type: 'result', subtype: 'success' }; continue; }
         for (const [i, [who, job, step]] of WALK.entries()) {
           const a = `${id}-${i}`, inside = content => ({ ...says(content), parent_tool_use_id: a });
-          if (i === 2) { const ctl = new AbortController(); stopped.then(() => ctl.abort()); yield says([{ type: 'text', text: 'The plan is ready. One question before we build.' }]);
+          if (i === 2 && !whole) { const ctl = new AbortController(); stopped.then(() => ctl.abort()); yield says([{ type: 'text', text: 'The plan is ready. One question before we build.' }]);
             const r = await options.canUseTool('AskUserQuestion', { questions: [{ question: QUESTION, header: 'Coupons', multiSelect: false, options: [{ label: CHOICE, description: 'Simple, and what most shops do' }, { label: 'Several together', description: 'Needs rules for the order' }] }] }, { signal: ctl.signal, suggestions: [] }); if (r.behavior !== 'allow') { yield { type: 'result', subtype: 'success' }; return; } }
           yield says([{ type: 'tool_use', id: a, name: 'Agent', input: { subagent_type: who, description: job, prompt: `Do this part: ${job}` } }]);
           yield { type: 'system', subtype: 'task_started', task_id: `${a}k`, tool_use_id: a };
@@ -53,7 +56,7 @@ function team({ proof, pace = 0 }) {
           yield { type: 'user', parent_tool_use_id: a, message: { content: [{ type: 'tool_result', tool_use_id: `${a}t`, content: 'ok' }] } };
           yield { type: 'system', subtype: 'task_notification', task_id: `${a}k`, tool_use_id: a, status: 'completed', summary: who === 'qa' ? `QA: PASS, 2 of 2 checks.\n![The coupon lowers the total](${path.join(proof(), 'shot-1.png')})` : `${who}: PASS` };
         }
-        yield says([{ type: 'text', text: REPORT }]); yield { type: 'result', subtype: 'success' };
+        yield says([{ type: 'text', text: whole ? `${REPORT}\n\nPHASE: complete` : REPORT }]); yield { type: 'result', subtype: 'success' };
       }
     }
     again(); return Object.assign(kept(), { interrupt: async () => stop(), setPermissionMode: async () => {}, setModel: async m => { now = m || 'claude-opus-5-6'; }, supportedModels: async () => [['opus', 'Opus 5.6'], ['fable', 'Fable 5.2'], ['sonnet', 'Sonnet 5.6'], ['haiku', 'Haiku 5.5'], ['claude-opus-5', 'Opus 5', true], ['claude-sonnet-5', 'Sonnet 5', true]].map(([value, displayName, overflow]) => ({ value, displayName, overflow })), getContextUsage: async () => ({ totalTokens: 41200, maxTokens: 200000, categories: [['system_prompt', 3300], ['system_tools', 7400], ['memory_files', 2500], ['skills', 1600], ['messages', 26400]].map(([id, tokens]) => ({ id, tokens, kind: 'used' })) }), close: () => stop() });

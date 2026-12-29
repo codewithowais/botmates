@@ -68,6 +68,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 
 ## What else it does
 
+- **Build a whole product, or take one to the end.** Say what it should be, in an empty folder or in a project you have. One request is enough: the team looks first, makes a plan in steps, and does it all to the end. Or you read the plan and say yes first. Each step is built, reviewed and tested as a task of its own, and a step that is not finished does not count. At the end the team uses the whole product with fresh eyes and adds what is missing. You can set a limit in dollars, pause, and undo each step.
 - **Make your own agents.** Choose a body, one of 18 colours or your own, something to wear, a job and a model. A new project comes with a team that fits its files: screens bring a frontend engineer, an API brings a backend engineer, a command line tool gets neither. Or add some of the 18 ready experts, or let the app read the project and suggest a team that knows its field. When the project grows, its page offers the expert it lacks; you decide.
 
   ![Making a new agent](docs/new-agent.webp)

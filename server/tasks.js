@@ -354,8 +354,12 @@ export class Copies {
     } finally { now.done(); for (const f of [file, index, `${index}.lock`]) fs.rmSync(f, { force: true }); }
   }
   async changes(dir) {
-    const now = await snapshot(dir, dir); now.done();
-    const rows = (await git(dir, dir, ['diff', '--numstat', '--no-renames', '-z', BASE, now.commit])).out.split('\0').filter(Boolean);
+    const now = await snapshot(dir, dir); now.done(); return this.since(dir, now.commit);
+  }
+  /* the names of the files in which two looks (tree) are different */
+  async between(dir, a, b) { return a === b ? [] : (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', a, b])).out.split('\0').filter(Boolean); }
+  async since(dir, to) {
+    const rows = (await git(dir, dir, ['diff', '--numstat', '--no-renames', '-z', BASE, to])).out.split('\0').filter(Boolean);
     return rows.map(r => { const [add, del, ...f] = r.split('\t'); return { file: f.join('\t'), add: Number(add) || 0, del: Number(del) || 0, binary: add === '-' }; });
   }
   async diff(dir, file) {
@@ -404,9 +408,15 @@ export class Copies {
     return (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', BASE, p.commit])).out.split('\0').filter(Boolean);
   }
 
+  /* What stands in a copy right now, looked at once: its name (tree), what is different from the start, and how to read a file of exactly this state (null: not there). For anything but an ordinary file, a link for example, it is '': the name of a goal is not what stands in the file. */
+  async checked(dir) {
+    const now = await snapshot(dir, dir); now.done();
+    return { tree: now.tree, files: await this.since(dir, now.commit), read: async f => { const e = (await git(dir, dir, ['--literal-pathspecs', 'ls-tree', '-z', now.tree, '--', f])).out; return !e ? null : /^100(644|755) blob /.test(e) ? (await git(dir, dir, ['cat-file', 'blob', `${now.tree}:${f}`])).out : ''; } };
+  }
   /* Puts the task's changes into the project. With a conflict nothing is changed.
      Like a step over several projects (together.js): a note of it goes to the disk first. When BotMates ends in the middle, the project gets back what it had. record: writes the step down before the note goes. */
-  add(project, dir, record) { return this.step(project, dir, 'add', () => planAdd({ id: project.id, path: project.path, dir }, true), record); }
+  /* want: only when the copy is still what was checked (checked) */
+  add(project, dir, record, want) { return this.step(project, dir, 'add', () => planAdd({ id: project.id, path: project.path, dir }, true, want), record); }
   /* Takes one task's changes out again and keeps everything that was changed since. The work stays in the copy and can be added again. */
   undo(project, dir, { before, after }, record) { return this.step(project, dir, 'undo', () => planUndo({ id: project.id, path: project.path, dir, before, after }), record, { of: after }); }
   noteOf(dir) { return path.join(path.dirname(dir), 'step.json'); }
@@ -414,7 +424,7 @@ export class Copies {
     return this.lock(project.id, async () => {
       await this.repair(project, dir, record); const p = await plan(), file = this.noteOf(dir);
       try {
-        if (p.conflicts.length) return { conflicts: p.conflicts }; let note;
+        if (p.moved) return { conflicts: [], moved: true }; if (p.conflicts.length) return { conflicts: p.conflicts }; let note;
         try { note = await carryOut(kind, [p], file, more, this.write); }
         catch (e) { if (!e.stuck) throw e; throw new UserError(e.stuck.length ? `${e.message} The project could not be put back yet: ${e.stuck[0].why} BotMates tries again before anything else happens with this task.` : `Nothing was ${kind === 'add' ? 'added' : 'taken out'}: ${e.message}${kept(e.left)}`); }
         this.finish(file, note, record); return { conflicts: [], ...(kind === 'add' ? { undo: { before: p.move.before, after: p.move.after } } : {}) };
