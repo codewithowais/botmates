@@ -49,7 +49,7 @@ import { askedFor, heardAs, meansLine, FREELY, FREELY_MEANS } from '/asks.js';
 
 const $ = id => document.getElementById(id);
 let all = false, allChats = null, state = { projects: [] }, projectId = saved.get('project'), chat = null, history = null, past = false, nodes = new Map(), stamping = false, opening = 0;
-const drafts = new Map();
+const drafts = new Map(), draftFiles = new Map();
 /* a friend, and what it does right now */
 const seal = (name, state, text) => act(face(name), state, text);
 
@@ -58,7 +58,10 @@ function locked(text) { const b = $('boot') || document.body.appendChild(el('div
 hooks.locked = locked; hooks.trust = t => askTrust(t); hooks.budget = b => askBudget({ dialog, post, toast, refresh }, b);
 /* What a project would run by itself, before it may */
 function askTrust(t) {
-  dialog(`Allow what ${t.name} brings along?`, 'These come from the project\u2019s own files. Claude Code would use them without asking you. Allow them only if you know where this project is from.', t.items.map(i => el('details', { open: t.items.length < 4 }, el('summary', {}, i.what, ' ', el('code', {}, i.file)), el('pre', {}, i.text))), 'Allow', async () => { await post('/api/projects/trust', { projectId: t.projectId, chatId: t.chatId, version: t.version }); toast('Allowed. Now start it again.'); }, true);
+  /* a window with something written in it waits below, and comes back */
+  const d = $('dlg'), below = d.open && d.firstChild, was = { name: d.className, cancel: d.oncancel }, back = () => { d.className = was.name; d.oncancel = was.cancel; d.replaceChildren(below); below.querySelector('textarea,input')?.focus(); };
+  dialog(`Allow what ${t.name} brings along?`, 'These come from the project\u2019s own files. Claude Code would use them without asking you. Allow them only if you know where this project is from.', t.items.map(i => el('details', { open: t.items.length < 4 }, el('summary', {}, i.what, ' ', el('code', {}, i.file)), el('pre', {}, i.text))), 'Allow', async () => { await post('/api/projects/trust', { projectId: t.projectId, chatId: t.chatId, version: t.version }); if (below) back(); toast('Allowed. Now start it again.'); }, true);
+  if (below) { d.oncancel = e => { e.preventDefault(); back(); }; d.querySelector('.acts .quiet').onclick = back; }
 }
 /* A short message has a place of its own at the lower edge of the page, so it lies over nothing. It ends with the page it belongs to; what can be opened from anywhere stays until it has been read. */
 const slipOf = $('toast');
@@ -254,7 +257,7 @@ function doing(p, a) {
 const seats = new Map();   /* agent: its desk on the page, so only what changed is drawn again */
 let wholeTeam = null;
 function drawTeam() {
-  const p = project(), box = $('page').querySelector('.crew'); if (!box || !p) return; const lonely = !p.personal && !p.linked && !p.missing && p.agents.length < 2, card = box.parentNode.querySelector('.gather'); if (lonely && !card) box.after(gather(p)); else if (!lonely) card?.remove();
+  const p = project(), box = $('page').querySelector('.crew'); if (!box || !p) return; const lonely = !p.personal && !p.linked && !p.missing && p.agents.length < 2, card = box.parentNode.querySelector('.gather:not(.need)'); if (lonely && !card) box.after(gather(p)); else if (!lonely) { box.parentNode.querySelector('.gather:not(.need)')?.remove(); if (!p.personal && !p.linked && !p.missing) mayNeed(p, box); }
   if (box.dataset.of !== p.id) { box.dataset.of = p.id; box.replaceChildren(); seats.clear(); }
   const all = p.agents.map(a => [a, doing(p, a)]); drawPeek(all); const many = all.length > 14 && wholeTeam !== p.id, now = many ? all.filter(([, d], i) => i < 12 || ['working', 'waiting'].includes(d.state)) : all;
   for (const [n, m] of seats) if (!now.some(([a]) => a.name === n)) { m.row.remove(); seats.delete(n); }
@@ -332,7 +335,7 @@ async function refresh(only) { const old = new Map(state.projects.flatMap(p => p
 
 /* ---------- chat ---------- */
 const openAgent = name => coming($('desk'), () => face(name), async () => { const c = await newest(() => post('/api/open', { projectId, agent: name })); if (c) await showChat(c); });
-function closeChat() { keepDraft(); stopListening(); chat = null; /* nobody sees them now: their hands rest, or the slow clock in life.js would go on for them */ for (const n of [$('now').firstChild, $('cseal').firstChild]) if (n) act(n, 'idle'); $('now').hidden = $('chead').hidden = $('process').hidden = $('taskbar').hidden = $('readonly').hidden = $('composer').hidden = $('latest').hidden = true; dropPen(); $('thread').replaceChildren(); }
+function closeChat() { keepDraft(); stopListening(); chat = null; /* nobody sees them now: their hands rest, or the slow clock in life.js would go on for them */ for (const n of [$('now').firstChild, $('cseal').firstChild]) if (n) act(n, 'idle'); $('now').hidden = $('chead').hidden = $('process').hidden = $('taskbar').hidden = $('readonly').hidden = $('composer').hidden = $('latest').hidden = true; dropPen(); $('thread').replaceChildren(); queue.draw(); }
 
 /* ---------- work board ---------- */
 const PAGES = new Set([...PLACES.map(p => p[0]), 'settings']), ABOUT = { settings: ['Settings', ''], dashboard: ['Dashboard', 'Numbers, charts and notes your agents keep up to date'], studio: ['App Studio', 'Small apps, games and tools from one sentence'], market: ['Marketplace', 'Skills, agents and apps for your team'], library: ['Library', 'Everything your agents made to look at or keep'], models: ['Models', 'Your Claude or ChatGPT plan, API keys, and open models'], schedules: ['Schedules', 'Work that starts by itself'], workflows: ['Workflows', 'Steps you use again and again'], usage: ['Usage', 'The last 14 days, in BotMates and on this computer'] };
@@ -381,7 +384,7 @@ function paintBoard() {
   roomOf = every ? null : rests?.id || stands(rows, roomOf); if (roomOf) rows.unshift(...rows.splice(rows.findIndex(t => t.id === roomOf), 1)); const best = rows.filter(t => t.state === 'ready' && t.files > 0 && !t.pull?.pr && (!t.line || t.line.held)).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null;
   /* somebody who has scrolled down reads something: the panel that was finished before does not close under their eyes, only when they are at the top again */
   held = !down || held?.at !== board ? null : held; if (down && prize && best !== prize && jobs.has(prize)) held = { id: prize, at: board }; prize = best;
-  atGlance(box.querySelector('.glance'), list);
+  atGlance(box.querySelector('.glance'), list); goAllOn(box, list);
   const want = rows.map(t => job(t, every)), holder = box.querySelector('.jobs');
   const put = () => { for (const n of away) n.remove(); want.forEach((w, i) => { if (holder.children[i] !== w) holder.insertBefore(w, holder.children[i] || null); }); }; if (away.length || want.some((w, i) => holder.children[i] !== w)) glide(() => [...holder.children], put);
   const none = box.querySelector('.none'), left = [!list.length, hide.length, ...older.map(t => t.id + t.state + t.files), board].join(); box.classList.toggle('single', every || !!p.personal);
@@ -591,8 +594,8 @@ function putChat(c, whole, full, from, stays) {
   const s = $('scroll'), up = stays && !atEnd() ? s.scrollHeight - s.scrollTop : 0; keepDraft(); leavePast(); stopListening(); chat = full; chat.whole = !!whole; board = null; all = false; $('cmore').hidden = false; $('board').hidden = true; $('scroll').hidden = false; projectId = c.projectId; $('readonly').hidden = true; $('newchat').hidden = false; document.body.dataset.view = 'chat';
   drawRail(); drawStaff();
   if (!slipOf.hidden) toastHome(); drawHead(); drawThread(!!whole); drawSlips(); $('composer').hidden = false; if (from !== c.id) { fly($('cseal').firstChild); if (!calm()) $('thread').animate([{ opacity: 0, transform: 'translate3d(16px,0,0)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: OUT }); }
-  $('mode').value = chat.mode || saved.get('mode') || 'default'; models.fill($('model'), chat.model || ''); gauge.draw(); if (chatFiles.of !== c.id) { chatFiles.clear(); chatFiles.of = c.id; }
-  $('text').value = drafts.get(c.id) || ''; grow();
+  $('mode').value = chat.mode || saved.get('mode') || 'default'; models.fill($('model'), chat.model || ''); gauge.draw(); 
+  $('text').value = drafts.get(c.id) || ''; if (chatFiles.of !== c.id) { const was = chatFiles.of; chatFiles.of = c.id; const old = chatFiles.change(draftFiles.get(c.id)); draftFiles.delete(c.id); if (was && old.length) draftFiles.set(was, old); } grow();
   if (up) { stay = false; earlier.all?.(); s.scrollTop = s.scrollHeight - up; } else if (whole && !stays) { stay = false; s.scrollTop = 0; } else toEnd();
   if (chat.agent) loadWork(chat.projectId).catch(() => {});
   if (!stays && matchMedia('(min-width:861px)').matches) $('text').focus();
@@ -770,7 +773,7 @@ function slip(r, after) {
       const name = `${r.id}-${i}`, other = el('input', { type: 'text', placeholder: 'Or write your own answer' }); other.setAttribute('aria-label', tr('Your own answer'));
       const set = el('fieldset', {}, el('legend', { dir: 'auto' }, q.header && el('small', { dir: 'auto' }, q.header), q.question), ...q.options.map(o => el('label', {}, el('input', { type: q.multiSelect ? 'checkbox' : 'radio', name, value: o.label }), ' ', el('bdi', {}, o.label), o.description && el('small', { dir: 'auto' }, o.description))), other);
       n.append(set);
-      return () => [q.question, other.value.trim() || [...set.querySelectorAll(':checked')].map(c => c.value).join(', ')];
+      return () => [q.question, (q.multiSelect || !other.value.trim() ? [...set.querySelectorAll(':checked')].map(c => c.value) : []).concat(other.value.trim() || []).join(', ')];
     });
     halfway(n, r.id);
     if (r.detail) n.append(el('p', {}, 'This also goes along with the question:'), el('pre', { textContent: r.detail }));
@@ -850,7 +853,7 @@ function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height =
 const mayWait = () => { $('after').hidden = !chat?.id || !!chat.agent || chat.status === 'idle' || !$('text').value.trim() && !chatFiles.any(); }, queue = lineBox({ el, post, guard, toast, chat: () => chat, after: $('composer').querySelector('.box'), area: $('text'), grow });
 $('after').onclick = once(async () => { const id = chat.id, text = chatFiles.take($('text').value); stopListening(); $('text').value = ''; grow(); asked.add(id); try { await queue.add(text); } catch (e) { giveBack(id, text); throw e; } });
 $('text').oninput = grow;
-extra.hints($('text'), $('composer').querySelector('.box'), () => chat?.projectId); chatFiles = extra.attach($('text'), $('composer').querySelector('.box'), $('attach'), () => chat?.projectId); $('attach').after(mic({ el, toast }, $('text')));
+extra.hints($('text'), $('composer').querySelector('.box'), () => chat?.projectId); chatFiles = extra.attach($('text'), $('composer').querySelector('.box'), $('attach'), () => chat?.projectId, () => chatFiles.of, (id, f) => draftFiles.set(id, [...(draftFiles.get(id) || []), f])); $('attach').after(mic({ el, toast }, $('text')));
 $('text').addEventListener('keydown', e => { if (sends(e)) { e.preventDefault(); $('composer').requestSubmit(); } });
 $('composer').onsubmit = async e => {
   e.preventDefault(); if (!$('send').disabled) sent($('send')); if (!$('text').value.trim() && !chatFiles.any()) return; const text = chatFiles.take($('text').value), id = chat.id; stopListening(); if (wasSpoken()) spokenIn = id; asked.add(id);
@@ -918,6 +921,8 @@ $('find').oninput = drawHistory;
 function elsewhere(id, text, other) {
   const rest = v => (v || '').startsWith(text) ? v.slice(text.length).trimStart() : v || '', clear = () => { if (chat?.id === id) { $('text').value = rest($('text').value); grow(); } else drafts.set(id, rest(drafts.get(id))); };
   const here = el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { const r = await post('/api/send', { chatId: id, text, mode: $('mode').value, anyway: true }); if (r.elsewhere) throw new Error('It has started working there. Wait until it is finished.'); clear(); $('dlg').close(); }) }, 'Continue here anyway');
+  const alone = chat?.id === id && (!!chat.task || studioIs(chat.projectId));   /* it works in a folder of its own, which a copy would not have */
+  if (alone) return dialog('This chat is open somewhere else', other.busy ? `It is working in ${other.app} right now. Wait for it to finish.` : `It is open in ${other.app}. Close it there first, then send again. If you write there without opening it again, what you add here can disappear from the chat.`, other.busy ? [] : [here], 'Done', () => {});
   dialog('This chat is open somewhere else', other.busy ? `It is working in ${other.app} right now. Wait for it to finish, or continue in a copy.` : `It is open in ${other.app}. Close it there first, then send again. If you write there without opening it again, what you add here can disappear from the chat.`, other.busy ? [] : [here], 'Continue in a copy', async () => {
     const c = await post('/api/copy', { chatId: id }); clear(); drafts.delete(id); await showChat(c); await post('/api/send', { chatId: c.id, text, mode: $('mode').value });
   });
@@ -933,7 +938,7 @@ function dialog(title, intro, fields, action, submit, wide = false) {
   $('dlg').className = wide ? 'wide' : ''; $('dlg').oncancel = null;
   const err = el('p', { className: 'err', role: 'alert', hidden: true }), go = el('button', { className: 'main' }, action);
   const form = el('form', { method: 'dialog' }, el('h2', { id: 'dlgname' }, title), intro && el('p', {}, intro), ...fields, err, el('div', { className: 'acts' + (wide ? ' stick' : '') }, action !== 'Done' && el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Cancel'), go));
-  form.onsubmit = async e => { e.preventDefault(); go.disabled = true; err.hidden = true; try { await busyOn(go, (async () => submit())()); $('dlg').close(); } catch (x) { err.textContent = tr(x.message); err.hidden = false; err.scrollIntoView({ block: 'center' }); } finally { go.disabled = false; if ($('dlg').open && document.activeElement === document.body) go.focus(); } };
+  form.onsubmit = async e => { e.preventDefault(); go.disabled = true; err.hidden = true; try { await busyOn(go, (async () => submit())()); if (form.isConnected) $('dlg').close(); } catch (x) { err.textContent = tr(x.message); err.hidden = false; err.scrollIntoView({ block: 'center' }); } finally { go.disabled = false; if ($('dlg').open && document.activeElement === document.body) go.focus(); } };
   $('dlg').removeAttribute('aria-label'); $('dlg').setAttribute('aria-labelledby', 'dlgname'); $('dlg').replaceChildren(form); origin($('dlg')); $('dlg').showModal(); $('dlg').scrollTop = 0;
   /* Escape is pressed fast: more than a few written words are only dropped by a second one, or by Cancel */
   const wrote = () => [...form.querySelectorAll('textarea,input:not([type]),input[type=text]')].reduce((n, x) => n + x.value.length, 0), had = wrote(); let warned = false; $('dlg').oncancel = e => { if (warned || wrote() < had + 20) return; warned = true; e.preventDefault(); toast('Press Escape once more to drop what you wrote.'); };
@@ -943,6 +948,20 @@ const field = (text, input) => el('label', {}, text, input);
 /* the team that fits the project, chosen from its files (server/crew.js); each one is a file in the project and can be changed or removed */
 const addUsual = async id => { const r = await post('/api/team/usual', { projectId: id }); await refresh(); return r.added; };
 const gather = p => { const go = el('button', { type: 'button', className: 'main', onclick: guard(async () => { const who = await busyOn(go, addUsual(p.id)); celebrate(go); toast(`${who.length} agents joined ${own(p.name)}. Give the manager one request and it will use them.`); }) }, 'Get a team that fits'); return el('div', { className: 'gather' }, el('div', { className: 'friends', ariaHidden: 'true' }, ...['product', 'architect', 'software-engineer', 'reviewer', 'qa-engineer'].map(n => seal(n))), el('b', {}, 'Nobody is here yet'), el('p', {}, 'Until then Claude works alone, without review and QA by others. BotMates looks at the files and brings only the experts this project needs: they plan, design, build, review and test every request.'), go); };
+/* a project that has grown: looked at once when it is opened, and again when work was added to it */
+const grown = new Map();
+function mayNeed(p, box) {
+  const key = `${p.agents.map(a => a.name)}|${p.tasks.filter(t => t.state === 'added').length}`, know = grown.get(p.id), old = box.parentNode.querySelector('.need');
+  if (know?.key !== key) { grown.set(p.id, { key, who: know?.who || [] }); api('GET', `/api/team/lacking?projectId=${p.id}`).then(who => { if (grown.get(p.id)?.key === key) { grown.set(p.id, { key, who }); if (project()?.id === p.id) drawTeam(); } }).catch(() => {}); }
+  const who = grown.get(p.id).who.filter(w => !p.agents.some(a => a.name === w.name)), is = who.map(w => w.name).join(); if (!who.length) return old?.remove(); if (old?.dataset.is === is) return; old?.remove();
+  const done = f => guard(async () => { await f(); grown.delete(p.id); await refresh(); drawTeam(); }), yes = el('button', { type: 'button', className: 'main', onclick: done(async () => { await post('/api/team/add', { projectId: p.id, roles: who.map(({ name }) => ({ name })) }); toast(`${who.map(w => label(w.name)).join(', ')} joined the team.`); }) }, who.length > 1 ? 'Add them' : 'Add');
+  const node = el('div', { className: 'gather need' }, el('div', { className: 'friends', ariaHidden: 'true' }, ...who.map(w => seal(w.name))), el('b', {}, 'This project has grown'), el('p', {}, `There is work now for these experts: ${who.map(w => label(w.name)).join(', ')}. The team also goes on without them.`), el('div', { className: 'two' }, yes, el('button', { type: 'button', className: 'quiet', onclick: done(() => post('/api/team/enough', { projectId: p.id, names: who.map(w => w.name) })) }, 'Not needed'))); node.dataset.is = is; box.after(node);
+}
+/* everything that stopped without the owner's wish */
+function goAllOn(box, list) {
+  const some = list.filter(t => t.state === 'interrupted' && !t.budget && !t.byOwner && !t.direct && !t.goOnAt), old = box.querySelector('.allon'); if (board !== 'all' || some.length < 2) return old?.remove(); const is = String(some.length); if (old?.dataset.is === is) return; old?.remove();
+  const b = el('div', { className: 'allon' }, el('span', {}, `${some.length} tasks stopped in the middle. What they did is kept.`), el('button', { type: 'button', className: 'main', onclick: guard(async () => { await post('/api/continue/all', {}); await refresh(); }) }, 'Continue all')); b.dataset.is = is; box.querySelector('.jobs').before(b);
+}
 function addProject() {
   const input = el('input', { placeholder: FOLDER, autocomplete: 'off', spellcheck: false }), title = el('input', { placeholder: 'Uses the folder name if left empty', autocomplete: 'off' }), team = el('input', { type: 'checkbox', checked: true }), found = el('div', { className: 'folders' }, el('p', {}, 'Looking for folders you used with Claude Code…')), soon = later(() => found.append(bones(3)));
   let make = ''; const go = () => $('dlg').querySelector('.acts .main'); input.addEventListener('input', () => { make = ''; go().textContent = tr('Add project'); });

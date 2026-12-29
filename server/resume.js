@@ -11,9 +11,9 @@ export function fullAgain(text, limits, now = Date.now()) {
   return at > now && at < now + 8 * 86400000 ? at : 0;
 }
 export class Resume {
-  constructor({ store, limits, go, busy, changed = () => {} }) { Object.assign(this, { store, limits, go, busy, changed }); }
+  constructor({ store, limits, go, busy, changed = () => {}, room = () => true }) { Object.assign(this, { store, limits, go, busy, changed, room }); }
   get on() { return this.store.data.goOn !== false; }
-  turn(on) { this.store.data.goOn = !!on; if (!on) for (const c of this.store.data.chats) if (c.goOnAt) { delete c.goOnAt; this.changed(c); } this.store.save(); }
+  turn(on) { this.store.data.goOn = !!on; if (!on) for (const c of this.store.data.chats) if (c.goOnAt) { delete c.goOnAt; delete c.inTurn; this.changed(c); } this.store.save(); }
   async hit(chat, text) {
     if (chat.agent || !this.on || chat.interrupted === 'budget') return; chat.interrupted = 'limit'; this.store.save(); this.changed(chat); if ((chat.goOnTries || 0) >= MOST) return;
     let l = null; try { l = await this.limits(); } catch { /* without a time it waits for the owner */ }
@@ -26,10 +26,14 @@ export class Resume {
   }
   settled(chat) { if (chat.lostTries) { delete chat.lostTries; this.store.save(); } }
   /* any other start of this chat, or finished work, ends the waiting */
-  clear(chat, done) { if (!chat.goOnAt && !(done && chat.goOnTries)) return; delete chat.goOnAt; if (done) delete chat.goOnTries; this.store.save(); this.changed(chat); }
-  async tick(now = Date.now()) {
+  clear(chat, done) { if (!chat.goOnAt && !(done && chat.goOnTries)) return; delete chat.goOnAt; delete chat.inTurn; if (done) delete chat.goOnTries; this.store.save(); this.changed(chat); }
+  /* Everything that stopped without the owner's wish goes on, as many at once as there is room for; the rest waits for its turn. */
+  async all(now = Date.now()) { const some = this.store.data.chats.filter(c => this.stranded(c)); for (const c of some) { c.goOnAt = now; c.inTurn = true; } if (some.length) { this.store.save(); for (const c of some) this.changed(c); await this.tick(now); } return some.length; }
+  stranded(c) { return !!(c.work && c.interrupted && !c.goOnAt && !['budget', 'stopped'].includes(c.interrupted) && ['ready', 'added'].includes(c.work.state) && !this.busy(c)); }
+  async tick(now = Date.now()) { if (this.ticking) return; this.ticking = true; try { await this.pass(now); } finally { this.ticking = false; } }
+  async pass(now) {
     for (const c of [...this.store.data.chats]) {
-      if (!c.goOnAt || c.goOnAt > now) continue; delete c.goOnAt; if (this.busy(c) || c.work?.state === 'removed' || c.interrupted === 'budget') { this.store.save(); continue; }
+      if (!c.goOnAt || c.goOnAt > now) continue; if (c.inTurn && !this.busy(c) && !this.room()) continue; delete c.goOnAt; delete c.inTurn; if (this.busy(c) || c.work?.state === 'removed' || c.interrupted === 'budget') { this.store.save(); continue; }
       if (c.interrupted === 'limit') c.goOnTries = (c.goOnTries || 0) + 1; this.store.save();   /* counted first, so it can never go round for ever; a lost connection has its own count */
       try { await this.go(c); } catch (e) { console.error('Could not go on by itself:', e.message); if (c.lostTries) this.lost(c, now); } this.changed(c);
     }

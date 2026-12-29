@@ -19,16 +19,16 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
   const pic = (f, id) => /\.(png|jpe?g|webp|gif)$/i.test(f) && pictureOf(id, f), nameOf = f => f.split(/[\\/]/).pop().replace(/^[0-9a-f]{8}-/, '');
 
   /* ---- files: choose, paste or drop ---- */
-  function attach(area, box, button, projectId) {
+  function attach(area, box, button, projectId, place = projectId, late = () => {}) {
     let files = []; const row = el('div', { className: 'added', hidden: true }); area.before(row);
     const draw = () => { row.hidden = !files.length; row.replaceChildren(...files.map(f => el('span', { className: 'chip' }, pic(f, projectId()) ? el('img', { src: pic(f, projectId()), alt: '' }) : icon('file'), own(nameOf(f)), el('button', { type: 'button', ariaLabel: `Remove ${own(nameOf(f))}`, onclick: () => { files = files.filter(x => x !== f); draw(); } }, '×')))); area.dispatchEvent(new Event('input')); };
-    const add = guard(async list => { for (const f of list) { if (f.size > 15e6) throw new Error(`${f.name} is larger than 15 MB.`); const id = projectId(), data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => no(new Error(`${f.name} could not be read.`)); r.readAsDataURL(f); }); const r = await post('/api/upload', { projectId: id, name: f.name, data }); if (id === projectId()) { files.push(r.path); draw(); } } });
+    const add = guard(async list => { for (const f of list) { if (f.size > 15e6) throw new Error(`${f.name} is larger than 15 MB.`); const id = projectId(), at = place(), data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = () => no(new Error(`${f.name} could not be read.`)); r.readAsDataURL(f); }); const r = await post('/api/upload', { projectId: id, name: f.name, data }); if (at === place()) { files.push(r.path); draw(); } else late(at, r.path); } });
     const pick = el('input', { type: 'file', multiple: true, hidden: true, onchange: () => { add([...pick.files]); pick.value = ''; } }); box.append(pick);
     button.onclick = () => { if (!canPick) toast('Drag a file here, or copy it and paste.'); else pick.click(); };
     area.addEventListener('paste', e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); add(f); } });
     box.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); box.classList.add('drop'); } }); box.addEventListener('dragleave', e => { if (!box.contains(e.relatedTarget)) box.classList.remove('drop'); });
     box.addEventListener('drop', e => { box.classList.remove('drop'); if (e.dataTransfer.files.length) { e.preventDefault(); add([...e.dataTransfer.files]); } });
-    return { any: () => files.length > 0, put: list => { files = [...files, ...list]; draw(); }, give: to => { to.put(files); files = []; draw(); }, clear: () => { if (files.length) { files = []; draw(); } }, take: text => { const t = files.length ? `${text.trim() || 'Look at the attached files.'}${ATTACHED}${files.map(f => '- ' + f).join('\n')}` : text; files = []; draw(); return t; } };
+    return { any: () => files.length > 0, put: list => { files = [...files, ...list]; draw(); }, give: to => { to.put(files); files = []; draw(); }, clear: () => { if (files.length) { files = []; draw(); } }, change: next => { const old = files; files = next || []; if (old.length || files.length) draw(); return old; }, take: text => { const t = files.length ? `${text.trim() || 'Look at the attached files.'}${ATTACHED}${files.map(f => '- ' + f).join('\n')}` : text; files = []; draw(); return t; } };
   }
   const sentFiles = (files, id) => el('div', { className: 'added' }, ...files.map(f => pic(f, id) ? el('img', { src: pic(f, id), alt: own(nameOf(f)), tabIndex: 0, role: 'button' }) : el('span', { className: 'chip' }, icon('file'), own(nameOf(f)))));
 

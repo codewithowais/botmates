@@ -1,3 +1,10 @@
+### New in 0.30
+
+- **The team grows with the project.** When a project has got screens, an API or another kind of work that nobody on the team is made for, its page offers the fitting expert. Add them with one press, or say "Not needed" and it does not ask again. The team also goes on without them.
+- **Continue all.** When several tasks stopped in the middle, for example because BotMates was closed, one button under All work takes them all up again. As many work at once as there is room for, and the others follow by themselves. What you stopped yourself, and what reached your limit in dollars, stays as it is.
+- **What you write stays.** An idea in App Studio and a wish on the Dashboard were lost when an agent somewhere else began or ended its work. Files added to a message were lost when you looked at another chat. A new task was lost when BotMates asked first whether the project may bring its own commands. A window could be closed by an older one that had just finished.
+- **Fixed:** "Continue in a copy" on a task worked directly in your project instead of in a copy; a task now says that it has to be closed in the other place first. Opening a waiting message for a change and leaving the page held up all messages behind it. When you ticked answers and also wrote your own, only yours was sent. Usage was counted too low after a chat changed to another service. Schedules were deleted when a project was taken off the list; now they wait and come back with it.
+
 ### New in 0.29
 
 - **The team fits the project.** A new project used to get a frontend and a backend engineer, whether it needed them or not. Now BotMates looks at the files: screens bring a frontend engineer, an API brings a backend engineer, a phone app a mobile engineer, and so on. A command line tool or an empty folder gets one software engineer who builds whatever is needed. Product, architect, reviewer and QA are always there. You can still add and remove anybody.

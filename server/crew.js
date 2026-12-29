@@ -35,3 +35,9 @@ export function builders(root) {
   return out.length ? out.slice(0, 4) : ['software-engineer'];
 }
 export const crewFor = root => ['product', 'architect', ...builders(root), 'reviewer', 'qa-engineer'];
+/* What a team has nobody for. One builder for everything is enough for a small project, so then it takes at least two kinds of work before anybody is proposed. */
+const DOES = { 'frontend-engineer': /front|(^|-)(ui|web)(-|$)|react/, 'mobile-engineer': /mobile|(^|-)(ios|android)(-|$)|flutter/, 'backend-engineer': /back-?end|(^|-)(api|server)(-|$)/, 'database-engineer': /database|(^|-)(db|sql|dba)(-|$)/, 'ai-engineer': /(^|-)(ai|ml|llm)(-|$)/, 'data-engineer': /(^|-)(data|analytics?)(-|$)/, 'devops-engineer': /devops|infra|platform|(^|-)(sre|ops)(-|$)/ };
+export function lacking(root, team) {
+  if (team.length < 2) return []; const need = builders(root).filter(n => DOES[n]), open = need.filter(n => !team.some(t => DOES[n].test(t)));
+  const one = team.some(t => /full-?stack|^(software-)?(engineer|developer)$/.test(t)); return one && need.length < 2 ? [] : open;
+}

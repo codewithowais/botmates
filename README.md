@@ -68,7 +68,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 
 ## What else it does
 
-- **Make your own agents.** Choose a body, one of 18 colours or your own, something to wear, a job and a model. A new project comes with a team that fits its files: screens bring a frontend engineer, an API brings a backend engineer, a command line tool gets neither. Or add some of the 18 ready experts, or let the app read the project and suggest a team that knows its field.
+- **Make your own agents.** Choose a body, one of 18 colours or your own, something to wear, a job and a model. A new project comes with a team that fits its files: screens bring a frontend engineer, an API brings a backend engineer, a command line tool gets neither. Or add some of the 18 ready experts, or let the app read the project and suggest a team that knows its field. When the project grows, its page offers the expert it lacks; you decide.
 
   ![Making a new agent](docs/new-agent.webp)
 - **Bots that show what is going on.** They think, type, read and test, raise a hand when they need you, and fall asleep when nothing happens. Choose Calm under Appearance to switch all movement off.
@@ -96,6 +96,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Workflows.** Save the steps you repeat, who does each one, and where the team must ask you first.
 - **Schedules.** Work that starts by itself: every hour, every day, on weekdays, once a week, or only when you press it. The history shows every run.
 - **Messages in line.** Write the next requests while the team works. They wait under the message box and go out one after another; change, move or remove them until then.
+- **Continue all.** When several tasks stopped in the middle, one button takes them all up again, as many at once as there is room for.
 - **Issues become tasks.** Bring in open issues from GitHub, read them first, and start a task for each. A pull request from it says which issue it closes.
 - **A report of a task** as one page for a client or your boss: the request, the steps, QA's pictures and the changes. You see it first. Paths of your computer and the keys BotMates recognises are taken out.
 - **Search inside chats.** Search also finds words in your chats and opens them at that place.

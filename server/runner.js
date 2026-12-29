@@ -149,7 +149,7 @@ export class Runner {
       /* A chat carries the notes of the service that wrote it, and another one cannot read those. So the new one begins with notes of its own, and is told what was said. */
       if (this.status(chat.id) !== 'idle') throw new UserError('Wait until this is finished, then change the model.');
       if (now === 'codex' && this.store.project(chat.projectId).linked) throw new UserError('Tasks for linked projects need Claude Code for now. Choose another model.');
-      this.close(chat.id); const from = chat.sessionId || chat.copyOf; if (from) { chat.before = [...(chat.before || []), { sessionId: from, model: chat.model || '' }].slice(-20); chat.sessionId = null; delete chat.copyOf; delete chat.thread; delete chat.full; } if (chat.before?.length) chat.handover = true;
+      this.close(chat.id); const from = chat.sessionId || chat.copyOf; if (from) { chat.before = [...(chat.before || []), { sessionId: from, model: chat.model || '' }].slice(-20); chat.sessionId = null; delete chat.copyOf; delete chat.thread; delete chat.full; if (chat.used) chat.anew = true; } if (chat.before?.length) chat.handover = true;
     } else if (l && now === 'claude') { await l.query.setModel?.(model || undefined); l.way = JSON.stringify(this.connections.resolve(model)); }
     else if (l && this.status(chat.id) === 'idle') this.close(chat.id);   /* while it works, the next message takes the new one: see send() */
     if (model) chat.model = model; else delete chat.model; this.store.save(); return { switched: was !== now && !!chat.before?.length };

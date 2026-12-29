@@ -21,7 +21,8 @@ export const tooFar = (s, now) => !!s.next && s.next - now > (LONGEST[s.every] +
 
 export class Schedules {
   constructor(store, start, changed = () => {}) { Object.assign(this, { store, start, changed }); store.data.schedules ||= []; }
-  list() { return this.store.data.schedules; }
+  /* those of a project that is off the list wait, and come back with it */
+  list() { const ids = new Set(this.store.data.projects.map(p => p.id)); return this.store.data.schedules.filter(s => ids.has(s.projectId)); }
   one(id) { const s = this.list().find(s => s.id === id); if (!s) throw new UserError('That schedule was not found.'); return s; }
   save(b) {
     const text = String(b.text || '').trim(), every = String(b.every || ''), at = String(b.at || ''), day = Number(b.day ?? 1);
@@ -30,10 +31,10 @@ export class Schedules {
     if (this.store.project(b.projectId).personal) throw new UserError('Schedules are for projects.');
     const s = b.id ? this.one(b.id) : { id: randomUUID(), on: true, last: null };
     Object.assign(s, { projectId: b.projectId, text, every, day, at, mode: MODES.has(b.mode) ? b.mode : 'default' }); s.next = nextTime(s);
-    if (!b.id) this.list().push(s); this.store.save(); this.changed(); return s;
+    if (!b.id) this.store.data.schedules.push(s); this.store.save(); this.changed(); return s;
   }
   turn(id, on) { const s = this.one(id); s.on = !!on; if (s.on) s.next = nextTime(s); this.store.save(); this.changed(); }
-  remove(id) { this.one(id); this.store.data.schedules = this.list().filter(s => s.id !== id); this.store.save(); this.changed(); }
+  remove(id) { this.one(id); this.store.data.schedules = this.store.data.schedules.filter(s => s.id !== id); this.store.save(); this.changed(); }
   async run(s, now = Date.now(), by = 'owner') {
     /* the next time is saved first, so a problem can never start the same work again and again */
     const late = by === 'time' && now - s.next > 10 * 60000; s.next = nextTime(s, now); s.last = { at: now, by, ...(late ? { late } : {}) }; const mine = s.last; s.runs = [mine, ...(s.runs || [])].slice(0, 20); this.store.save();
@@ -42,8 +43,8 @@ export class Schedules {
   }
   /* A time that passed while BotMates was closed counts once. */
   async tick(now = Date.now()) {
-    const gone = this.list().filter(s => !this.store.data.projects.some(p => p.id === s.projectId)); if (gone.length) { this.store.data.schedules = this.list().filter(s => !gone.includes(s)); this.store.save(); }
-    for (const s of [...this.list()]) { if (s.on && tooFar(s, now)) { s.next = nextTime(s, now); this.store.save(); } if (s.on && s.next && s.next <= now && this.list().includes(s)) await this.run(s, now, 'time'); }
+    const here = this.list(); for (const s of this.store.data.schedules) if (!here.includes(s) && s.next && s.next <= now) s.next = nextTime(s, now);   /* what passed without its project is not made up for */
+    for (const s of here) { if (s.on && tooFar(s, now)) { s.next = nextTime(s, now); this.store.save(); } if (s.on && s.next && s.next <= now && this.list().includes(s)) await this.run(s, now, 'time'); }
   }
 }
 
@@ -94,7 +95,7 @@ const NAMED = { claude: 'Claude', codex: 'Codex', gone: 'A connection that was r
 export function countUse(store, chat, m, now = Date.now()) {
   const t = { cost: m.total_cost_usd || 0, input: 0, output: 0 }; for (const u of Object.values(m.modelUsage || {})) { t.input += (u.inputTokens || 0) + (u.cacheReadInputTokens || 0) + (u.cacheCreationInputTokens || 0); t.output += u.outputTokens || 0; }
   if (!t.cost && !t.input && !t.output) return;
-  const was = chat.used || { cost: 0, input: 0, output: 0 }, fresh = t.input < was.input || t.output < was.output;   /* a new count began */
+  const was = chat.used || { cost: 0, input: 0, output: 0 }, fresh = !!chat.anew || t.input < was.input || t.output < was.output; delete chat.anew;   /* a new count began, also after another service took over */
   const day = ((store.data.usage ||= {})[dayOf(now)] ||= {}), p = day[chat.projectId] ||= { cost: 0, input: 0, output: 0, turns: 0 }, had = { ...p };
   /* a chat that began outside BotMates arrives with an earlier total: do not count that as today's work */
   let cost = m.guess || 0; if (chat.used || !m.resumed) { cost = Math.max(0, t.cost - (fresh ? 0 : was.cost)); for (const k of ['cost', 'input', 'output']) p[k] += Math.max(0, t[k] - (fresh ? 0 : was[k])); } p.turns++;
