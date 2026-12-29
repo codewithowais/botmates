@@ -41,7 +41,9 @@ const link = s => { const ids = ['types', 'api', 'web'].map(n => s.store.addProj
 const ask = (options, projects) => options.mcpServers.projects.instance._registeredTools.open.handler({ projects }, {});
 /* a finished task with these projects, whose copies are changed by the test */
 async function task(s, names = ['api', 'web']) {
-  s.want = names; const c = await s.desk.create(s.group.id, 'Do it', 'default'); await until(() => c.work.copies?.length >= names.length && s.runner.status(c.id) === 'idle' && c.work.state === 'ready' && !c.work.wanted.length, 'for the copies'); c.dir = n => s.desk.linked.one(c, n).dir; return c;
+  s.want = names; const c = await s.desk.create(s.group.id, 'Do it', 'default'), from = Date.now(), ready = () => c.work.copies?.length >= names.length && s.runner.status(c.id) === 'idle' && c.work.state === 'ready' && !c.work.wanted.length;
+  /* the copies take long on a slow computer with many tests at once. What went wrong is said, and at once. */
+  while (!ready()) { if (c.work.state === 'failed' || c.interrupted || Date.now() - from > 150000) throw new Error(`no copies after ${Date.now() - from} ms: ${JSON.stringify({ work: c.work, is: s.runner.status(c.id), stopped: c.interrupted, notes: s.notes }).slice(0, 1500)}`); await new Promise(r => setTimeout(r, 5)); } c.dir = n => s.desk.linked.one(c, n).dir; return c;
 }
 const asking = names => { const s = system((text, o, n) => /^Do it/.test(text) ? ask(o, s.want || names).then(r => r.content[0].text) : 'Built'); return link(s); };
 

@@ -260,6 +260,7 @@ export const ruleBelow = (line, way) => {
   for (const n of way) { if (parts[0] === '**') return `${no}/${parts.join('/')}`; if (!parts.length || !like(parts.shift(), n)) return null; } const rest = parts.join('/'); return rest ? `${no}/${rest}` : null;
 };
 async function outer(folder) {
+  for (let d = folder; !fs.lstatSync(path.join(d, '.git'), { throwIfNoEntry: false }); d = path.dirname(d)) if (path.dirname(d) === d) return null;   /* nothing above it, so Git is not asked */
   const env = {}; for (const [k, v] of Object.entries(process.env)) if (!/^GIT_/i.test(k) || /^GIT_(CONFIG_(GLOBAL|SYSTEM|NOSYSTEM)|EXEC_PATH)$/i.test(k)) env[k] = v; const ask = async (...a) => (await run(program(), [...CALM, ...a], { cwd: folder, env })).out;
   try {
     const rows = (await ask('ls-files', '-s', '-z')).split('\0').filter(l => l && !l.startsWith('160000')); if (!rows.length) return null;
