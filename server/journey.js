@@ -22,13 +22,12 @@ const SELF = ['preinstall', 'install', 'postinstall', 'prepublish', 'postpublish
 const selfRun = (t, side) => { if (t === null) t = '{}'; try { const s = JSON.parse(t.replace(/^\uFEFF/, ''))?.scripts || {}; return JSON.stringify(SELF.map(k => s[k] || '')); } catch { return side; } };
 const plain = f => { try { return fs.lstatSync(f).isFile() ? fs.readFileSync(f, 'utf8') : ''; } catch (e) { return e.code === 'ENOENT' ? null : ''; } };
 /* The files of a step that npm would run without being asked. Which files such a script reaches in the end cannot be said for certain by reading it (it may call others, build a name, start a tool with a setting of its own).
-   So nothing is guessed: where a package.json has a script like that, each step waits for the owner with all its files. Only husky alone is known: it turns on .husky, and that waits anyway. read: gives a file as it was checked, or null. packages: every package.json that is there. */
-const KNOWN = /^\s*husky(\s+install)?(\s*\|\|\s*(true|exit 0))?\s*$/;
+   So nothing is guessed: where a package.json has a script like that, each step waits for the owner with all its files. No name of a command is trusted either: a package can bring its own husky. read: gives a file as it was checked, or null. packages: every package.json that is there. */
 export async function hooks(files, read, project, packages = []) {
   const names = files.map(f => String(f?.file ?? f).replaceAll('\\', '/')), isPack = f => /(^|\/)package\.json$/i.test(f), out = new Set();
   for (const f of names) if (isPack(f) && selfRun(await read(f), 'copy') !== selfRun(plain(path.join(project, f)), 'project')) out.add(f);
   for (const f of new Set(['package.json', ...packages, ...names.filter(isPack)])) {
-    const t = await read(f); if (t === null) continue; let own; try { const s = JSON.parse(t.replace(/^\uFEFF/, ''))?.scripts || {}; own = SELF.some(n => s[n] && !KNOWN.test(s[n])); } catch { own = true; }
+    const t = await read(f); if (t === null) continue; let own; try { const s = JSON.parse(t.replace(/^\uFEFF/, ''))?.scripts || {}; own = SELF.some(n => s[n]); } catch { own = true; }
     if (own) return [...new Set([...out, ...names])];
   }
   return [...out];
