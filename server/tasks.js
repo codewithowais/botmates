@@ -52,7 +52,8 @@ const PASSING = /\.lock$|^tmp_|^\.tmp-/;
 /* Only folders and normal files, never a link or a pipe. Git never changes an object, so a second name for the same file is enough, except where the agent can write to it. */
 async function gather(from, to, link, skip = []) {
   if (!real(from)) return; fs.mkdirSync(to, { recursive: true }); const all = (await fs.promises.readdir(from, { withFileTypes: true })).filter(e => !skip.includes(e.name)), one = async f => { const a = path.join(from, f), b = path.join(to, f); if (link) try { return await fs.promises.link(a, b); } catch { /* another disk, or too many names */ } try { await fs.promises.copyFile(a, b, fs.constants.COPYFILE_FICLONE); } catch (e) { if (e.code !== 'ENOENT' || !PASSING.test(f)) throw e; } };
-  const files = all.filter(e => e.isFile()).map(e => e.name); for (let i = 0; i < files.length; i += 64) await Promise.all(files.slice(i, i + 64).map(one)); for (const e of all) if (e.isDirectory()) await gather(path.join(from, e.name), path.join(to, e.name), link);
+  const files = all.filter(e => e.isFile()).map(e => e.name); for (let i = 0; i < files.length; i += 64) { const bad = (await Promise.allSettled(files.slice(i, i + 64).map(one))).find(r => r.reason); if (bad) throw bad.reason; }   /* not before all have ended: Windows removes no file that is still written */
+  for (const e of all) if (e.isDirectory()) await gather(path.join(from, e.name), path.join(to, e.name), link);
 }
 /* The same for a whole folder, for a new task. A second name for each of 6,000 loose objects takes a Mac over a second; its disk copies all of them in one step. That step takes everything as it is, links and pipes too.
    So it goes under a name nobody uses yet, beside the place it is for and out of the agent's reach, and what is neither a folder nor a normal file is taken out before Git gets it; a folder that nobody may write in gets that right, as a new one has. Whatever does not work ends in the way above. */
