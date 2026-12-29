@@ -68,7 +68,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 
 ## What else it does
 
-- **Make your own agents.** Choose a body, one of 18 colours or your own, something to wear, a job and a model. Or add some of the 17 ready experts, or let the app read the project and suggest a team that knows its field.
+- **Make your own agents.** Choose a body, one of 18 colours or your own, something to wear, a job and a model. A new project comes with the usual six. Or add some of the 17 ready experts, or let the app read the project and suggest a team that knows its field.
 
   ![Making a new agent](docs/new-agent.webp)
 - **Bots that show what is going on.** They think, type, read and test, raise a hand when they need you, and fall asleep when nothing happens. Choose Calm under Appearance to switch all movement off.

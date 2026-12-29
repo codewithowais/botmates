@@ -1,3 +1,9 @@
+### New in 0.26
+
+- **A new project comes with its team.** Until now it had none, and Claude did the work alone, without a review or QA by others, unless you added agents yourself. "Add project" now brings the usual six: product, architect, frontend, backend, reviewer and QA. Untick it if you do not want them. A project without agents shows one button to get them.
+- **Long lists stay fast.** With more than a hundred finished tasks, "All work" draws a few and the rest on request. In our test it opened in 18 ms instead of 129.
+- **What moves comes first.** The overview at the top fills up with finished tasks only when few others are there.
+
 ### New in 0.25
 
 - **Several tasks at a glance.** With two tasks or more, the top of the page shows each one with the agent who has it now, what happens there and a ring that fills up with every step. Press one to go to it. Before, one question pushed all other tasks off the screen.

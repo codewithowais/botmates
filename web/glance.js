@@ -7,7 +7,8 @@ export const far = t => !live(t) && t.state !== 'interrupted' && t.state !== 'fa
 export function glance({ el, seal, label, go }) {
   const all = new Map(); let home = null;
   return (box, list) => {
-    if (home !== box) { all.clear(); home = box; } const some = list.filter(t => rank(t) < 5), show = some.length > 1 ? some.slice(0, 12) : [], came = [];
+    if (home !== box) { all.clear(); home = box; } /* what still moves or waits comes first; finished ones only fill up */
+    const some = list.filter(t => rank(t) < 5), on = some.filter(t => rank(t) < 4).slice(0, 12), show = some.length > 1 ? [...on, ...some.filter(t => rank(t) === 4).slice(0, Math.max(0, 6 - on.length))] : [], came = [];
     for (const [id, c] of all) if (!show.some(t => t.id === id)) { c.node.remove(); all.delete(id); }
     const want = show.map(t => {
       let c = all.get(t.id); if (!c) { const ring = el('span', { className: 'ring' }), name = el('b', { dir: 'auto' }), what = el('small', { dir: 'auto' }), node = el('button', { type: 'button', onclick: () => go(t.id) }, ring, el('span', {}, name, what)); all.set(t.id, c = { ring, name, what, node }); came.push(node); }
