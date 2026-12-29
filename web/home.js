@@ -2,7 +2,7 @@
 import { icon } from '/icons.js';
 import { bot, lookOf, COLORS } from '/people.js';
 import { drawCard } from '/cards.js';
-import { seg, deal, slide, calm, count, OUT } from '/motion.js';
+import { pours, seg, deal, slide, calm, count, OUT } from '/motion.js';
 import { act } from '/life.js';
 import { making, MAKING } from '/board.js';
 import { pictureOf } from '/net.js';
@@ -71,7 +71,7 @@ export function homePages({ el, api, post, guard, toast, dialog, field, seat, wh
   let ticker = 0; const stages = new Map();
   async function studioPage(page) {
     clearInterval(ticker); const [made, ready] = await Promise.all([api('GET', '/api/studio'), api('GET', '/api/studio/ready')]), t = el('textarea', { rows: 3, dir: 'auto', ariaLabel: 'What app do you want to make?' }), ghost = el('span', { className: 'ghost', ariaHidden: 'true' }), model = el('select', { ariaLabel: 'Model' }), send = el('button', { className: 'main round', title: 'Make it', ariaLabel: 'Make it' }, icon('up')); go.models(model); let n = Math.floor(Math.random() * APPS.length);
-    const take = () => { t.value = tr(APPS[n][1]); look(); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }, idea = el('button', { type: 'button', className: 'quiet idea', onclick: take }, 'Use this idea');
+    const take = () => { t.value = tr(APPS[n][1]); look(); t.focus(); t.setSelectionRange(t.value.length, t.value.length); pours(t); }, idea = el('button', { type: 'button', className: 'quiet idea', onclick: take }, 'Use this idea');
     const hint = () => { ghost.textContent = tr(APPS[n][1]); if (!calm()) ghost.animate([{ opacity: 0, transform: 'translate3d(0,8px,0)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.16,1,.3,1)' }); }, look = () => { ghost.hidden = idea.hidden = !!t.value; send.disabled = !t.value.trim(); }; hint(); look(); t.oninput = look;
     ticker = setInterval(() => { if (!ghost.isConnected) return clearInterval(ticker); if (document.hidden || t.value) return; n = (n + 1) % APPS.length; hint(); }, 4200);
     t.onkeydown = e => { if (e.key === 'ArrowRight' && !t.value) { e.preventDefault(); take(); } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (t.value.trim()) form.requestSubmit(); } };

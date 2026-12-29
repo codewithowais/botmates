@@ -1,3 +1,11 @@
+### New in 0.25
+
+- **Several tasks at a glance.** With two tasks or more, the top of the page shows each one with the agent who has it now, what happens there and a ring that fills up with every step. Press one to go to it. Before, one question pushed all other tasks off the screen.
+- **Questions are easy to answer.** Each answer is a large card you press anywhere, and it shows clearly which one you chose. The agent's report stands closed above it, one press away.
+- **The Models page shows the signs of the services,** so you find yours without reading.
+- **Livelier small things.** Short messages come with a friend, show how long they stay and leave softly. Ticks draw themselves. A ready sentence runs into the field. The memory of a chat is a ring.
+- **Fixed:** on Windows and Linux, a task that started right after a commit could fail, because Git was still tidying up. The scroll bar lay over the marks in the list of models. The list at the left cut off "Nobody is working right now".
+
 ### New in 0.24
 
 - **QA uses your page like a person.** For plain pages BotMates now writes, clicks, chooses, presses keys and loads the page again in a real browser, and says what became of each step. Before, it could only take a picture when the sandbox stopped QA's own browser, so many small tasks ended with "Only partly tested". The browser still starts empty and reaches nothing but the task's own page.

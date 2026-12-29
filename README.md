@@ -148,7 +148,7 @@ The app for Linux is in `desktop/`: `cd desktop`, `npm install`, `npm start`; th
 ## How it works
 
 - **Project page**: one box for new work, the tasks, and the team with what each agent does now or did last. Work that agents did in Claude Code itself is shown too. Open an agent to see its reports and every step.
-- **Work**: open a task to see its six steps (Plan, Design, Build, Review, Test, Final check), the latest actions, and any question for you. You can write to an agent there; press a step to open that agent's chat. "All work" shows all projects.
+- **Work**: open a task to see its six steps (Plan, Design, Build, Review, Test, Final check), the latest actions, and any question for you. You can write to an agent there; press a step to open that agent's chat. With several tasks, the top shows each one at a glance: who has it, what happens and how far it is. "All work" shows all projects.
 - **Workflows** start a normal task whose text spells out your steps, so you can follow and stop it like any other.
 - **Schedules** start normal tasks while BotMates is open. A time that passed while it was closed starts once, when you open it again.
 - **Added files** are kept in `data/`, beside the project, not in it.

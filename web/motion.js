@@ -11,6 +11,8 @@ let last = null; addEventListener('click', e => { const seal = e.target.closest?
 const fresh = () => last && performance.now() - last.at < 1500 ? last : null;
 /* a page or chat comes in; the parts follow each other closely */
 export function enter(box, from = 1) { if (calm() || !box) return; [...box.children].slice(0, 14).forEach((n, i) => n.animate([{ opacity: 0, transform: `translate3d(${from * 14}px,8px,0)` }, { opacity: 1, transform: 'none' }], { duration: 300, delay: i * 26, easing: OUT, fill: 'backwards' })); }
+/* a ready sentence that was pressed runs into the field, as if it was written there */
+export function pours(field) { if (calm()) return; field.animate([{ clipPath: 'inset(0 100% 0 0)', opacity: .3 }, { clipPath: 'inset(0 0 0 0)', opacity: 1 }], { duration: 460, easing: OUT }); }
 /* tiles appear one after the other */
 export function deal(nodes, step = 18) { if (calm()) return; [...nodes].slice(0, 40).forEach((n, i) => n.animate([{ opacity: 0, transform: 'translate3d(0,14px,0) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 360, delay: Math.min(i * step, 320), easing: OUT, fill: 'backwards' })); }
 /* the face that was pressed flies to its new place */

@@ -8,11 +8,12 @@ import { ago, says, tells, proud, makeUp, stands, lane, dots, live, rank, deskOf
 import { face, bot, setLooks, lookOf, SHAPES, COLORS, celebrate, glide, chime } from '/people.js';
 import { modelPicker } from '/models.js';
 import { choice, memory } from '/choose.js';
+import { glance } from '/glance.js';
 import { icon } from '/icons.js';
 import { more, splitFiles, ATTACHED } from '/more.js';
 import { api, post, hooks, news as listen, pictureOf } from '/net.js';
 import { saved, pref, setPref } from '/prefs.js';
-import { enter as come, fly, origin, calm, OUT, lean, count as countUp, room, watch, tend } from '/motion.js';
+import { pours, enter as come, fly, origin, calm, OUT, lean, count as countUp, room, watch, tend } from '/motion.js';
 import { act, handOver } from '/life.js';
 import { writer, together, without, chaser } from '/stream.js';
 import { settingsPage } from '/settings.js';
@@ -67,12 +68,15 @@ function toastHome() {
 }
 /* the talk gives way softly when the message comes and goes */
 function withRoom(change) { const box = $('scroll'), before = chat && !calm() && atEnd() ? box.clientHeight : 0; change(); if (!before) return; const d = before - box.clientHeight; if (!d) return; toEnd(); $('thread').animate([{ transform: `translate3d(0,${d}px,0)` }, { transform: 'none' }], { duration: 220, easing: OUT }); }
-const toastEnd = () => { clearTimeout(toast.t); if (!slipOf.hidden) withRoom(() => { slipOf.hidden = true; }); };
+const toastEnd = () => {
+  clearTimeout(toast.t); if (slipOf.hidden || toast.out) return; const off = () => withRoom(() => { slipOf.hidden = true; }); if (calm()) return off();
+  const go = toast.out = slipOf.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(10px) scale(.96)' }], { duration: 150, easing: 'ease-in', fill: 'forwards' }); go.onfinish = () => { toast.out = null; off(); go.cancel(); };
+};
 function toast(text, open, bad) {
-  const t = slipOf; text = tr(text); hear(text, bad); clearTimeout(toast.t); toast.at = performance.now(); toast.far = !!open;
-  withRoom(() => { toastHome(); t.className = bad ? 'bad' : ''; t.replaceChildren(bad ? act(face(null), 'failed') : '', el('span', { dir: 'auto' }, text), open ? el('button', { type: 'button', onclick: () => { toastEnd(); guard(open.go)(); } }, open.words) : '', bad ? el('button', { type: 'button', className: 'icon', ariaLabel: 'Close', title: 'Close', onclick: toastEnd }, icon('close')) : ''); t.hidden = false; });
+  const t = slipOf; text = tr(text); hear(text, bad); clearTimeout(toast.t); toast.out?.cancel(); toast.out = null; const stays = Math.min(10000, (bad ? 6000 : 3500) + text.length * 40), life = el('i', { className: 'life', ariaHidden: 'true' }); life.style.animationDuration = `${stays}ms`; toast.at = performance.now(); toast.far = !!open;
+  withRoom(() => { toastHome(); t.className = bad ? 'bad' : ''; t.replaceChildren(act(face(null), bad ? 'failed' : ''), el('span', { dir: 'auto' }, text), open ? el('button', { type: 'button', onclick: () => { toastEnd(); guard(open.go)(); } }, open.words) : '', bad ? el('button', { type: 'button', className: 'icon', ariaLabel: 'Close', title: 'Close', onclick: toastEnd }, icon('close')) : '', life); t.hidden = false; });
   /* longer words get more time */
-  const end = () => { if (t.matches(':hover,:focus-within')) toast.t = setTimeout(end, 2000); else toastEnd(); }; toast.t = setTimeout(end, Math.min(10000, (bad ? 6000 : 3500) + text.length * 40));
+  const end = () => { if (t.matches(':hover,:focus-within')) toast.t = setTimeout(end, 2000); else toastEnd(); }; toast.t = setTimeout(end, stays);
 }
 /* another page is open: what was said about the last one is over, unless it was said on the way */
 const toastLeaves = () => { if (!slipOf.hidden && !toast.far && performance.now() - toast.at > 1000) toastEnd(); else setTimeout(() => { if (!slipOf.hidden) toastHome(); }); };   /* one that stays finds its place on the new page */
@@ -189,7 +193,7 @@ const turnRail = () => { const on = !document.body.classList.contains('folded1')
 const narrow = () => document.body.classList.contains('folded1') && innerWidth > 860; matchMedia('(max-width:860px)').addEventListener('change', () => drawRail());
 foldRail(saved.get('rail') === 'folded'); $('fold').onclick = () => turnRail();
 /* what goes on in a project, in one short line */
-const pulse = p => { const n = s => p.tasks.filter(t => s.includes(t.state)).length, w = waits(p), on = n(['working', 'copying', 'queued']), ready = p.tasks.filter(t => t.state === 'ready' && t.files > 0).length; return tr(w ? 'Needs your answer' : on ? on === 1 ? 'Working on 1 task' : `Working on ${on} tasks` : ready ? `${ready} ready to add` : p.tasks.length || p.agents.some(a => a.chat) ? 'Nobody is working right now' : 'Ready for the first task'); };
+const pulse = p => { const n = s => p.tasks.filter(t => s.includes(t.state)).length, w = waits(p), on = n(['working', 'copying', 'queued']), ready = p.tasks.filter(t => t.state === 'ready' && t.files > 0).length; return tr(w ? 'Needs your answer' : on ? on === 1 ? 'Working on 1 task' : `Working on ${on} tasks` : ready ? `${ready} ready to add` : p.tasks.length || p.agents.some(a => a.chat) ? 'All quiet' : 'Ready for the first task'); };
 /* three faces of the team stand for the project */
 const crewFace = p => { const some = p.agents.filter(a => a.name).slice(0, 2); return el('span', { className: 'crewface' }, ...(p.agents.length ? [seal(null), ...some.map(a => seal(a.name))] : [icon(p.linked ? 'layers' : 'folder')])); };
 function paintRail() {
@@ -367,7 +371,7 @@ function paintBoard() {
   $('board').classList.toggle('first', every && newHere());
   if (every && newHere()) { if (!box.querySelector('.welcome')) box.replaceChildren(welcome({ el, api, post, guard, seal, icon, addProject, page: showBoard, restart: kit.restart, assistant: () => { const p = state.projects.find(p => p.personal); if (p) pickProject(p.id); else showBoard('studio'); } })); return; }
   if (box.firstChild && !box.querySelector('.jobs')) box.replaceChildren();   /* a welcome, or a folder that is back */
-  if (!box.firstChild) box.append(...(!every && !p.personal ? [ask(p)] : []), el('section', { className: 'work2' }, every ? '' : el('h2', {}, 'Work'), el('div', { className: 'jobs' }), el('div', { className: 'none' })), ...(every ? [] : [el('section', { className: 'team2' }, el('div', { className: 'teamhead' }, el('h2', {}, 'Team'), !p.personal && !p.linked && fold([el('button', { type: 'button', onclick: () => $('newagent').click() }, 'New agent'), el('button', { type: 'button', onclick: () => $('addagent').click() }, 'Add several experts')], 'Add to the team', 'plus', 'Add')), el('div', { className: 'crew', role: 'list', ariaLabel: 'Team' }))]));
+  if (!box.firstChild) box.append(...(!every && !p.personal ? [ask(p)] : []), el('section', { className: 'work2' }, every ? '' : el('h2', {}, 'Work'), el('div', { className: 'glance', role: 'group', ariaLabel: 'At a glance', hidden: true }), el('div', { className: 'jobs' }), el('div', { className: 'none' })), ...(every ? [] : [el('section', { className: 'team2' }, el('div', { className: 'teamhead' }, el('h2', {}, 'Team'), !p.personal && !p.linked && fold([el('button', { type: 'button', onclick: () => $('newagent').click() }, 'New agent'), el('button', { type: 'button', onclick: () => $('addagent').click() }, 'Add several experts')], 'Add to the team', 'plus', 'Add')), el('div', { className: 'crew', role: 'list', ariaLabel: 'Team' }))]));
   if (!every && p.linked) { const old = box.querySelector('.members'), is = linked.sign(p); if (old?.dataset.is !== is) { const n = linked.section(p); n.dataset.is = is; if (old) old.replaceWith(n); else box.querySelector('.team2').before(n); } }
   if (!every) drawTeam(); if (!every && !p.personal) askNow(box, p);
   const older = list.filter(t => rank(t) === 5), hide = box.dataset.older === board ? [] : older.slice(every ? 5 : 3), rows = list.filter(t => !hide.includes(t));
@@ -376,6 +380,7 @@ function paintBoard() {
   roomOf = every ? null : rests?.id || stands(rows, roomOf); if (roomOf) rows.unshift(...rows.splice(rows.findIndex(t => t.id === roomOf), 1)); const best = rows.filter(t => t.state === 'ready' && t.files > 0 && !t.pull?.pr && (!t.line || t.line.held)).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id || null;
   /* somebody who has scrolled down reads something: the panel that was finished before does not close under their eyes, only when they are at the top again */
   held = !down || held?.at !== board ? null : held; if (down && prize && best !== prize && jobs.has(prize)) held = { id: prize, at: board }; prize = best;
+  atGlance(box.querySelector('.glance'), list);
   const want = rows.map(t => job(t, every)), holder = box.querySelector('.jobs');
   const put = () => { for (const n of away) n.remove(); want.forEach((w, i) => { if (holder.children[i] !== w) holder.insertBefore(w, holder.children[i] || null); }); }; if (away.length || want.some((w, i) => holder.children[i] !== w)) glide(() => [...holder.children], put);
   const none = box.querySelector('.none'), left = [!list.length, hide.length, ...older.map(t => t.id + t.state + t.files), board].join(); box.classList.toggle('single', every || !!p.personal);
@@ -408,7 +413,7 @@ function askNow(box, p) {
   a.querySelector('textarea').placeholder = tr(p.linked ? 'For example: customers can save a second address, in the API and in the web page' : p.fresh ? 'For example: an appointment book for a small clinic, with patients and a list for each day' : 'For example: add "Forgot password" to the login page');
   if (!first) a.querySelector(':scope > .starters')?.replaceWith(starters(p));
 }
-const ideas = () => (project()?.fresh ? FIRST : IDEAS).map(([name, text]) => el('button', { type: 'button', className: 'quiet', onclick: () => { const t = $('ask'); t.value = text; t.oninput(); t.focus(); } }, name)), starters = p => p.linked ? el('div', { className: 'starters' }) : el('div', { className: 'starters' }, ...ideas(), fromGitHub.button(p));
+const ideas = () => (project()?.fresh ? FIRST : IDEAS).map(([name, text]) => el('button', { type: 'button', className: 'quiet', onclick: () => { const t = $('ask'); t.value = text; t.oninput(); t.focus(); pours(t); } }, name)), starters = p => p.linked ? el('div', { className: 'starters' }) : el('div', { className: 'starters' }, ...ideas(), fromGitHub.button(p));
 /* the changed files are counted a moment after the last word: the room stays until then, so it does not close and open again */
 let ended = null; const waitsForFiles = t => t.id === ended?.id && t.state === 'ready' && !t.files && Date.now() < ended.until;
 /* the task whose team room is open, the finished one that waits for the owner, and the one that finished just now */
@@ -471,6 +476,7 @@ function drawLane(j, t) {
   const now = [...old.children], hand = () => handOver(now[from].querySelector('.seal'), now[to].querySelector('.seal')), what = now.map((n, i) => before[i] === state(n) ? '' : between(before[i], state(n))); now.forEach((n, i) => what[i] && (live(t) || what[i] === 'ok') && (what[i] === 'answer' ? setTimeout(() => moment(n.querySelector('.seal'), 'answer'), 560) : moment(n.querySelector('.seal'), what[i])));   /* the answered question goes first: it may have pushed the friends out of sight */
   if (from >= 0 && to > from && live(t)) if (what[from] === 'answer') setTimeout(hand, 1000); else hand();   /* first it reads your answer, then the work goes on */
 }
+const atGlance = glance({ el, seal, label, go: id => { const j = jobs.get(id); if (!j) return; openJobs.add(id); closedJobs.delete(id); drawBoard(); j.node.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }); j.top.focus({ preventScroll: true }); if (!calm()) j.node.animate([{ boxShadow: '0 0 0 0 var(--link)' }, { boxShadow: '0 0 0 3px var(--link)', offset: .3 }, { boxShadow: '0 0 0 0 transparent' }], { duration: 1100, delay: 180 }); } });
 function toggle(j) { const open = !!j.open; if (open) { openJobs.delete(j.t.id); closedJobs.add(j.t.id); } else { openJobs.add(j.t.id); closedJobs.delete(j.t.id); } drawBoard(); }
 async function peek(j) {
   const d = await api('GET', `/api/peek?id=${j.t.id}`), id = d.lines.map(l => l.id + l.status + l.text.length).join(); if (!j.node.isConnected) return;
@@ -755,7 +761,7 @@ function slip(r, after) {
     finally { setTimeout(() => holding(() => { stamping = false; n.remove(); if (after) after(); else if (chat) drawSlips(); }), 520); }
   });
   if (after && r.said) n.append(el('details', { className: 'report', open: true }, el('summary', {}, 'What the manager wrote'), say(el('div', { className: 'reply', dir: 'auto' }), r.said)));
-  if (r.report) { const d = el('details', { className: 'report', open: true }, el('summary', {}, `${label(r.report.who)}'s report`)), t = say(el('div', { className: 'reply', dir: 'auto' }), r.report.text); d.append(t); n.append(d); }
+  if (r.report) { const d = el('details', { className: 'report', open: !r.question }, el('summary', {}, `${label(r.report.who)}'s report`)), t = say(el('div', { className: 'reply', dir: 'auto' }), r.report.text); d.append(t); n.append(d); }
   if (r.question) {
     n.append(el('h3', { className: 'sr', ariaLevel: 2, tabIndex: -1, dir: 'auto' }, `${tr('A question for you')}: ${r.questions[0]?.question || ''}`));
     const read = r.questions.map((q, i) => {
