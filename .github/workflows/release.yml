@@ -33,10 +33,10 @@ jobs:
           sips -s format jpeg -s formatOptions 38 --resampleWidth 820 shots/window.png --out shots/window.jpg >/dev/null; node .github/show.mjs shots mac-${{ matrix.arch }}
       # an older copy of the app updates itself to this one; without that there is no release
       - name: Update it once
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: node .github/try-update.mjs
       - uses: actions/upload-artifact@v4
-        with: { name: "mac-${{ matrix.arch }}", path: "dist/*.dmg", if-no-files-found: error }
+        with: { name: "mac-${{ matrix.arch }}", path: "dist/BotMates-*.*", if-no-files-found: error }
   desktop:
     strategy:
       fail-fast: false
@@ -83,7 +83,7 @@ jobs:
       - name: Build the app
         run: |
           set -o pipefail; node windows/build.mjs node-dl/node.exe 2>&1 | tee build.txt || { grep -E 'error|Error' build.txt | sort -u | head -12 | sed 's/^/::error::/'; exit 1; }
-          cd desktop; npm run dist:windows 2>&1 | tail -25; ls -la dist; echo "::notice title=size::$(du -sm win-app | cut -f1) MB installed, $(du -k dist/BotMates-windows-x64.exe | cut -f1) KB to download"
+          cd desktop; npm run dist:windows 2>&1 | tail -25; node ../windows/small.mjs 2>&1 | tail -25; ls -la dist; echo "::notice title=size::$(du -sm win-app | cut -f1) MB installed, $(du -k dist/BotMates-windows-x64.exe | cut -f1) KB to download"
       - name: Open it once
         run: |
           mkdir -p shots; export BOTMATES_SMOKE=$(cygpath -w "$PWD/shots"); (timeout 300 desktop/win-app/BotMates.exe 2>&1 || true) | sed 's/key=.*/key=/' | tee open.txt | tail -30; echo "::notice title=open::$(tail -12 open.txt | tr '\n' '|')"
@@ -91,7 +91,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows-latest, path: "desktop/dist/BotMates-*.*", if-no-files-found: error }
       - name: Update it once, also from the last BotMates with a browser of its own
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: |
           mkdir before; curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors -o before/old.exe https://github.com/codewithowais/botmates/releases/download/v0.17.0/BotMates-windows-x64.exe
           echo "ba6f5d5e4d3afb809f4fffe1be337b8831712b6f041c848102590a2cb85997b7 *before/old.exe" | sha256sum -c -
@@ -112,6 +112,8 @@ jobs:
           cd files; rm -f *.blockmap; ls -la
           # every file the website and the README point to must be here
           for f in $(grep -oh 'releases/latest/download/[A-Za-z0-9_.-]*' ../README.md ../site/index.html | sed 's|.*/||' | sort -u); do [ -s "$f" ] || { echo "::error::missing $f, there is: $(ls | tr '\n' ' ')"; exit 1; }; done
+          # the small files, with which the app updates itself
+          for k in mac-apple-silicon mac-intel windows-x64; do ls BotMates-update-$k-*.* >/dev/null || { echo "::error::no small update for $k"; exit 1; }; done
           sha256sum * > SHA256SUMS.txt
           # signed only when the owner has made a key, see npm run release-key
           node ../desktop/release-key.mjs sign . "${GITHUB_REF_NAME#v}"

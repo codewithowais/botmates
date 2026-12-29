@@ -39,7 +39,8 @@ export async function pages(copy) {
       if (!same(String(req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith(`${cookie}=`))?.slice(cookie.length + 1), word)) return no(403);
       let name = decodeURIComponent(url.pathname); if (/[\\\0]/.test(name)) return no(404); if (name.endsWith('/')) name += 'index.html';
       const f = fs.realpathSync.native(path.join(root, name)); if (!inside(root, f) || hidden(root, f) || !fs.statSync(f).isFile()) return no(404);
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' }); fs.createReadStream(f).pipe(res);
+      const r = fs.createReadStream(f); r.on('error', () => res.headersSent ? res.destroy() : no(404));   /* a file nobody may read must not end the server */
+      r.on('open', () => { res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' }); r.pipe(res); }); res.on('close', () => r.destroy());
     } catch { no(404); }
   });
   await new Promise((ok, no) => { s.on('error', no); s.listen(port, '127.0.0.1', ok); }); return { port, url: `http://localhost:${port}/?try=${word}`, end: () => { s.close(); s.closeAllConnections(); } };

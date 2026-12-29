@@ -26,8 +26,8 @@ export class Space {
   async view() {
     const seen = new Set(), names = new Map(this.store.data.projects.map(p => [p.id, p.name])), spare = this.spare(), done = [];
     for (const c of spare) { const { size } = await weigh(path.join(this.desk.copies.root, c.id), undefined, seen); done.push({ id: c.id, title: c.title || 'Untitled', project: names.get(c.projectId) || '', at: c.updatedAt || 0, size }); }
-    const open = await weigh(this.desk.copies.root, undefined, seen), old = await weigh(this.proof, (f, s) => this.aged(f, s)), all = await weigh(this.dataDir), kit = this.kit ? await weigh(this.kit) : { size: 0 };
-    /* what was weighed as spare is in the same folder; it is seen only once when it has several names, so take it off */
+    const open = await weigh(this.desk.copies.root), old = await weigh(this.proof, (f, s) => this.aged(f, s)), all = await weigh(this.dataDir), kit = this.kit ? await weigh(this.kit) : { size: 0 };
+    /* what was weighed as spare is in the same folder, so take it off */
     const spared = done.reduce((a, d) => a + d.size, 0), inside = this.desk.copies.root.startsWith(this.dataDir + path.sep) ? open.size : 0;
     return { done: done.sort((a, b) => b.size - a.size), spared, open: Math.max(0, open.size - spared), pictures: old, data: Math.max(0, all.size - inside - old.size), kit: kit.size };
   }

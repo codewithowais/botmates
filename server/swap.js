@@ -103,6 +103,8 @@ $n = 0; while ($left = @(Get-Process -ErrorAction SilentlyContinue | Where-Objec
 }
 Say 'BotMates has ended'
 $lock = $null
+# the small installer puts this same Node into the new app; when that fails, it comes from here
+$spare = Join-Path (Split-Path $log) 'node-spare.exe'; try { Copy-Item -LiteralPath $node -Destination $spare -Force -ErrorAction Stop } catch { Say 'Node could not be kept aside' }
 try {
   $lock = [IO.File]::Open($file, 'Open', 'Read', 'Read')
   $got = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($lock)).Replace('-', '').ToLower()
@@ -110,6 +112,8 @@ try {
   $i = New-Object Diagnostics.ProcessStartInfo; $i.FileName = $file; $i.Arguments = '/S --updated'; $i.UseShellExecute = $false
   $p = [Diagnostics.Process]::Start($i); $p.WaitForExit(); Say ('the installer ended with ' + $p.ExitCode)
 } catch { Say $_.Exception.Message } finally { if ($lock) { $lock.Close() } }
+if ((Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $node) -and (Test-Path -LiteralPath $spare)) { try { Copy-Item -LiteralPath $spare -Destination $node -Force -ErrorAction Stop; Say 'Node was put back' } catch { Say $_.Exception.Message } }
+Remove-Item -LiteralPath $spare -Force -ErrorAction SilentlyContinue
 $i = New-Object Diagnostics.ProcessStartInfo; $i.FileName = $exe; $i.UseShellExecute = $false; [void][Diagnostics.Process]::Start($i)
 `;
 

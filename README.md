@@ -68,7 +68,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 
 ## What else it does
 
-- **Make your own agents.** Choose a body, one of 18 colours or your own, something to wear, a job and a model. A new project comes with the usual six. Or add some of the 17 ready experts, or let the app read the project and suggest a team that knows its field.
+- **Make your own agents.** Choose a body, one of 18 colours or your own, something to wear, a job and a model. A new project comes with a team that fits its files: screens bring a frontend engineer, an API brings a backend engineer, a command line tool gets neither. Or add some of the 18 ready experts, or let the app read the project and suggest a team that knows its field.
 
   ![Making a new agent](docs/new-agent.webp)
 - **Bots that show what is going on.** They think, type, read and test, raise a hand when they need you, and fall asleep when nothing happens. Choose Calm under Appearance to switch all movement off.
@@ -105,7 +105,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
   ![A pull request on its task, with a failed check and a button for the team](docs/pull.webp)
 - **Go back.** Set the files of a task back to before any of your last 30 messages, and undo that if you change your mind.
 - **A limit in dollars** for one task or one day. The team finishes its step, stops and asks you. The price is an estimate, so it can go a little over.
-- **Updates inside the app.** The downloaded app looks for a new version once a day and tells you. You decide when to install it, and it never restarts while an agent works. On a Mac and with the AppImage the old version comes back by itself if the new one does not start. Version 0.5.0 and older cannot do this yet: download the next version once.
+- **Updates inside the app.** The downloaded app looks for a new version once a day and tells you. You decide when to install it, and it never restarts while an agent works. From 0.29 on, the Mac and Windows apps usually download only what changed: 1 to 2 MB instead of 28. On a Mac and with the AppImage the old version comes back by itself if the new one does not start. Version 0.5.0 and older cannot do this yet: download the next version once.
 - **Backup** of what you made in one file, without keys and sign-ins. Restore only the parts you choose, and read each lesson of your agents before it comes back.
 - **Storage** shows what BotMates keeps on your computer and makes room with one button. Chats stay, and work that is nowhere else is never offered.
 - **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. When the internet or Claude is gone for a while, it tries again after 1, 5, 15, 30 and 60 minutes. Switch it off under Settings, General.
@@ -179,7 +179,7 @@ The app for Linux is in `desktop/`: `cd desktop`, `npm install`, `npm start`; th
 - **"Tested" is said only when it was**: QA ends its report with yes, partly or no, and the task shows "Not tested" or "Only partly tested" with a button to test it now.
 - **Work without asking** lets Claude Code's auto mode check each step. You are only asked when something looks risky, or for real decisions such as approving the plan.
 - **One chat, two places**: past Claude Code chats go on here in the same chat. "Continue in Claude Code" takes a chat back to Terminal. A chat that is open in both places is not written to until you choose what to do.
-- **New agent** starts from one of 17 ready experts or from your own idea; you choose its look, model and skills. **Add several experts** adds more than one at once, such as backend, database, queue, AI, DevOps and security. "Suggest a team" reads the project and picks the right ones with knowledge of its field.
+- **New agent** starts from one of 18 ready experts or from your own idea; you choose its look, model and skills. **Add several experts** adds more than one at once, such as backend, database, queue, AI, DevOps and security. "Suggest a team" reads the project and picks the right ones with knowledge of its field.
 - **How teams work** is in `server/standards.js` and applies to every project: engineers check every use of what they change and touch only what is needed, QA runs the tests that fit the change and adds screenshots, and product checks the result and QA's proof at the end.
 - **Limits**: after each message from you, agents can be started at most 25 times, and one agent cannot repeat the very same step more than 8 times without changing a file. If it keeps trying, BotMates stops the chat and says so. After 15 silent minutes you get a note. The numbers are `LIMITS` in `server/runner.js`.
 - **Permission slips** come one at a time. "Allow and stop asking" stops the questions for ordinary steps in that chat.

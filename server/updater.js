@@ -37,6 +37,13 @@ async function text(r, max) { const all = []; let n = 0; for await (const c of r
 /* the one line for this file */
 export function sumOf(sums, name) { const all = String(sums).split(/\r?\n/).map(l => l.match(/^([0-9a-f]{64}) [ *]([A-Za-z0-9._-]+)$/)).filter(m => m?.[2] === name); return all.length === 1 ? all[0][1] : null; }
 
+/* Most of a download is Node, which stays the same from version to version. So a release also has a small file without it for Mac and Windows. Its name ends with the first half of the checksum of the Node it was built with:
+   it is taken only when this BotMates has exactly that one. Everything else is checked as for the whole file, and when anything is wrong the whole file is used. */
+const SMALL = { mac: n => n.replace(/^BotMates-(.*)\.dmg$/, 'BotMates-update-$1'), windows: n => n.replace(/^BotMates-(.*)\.exe$/, 'BotMates-update-$1') };
+export const smallName = (place, hash) => SMALL[place.kind] && hash ? `${SMALL[place.kind](place.file)}-${hash.slice(0, 32)}.${place.kind === 'mac' ? 'txz' : 'exe'}` : '';
+export const nodeOf = place => place.kind === 'mac' ? path.join(place.app, 'Contents/Resources/node') : place.kind === 'windows' ? path.win32.join(path.win32.dirname(place.app), 'resources', 'node.exe') : '';
+export async function hashOf(file) { const h = createHash('sha256'); for await (const c of fs.createReadStream(file, { highWaterMark: 1 << 20 })) h.update(c); return h.digest('hex'); }
+
 /* How this BotMates came to this computer, and which file belongs to it. */
 export function placeOf({ root, env = process.env, platform = process.platform, arch = process.arch, exec = process.execPath }) {
   if (!env.BOTMATES_PACKED || env.BOTMATES_DEV) return { kind: 'code' };   /* a build from source never becomes a downloaded one */
@@ -68,15 +75,17 @@ const signs = async app => { const t = await tool('/usr/bin/codesign', '-dvvv', 
 const plist = async (app, key) => (await tool('/usr/bin/plutil', '-extract', key, 'raw', '-o', '-', path.join(app, 'Contents/Info.plist'))).trim();
 /* The new app comes out of its disk image, is checked, and is laid beside the running one. */
 export async function layMac({ image, work, app, fresh, version }) {
-  const mount = path.join(work, 'image'), from = path.join(mount, 'BotMates.app'); fs.mkdirSync(mount, { mode: 0o700 });
-  await tool('/usr/bin/hdiutil', 'attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mount, image);
+  const small = image.endsWith('.txz'), mount = path.join(work, small ? 'parts' : 'image'), from = path.join(mount, 'BotMates.app'); fs.mkdirSync(mount, { mode: 0o700 });
+  /* the small file gets the Node of this BotMates. The seal of the new app was made with its Node inside, so a wrong one does not pass below. */
+  if (small) { await tool('/usr/bin/tar', '-xJf', image, '-C', mount); await tool('/bin/cp', '-c', nodeOf({ kind: 'mac', app }), nodeOf({ kind: 'mac', app: from })).catch(() => tool('/bin/cp', nodeOf({ kind: 'mac', app }), nodeOf({ kind: 'mac', app: from }))); }
+  else await tool('/usr/bin/hdiutil', 'attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mount, image);
   try {
     if (!fs.lstatSync(from, { throwIfNoEntry: false })?.isDirectory()) throw new Error('no app in it');
     await tool('/usr/bin/codesign', '--verify', '--deep', '--strict', from); const is = await signs(from), was = await signs(app).catch(() => ({}));
     if (is.id !== ID || !is.hash || await plist(from, 'CFBundleIdentifier') !== ID || await plist(from, 'CFBundleShortVersionString') !== version) throw new Error('not this version of BotMates');
     if (/^[A-Z0-9]{10}$/.test(was.team || '') && was.team !== is.team) throw new Error('signed by somebody else');
     await tool('/usr/bin/ditto', from, fresh); if ((await signs(fresh)).hash !== is.hash) throw new Error('the copy differs'); return is.hash;
-  } catch (e) { fs.rmSync(fresh, { recursive: true, force: true }); throw e; } finally { await tool('/usr/bin/hdiutil', 'detach', mount).catch(() => tool('/usr/bin/hdiutil', 'detach', '-force', mount)).catch(() => {}); }
+  } catch (e) { fs.rmSync(fresh, { recursive: true, force: true }); throw e; } finally { if (small) fs.rmSync(mount, { recursive: true, force: true }); else await tool('/usr/bin/hdiutil', 'detach', mount).catch(() => tool('/usr/bin/hdiutil', 'detach', '-force', mount)).catch(() => {}); }
 }
 
 /* idle, getting, checking, ready, waiting (for agents to finish), starting (the helper), leaving */
@@ -105,18 +114,23 @@ export class Updates {
   }
   tell(state, more = {}) { Object.assign(this, { state }, more); this.send(this.view()); }
   /* the old and the new one lie side by side for a moment */
-  need(n) { return (n.size || 0) * (this.place.kind === 'mac' || this.place.kind === 'windows' ? 6 : 2) + 50e6; }
+  need(n) { return n.small ? 300e6 : (n.size || 0) * (this.place.kind === 'mac' || this.place.kind === 'windows' ? 6 : 2) + 50e6; }
   turn(on) { if (on) delete this.data.off; else this.data.off = true; this.next = Date.now() + 1000; this.save(); return this.view(); }
   seen() { if (this.data.news) this.data.shown = this.data.news.version; delete this.data.news; if (this.data.failed) this.data.failed.told = true; this.save(); return this.view(); }
   /* Asks for the newest version. Nothing about the owner goes along, only the name BotMates. */
-  async ask() {
+  async ask(whole = false) {
     const signal = AbortSignal.timeout(20000); let j; try { j = JSON.parse(await text(await get(NEWEST, API, { look: this.look, signal, accept: 'application/vnd.github+json' }), 3e6)); } catch (e) { if (e.status) { this.data.checkedAt = Date.now(); this.save(); } throw e; }
     this.data.checkedAt = Date.now(); const version = String(j?.tag_name || '').replace(/^v/, ''); if (!VERSION.test(version) || j.draft || j.prerelease) { this.save(); throw wrong('GitHub did not name a version that can be used.'); }
     const out = Date.parse(j.published_at); if (version === this.version && out) this.data.released = { version, at: out };
-    const size = (Array.isArray(j.assets) ? j.assets : []).find(a => a?.name === this.place.file)?.size, was = this.newest?.version;
+    const files = Array.isArray(j.assets) ? j.assets : [], sizeOf = name => { const s = name && files.find(a => a?.name === name)?.size; return Number.isSafeInteger(s) && s > 0 ? s : 0; }, small = whole || this.data.failed?.version === version || !later(version, this.version) ? '' : await this.small(files), size = sizeOf(small) || sizeOf(this.place.file), was = this.newest?.version;
     /* the part about choosing a file is for the download page */
-    if (later(version, this.version)) this.data.newest = { version, notes: String(j.body || '').split(/^\*\*Choose your file\*\*/m)[0].trim().slice(0, 20000), size: Number.isSafeInteger(size) ? size : 0 }; else delete this.data.newest;
+    if (later(version, this.version)) this.data.newest = { version, notes: String(j.body || '').split(/^\*\*Choose your file\*\*/m)[0].trim().slice(0, 20000), size, ...(small ? { small } : {}) }; else delete this.data.newest;
     this.save(); if (this.newest?.version !== was) this.tell(this.state); return this.data.newest;
+  }
+  /* the small file of this release that fits the Node here, if there is one */
+  async small(files) {
+    const start = smallName(this.place, 'x').slice(0, -5); if (!start || !files.some(a => String(a?.name).startsWith(start))) return '';
+    try { this.nodeHash ||= await hashOf(nodeOf(this.place)); } catch { return ''; } const name = smallName(this.place, this.nodeHash); return files.some(a => a?.name === name) ? name : '';
   }
   tick(now = Date.now()) {
     if (this.sweepAt && now > this.sweepAt) { this.sweepAt = 0; this.sweep(); }
@@ -142,8 +156,11 @@ export class Updates {
     return this.view();
   }
   async fetch(signal) {
+    try { await this.take(signal); } catch (e) { if (signal.aborted || !this.newest?.small) throw e; console.error('The small update did not fit, so the whole file is used:', e.message); this.drop(); this.tell('getting', { have: 0 }); await this.take(signal, true); }
+  }
+  async take(signal, whole) {
     /* asked again, so an old answer cannot choose the version */
-    const n = await this.ask(); if (!n) throw wrong('You have the newest version.'); const name = this.place.file, { version, size } = n, look = this.look, base = `${SITE}releases/download/v${version}/`;
+    const n = await this.ask(whole); if (!n) throw wrong('You have the newest version.'); const name = n.small || this.place.file, { version, size } = n, look = this.look, base = `${SITE}releases/download/v${version}/`;
     if (!size || size > MAX) throw wrong('This version has no file for this computer yet. Try again later.'); if (room(this.dir) < size * 1.2) throw wrong(`There is not enough space on the disk. The update needs about ${Math.ceil(this.need(n) / 1e6)} MB.`);
     const sums = await text(await get(base + 'SHA256SUMS.txt', FILES, { look, signal }), 65536);
     if (this.key) { let sig; try { sig = await text(await get(base + 'SHA256SUMS.txt.sig', FILES, { look, signal }), 1024); } catch (e) { if (e.status !== 404) throw e; } if (!sig || !signatureOk(this.key, version, sums, sig)) throw wrong('This version does not carry BotMates\u2019s own signature. Nothing was installed.'); }

@@ -1,3 +1,10 @@
+### New in 0.29
+
+- **The team fits the project.** A new project used to get a frontend and a backend engineer, whether it needed them or not. Now BotMates looks at the files: screens bring a frontend engineer, an API brings a backend engineer, a phone app a mobile engineer, and so on. A command line tool or an empty folder gets one software engineer who builds whatever is needed. Product, architect, reviewer and QA are always there. You can still add and remove anybody.
+- **Small, quick updates.** Most of the download is Node, which seldom changes. The Mac and Windows apps now get only the rest: 1 to 2 MB instead of 28. It is checked like the whole file, and when anything does not fit, the whole file is used. This starts with the update after this one.
+- **Large work is done sooner, with fewer tokens.** When your request is clear, requirements and design are made at the same time, and nobody opens the same pictures twice. The same request with the whole team took 136 seconds instead of 222 and 573,000 tokens instead of 758,000. That is one run of each, so yours will differ.
+- **Fixed:** one unreadable file in "Try it" could end the whole of BotMates, with every agent at work. "Undo the last restore" took back what you had done since. A backup with more than 300 small apps could not be read again. The storage page could show a wrong size for open tasks on Linux.
+
 ### New in 0.28
 
 - **Your plan lasts longer.** Agents no longer read what their work does not need: your own plugins, skills and commands, the tools of Slack, Jira or Calendar, and the list of all other agents. A builder now begins with about 14,000 tokens instead of 26,000, the manager with 23,500 instead of 33,500. Name a skill or a service in your message and it comes along. Switch it off under Settings, General.

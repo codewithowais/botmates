@@ -21,7 +21,7 @@ const until = async f => { for (let i = 0; i < 1600; i++) { if (f()) return; awa
 
 /* ---------- updates inside the app ---------- */
 import { createHash } from 'node:crypto';
-import { Updates, get as getFrom, hindrance, placeOf, signatureOk, sumOf } from '../server/updater.js';
+import { Updates, get as getFrom, hindrance, nodeOf, placeOf, signatureOk, smallName, sumOf } from '../server/updater.js';
 import { cleanEnv, startSwap, swapPlan } from '../server/swap.js';
 import { later } from '../server/update.js';
 import { makeKey, signRelease } from '../desktop/release-key.mjs';
@@ -31,9 +31,9 @@ async function fakeRelease(t, o = {}) {
   const f = { tag: 'v99.0.0', name: 'BotMates-linux-x86_64.AppImage', data: Buffer.alloc(300000, 5), asked: [], ...o };
   const server = (await import('node:http')).createServer((q, r) => {
     const u = new URL(decodeURIComponent(q.url.slice(1))), end = (code, body, h = {}) => { r.writeHead(code, h); r.end(body); }; f.asked.push(u.href);
-    if (u.hostname === 'api.github.com') return end(200, JSON.stringify({ tag_name: f.tag, published_at: '2026-12-27T15:36:00Z', body: 'Better\n\n**Choose your file**\n| x |', assets: [{ name: f.name, size: f.size ?? f.data.length }] }));
+    if (u.hostname === 'api.github.com') return end(200, JSON.stringify({ tag_name: f.tag, published_at: '2026-12-27T15:36:00Z', body: 'Better\n\n**Choose your file**\n| x |', assets: [{ name: f.name, size: f.size ?? f.data.length }, ...(f.small ? [{ name: f.small, size: f.little.length }] : [])] }));
     if (u.hostname === 'github.com') return end(302, '', { location: f.to || `https://release-assets.githubusercontent.com/${u.pathname.split('/').pop()}?u=1` });
-    if (u.pathname.endsWith('.sig')) return f.sig ? end(200, f.sig) : end(404, ''); if (u.pathname.endsWith('SUMS.txt')) return end(200, f.sums ?? `${sha(f.data)}  ${f.name}\n`);
+    if (u.pathname.endsWith('.sig')) return f.sig ? end(200, f.sig) : end(404, ''); if (u.pathname.endsWith('SUMS.txt')) return end(200, f.sums ?? `${sha(f.data)}  ${f.name}\n${f.small ? `${sha(f.little)}  ${f.small}\n` : ''}`); if (f.small && u.pathname.endsWith(f.small)) return end(200, f.damaged || f.little);
     if (f.cut) { r.writeHead(200); r.write(f.data.subarray(0, 100000)); return setTimeout(() => r.destroy(), 30); } end(200, f.sent || f.data);
   }); await new Promise(r => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
   const dir = temp(), app = path.join(dir, 'apps', 'BotMates.AppImage'); fs.mkdirSync(path.dirname(app)); fs.writeFileSync(app, 'old', { mode: 0o755 }); f.dir = dir; f.app = app; f.swaps = []; f.busy = 0;
@@ -61,6 +61,13 @@ test('an update is found, downloaded, checked and laid beside the app; it restar
   /* started again, but still the old version */
   const back = f.make(); assert.equal(back.view().failed.version, '99.0.0'); assert.equal(back.view().news, null); back.seen(); assert.ok(f.make().view().failed.told);
   const s = path.join(f.dir, 'data/updates/state.json'), now = f.u.version; fs.writeFileSync(s, JSON.stringify({ going: { version: now, from: '0.0.1', notes: 'Better' } })); assert.deepEqual(f.make().view().news, { version: now, notes: 'Better' }); const next = f.make(); next.seen(); assert.equal(f.make().view().news, null); assert.equal(JSON.parse(fs.readFileSync(s)).shown, now, 'the check on each system asks this');
+});
+test('with the same Node only the small file is downloaded, and the whole one when that does not fit', async t => {
+  const dir = temp(), app = path.join(dir, 'BotMates.app'), place = { kind: 'mac', app, file: 'BotMates-mac-apple-silicon.dmg' }; fs.mkdirSync(path.dirname(nodeOf(place)), { recursive: true }); fs.writeFileSync(nodeOf(place), 'node 1');
+  const name = smallName(place, sha('node 1')), little = Buffer.alloc(5000, 7), go = async (o, laid = []) => { const f = await fakeRelease(t, { name: place.file, small: name, little, ...o, more: { place, lay: async j => { laid.push(path.basename(j.image)); if (o.unfit && j.image.endsWith('.txz')) throw new Error('its seal does not fit'); fs.mkdirSync(j.fresh, { recursive: true }); return 'proof'; } } }); await f.u.check(); const size = f.u.view().newest.size; f.u.start(); await f.u.job; const r = [size, f.u.state, laid.map(n => path.extname(n)).join()]; f.u.cancel(); return r; };
+  assert.match(name, /^BotMates-update-mac-apple-silicon-[0-9a-f]{32}\.txz$/); assert.match(smallName({ kind: 'windows', file: 'BotMates-windows-x64.exe' }, sha('x')), /^BotMates-update-windows-x64-[0-9a-f]{32}\.exe$/); assert.equal(smallName({ kind: 'appimage', file: 'BotMates-linux-x86_64.AppImage' }, sha('x')), '');
+  assert.deepEqual(await go({}), [5000, 'ready', '.txz']); assert.deepEqual(await go({ unfit: true }), [5000, 'ready', '.txz,.dmg']); assert.deepEqual(await go({ damaged: Buffer.alloc(5000, 8) }), [5000, 'ready', '.dmg']);
+  assert.deepEqual(await go({ small: smallName(place, sha('node 2')) }), [300000, 'ready', '.dmg']);   /* made with another Node */
 });
 test('the day this version came out is known after a check, and never that of another one', async t => {
   const f = await fakeRelease(t); await f.u.check(); assert.equal(f.u.view().released, 0); f.tag = `v${f.u.version}`; await f.u.check(); const v = f.u.view(); assert.equal(v.released, Date.parse('2026-12-27T15:36:00Z')); assert.ok(Date.now() - v.checkedAt < 60000); f.u.data.released.version = '0.0.1'; assert.equal(f.u.view().released, 0);

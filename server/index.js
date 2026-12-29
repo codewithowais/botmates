@@ -36,6 +36,7 @@ import { execFile } from 'node:child_process';
 import { Previews } from './preview.js';
 import { Pulls } from './pulls.js';
 import { Resume } from './resume.js';
+import { crewFor } from './crew.js';
 import { ROLES, instructionsFor } from './library.js';
 import { Budget } from './budget.js';
 import { Backup } from './backup.js';
@@ -238,6 +239,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       const name = store.createAgent(b.projectId, { name: b.name, title: b.title, instructions: b.instructions, model: b.model, tools: ROLES.find(r => r.name === b.role)?.tools, skills }); for (const s of skills) if (!have.has(s)) market.add(p, s); runner.reload(b.projectId); return { name }; },
     'GET /api/library': () => ROLES.map(({ group, name, title }) => ({ group, name, title })),
     'POST /api/team/suggest': b => runner.suggest(home(b.projectId), b.about),
+    /* the team that fits what is in the folder */
+    'POST /api/team/usual': b => api['POST /api/team/add']({ projectId: b.projectId, roles: crewFor(home(b.projectId).path).map(name => ({ name })) }),
     'POST /api/team/add': b => {
       const p = home(b.projectId), have = new Set(store.agents(p).map(a => a.name)), roles = (b.roles || []).map(x => ({ ...ROLES.find(r => r.name === x.name), focus: x.focus })).filter(r => r.name && !have.has(r.name));
       if (!roles.length) throw new UserError('Choose at least one expert.');

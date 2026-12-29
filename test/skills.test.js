@@ -16,7 +16,7 @@ const skill = (root, name, about) => put(path.join(root, '.claude/skills', name,
 
 test('only those who make or judge screens hear of the design skills', () => {
   const home = temp(), project = { path: temp() }, says = (n, team = []) => screenRules(project, n, { home, team });
-  assert.deepEqual(ROLES.filter(r => says(r.name)).map(r => r.name), ['ux-designer', 'frontend-engineer', 'mobile-engineer', 'reviewer', 'security-reviewer', 'qa-engineer'].filter(n => ROLES.some(r => r.name === n)));
+  assert.deepEqual(ROLES.filter(r => says(r.name)).map(r => r.name), ['ux-designer', 'software-engineer', 'frontend-engineer', 'mobile-engineer', 'reviewer', 'security-reviewer', 'qa-engineer'].filter(n => ROLES.some(r => r.name === n)));
   for (const n of ['backend', 'api-developer', 'database-engineer', 'devops', 'product', 'architect', 'tech-writer', '']) assert.equal(says(n), '', n);
   for (const [n, eye] of [['frontend', 'build'], ['engineer', 'build'], ['fullstack-developer', 'build'], ['designer', 'design'], ['qa', 'check']]) assert.equal(eyeOf(n), eye, n);
   assert.match(says('frontend'), /modern-interface\.md for its look/); assert.match(says('ux-designer'), /clear-flows\.md for the way/); assert.match(says('qa'), /design-check\.md/);

@@ -9,3 +9,5 @@ desktop/dist
 windows/bin/
 windows/obj/
 desktop/win-app/
+desktop/win-small/
+desktop/small.nsh

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { UserError, slug } from './store.js';
 import { dayOf, setLook } from './extras.js';
 import { amount } from './budget.js';
@@ -30,7 +30,7 @@ export class Backup {
   make(page) {
     const d = this.store.data, mine = this.personal?.id, place = id => id && id === mine ? 'personal' : id || '', left = [], pick = (o, ks) => Object.fromEntries(ks.filter(k => o[k] !== undefined && o[k] !== null).map(k => [k, o[k]]));
     const apps = []; let size = 0;
-    for (const c of this.studio.chats()) { const html = read(path.join(c.dir, 'app.html'), APP), saved = read(path.join(c.dir, 'saved.json'), SAVED); if (html === null || (size += html.length) > ALL / 2) { if (html !== null || fs.existsSync(path.join(c.dir, 'app.html'))) left.push(c.title || 'An app'); continue; } apps.push({ id: c.id, title: c.title || '', html, ...(saved !== null ? { saved } : {}) }); }
+    for (const c of this.studio.chats()) { if (apps.length >= MOST.apps) { left.push(c.title || 'An app'); continue; } const html = read(path.join(c.dir, 'app.html'), APP), saved = read(path.join(c.dir, 'saved.json'), SAVED); if (html === null || (size += html.length + (saved?.length || 0)) > ALL / 2) { if (html !== null || fs.existsSync(path.join(c.dir, 'app.html'))) left.push(c.title || 'An app'); continue; } apps.push({ id: c.id, title: c.title || '', html, ...(saved !== null ? { saved } : {}) }); }
     const parts = {
       projects: d.projects.filter(p => !p.personal && !p.studio && !p.linked).map(p => pick(p, ['id', 'name', 'path', 'group'])), looks: d.looks || {},
       workflows: (d.workflows || []).map(w => pick(w, ['id', 'projectId', 'name', 'steps', 'mode'])), schedules: (d.schedules || []).map(s => pick(s, ['id', 'projectId', 'text', 'every', 'day', 'at', 'mode'])),
@@ -39,6 +39,8 @@ export class Backup {
       notes: (this.notesFile() && read(this.notesFile(), NOTES)) || '', apps,
       lessons: (d.lessons || []).map(l => ({ ...pick(l, ['id', 'text', 'names', 'at']), projectId: place(l.projectId), all: !l.projectId })),
     };
+    /* never more than a restore reads */
+    for (const k of Object.keys(MOST)) if (Array.isArray(parts[k])) parts[k] = parts[k].slice(-MOST[k]);
     return { file: { app: 'BotMates', format: FORMAT, version: this.version, at: Date.now(), parts }, left };
   }
   /* How this browser looks and behaves. The page checks each value again before it uses one. */
@@ -132,11 +134,14 @@ export class Backup {
       const old = d.chats.find(c => c.id === a.id); if (old && (!old.dir || old.projectId !== this.studio.project?.id || this.busy(old))) { miss('apps'); continue; }
       let c = old; if (old) { this.studio.version(old); for (const f of ['app.html', 'saved.json']) if (fs.existsSync(path.join(old.dir, f))) fs.copyFileSync(path.join(old.dir, f), path.join(this.dir, 'apps', `${a.id}-${f}`)); undo.apps.push({ id: a.id, gone: !!old.gone }); written(); fs.mkdirSync(old.dir, { recursive: true }); delete old.gone; }
       else { c = this.studio.make(a.title); const from = `${c.projectId}/`; if (d.current[from] === c.id) d.current[from] = a.id; c.id = a.id; undo.apps.push({ id: a.id, made: true }); written(); }
-      put(path.join(c.dir, 'app.html'), a.html); if (a.saved !== undefined) put(path.join(c.dir, 'saved.json'), a.saved); count('apps');
+      put(path.join(c.dir, 'app.html'), a.html); if (a.saved !== undefined) put(path.join(c.dir, 'saved.json'), a.saved); undo.apps.at(-1).wrote = this.marks(c); written(); count('apps');
     }
     if (fresh.length) put(file, `${was.trimEnd()}\n${fresh.join('\n')}\n`);
-    this.take(next); this.changed(); if (taught.length) this.taught(taught); return { done, left, page: want.has('settings') ? p.settings.page || {} : {} };
+    this.take(next); undo.wrote = this.made(undo.ids); written(); this.changed(); if (taught.length) this.taught(taught); return { done, left, page: want.has('settings') ? p.settings.page || {} : {} };
   }
+  /* how things were right after the restore. What the owner has changed since then is not taken back. */
+  marks(c) { return ['app.html', 'saved.json'].map(f => { try { return createHash('sha256').update(fs.readFileSync(path.join(c.dir, f))).digest('hex'); } catch { return ''; } }).join(); }
+  made(ids) { const d = this.store.data, out = { usual: d.usual ?? null, goOn: d.goOn ?? null, budget: { ...d.budget } }; for (const [k, ks] of [['workflows', ['name', 'steps', 'mode']], ['schedules', ['text', 'every', 'day', 'at', 'mode']]]) for (const id of ids[k] || []) { const x = (d[k] || []).find(x => x.id === id); if (x) out[id] = ks.map(n => x[n]); } return out; }
   take(next) {
     const d = this.store.data, now = new Map(d.projects.map(p => [p.id, p])); next.projects = next.projects.map(p => { const o = now.get(p.id); if (!o) return p; o.name = p.name; if (p.group) o.group = p.group; else delete o.group; return o; });
     if (this.studio.project && !next.projects.some(p => p.studio)) next.projects.push(this.studio.project);   /* made just now, for an app */
@@ -151,15 +156,17 @@ export class Backup {
     if (d.chats.some(c => (u.ids.projects.includes(c.projectId) || u.apps.some(a => a.id === c.id)) && this.busy(c))) throw new UserError('An agent is working on something that was restored. Stop it first.');
     const taught = [...(d.lessons || []), ...(was.lessons || [])].filter(l => u.ids.lessons?.includes(l.id));
     /* only what the restore touched goes back; what was made since stays */
+    const now = this.made(u.ids), same = k => !u.wrote || JSON.stringify(now[k]) === JSON.stringify(u.wrote[k]);
     for (const [k, list] of Object.entries(u.ids)) for (const id of list) {
+      if (now[id] && !same(id)) continue;
       const old = (was[k] || []).find(x => x.id === id), i = (d[k] || []).findIndex(x => x.id === id);
       if (old && k === 'projects') { if (i >= 0) { d[k][i].name = old.name; if (old.group) d[k][i].group = old.group; else delete d[k][i].group; } } else if (old) { if (i >= 0) d[k][i] = old; else d[k].push(old); }
       else if (i >= 0) { if (k === 'projects' && d.chats.some(c => c.projectId === id)) kept.push(d[k][i].name); else d[k].splice(i, 1); }
     }
     for (const n of u.looks) if (was.looks && Object.hasOwn(was.looks, n)) d.looks[n] = was.looks[n]; else delete d.looks?.[n];
-    if (u.parts.includes('settings')) for (const k of ['usual', 'goOn', 'checkin', 'budget']) if (was[k] === undefined) { if (k === 'budget') d.budget = { task: 0, day: 0 }; else if (k !== 'checkin') delete d[k]; } else d[k] = was[k];
-    for (const a of u.apps) { const c = d.chats.find(c => c.id === a.id); if (!c?.dir) continue; if (a.made || a.gone) c.gone = true; if (a.made) continue; for (const f of ['app.html', 'saved.json']) { const b = path.join(this.dir, 'apps', `${a.id}-${f}`); if (fs.existsSync(b)) put(path.join(c.dir, f), fs.readFileSync(b)); else fs.rmSync(path.join(c.dir, f), { force: true }); } }
-    const file = this.notesFile(), now = file && u.notes.length ? read(file, 5e6) : null; if (now !== null) { const out = [...u.notes], lines = now.split('\n').filter(l => { const i = out.indexOf(l); if (i < 0) return true; out.splice(i, 1); return false; }); put(file, lines.join('\n')); }
+    if (u.parts.includes('settings')) for (const k of ['usual', 'goOn', 'checkin', 'budget']) if (k !== 'checkin' && !same(k)) continue; else if (was[k] === undefined) { if (k === 'budget') d.budget = { task: 0, day: 0 }; else if (k !== 'checkin') delete d[k]; } else d[k] = was[k];
+    for (const a of u.apps) { const c = d.chats.find(c => c.id === a.id); if (!c?.dir || a.wrote && a.wrote !== this.marks(c)) continue; if (a.made || a.gone) c.gone = true; if (a.made) continue; for (const f of ['app.html', 'saved.json']) { const b = path.join(this.dir, 'apps', `${a.id}-${f}`); if (fs.existsSync(b)) put(path.join(c.dir, f), fs.readFileSync(b)); else fs.rmSync(path.join(c.dir, f), { force: true }); } }
+    const file = this.notesFile(), notes = file && u.notes.length ? read(file, 5e6) : null; if (notes !== null) { const out = [...u.notes], lines = notes.split('\n').filter(l => { const i = out.indexOf(l); if (i < 0) return true; out.splice(i, 1); return false; }); put(file, lines.join('\n')); }
     this.store.save(true); fs.rmSync(this.dir, { recursive: true, force: true }); this.changed(); if (taught.length) this.taught(taught); return { kept };
   }
 

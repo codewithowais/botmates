@@ -42,6 +42,9 @@ if (pack) {
   const disk = path.join(to, 'disk'), image = path.join(to, `BotMates-mac-${pack.arch === 'x64' ? 'intel' : 'apple-silicon'}.dmg`); fs.rmSync(disk, { recursive: true, force: true }); fs.mkdirSync(disk); run('cp', ['-R', app, disk]); fs.symlinkSync('/Applications', path.join(disk, 'Applications'));
   /* the disk tool is busy for a moment now and then */
   for (let n = 1; ; n++) try { sh('hdiutil', 'create', '-volname', 'BotMates', '-srcfolder', disk, '-fs', 'HFS+', '-format', 'ULMO', '-ov', image); break; } catch (e) { if (n > 5) throw e; await new Promise(r => setTimeout(r, n * 2000)); }
+  /* the same app without Node, for a BotMates that has this Node already (server/updater.js) */
+  const { hashOf, nodeOf, smallName } = await import('../server/updater.js'), at = { kind: 'mac', app, file: path.basename(image) }, small = path.join(to, smallName(at, await hashOf(nodeOf(at))));
+  run('tar', ['--exclude', 'BotMates.app/Contents/Resources/node', '--uid', '0', '--gid', '0', '-cJf', small, '-C', to, 'BotMates.app'], { env: { ...process.env, COPYFILE_DISABLE: '1' } }); console.log(`${small}: ${Math.round(fs.statSync(small).size / 1e5) / 10} MB`);
   fs.rmSync(disk, { recursive: true, force: true }); console.log(`${image}: ${Math.round(fs.statSync(image).size / 1e6)} MB`);
 }
 console.log(`${name}.app is ready: ${app}`);
