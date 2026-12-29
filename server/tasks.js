@@ -411,7 +411,8 @@ export class Copies {
   /* What stands in a copy right now, looked at once: its name (tree), what is different from the start, and how to read a file of exactly this state (null: not there). For anything but an ordinary file, a link for example, it is '': the name of a goal is not what stands in the file. */
   async checked(dir) {
     const now = await snapshot(dir, dir); now.done();
-    return { tree: now.tree, files: await this.since(dir, now.commit), read: async f => { const e = (await git(dir, dir, ['--literal-pathspecs', 'ls-tree', '-z', now.tree, '--', f])).out; return !e ? null : /^100(644|755) blob /.test(e) ? (await git(dir, dir, ['cat-file', 'blob', `${now.tree}:${f}`])).out : ''; } };
+    const packages = (await git(dir, dir, ['ls-tree', '-r', '--name-only', '-z', now.tree])).out.split('\0').filter(f => /(^|\/)package\.json$/i.test(f));
+    return { tree: now.tree, files: await this.since(dir, now.commit), packages, read: async f => { const e = (await git(dir, dir, ['--literal-pathspecs', 'ls-tree', '-z', now.tree, '--', f])).out; return !e ? null : /^100(644|755) blob /.test(e) ? (await git(dir, dir, ['cat-file', 'blob', `${now.tree}:${f}`])).out : ''; } };
   }
   /* Puts the task's changes into the project. With a conflict nothing is changed.
      Like a step over several projects (together.js): a note of it goes to the disk first. When BotMates ends in the middle, the project gets back what it had. record: writes the step down before the note goes. */
