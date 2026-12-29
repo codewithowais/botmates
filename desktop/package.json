@@ -1,7 +1,7 @@
 {
   "name": "botmates-desktop",
   "productName": "BotMates",
-  "version": "0.27.0",
+  "version": "0.28.0",
   "private": true,
   "license": "MIT",
   "description": "Your own team of AI coding agents on your computer",

@@ -1,3 +1,12 @@
+### New in 0.28
+
+- **Your plan lasts longer.** Agents no longer read what their work does not need: your own plugins, skills and commands, the tools of Slack, Jira or Calendar, and the list of all other agents. A builder now begins with about 14,000 tokens instead of 26,000, the manager with 23,500 instead of 33,500. Name a skill or a service in your message and it comes along. Switch it off under Settings, General.
+- **The manager waits quietly.** It used to read its whole chat again after each start of an agent, only to say that it waits.
+- **Review and test at the same time, also for large work.** They used to go one after the other. The builder then gets everything in one message.
+- **Work goes on after a broken connection.** When the internet or Claude is gone, or Claude Code ends in the middle, the task tries again after 1, 5, 15, 30 and 60 minutes, and the card and the chat say when. Until now it waited for you to press Continue. "Do not go on by itself", Stop, adding, undoing or going back ends the waiting.
+- **Write to work in the cloud.** A task in Claude's cloud has a message box on its card. The answer is on claude.ai, and here when you bring the work back.
+- **Fixed:** with a light start, tasks running side by side shared one settings file, so one could get the sandbox rules of another. On a phone, long names of agents were cut off, and cards showed beside the heading while scrolling.
+
 ### New in 0.27
 
 - **QA opens apps that have a server.** Until now it could look only at pages that are files. On a Mac it now opens the app that it started itself, signs in, goes to other pages and takes pictures. It cannot open the app of another program or another task.

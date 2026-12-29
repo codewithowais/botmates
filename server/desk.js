@@ -5,7 +5,7 @@ import path from 'node:path';
 import { WIN, keepAwake } from './platform.js';
 import { Copies, copiesRoot } from './tasks.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { findPatch, teleport } from './cloud.js';
+import { findPatch, teleport, tell } from './cloud.js';
 import { mustTrust } from './access.js';
 import { UserError } from './store.js';
 import { progress, proofOf } from './progress.js';
@@ -20,7 +20,8 @@ const POINTS = 30, keyOf = t => createHash('sha256').update(String(t || '').trim
 const AT_ONCE = Math.max(1, Number(process.env.BOTMATES_TASKS) || (os.totalmem() < 12e9 ? 2 : 3));   /* more would slow the Mac down */
 
 export class Desk {
-  constructor({ store, runner, dataDir, changed, news = () => {}, atOnce = AT_ONCE, copies = new Copies(copiesRoot(dataDir)), awake = true, load = teleport }) {
+  constructor({ store, runner, dataDir, changed, news = () => {}, atOnce = AT_ONCE, copies = new Copies(copiesRoot(dataDir)), awake = true, load = teleport, tellCloud = tell }) {
+    this.tellCloud = tellCloud;
     Object.assign(this, { store, runner, changed, news, atOnce, copies, awake, load }); this.fetching = new Set(); this.sending = new Map(); this.closing = false; this.dataDir = dataDir; this.keeper = null; this.jobs = new Set(); this.holds = new Map(); this.linked = new Linked(this);
     /* these were working when BotMates was closed */
     for (const c of store.data.chats) {
@@ -39,7 +40,7 @@ export class Desk {
   proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items, this.runner.status(c.id) !== 'idle') : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
-    return { ...(w.copies ? { linked: w.copies.map(k => ({ id: k.id, key: k.key, name: k.name, files: k.files || 0 })) } : {}), state: s !== 'idle' ? s : w.wanted?.length && !c.interrupted && w.state !== 'removed' ? 'copying' : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget', 'error'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), light: !!w.light, canTry: !!c.work?.dir && !w.copies && !w.light, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), learned: this.lessons?.view(c) || [], skills: c.skills || [], since: s !== 'idle' ? l?.since || 0 : 0,
+    return { ...(w.copies ? { linked: w.copies.map(k => ({ id: k.id, key: k.key, name: k.name, files: k.files || 0 })) } : {}), state: s !== 'idle' ? s : w.wanted?.length && !c.interrupted && w.state !== 'removed' ? 'copying' : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, link: w.state === 'cloud' ? this.link(c) : '', ...(w.state === 'cloud' && w.told ? { told: w.told } : {}), fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget', 'error'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, used: this.usedNow(c, s), light: !!w.light, canTry: !!c.work?.dir && !w.copies && !w.light, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), learned: this.lessons?.view(c) || [], skills: c.skills || [], since: s !== 'idle' ? l?.since || 0 : 0,
       now: s === 'idle' ? null : { who: t?.who || null, text: l?.retrying ? l.retrying.text : s === 'waiting' ? '' : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
   }
   /* A turn can take half an hour, and its real price comes at the end: until then the estimate is shown, in whole cents. */
@@ -55,6 +56,13 @@ export class Desk {
     /* the project as it is sent, so the cloud's change fits exactly when it comes back */
     this.sending.set(c.id, this.copies.make(this.store.project(projectId), c.id).then(({ dir }) => { if (c.work.state !== 'cloud') return this.copies.remove(c.id); c.work.dir = dir; this.store.save(); }).catch(() => {}).finally(() => this.sending.delete(c.id)));
     this.changed(projectId); return c;
+  }
+  /* A message into the chat in the cloud. What was sent is kept, so the card can show it. */
+  async say(id, text) {
+    const c = this.task(id), link = this.link(c); text = String(text || '').trim(); if (!text) throw new UserError('Write a message first.'); if (text.length > 8000) throw new UserError('That is too long for the cloud. Shorten it to 8,000 characters.');
+    if (c.work.state !== 'cloud' || !link) throw new UserError('This task has no cloud session yet.'); if (this.fetching.has(id)) throw new UserError('This task is already on its way back.');
+    await this.tellCloud(link.split('/').pop(), text); if (c.work.state !== 'cloud') return {};
+    c.work.told = [...(c.work.told || []), { text, at: Date.now() }].slice(-20); c.updatedAt = Date.now(); this.store.save(); this.changed(c.projectId); return {};
   }
   /* The finished cloud work becomes an ordinary task here: its own copy, the changes to look at, the chat to go on with. */
   async fetch(id) {

@@ -34,3 +34,11 @@ export const teleport = (session, cwd) => new Promise((ok, no) => {
     catch { no(new UserError(`Claude Code could not load the cloud chat: ${(err || out || e?.message || 'no answer').trim().slice(0, 300)}`)); }
   }); p.stdin.end();
 });
+/* Puts a message into a cloud chat that is under way. Claude Code sends it and does not wait: the answer is read on claude.ai, or here when the work comes back. The text goes in through a pipe, so it is no part of a command line. */
+export const tell = (session, text, { run = execFile } = {}) => new Promise((ok, no) => {
+  const p = run(findClaude() || 'claude', ['-p', '--output-format', 'json', '--cloud', session], { env: childEnv(), timeout: 60000, maxBuffer: 4 << 20 }, (e, out, err) => {
+    let j = null; try { j = JSON.parse(String(out).trim().split('\n').at(-1)); } catch { /* no answer in the usual form */ } if (j?.ok === true) return ok();
+    const why = String(j?.error || err || out || e?.message || 'no answer').trim().slice(0, 300);
+    no(new UserError(/archived/i.test(why) ? 'This cloud chat is archived and takes no more messages. Bring the work back, or start a new task.' : /unknown option|not a cloud session/i.test(why) ? 'This version of Claude Code cannot write to the cloud yet. Update Claude Code, or open the chat on claude.ai.' : `The message did not reach the cloud: ${why}`));
+  }); p.stdin.on('error', () => {}); p.stdin.end(text);
+});

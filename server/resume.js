@@ -1,5 +1,9 @@
 /* Work that stopped because the Claude plan is used up goes on by itself when the plan is full again. */
 const FULL = /(hit|reached) your (?:[\w-]+ ){0,4}limit|usage limit (?:is )?reached|(?:session|weekly|5-hour) limit reached/i, MOST = 3;
+/* The way to Claude was gone, or Claude had a fault of its own. Nothing here is wrong with the task, so it is worth another try. A wrong key or a missing right is not. */
+const AWAY = /connection (?:error|was|lost|closed|reset)|unable to connect|network error|fetch failed|socket hang up|timed? ?out|\b(?:ECONN\w+|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EPIPE)\b|overloaded|internal server error|\b(?:API Error|status)[: ]+(?:5\d\d)\b|service unavailable/i;
+export const away = (text, status) => status >= 500 || !(status >= 400) && AWAY.test(String(text || ''));
+const WAITS = [1, 5, 15, 30, 60].map(m => m * 60000);
 export const usedUp = text => FULL.test(String(text || ''));
 /* The latest moment at which every used-up part of the plan is full again. */
 export function fullAgain(text, limits, now = Date.now()) {
@@ -15,13 +19,19 @@ export class Resume {
     let l = null; try { l = await this.limits(); } catch { /* without a time it waits for the owner */ }
     const at = fullAgain(text, l); if (!at || chat.interrupted !== 'limit' || this.busy(chat) || chat.work?.state === 'removed') return; chat.goOnAt = at + 60000; this.store.save(); this.changed(chat);
   }
+  /* The connection broke, or Claude Code ended in the middle. A few tries, each later than the last; they count until the whole work has ended well, so it can never go round for ever. */
+  lost(chat, now = Date.now()) {
+    if (chat.agent || !this.on || !chat.interrupted || ['budget', 'limit', 'stopped'].includes(chat.interrupted) || chat.work?.state === 'removed') return; const n = chat.lostTries || 0; if (n >= WAITS.length) return;
+    chat.lostTries = n + 1; chat.goOnAt = now + WAITS[n]; this.store.save(); this.changed(chat);
+  }
+  settled(chat) { if (chat.lostTries) { delete chat.lostTries; this.store.save(); } }
   /* any other start of this chat, or finished work, ends the waiting */
   clear(chat, done) { if (!chat.goOnAt && !(done && chat.goOnTries)) return; delete chat.goOnAt; if (done) delete chat.goOnTries; this.store.save(); this.changed(chat); }
   async tick(now = Date.now()) {
     for (const c of [...this.store.data.chats]) {
       if (!c.goOnAt || c.goOnAt > now) continue; delete c.goOnAt; if (this.busy(c) || c.work?.state === 'removed' || c.interrupted === 'budget') { this.store.save(); continue; }
-      c.goOnTries = (c.goOnTries || 0) + 1; this.store.save();   /* counted first, so it can never go round for ever */
-      try { await this.go(c); } catch (e) { console.error('Could not go on by itself:', e.message); } this.changed(c);
+      if (c.interrupted === 'limit') c.goOnTries = (c.goOnTries || 0) + 1; this.store.save();   /* counted first, so it can never go round for ever; a lost connection has its own count */
+      try { await this.go(c); } catch (e) { console.error('Could not go on by itself:', e.message); if (c.lostTries) this.lost(c, now); } this.changed(c);
     }
   }
 }

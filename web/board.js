@@ -4,7 +4,7 @@ const STAGES = ['Plan', 'Design', 'Build', 'Review', 'Test', 'Final check'];
 export const ago = ms => { const m = Math.floor(ms / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 /* the desk that has the file: a running one, else the last one that did something */
 export const deskOf = t => { const s = t.steps || [], r = s.findLastIndex(x => x?.state === 'running'); return r >= 0 ? r : s.findLastIndex(Boolean); };
-const at2 = ms => { const d = new Date(ms), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? `at ${time}` : `on ${d.toLocaleDateString([], { weekday: 'long' })} at ${time}`; };
+export const at2 = ms => { const d = new Date(ms), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? `at ${time}` : `on ${d.toLocaleDateString([], { weekday: 'long' })} at ${time}`; };
 /* a small change is reviewed and tested at the same time */
 const together = t => t.steps?.[3]?.state === 'running' && t.steps[4]?.state === 'running';
 export function says(t, label) {
@@ -16,7 +16,7 @@ export function says(t, label) {
     case 'working': return together(t) ? 'Review and test at the same time' : t.now?.who ? `${STAGES[at]}: ${label(t.now.who)}` : 'Manager is working';
     case 'cloud': return t.fetching ? 'Coming back to this computer. This takes about a minute' : t.link ? 'In Claude\u2019s cloud' : 'Answer Claude Code in Terminal to start it';
     case 'failed': return 'Could not start';
-    case 'interrupted': return t.budget ? 'Stopped at its limit' : t.limit ? t.goOnAt ? `Plan used up, goes on ${at2(t.goOnAt)}` : 'Plan used up' : `Stopped${at >= 0 ? ` at ${STAGES[at]}` : ''}${t.stopped ? '' : ' when BotMates closed'}`;
+    case 'interrupted': return t.budget ? 'Stopped at its limit' : t.goOnAt && !t.limit ? `Connection lost, tries again ${at2(t.goOnAt)}` : t.limit ? t.goOnAt ? `Plan used up, goes on ${at2(t.goOnAt)}` : 'Plan used up' : `Stopped${at >= 0 ? ` at ${STAGES[at]}` : ''}${t.stopped ? '' : ' when BotMates closed'}`;
     case 'added': return t.files ? `${files} changed again` : t.linked ? 'Added to the projects' : 'Added to the project';
     case 'ready': return t.files ? `${gaps(t) || 'Finished'}, ${files} to add` : 'Finished, no files changed';
     default: return 'Finished';

@@ -113,10 +113,10 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const market = new Market(marketOptions), board = new Dashboard(store, () => send({ type: 'pins' })), shelf = new Shelf(store, runner), studio = new Studio(store, dataDir);
   const limits = askLimits || new Limits({ query: runner.query, options: () => ({ env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }) });
   runner.heard = (chat, text) => { if (chat.agent) return; board.heard(chat, text); shelf.heard(chat, text); }; runner.limited = () => { limits.stale(); send({ type: 'limits' }); };
-  const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => send({ type: 'tasks', projectId: c.projectId }), go: c => api['POST /api/continue']({ chatId: c.id }) }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true);
+  const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => send({ type: 'tasks', projectId: c.projectId }), go: c => api['POST /api/continue']({ chatId: c.id }) }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true); runner.lost = c => resume.lost(c);
   /* messages that wait behind the work of a chat */
   const line = desk.line = new Line({ store, runner, closing: () => desk.closing, ...(linePause === undefined ? {} : { pause: linePause }), changed: c => { send({ type: 'line', chatId: c.id, line: line.view(c) }); if (c.work) desk.tick(c.id); },
-    send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => { if (desk.linked.goes(c, why)) return; if (why === 'stopped' && !c.agent) desk.halted(c); line.over(c, why); };   /* Stop comes back before the last word of Claude: only now it has ended */
+    send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => { if (desk.linked.goes(c, why)) return; if (why === 'stopped' && !c.agent) desk.halted(c); line.over(c, why); if (!why) resume.settled(c); };   /* Stop comes back before the last word of Claude: only now it has ended */
   const issues = new Issues({ pulls, store, flows: workflows, create: (projectId, text, mode, model) => { runner.connections.resolve(model); return desk.create(projectId, text, mode, model || ''); } });
   const onComputer = new OnThisComputer(dataDir);
   const lessons = runner.lessons = desk.lessons = new Lessons({ store, runner });
@@ -142,7 +142,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const hash = createHash('sha256'); for (const b of files.values()) hash.update(b);
   const version = hash.digest('hex').slice(0, 16);
 
-  const chatView = c => c && { id: c.id, full: c.full || null, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
+  const chatView = c => c && { id: c.id, full: c.full || null, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), goOnAt: c.goOnAt || 0, budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
   /* only: the projects that changed. The page asks for them alone, so one small step does not send everything again. */
   const state = only => ({
     trouble: store.trouble || '', repaired: store.repaired || null, looks: store.data.looks || {}, connections: runner.connections.list(), claude: claude.list, usual: store.data.usual || '',
@@ -391,7 +391,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/task/try/stop': async b => { await previews.stop(b.id); return {}; },
     'POST /api/task/retry': async b => { await desk.retry(b.id); return {}; },
     'GET /api/task/point': q => desk.behind(q.get('id'), q.get('n')),
-    'POST /api/task/back': b => b.undo ? desk.ahead(b.id) : desk.back(b.id, b.n, b.tree),
+    /* What the owner does with the work ends the waiting: nothing goes on by itself behind their back. */
+    'POST /api/task/back': b => { resume.clear(store.chat(b.id)); return b.undo ? desk.ahead(b.id) : desk.back(b.id, b.n, b.tree); },
     'GET /api/budget': () => budget.read(),
     'POST /api/budget': b => { budget.save(b); return budget.read(); },
     'POST /api/budget/more': async b => { const c = store.chat(b.chatId), on = c.interrupted === 'budget'; budget.allow(c); return b.go && on ? await api['POST /api/continue']({ chatId: c.id }) : {}; },
@@ -403,12 +404,12 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/backup/look': b => backup.look(b.text),
     'POST /api/backup/restore': b => backup.restore(b.text, b.parts, b.ids),
     'POST /api/backup/undo': () => backup.undo(),
-    'GET /api/goon': () => ({ on: resume.on, light: !!store.data.light }),
+    'GET /api/goon': () => ({ on: resume.on, light: store.data.light !== false }),
     'POST /api/light': b => { store.data.light = !!b.on; store.save(); return {}; },
     'POST /api/goon': b => { if (b.chatId) resume.clear(store.chat(b.chatId)); else resume.turn(b.on); return {}; },
     'GET /api/task/diff': q => desk.diff(q.get('id'), q.get('file'), q.get('project')),
-    'POST /api/task/add': b => desk.add(b.id),
-    'POST /api/task/undo': b => desk.undo(b.id),
+    'POST /api/task/add': b => { resume.clear(store.chat(b.id)); return desk.add(b.id); },
+    'POST /api/task/undo': b => { resume.clear(store.chat(b.id)); return desk.undo(b.id); },
     'POST /api/task/refresh': b => desk.refresh(b.id),
     'POST /api/task/remove': async b => { await desk.remove(b.id); line.drop(store.chat(b.id)); return {}; },
     'POST /api/continue': async b => { const c = store.chat(b.chatId), r = await runner.send(c, `${c.interrupted === 'stopped' ? 'The owner stopped this work and now wants it to go on.' : c.interrupted === 'crashed' ? 'Claude Code stopped in the middle of this.' : c.interrupted === 'error' ? 'The last step ended with an error.' : c.interrupted === 'budget' ? 'The limit in dollars was reached in the middle of this. The owner has now allowed more.' : c.interrupted === 'limit' ? 'The usage limit of the plan was reached in the middle of this. It is free again now.' : 'BotMates was closed while you were working on this.'} First check what is already done, then go on from there.`, c.mode || 'default') || {};
@@ -425,6 +426,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       const command = (claude => `${goTo(p.path)} && ${size < 90 ? 'CCR_FORCE_BUNDLE=1 ' : ''}${MAC ? '' : 'SHELL=/bin/sh '}script -q ${MAC ? `${quote(desk.cloudLog(c.id))} ${claude}` : `-c ${quote(claude)} ${quote(desk.cloudLog(c.id))}`}`)(`claude --cloud ${quote(`${text}\n\n${cloudNote(c.work.nonce)}`)}`); terminal('cloud', command);
       return { id: c.id, command, noTeam: store.agents(p).length > 0 && !(await git('ls-files', '.claude/agents'))?.trim() };
     },
+    'POST /api/cloud/say': b => desk.say(b.id, b.text),
     'POST /api/cloud/back': async b => {
       if (!b.terminal) return desk.fetch(b.id);
       const c = desk.task(b.id), link = desk.view(c).link; if (!link) throw new UserError('This task has no cloud session yet.');
@@ -433,7 +435,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access() } : { available: false },
     'POST /api/mac': async b => runner.device.available() ? { available: true, ...await runner.device.allow(b.what) } : { available: false },
     'POST /api/mac/try': async () => { if (runner.atMac && runner.status(runner.atMac.chat.id) !== 'idle') throw new UserError('An agent is using the computer right now.'); return runner.device.practice(); },
-    'POST /api/stop': async b => { if (desk.cancel(b.chatId)) { const c = store.chat(b.chatId); if (c.work.state === 'removed') line.drop(c); else line.hold(c, 'stopped'); } else { const c = store.chat(b.chatId), busy = runner.status(c.id) !== 'idle'; line.hold(c, 'stopped'); await runner.stop(c.id); if (busy && !c.agent) desk.halted(c); } return {}; },
+    'POST /api/stop': async b => { resume.clear(store.chat(b.chatId)); if (desk.cancel(b.chatId)) { const c = store.chat(b.chatId); if (c.work.state === 'removed') line.drop(c); else line.hold(c, 'stopped'); } else { const c = store.chat(b.chatId), busy = runner.status(c.id) !== 'idle'; line.hold(c, 'stopped'); await runner.stop(c.id); if (busy && !c.agent) desk.halted(c); } return {}; },
   };
 
   /* A file an agent shows: only inside the project, its tasks' copies or its proof folder. */

@@ -333,6 +333,18 @@ test('Claude Code is found without the settings of Terminal', notHere, async () 
   const { findClaude, terminalPath } = await import('../server/runner.js'), dir = temp(), f = path.join(dir, '.local/bin/claude'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, ''); if (!['/opt/homebrew/bin/claude', '/usr/local/bin/claude'].some(fs.existsSync)) assert.equal(findClaude('/usr/bin', dir), undefined);   /* there, but not a program */
   fs.chmodSync(f, 0o755); assert.equal(findClaude('/usr/bin', dir), f); const sh = path.join(dir, 'sh'); fs.writeFileSync(sh, '#!/bin/sh\necho hello from .zshrc\necho "@@/x/bin:/usr/bin@@"\n', { mode: 0o755 }); assert.equal(await terminalPath('/usr/bin:/bin', sh), '/x/bin:/usr/bin:/bin'); assert.equal(await terminalPath('/usr/bin', '/no/shell'), '/usr/bin');
 });
+test('the owner writes to a task in the cloud from its card', async () => {
+  const { store, dir, project } = setup(), { Desk } = await import('../server/desk.js'), { tell } = await import('../server/cloud.js'), sent = []; let bad = null;
+  const desk = new Desk({ store, runner: { live: new Map(), status: () => 'idle', requests: () => [], close() {} }, dataDir: dir, changed: () => {}, awake: false, tellCloud: async (...a) => { if (bad) throw bad; sent.push(a); } }), c = desk.cloud(project.id, 'x');
+  await assert.rejects(desk.say(c.id, 'hi'), /no cloud session/); fs.writeFileSync(desk.cloudLog(c.id), 'https://claude.ai/code/session_01AbCdEfGhIjKl'); await assert.rejects(desk.say(c.id, '  '), /Write a message/); await assert.rejects(desk.say(c.id, 'x'.repeat(8001)), /too long/);
+  await desk.say(c.id, ' Make it "blue" $(x) '); assert.deepEqual(sent, [['session_01AbCdEfGhIjKl', 'Make it "blue" $(x)']]); assert.equal(desk.view(c).told[0].text, 'Make it "blue" $(x)'); bad = new Error('no net'); await assert.rejects(desk.say(c.id, 'again'), /no net/); assert.equal(desk.view(c).told.length, 1);
+  await desk.sending.get(c.id);
+  /* Claude Code gets the text through a pipe, never on its command line */
+  const claude = (out, err = '') => { const seen = {}; return [seen, (file, args, o, done) => { seen.args = args; return { stdin: { on() {}, end(t) { seen.text = t; setImmediate(() => done(out ? null : new Error('exit 1'), out, err)); } } }; }]; };
+  const [seen, run] = claude('{"ok":true,"session_id":"s","url":"u"}\n'); await tell('session_1', '--help', { run }); assert.deepEqual(seen.args.slice(-2), ['--cloud', 'session_1']); assert.equal(seen.text, '--help'); assert.ok(!seen.args.includes('--help'));
+  for (const [out, err, why] of [['{"ok":false,"error":"Session is archived and cannot accept new messages"}', '', /archived/], ['', "error: unknown option '--cloud'", /Update Claude Code/], ['', 'fetch failed', /did not reach the cloud: fetch failed/]]) await assert.rejects(tell('s', 'x', { run: claude(out, err)[1] }), why);
+});
+
 test('cloud work comes back as an ordinary task', notHere, async () => {
   const { dir, store, project } = setup(), { findPatch, cloudNote } = await import('../server/cloud.js'), nonce = 'ab'.repeat(16), CLOUD = cloudNote(nonce), { Desk } = await import('../server/desk.js'), { Copies } = await import('../server/tasks.js'), { execFileSync: x } = await import('node:child_process'), far = path.join(dir, 'far'), g = (d, ...a) => x('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
   x('git', ['init', '-q', project.path]); fs.writeFileSync(path.join(project.path, 'a.txt'), 'one\n'); g(project.path, 'add', '-A'); g(project.path, 'commit', '-qm', 'x'); x('git', ['clone', '-q', project.path, far]); x('git', ['-C', far, 'remote', 'remove', 'origin']);
