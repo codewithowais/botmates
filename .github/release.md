@@ -1,3 +1,10 @@
+### New in 0.27
+
+- **QA opens apps that have a server.** Until now it could look only at pages that are files. On a Mac it now opens the app that it started itself, signs in, goes to other pages and takes pictures. It cannot open the app of another program or another task.
+- **The data of one customer stays apart from another's.** For apps with several companies in them, the team has a new skill: one place in the code that asks for the company, a second lock in the database, and tests that must fail when the protection is taken out. Architect, reviewer and QA check it.
+- **More eyes on sign-in and private data.** If your team has a security reviewer, it reads such changes as well as the reviewer.
+- **"Before you ship" asks more:** separate customers, known holes in packages, many users at once, and a backup that was really restored.
+
 ### New in 0.26
 
 - **A new project comes with its team.** Until now it had none, and Claude did the work alone, without a review or QA by others, unless you added agents yourself. "Add project" now brings the usual six: product, architect, frontend, backend, reviewer and QA. Untick it if you do not want them. A project without agents shows one button to get them.
