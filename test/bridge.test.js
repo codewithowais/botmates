@@ -62,7 +62,7 @@ test('each service with free models says what is free and where to get a key', (
 });
 test('an agent is not told the same rules twice, but always the ones its file does not have', () => {
   const role = ROLES.find(r => r.name === 'backend-engineer'), full = instructionsFor(role), all = rulesFor(role.name, '/p'); assert.equal(rulesBeside({ instructions: full }, role.name, '/p'), ''); assert.equal(rulesBeside(null, role.name, '/p'), all); assert.equal(rulesBeside({ instructions: 'My own words' }, role.name, '/p'), all);
-  const old = full.split('\n').filter(l => !/skills you have/.test(l)).join('\n'), left = rulesBeside({ instructions: old }, role.name, '/p'); assert.match(left, /skills you have/); assert.ok(left.length < all.length / 3, String(left.length));
+  const old = full.split('\n').filter(l => !/skills that fit this task/.test(l)).join('\n'), left = rulesBeside({ instructions: old }, role.name, '/p'); assert.match(left, /skills that fit this task/); assert.ok(left.length < all.length / 3, String(left.length));
 });
 test('the skills of an agent are read in each way they can be written', () => {
   for (const s of ['skills: a, b', 'skills: [a, "b"]', 'skills:\n  - a\n  - b\nmodel: opus', 'skills:\r\n  - a\r\n  - b']) assert.deepEqual(parseAgent(`---\nname: x\n${s}\n---\nHi`, 'x').skills, ['a', 'b'], s); assert.deepEqual(parseAgent('---\nname: x\n---\nHi', 'x').skills, []); assert.deepEqual(parseAgent('Hi', 'x').skills, []);

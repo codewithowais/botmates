@@ -20,7 +20,7 @@ One request can make a screen. A product is made in phases, and each phase leave
 
 ## The order that works
 
-1. **The ground.** The data and what keeps customers apart, sign-in, rights, the frame of the pages, the look, example data, one command that starts everything, tests. Nothing is built on it before it was reviewed.
+1. **The ground.** The data and what keeps customers apart, sign-in, rights, the frame of the pages, the look, example data, one command that starts everything, tests. No later phase begins before it was reviewed.
 2. **The one thing people come for,** from the first click to the result, before anything beside it.
 3. **What makes it complete:** work in the background, messages, search, files, settings, reports, connections to other services.
 4. **The business:** plans and limits, payments behind a port with a local stand-in, help for the people who run it.

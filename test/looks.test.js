@@ -62,6 +62,15 @@ test('a message that was cut short may name anything, and work without a name ne
   assert.deepEqual(openIn([{ build: true, scope: null }, { at: 3, who: 'reviewer', id: 'a', scope: ['orders'], said: 'yes' }], [3], ['Orders']).map(x => x.why), ['never']);
 });
 
+test('the usual course of large work: the base is reviewed beside the modules, two testers share the last round, and one of them looks at the repair', () => {
+  const base = ['f The base', 'r Look at the base', 'f [Orders] x', '|f [Stock] x', 'f Join the parts'];
+  table([
+    ['', ...base, 'r [all] x', 'q [all] server', '|q [all] screens'], [/still says/, ...base, 'r [all] x', 'q [all] server', '|q! [all] screens'], [/no verdict/, ...base, 'r [all] x', 'q [all] server', '|q~ [all] screens'],
+    ['', ...base, 'r@r [all] x', 'q [all] server', '|q@s! [all] screens', 'f Repair the screens', 'r@r [all] the repair', 'q@s [all] the repair'], [/has tested the last change/, ...base, 'r@r [all] x', 'q@t [all] server', '|q@s [all] screens', 'f Repair the screens', 'r@r [all] the repair'],
+    /* the base was not right: its repair, and one last round of everything, is enough */ ['', 'f The base', 'r! Look at the base', 'f [Orders] x', '|f [Stock] x', 'f Repair the base', 'r [all] x', 'q [all] server', '|q [all] screens'],
+  ]);
+});
+
 test('in any order: never finished while a module lacks a look or a yes, and one fresh look at everything always finishes', () => {
   let seed = 7; const any = n => (seed = (seed * 1103515245 + 12345) % 2147483648, Math.floor(seed / 65536) % n), of = a => a[any(a.length)], MODULES = ['orders', 'stock', 'mail']; let done = 0, open = 0;
   for (let round = 0; round < 30000; round++) {

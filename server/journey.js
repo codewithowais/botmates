@@ -132,7 +132,7 @@ Look at the whole product with fresh eyes, as if somebody else had made it. Star
 Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title).join('; ') || 'none'}. Leave the way open for them.
 `}
 How to work:
-- Take the full way: design, build in parts, review, tests, product check. Modules are built at the same time where the design has several; descriptions begin with the module in brackets, "[Orders] ...", and "[all] ..." for a look at everything.
+- Take the full way: design, build, review, tests, product check, several modules at once where the design has them.
 - Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Who said no looks again at the repair.
 - BotMates checks that a review and a test followed the last change of code, even one line. They count only when they began after the last builder had finished and the files stood still while they ran: so tests are written before them, and what a test run leaves behind is ignored by Git.
 - Everything from before must still work: QA runs all tests once, on the final code. Data from before must survive.
