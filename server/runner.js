@@ -392,7 +392,7 @@ export class Runner {
   /* So that what an agent leaves running can be told from everything else later (server/leftovers.js) */
   marked(l, dir) { l.mark = this.leftovers.begin(l.chat.work ? dir : ''); return l.mark.env; }
   /* What the camera may know about this task (server/pictures.js) */
-  photoJob(l, project, dir) { return { id: l.chat.id, dir, root: this.proofRoot, project: project.id, command: project.tryWith, pid: l.query?.pid?.(), off: () => l.stopping || !!l.closed }; }
+  photoJob(l, project, dir) { return { id: l.chat.id, dir, root: this.proofRoot, project: project.id, command: project.tryWith, pid: l.query?.pid?.(), env: l.mark?.env, off: () => l.stopping || !!l.closed }; }
   /* Two chats must not change the same project's files at once. The one that started first keeps going. */
   taken(l) {
     const first = [...this.live.values()].find(o => o !== l && this.dirOf(o.chat) === this.dirOf(l.chat) && this.status(o.chat.id) !== 'idle' && o.since < l.since);
@@ -579,7 +579,8 @@ export class Runner {
     const resting = [...this.live.values()].filter(l => this.status(l.chat.id) === 'idle' && l.rested && !l.kept).sort((a, b) => b.rested - a.rested);
     for (const l of resting.slice(keep)) { clearTimeout(l.idle); this.close(l.chat.id); }
   }
-  closeAll() { for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); }
+  /* resolves when what the agents left running is tidied too */
+  closeAll() { for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); return Promise.all(this.running.values()); }
 
   /* Why it stopped or failed. It stays in the chat, also after BotMates was closed. Claude Code may have sent the same words as an answer just before: then that line becomes the notice. */
   say(l, text) {

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { findProgram, guard, MAC, WIN } from './platform.js';
-import { act, picturesIn } from './hands.js';
+import { act, calmed, picturesIn, waitsIn } from './hands.js';
 
 const there = f => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 /* Only the usual places. No setting names another program. */
@@ -65,7 +65,7 @@ export const flags = (proxy, home) => ['--headless=new', '--remote-debugging-pip
 
 /* url: the page, on http://localhost:port. host: the one address where its server listens. first: an address of the same app that has to be opened before. home: an empty folder for the browser, where no agent can write. still(): throws when another program answers on the port now; asked between two pictures too.
    Opening the browser and signing in take the seconds, not the picture. So the steps can take several in this one browser, and nothing has to stay open between two calls. Gives back the pictures, or throws the reason in plain words. */
-export async function snap({ browser, home, port, host, url, first = '', width, height, dark = false, from = 0, steps = [], signal, still = () => {}, patience = 30000 + 2000 * picturesIn(steps), settle = 700, run = (...a) => guard(spawn(...a), false, 3) }) {   /* it ends by itself when its pipes close; the guard is for one that hangs */
+export async function snap({ browser, home, port, host, url, first = '', width, height, dark = false, from = 0, steps = [], signal, still = () => {}, patience = 30000 + 2000 * picturesIn(steps) + 1000 * waitsIn(steps), settle = 700, run = (...a) => guard(spawn(...a), false, 3) }) {   /* it ends by itself when its pipes close; the guard is for one that hangs */
   const ours = u => ['http:', 'ws:'].includes(u.protocol) && ['localhost', '127.0.0.1'].includes(u.hostname) && Number(u.port || 80) === port, mine = u => { try { return new URL(u).protocol === 'http:' && ours(new URL(u)); } catch { return false; } };
   if (!mine(url) || (first && !mine(first))) throw new Error('That is not a page of this app.');
   const door = await gate(port, host); let child, b, late, cut = () => {}, doing = ''; const pictures = [];
@@ -75,27 +75,33 @@ export async function snap({ browser, home, port, host, url, first = '', width, 
     b = talk(child); const slow = new Promise((ok, no) => { late = setTimeout(() => no(new Error('The page did not finish loading in time.')), patience); cut = () => no(new Error('The work was stopped.')); signal?.addEventListener('abort', cut); });
     const job = async () => {
       const { targetId } = await b.ask('Target.createTarget', { url: 'about:blank' }), { sessionId } = await b.ask('Target.attachToTarget', { targetId, flatten: true }), ask = (m, p) => b.ask(m, p, sessionId);
-      const wanted = others(ours); let status = 0, loaded = () => {}, yes = false; const said = new Set(), hear = t => { if (said.size < 6) said.add(String(t).replace(/\s+/g, ' ').slice(0, 240)); }; const { frameTree } = await ask('Page.getFrameTree'), top = frameTree.frame.id;
+      const busy = new Set(), wanted = others(ours); let status = 0, loaded = () => {}, yes = false; const said = new Set(), hear = t => { if (said.size < 6) said.add(String(t).replace(/\s+/g, ' ').slice(0, 240)); }; const { frameTree } = await ask('Page.getFrameTree'), top = frameTree.frame.id;
       b.on(m => {
         if (m.sessionId !== sessionId) return;
         if (m.method === 'Page.loadEventFired') loaded();
-        if (m.method === 'Network.requestWillBeSent') wanted.add(m.params.request.url);
+        if (m.method === 'Network.requestWillBeSent') { wanted.add(m.params.request.url); if (m.params.type !== 'EventSource') busy.add(m.params.requestId); }
+        if (m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') busy.delete(m.params.requestId);
         if (m.method === 'Network.webSocketCreated') wanted.add(m.params.url);
         if (m.method === 'Network.responseReceived' && m.params.type === 'Document' && m.params.frameId === top) status = m.params.response.status;
         if (m.method === 'Page.javascriptDialogOpening') { const leave = m.params.type === 'beforeunload'; if (!leave) hear(`It asked "${String(m.params.message).slice(0, 160)}", and the answer was ${m.params.type === 'alert' || yes ? 'OK' : 'Cancel'}.`); ask('Page.handleJavaScriptDialog', { accept: leave || yes }).catch(() => {}); }   /* it would wait for ever */
         if (m.method === 'Runtime.exceptionThrown') hear(`Error in the page: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
       });
       await b.ask('Browser.setDownloadBehavior', { behavior: 'deny' }); await ask('Page.enable'); await ask('Network.enable'); await ask('Runtime.enable');
+      /* until nothing moves or loads any more, at most so long. In a world of its own, so the page has no say in it. */
+      const alone = async (f, ...args) => { const { executionContextId } = await ask('Page.createIsolatedWorld', { frameId: (await ask('Page.getFrameTree')).frameTree.frame.id, worldName: 'botmates' }); return (await ask('Runtime.callFunctionOn', { functionDeclaration: String(f), executionContextId, returnByValue: true, awaitPromise: true, arguments: args.map(value => ({ value })) })).result.value; };
+      const quiet = async most => { const till = Date.now() + most; for (let left; (left = till - Date.now()) > 0;) { let still = false; try { still = await Promise.race([alone(calmed, 80, left), rest(left)]); } catch { /* another page is coming */ } if (still === true && !busy.size) return; await rest(Math.min(20, left)); } };
+      /* Another size: most pages are ready at once. One that listens for it itself, or that draws, may answer later, and gets the whole time. */
+      const slowly = async () => { try { const { result } = await ask('Runtime.evaluate', { expression: 'window' }), { listeners } = await ask('DOMDebugger.getEventListeners', { objectId: result.objectId }); return listeners.some(l => l.type === 'resize') || await alone(function () { return !!document.querySelector('canvas,iframe,video'); }); } catch { return true; } };
       let now = {}; const usual = { width, height, dark };
       const fit = async (to, wait) => {
         const size = to.width !== now.width || to.height !== now.height, light = !!to.dark !== !!now.dark; if (!size && !light) return; now = to;
         if (size) await ask('Emulation.setDeviceMetricsOverride', { width: to.width, height: to.height, deviceScaleFactor: 1, mobile: to.width < 600 });
-        if (light) await ask('Emulation.setEmulatedMedia', { features: to.dark ? [{ name: 'prefers-color-scheme', value: 'dark' }] : [] }); if (wait) await rest(Math.min(300, settle));
+        if (light) await ask('Emulation.setEmulatedMedia', { features: to.dark ? [{ name: 'prefers-color-scheme', value: 'dark' }] : [] }); if (wait) await (await slowly() ? rest : quiet)(Math.min(300, settle));
       };
       await fit(usual);
       const go = async to => { const done = new Promise(r => { loaded = r; }); const r = await ask('Page.navigate', { url: to }); if (r.errorText) throw new Error(`The page could not be opened (${r.errorText}).`); await done; };
-      if (first) { await go(first); await rest(300); }
-      await go(url); await rest(settle);
+      if (first) { await go(first); await quiet(300); }
+      await go(url); await (['picture', 'read', undefined].includes(steps[0]?.do) ? rest : quiet)(settle);
       /* The browser says itself whose page it shows. That is compared letter by letter, not an address that was read a second time here. */
       const where = async () => { const { frame } = (await ask('Page.getFrameTree')).frameTree; if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(frame.securityOrigin) || !mine(frame.url)) throw new Error('The page went on to an address outside this app. That was refused.'); return frame.url + (frame.urlFragment || ''); };
       await where(); const again = async () => { const done = new Promise(r => { loaded = r; }); await ask('Page.reload'); await done; };
@@ -106,7 +112,7 @@ export async function snap({ browser, home, port, host, url, first = '', width, 
         await where(); pictures.push({ png: Buffer.from(data, 'base64'), status, at: at.pathname + at.search + at.hash, width, height, dark, from });
       };
       const look = async (s, width) => { const to = { ...s, width }; await Promise.all([fit(to, true), still()]); await shoot(to); return pictures.at(-1).at; };
-      const did = steps.length ? await act(ask, steps, { check: where, again, open: to => go(`http://localhost:${port}${to}`), answer: v => { yes = v; }, look, usual: wait => fit(usual, wait), begin: name => { doing = name; }, settle: Math.min(300, settle) }) : null;
+      const did = steps.length ? await act(ask, steps, { check: where, again, open: to => go(`http://localhost:${port}${to}`), answer: v => { yes = v; }, look, usual: wait => fit(usual, wait), begin: name => { doing = name; }, quiet, settle: Math.min(300, settle) }) : null;
       if (!pictures.length || did.failed) { await fit(usual, true); await shoot({ ...usual, from }); }   /* the one at the end, or where the steps stopped */
       return { ...pictures.at(-1), refused: wanted.list(), did, said: [...said], pictures };   /* what the page asked for; the gate also turns away what the browser wants for itself */
     };

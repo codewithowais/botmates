@@ -1,6 +1,6 @@
 /* What an agent started and left running: a browser without a window, a server for a test. A command that ends with "&" goes on when its task is long over, and nobody sees it.
    When the program of a chat (Claude Code or Codex) has ended, BotMates ends what provably came from it, and deletes the temporary profile of such a browser. Proof is one of these, and nothing else counts, no name and no port:
-   - a word that BotMates made up for this one start is in the environment of the program (every program hands its environment on), or the program was started by one that has it;
+   - a word that BotMates made up for this one start is in the environment of the program (every program hands its environment on), or the program was started by one that has it, or it started one that has it (npm and the programs of the Mac itself do not let theirs be read) and is, up to the one that nobody holds any more, younger than this start of the chat;
    - only on a Mac, where Chrome does not let its environment be read: a browser without a window that nobody holds any more, working in the task's own copy or with its profile there. Only agents and "Try it" work in that folder, and what "Try it" started is still held by BotMates.
    A program with the word is still left alone when it works in no folder of the task, such as a build helper that serves the whole computer. In a chat without a copy only browsers are ended: there the owner may have asked for a server that stays.
    On Windows none of this can be read, so nothing is ended there. */
@@ -46,9 +46,11 @@ async function exesOf(list) {
   let pid = 0; for (const l of (await say('/usr/sbin/lsof', ['-a', '-d', 'txt', '-Fpn', '-p', list.map(p => p.pid).join(',')])).split('\n')) if (l[0] === 'p') pid = Number(l.slice(1)); else if (l[0] === 'n' && !at.has(pid)) at.set(pid, l.slice(1)); return at;   /* the first one is the program itself, the rest are its libraries */
 }
 /* Which of all programs are to be ended. dirs: the folders of the task, none for a chat without a copy. before: nothing that began later counts; it may belong to the next start of the same chat. */
-export async function chosen(all, { dirs, skip = [], before = Infinity, temp = temps(), mac = MAC, places = placesOf, exes = exesOf }) {
+export async function chosen(all, { dirs, skip = [], before = Infinity, since = Infinity, temp = temps(), mac = MAC, places = placesOf, exes = exesOf }) {
   const by = new Map(all.map(p => [p.pid, p])), off = new Set([process.pid, ...skip]), from = p => { for (let i = 0; p && i < 100; i++) { if (off.has(p.pid)) return false; if (p.marked) return true; p = by.get(p.ppid); } return false; };
-  const could = all.filter(p => p.pid > 1 && !off.has(p.pid) && p.began <= before && !/\bbotmates-(guard|clear)\b/.test(p.args)), sure = new Set(could.filter(from)), loose = could.filter(p => mac && dirs.length && !sure.has(p) && p.ppid === 1 && steered(p.args)), at = await places([...sure, ...loose]), exe = await exes([...sure, ...loose].filter(p => steered(p.args)));
+  const could = all.filter(p => p.pid > 1 && !off.has(p.pid) && p.began <= before && !/\bbotmates-(guard|clear)\b/.test(p.args)), sure = new Set(could.filter(from));
+  for (const p of could.filter(p => p.marked)) { const up = []; let q = by.get(p.ppid); while (q && q.pid > 1 && !off.has(q.pid) && q.began >= since - 1000 && up.length < 100) { up.push(q); q = by.get(q.ppid); } if (up.at(-1)?.ppid === 1) for (const q of up) if (could.includes(q)) sure.add(q); }   /* ps knows only whole seconds */
+  const loose = could.filter(p => mac && dirs.length && !sure.has(p) && p.ppid === 1 && steered(p.args)), at = await places([...sure, ...loose]), exe = await exes([...sure, ...loose].filter(p => steered(p.args)));
   for (const p of [...sure, ...loose]) { p.exe = exe.get(p.pid) || ''; p.browser = BROWSER.test(p.exe); }
   return [...[...sure].filter(p => p.browser || (dirs.length && inside(at.get(p.pid), [...dirs, ...temp]))), ...loose.filter(p => p.browser && (inside(at.get(p.pid), dirs) || inside(profileOf(p.args), dirs)))];
 }
@@ -67,7 +69,7 @@ export async function helpersOf(all, { at, exe, since }, exes = exesOf) {
   if (!home || home === path.sep || on.some(p => !/\s--type=/.test(p.args))) return []; const loose = on.filter(p => p.pid > 1 && p.ppid === 1 && p.began >= since - 1000), is = await exes(loose); return loose.filter(p => is.get(p.pid)?.startsWith(home));   /* ps knows only whole seconds */
 }
 async function sweep({ mark, dirs, skip, before, since, room }) {
-  if (WIN) return []; const list = await chosen(await programs(mark), { dirs, skip, before }); if (!list.length) return list;
+  if (WIN) return []; const list = await chosen(await programs(mark), { dirs, skip, before, since }); if (!list.length) return list;
   /* Held fast while the browser still has it; what is deleted later must be this very folder. Its inside is looked at when the browser has ended: one that has just begun has not made all of it yet. */
   const had = list.filter(p => p.browser && !inside(p.exe, [...dirs, ...temps()])).map(p => ({ ...mayGo(profileOf(p.args), dirs, since, TEMPS(), false), exe: p.exe, since })).filter(h => h.held);
   const hit = (p, s) => { try { process.kill(p.pid, s); } catch { /* it has ended */ } }; for (const p of list) hit(p, 'SIGTERM'); for (let i = 0; i < 20 && list.some(p => lives(p.pid)); i++) await rest(100);
