@@ -9,6 +9,7 @@ import { Store } from '../server/store.js';
 import { Runner } from '../server/runner.js';
 import { ONCE, ROLES, RULED, fingerprint, instructionsFor, newText } from '../server/library.js';
 import { rulesFor } from '../server/standards.js';
+import { renewed } from '../server/light.js';
 import { readProfile, saveProfile } from '../server/profile.js';
 
 const old = fs.readFileSync(fileURLToPath(new URL('./role-of-0.27.md', import.meta.url)), 'utf8').replace(/\r\n/g, '\n'), body = t => t.slice(t.indexOf('\n---\n') + 5).trim(), reviewer = ROLES.find(r => r.name === 'reviewer'), fresh = instructionsFor(reviewer, { domain: 'A shop for bicycles.', focus: 'Watch the VAT.' });
@@ -36,11 +37,15 @@ test('the agent starts with the words of today, the file and all the owner chose
   assert.equal(fs.readFileSync(at('reviewer'), 'utf8'), old);
 });
 
+test('two files with one name are left to Claude Code', () => {
+  const { dir } = app({ a: old.trimEnd() + '\nMy own rule.\n', z: old }); assert.deepEqual(renewed(dir), {}); assert.equal(readProfile({ path: dir }, 'reviewer', dir).newer, false); assert.match(readProfile({ path: dir }, 'reviewer', dir).instructions, /My own rule/); assert.deepEqual(Object.keys(renewed(app({ z: old }).dir)), ['reviewer']);
+});
+
 test('the profile shows what the agent works with, and saving puts it into the file', () => {
   const mine = old.replace('name: reviewer', 'name: my-reviewer').trimEnd() + '\nAnd the prices.\n', { dir, at } = app({ reviewer: old, 'my-reviewer': mine }), p = { path: dir }, a = readProfile(p, 'reviewer', dir), b = readProfile(p, 'my-reviewer', dir);
   assert.deepEqual([a.newer, a.instructions, b.newer, b.instructions], [true, fresh, false, body(mine)]); saveProfile(p, 'reviewer', a); const now = fs.readFileSync(at('reviewer'), 'utf8'); assert.equal(body(now), fresh); assert.equal(now.split('\n---\n')[0], old.split('\n---\n')[0]); assert.equal(readProfile(p, 'reviewer', dir).newer, false);
 });
 
 test('who writes or plans screens does not read the rules for code', () => {
-  const words = rulesFor('tech-writer'); assert.equal(rulesFor('ux-designer'), words); assert.ok(words.length < rulesFor('frontend-engineer').length / 4, String(words.length)); assert.equal(rulesFor('ui-designer'), rulesFor('frontend-engineer'), 'this one may build the screens too');
+  const words = rulesFor('tech-writer'); assert.equal(rulesFor('ux-designer'), words); assert.ok(words.length < rulesFor('frontend-engineer').length / 4, String(words.length)); assert.match(rulesFor('test-writer', '/p'), /TESTED: yes/); assert.doesNotMatch(rulesFor('test-writer', '/p'), /Run no tests/); assert.equal(rulesFor('ui-designer'), rulesFor('frontend-engineer'), 'this one may build the screens too');
 });

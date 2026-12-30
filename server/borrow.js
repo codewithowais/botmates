@@ -39,4 +39,6 @@ export const simple = a => !a.left && parseHead(a.file).fields.every(f => SIMPLE
 /* A role that is still as BotMates once wrote it gets its words of today when it starts; all else in the file counts as it stands. The file is not written: it lies in the owner's Git, where a change that nobody made would be a surprise, and in a task it would look like the work of the team. */
 const today = a => { const now = simple(a) && newText(a.instructions); return now ? { ...a, instructions: now, newer: true } : a; };
 export const roleNow = (text, fallback) => today(borrow(text, fallback));
-export const teamIn = dir => namesIn(path.join(dir, '.claude', 'agents')).filter(f => f.endsWith('.md')).flatMap(f => { const text = ownText(dir, path.join(dir, '.claude', 'agents', f)); return [text === null ? { name: f.slice(0, -3), left: true } : roleNow(text, f.slice(0, -3))]; });
+/* two files with one name: which one counts is for Claude Code to say */
+const alone = all => all.map(a => a.newer && all.filter(x => x.name === a.name).length > 1 ? borrow(a.file, a.name) : a);
+export const teamIn = dir => alone(namesIn(path.join(dir, '.claude', 'agents')).filter(f => f.endsWith('.md')).flatMap(f => { const text = ownText(dir, path.join(dir, '.claude', 'agents', f)); return [text === null ? { name: f.slice(0, -3), left: true } : roleNow(text, f.slice(0, -3))]; }));

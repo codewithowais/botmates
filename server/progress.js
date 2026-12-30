@@ -1,3 +1,4 @@
+import { headOf, samePart } from './looks.js';
 /* Where a request is in the team's process, from the manager chat's own items. */
 export const STAGES = ['Plan', 'Design', 'Build', 'Review', 'Test', 'Final check'];
 export const stageOf = n => /^product/.test(n) ? 0 : /architect|cto|^ux/.test(n) ? 1 : /review|audit/.test(n) ? 3 : /(^|-)(qa|test|testing|tester)(-|$)/.test(n) ? 4 : 2;
@@ -14,12 +15,9 @@ const LOOKERS = /^(Explore|Plan|claude-code-guide)$/;
 /* A review or a test may begin on a finished part while another is still being built. Then it says nothing about the last change, and that is written down when it begins: later nobody can see it.
    beside: who of the same name was at work then. Several with one name each have a module, so the yes of one is not the yes of the other. was: the piece of work this one goes on with. */
 export function begins(items, t, was) {
-  const on = items.filter(i => i !== t && i.who && i.status === 'running'), part = was ? was.part : partOf(t.job); if (part) t.part = part;
+  const on = items.filter(i => i !== t && i.who && i.status === 'running'), h = was || headOf(t.job); if (!was) t.job = h.job; for (const k of ['part', 'fixed', 'all']) if (h[k]) t[k] = h[k];
   if ([3, 4].includes(stageOf(t.who)) && on.some(builds)) t.early = true; const same = on.filter(i => i.who === t.who).map(i => i.id); if (same.length) t.beside = same; return t;
 }
-/* "Orders: the screens" is about the module Orders. A model writes it and the owner reads it, so it is a short name in letters of any script, with nothing in it that is invisible, looks like code or turns the line. */
-export const partOf = job => (/^\s*([^:\n]{1,40}?)\s*:\s/.exec(String(job || ''))?.[1] || '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N} .,&+/()'-]/gu, '').replace(/(\p{M}{3})\p{M}+/gu, '$1').replace(/ +/g, ' ').trim();
-export const samePart = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
 /* who only reads, and who writes the papers */
 export const HELPERS = /^(Explore|Plan|claude-code-guide)$|(^|-)((tech|technical|docs?)-writer|documentation(-\w+)?)$/, builds = i => stageOf(i.who) === 2 && !HELPERS.test(i.who);
 /* QA says in the last line of its report whether it really tried the thing: the work of a tester who was stopped by a refused command is done, but nothing was tested. An older report has no such line; there only plain words count.
@@ -56,8 +54,11 @@ export function proofOf(whole, busy = false) {
   if (!all.length) for (const i of now.filter(i => i.who && stageOf(i.who) === 4 && i.status === 'done').slice(-1)) for (const m of String(i.result || '').matchAll(/(?<![\w.:/\\])((?:\/|[A-Za-z]:[\\/])[^\n`"'<>()]*?[\\/]proof[\\/][^\n`"'<>()\\/]+[\\/]([\w-]+)-(\d{3,4})-[0-9a-f]{8}\.png)/g)) all.push({ alt: `${m[2].replace(/-html$/, '').replace(/-/g, ' ')}, ${m[3]}`, path: m[1] });
   return [...new Map(all.map(p => [p.path, p])).values()].slice(0, 8);
 }
-/* After a stop: whose work was cut off. Without this the manager may go on as if a review had been done. */
+/* A builder's work came to its end: whoever began to look, or to work under the same name, before that did so beside it. For a saved chat, where only the end tells that somebody was still at work. */
+export function ended(items, t) { for (const i of items.slice(items.indexOf(t) + 1)) if (i.who) { if (builds(t) && [3, 4].includes(stageOf(i.who))) i.early = true; if (i.who === t.who && !i.beside?.includes(t.id)) (i.beside ||= []).push(t.id); } }
+/* After a stop: whose work was cut off. Without this the manager may go on as if a review had been done. Each agent by itself, because several may have one name; what somebody did again since then is left out. */
 export function cutOff(items) {
-  const last = new Map(items.slice(Math.max(0, items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: |^The (owner stopped|limit in dollars|usage limit)|^(Claude Code stopped|BotMates was closed)/.test(i.text)))).filter(i => i.who).map(i => [i.who, i])), left = [...last.values()].filter(i => i.status === 'failed' || i.status === 'running');
-  return left.length ? `These agents were stopped before they handed in a report: ${left.map(i => `${i.who}${i.job ? ` (${i.job})` : ''}`).join(', ')}. That work is not done. If it is still needed, give it to them again before the next step, and never report it as done.` : '';
+  const own = items.slice(Math.max(0, items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: |^The (owner stopped|limit in dollars|usage limit)|^(Claude Code stopped|BotMates was closed)/.test(i.text)))).filter(i => i.who);
+  const again = (a, b) => a.agentId && a.agentId === b.agentId || a.who === b.who && samePart(a.part, b.part) && !b.beside?.includes(a.id) && !a.beside?.includes(b.id), left = own.filter((a, k) => (a.status === 'failed' || a.status === 'running') && !own.slice(k + 1).some(b => again(a, b)));
+  return left.length ? `These agents were stopped before they handed in a report: ${left.map(i => `${i.who}${i.job ? ` (${i.part && !i.job.startsWith(i.part) ? `${i.part}: ` : ''}${i.job})` : ''}`).join(', ')}. That work is not done. If it is still needed, give it to them again before the next step, and never report it as done.` : '';
 }

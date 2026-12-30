@@ -3,7 +3,7 @@ import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { fence, HINT } from '../server/fence.js';
 import { taskNote } from '../server/tasks.js'; import { toItems } from '../server/messages.js';
-import { managerPrompt, rulesFor } from '../server/standards.js'; import { partOf, progress } from '../server/progress.js'; import { gaps, proud, makeUp, says, tells, lane, dots, together1 } from '../web/board.js';
+import { managerPrompt, rulesFor } from '../server/standards.js'; import { progress } from '../server/progress.js'; import { partOf } from '../server/looks.js'; import { gaps, proud, makeUp, says, tells, lane, dots, together1 } from '../web/board.js';
 
 const a = (who, status = 'done', job = '') => ({ kind: 'tool', who, status, job }), ask = text => ({ kind: 'user', text }), task = (items, more = {}) => ({ state: 'ready', files: 2, steps: progress(items), ...more }), TEAM = ['product', 'architect', 'engineer', 'security-reviewer', 'reviewer', 'qa-engineer'].map(name => ({ name }));
 /* a page small enough to look at the board without a browser */

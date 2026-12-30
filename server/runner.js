@@ -268,7 +268,7 @@ export class Runner {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, /* a task's copy is a folder for once: notes that Claude Code keeps for a folder would never be read again */ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...(chat.work ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {}), ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
-          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Agent|Task', hooks: [async i => this.rests(l, i)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.lets(l, i)] }],
+          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Agent|Task', hooks: [async i => this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
           PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l), async i => this.holds(l, i, dir)] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
@@ -319,13 +319,12 @@ export class Runner {
   /* Several agents build in one folder, each its own module. A file that one of them has written belongs to it until that piece of work ends, however it ends: the others would write over it without seeing it.
      Only an agent that is known to be at work holds a file, so nothing is locked for ever. What a command writes cannot be seen here. */
   holds(l, i, dir) {
-    const file = placeOf(path.resolve(i.cwd || dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || ''))), at = (l.wrote ||= new Map()).get(file), run = id => l.items.findLast(x => x.who && x.agentId === id && x.status === 'running'), mine = i.agent_id && run(i.agent_id);
-    if (i.agent_id && !mine) return {};   /* a helper of a helper: nobody can say whose file it is */
-    if (at && at.run !== mine && at.run.status === 'running') { const who = `${at.run.who}${at.run.part ? ` (${at.run.part})` : ''}`; return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${who} is at work and has written this file, so you would write over each other. Do not change it in another way either, such as with a command. ${mine ? `Go on with your own files, and write into your report what must change in this one and why: whoever joins the parts does it.` : `Send ${who} what must change, or wait until its report is there.`}` } }; }
-    if (mine && at?.run !== mine) l.wrote.set(file, { run: mine, id: i.tool_use_id }); return {};
+    const at = l.wrote?.get(this.fileOf(i, dir)), mine = i.agent_id && l.items.some(x => x.who && x.agentId === i.agent_id && x.status === 'running'); if (!at || at.agentId === i.agent_id || at.status !== 'running' || i.agent_id && !mine /* a helper of a helper: nobody can say whose file it is */) return {};
+    const who = `${at.who}${at.part ? ` (${at.part})` : ''}`; return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${who} is at work and has written this file, so you would write over each other. Do not change it in another way either, such as with a command. ${mine ? `Go on with your own files, and write into your report what must change in this one and why: whoever joins the parts does it.` : `Send ${who} what must change, or wait until its report is there.`}` } };
   }
-  /* the first try failed, so nothing was written */
-  lets(l, i) { for (const [f, w] of l.wrote || []) if (w.id === i.tool_use_id) l.wrote.delete(f); return {}; }
+  fileOf(i, dir) { return placeOf(path.resolve(i.cwd || dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || ''))); }
+  /* Only what is really written counts, not what was tried or refused. Two at the same moment: Claude Code itself refuses to write over a file that changed since it was read. */
+  wrote(l, i, dir) { const run = i.agent_id && l.items.findLast(x => x.who && x.agentId === i.agent_id && x.status === 'running'); if (run) (l.wrote ||= new Map()).set(this.fileOf(i, dir), run); return {}; }
   /* More builders at once than this computer and the owner's plan carry. The first ones go on, and the others get their turn. An agent that is woken with a message builds again too, and one without a kind can do everything, so it counts. */
   crowded(l, { tool_name: name, tool_input: input, agent_id: who, tool_use_id: id }) {
     if (who || !isAgentCall(name)) return ''; const begun = (l.count.builders ||= new Map()), on = x => x.status === 'running', to = name === 'SendMessage' ? String(input?.to || '') : '', last = f => l.items.findLast(x => x.who && x.id !== id && f(x));
@@ -334,15 +333,20 @@ export class Runner {
     /* those that run, and those that were let through and have not said a word yet */
     const busy = new Set(l.items.filter(x => x.who && x.agentId && on(x) && builds(x)).map(x => x.agentId)), key = past?.agentId || id; for (const [k, a] of begun) { const t = l.tools.get(k); if (!t || on(t)) busy.add(t?.agentId || a); }
     if (busy.has(key)) return '';   /* it is at work already */
-    if (busy.size < this.limits.builders) { begun.set(id, key); l.count.full = 0; return ''; }
+    if (busy.size < this.limits.builders) { begun.set(id, key); return ''; }
     return `${this.limits.builders} builders are at work, and that is the most at once here. This one was not started. Start it when one of them has finished, and do not ask again before that.`;
   }
+  /* How many agents one request may start. A module takes about five: built, reviewed, tested, repaired, looked at again. Only modules in the fixed form that somebody really built count, and never more than twice the usual number. */
+  starts(l) { const max = this.limits, usual = max.agents; if (l.chat.phase) return Math.max(max.phase, usual); const n = new Set(l.items.slice(l.items.findLastIndex(x => x.kind === 'user') + 1).filter(x => x.who && x.fixed && x.agentId && builds(x)).map(x => x.part.toLowerCase())).size; return n < 2 ? usual : Math.min(2 * usual, usual + 5 * n); }
   /* Stops work that goes round in circles. First the agent is told; if it carries on, the chat is stopped. */
   limit(l, { tool_name: name, tool_input: input, agent_id: who = '', tool_use_id: id }) {
     const c = l.count, max = this.limits; let why = '';
     const broke = this.budget?.refuse(l); if (broke) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${broke}` } };
     const full = this.crowded(l, { tool_name: name, tool_input: input, agent_id: who, tool_use_id: id });
-    if (full) why = full; else if (isAgentCall(name) && !who) { if (c.agents >= (l.chat.phase ? Math.max(max.phase, max.agents) : max.agents)) why = `Agents were already started ${c.agents} times for this request. Start no more.`; else c.agents++; }
+    /* One builder too many is no mistake of the work, and those at work are never stopped for it. Who asks for the very same again and again while nobody has begun or ended rests until somebody reports. */
+    if (full) { const now = l.items.filter(x => x.who).map(x => `${x.id} ${x.agentId ? x.status : ''}`).filter(x => !x.endsWith(' ')).join(), key = JSON.stringify([input?.to, input?.subagent_type, input?.description]), f = c.full?.now === now ? c.full : c.full = { now, asked: new Map() }, n = (f.asked.get(key) || 0) + 1; f.asked.set(key, n);
+      return { ...(n > 4 ? { continue: false, stopReason: 'The builders are at work.' } : {}), hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${full}` } }; }
+    if (isAgentCall(name) && !who) { if (c.agents >= this.starts(l)) why = `Agents were already started ${c.agents} times for this request. Start no more.`; else c.agents++; }
     else if (name !== 'mcp__computer__look') {
       const key = `${who} ${name} ${JSON.stringify(input)}`, n = c.steps.get(key) || { same: 0, all: 0 }; n.same++; n.all++; c.steps.set(key, n);
       if (isEdit(name) || name === 'mcp__computer__act') for (const [k, s] of c.steps) if (k !== key) s.same = 0;
@@ -351,10 +355,9 @@ export class Runner {
     }
     if (!why) return {};
     /* steps sent together count as one try, so the agent gets to read the answer first */
-    if (Date.now() - (c.last || 0) >= max.pause) { if (full) c.full = (c.full || 0) + 1; else c.over++; c.last = Date.now(); }
-    /* too many builders is no mistake of the work: it counts only until the next one could start */
-    if (c.over + (c.full || 0) > 4 && !l.stopping) { setImmediate(() => this.stop(l.chat.id, 'BotMates stopped this because the same work kept repeating. Everything done so far is saved. Tell the manager what to do differently.').catch(() => {})); }
-    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why}${full ? '' : ' Do not try it again. Report what is done, what is not and why it is stuck, and let the owner decide.'}` } };
+    if (Date.now() - (c.last || 0) >= max.pause) { c.over++; c.last = Date.now(); }
+    if (c.over > 4 && !l.stopping) { setImmediate(() => this.stop(l.chat.id, 'BotMates stopped this because the same work kept repeating. Everything done so far is saved. Tell the manager what to do differently.').catch(() => {})); }
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why} Do not try it again. Report what is done, what is not and why it is stuck, and let the owner decide.` } };
   }
   /* Tells the owner once when nothing has happened for a long time. */
   watch(l) {

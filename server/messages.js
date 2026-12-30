@@ -1,7 +1,7 @@
 /* Turns Claude Code messages into the simple items the screen shows:
    {kind:'user'|'text'|'tool'|'notice', id, ...} */
 import { skillIn } from './skills.js';
-import { begins } from './progress.js';
+import { begins, ended } from './progress.js';
 const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 
@@ -149,8 +149,8 @@ export function toItems(messages, helper = false) {
     if (m.type === 'user') {
       const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content || [];
       for (const b of blocks) {
-        if (b.type === 'tool_result') { const t = tools.get(b.tool_use_id); woken(t, b, items); finishTool(t, b); }
-        else if (b.type === 'text' && /<task-notification>/.test(b.text)) noticed(b.text, tools);
+        if (b.type === 'tool_result') { const t = tools.get(b.tool_use_id); woken(t, b, items); const on = t?.who && t.status === 'running'; finishTool(t, b); if (on && t.status !== 'running') ended(items, t); }
+        else if (b.type === 'text' && /<task-notification>/.test(b.text)) noticed(b.text, tools, items);
         else if (b.type === 'text') { const text = cleanUserText(b.text); if (text) items.push({ kind: 'user', id: `${m.uuid}:${items.length}`, text }); }
         else if (b.type === 'image') items.push({ kind: 'user', id: `${m.uuid}:${items.length}`, text: '[picture]' });
       }
@@ -177,9 +177,9 @@ export function endOf(messages) {
   return last.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n') || null;
 }
 /* A saved notice that an agent working in the background has finished */
-function noticed(text, tools) {
+function noticed(text, tools, items) {
   const get = tag => text.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1], t = tools.get(get('tool-use-id'));
-  if (t?.who) { t.status = get('status') === 'completed' ? 'done' : 'failed'; t.result = fit(realReport(get('result')) || realReport(get('summary')) || t.result); }
+  if (t?.who) { const on = t.status === 'running'; t.status = get('status') === 'completed' ? 'done' : 'failed'; t.result = fit(realReport(get('result')) || realReport(get('summary')) || t.result); if (on) ended(items, t); }
 }
 
 /* A long report keeps its end too: there stands what it comes to. Cut at the end of a line on both sides, so that no key in it is cut in half. */

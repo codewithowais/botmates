@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { UserError, textOf as read, ownText, namesIn } from './store.js';
-import { roleNow } from './borrow.js';
+import { teamIn } from './borrow.js';
 
 const hash = s => createHash('sha256').update(s).digest('hex').slice(0, 16);
 const write = (f, text) => { const tmp = `${f}.botmates-tmp`; fs.writeFileSync(tmp, text); fs.renameSync(tmp, f); };
@@ -63,7 +63,7 @@ export function skillsFor(project, home = os.homedir()) {
 export function readProfile(project, name, home) {
   const source = fs.readFileSync(agentFile(project, name), 'utf8'), head = parseHead(source), skills = listValue(head, 'skills'), available = skillsFor(project, home);
   for (const s of skills) if (!available.some(a => a.name === s)) available.push({ name: s, where: 'other', about: 'From a plugin, or not installed here.' });
-  const now = roleNow(source, name), newer = !!now.newer;   /* what the agent really works with; the file gets it when the owner saves */
+  const now = teamIn(project.path).find(a => a.name === name && a.newer), newer = !!now;   /* what the agent really works with; the file gets it when the owner saves */
   return { name, description: value(head, 'description'), newer, model: value(head, 'model'), tools: value(head, 'tools'), skills, instructions: newer ? now.instructions : head.body.trim(), version: hash(source), available,
     knowledge: knowledgeFiles(project, name).map(({ key, label, file }) => { const text = fs.readFileSync(file, 'utf8'); return { key, label, text, version: hash(text) }; }) };
 }

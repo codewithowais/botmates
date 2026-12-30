@@ -1,5 +1,5 @@
 /* A whole product in phases (server/journey.js): with the real server, the real copies of the project and a stand-in team. */
-import { partOf } from '../server/progress.js';
+import { partOf } from '../server/looks.js';
 import './tidy.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -152,16 +152,14 @@ test('only the look at the last change is missing: only that is asked for, and a
 });
 
 test('when two testers divide the last round, each of them must have tested and said yes', () => {
-  const at = (who, id, job, result, more) => ({ kind: 'tool', name: 'Agent', id, agentId: id, who, job, part: partOf(job), status: 'done', result, ...more }), yes = 'PASS\nTESTED: yes', all = (...tests) => missing([{ kind: 'user', text: 'Build' }, at('frontend', 'f', 'Orders: screens', ''), at('reviewer', 'r', '', 'APPROVED'), ...tests, { kind: 'text', text: 'PHASE: complete' }], TEAM), two = (first, second, more) => [at('qa', 'a', 'Orders: test', first, more), at('qa', 'b', 'Stock: test', second, { beside: ['a'] })];
+  const at = (who, id, job, result, more) => ({ kind: 'tool', name: 'Agent', id, agentId: id, who, job, part: partOf(job), status: 'done', result, ...more }), yes = 'PASS\nTESTED: yes', all = (...tests) => missing([{ kind: 'user', text: 'Build' }, at('frontend', 'f', '[Orders] screens', ''), at('reviewer', 'r', '', 'APPROVED'), ...tests, { kind: 'text', text: 'PHASE: complete' }], TEAM), two = (first, second, more) => [at('qa', 'a', '[Orders] test', first, more), at('qa', 'b', '[Stock] test', second, { beside: ['a'] })];
   assert.equal(all(...two(yes, yes)), ''); assert.match(all(...two('PASS\nTESTED: no', yes)), /could not be done/); assert.match(all(...two('Fine\nTESTED: yes', yes)), /qa \(Orders\) has no verdict/); assert.match(all(...two('FAIL\nTESTED: yes', yes)), /qa \(Orders\) still says/);
-  const cut = all(...two('', yes, { status: 'failed' })); assert.match(cut, /^qa \(Orders\) was stopped/); assert.match(again(cut), /what changed last/); assert.equal(all(...two('', yes, { status: 'failed' }), at('qa', 'c', 'Orders: test', yes)), ''); assert.equal(all(...two('', yes, { status: 'failed' }), at('qa', 'c', 'Everything', yes)), '');
+  const cut = all(...two('', yes, { status: 'failed' })); assert.match(cut, /^qa \(Orders\) was stopped/); assert.match(again(cut), /what changed last/); assert.equal(all(...two('', yes, { status: 'failed' }), at('qa', 'c', '[Orders] test', yes)), ''); assert.equal(all(...two('', yes, { status: 'failed' }), at('qa', 'c', 'Everything', yes)), '');
   assert.match(all(...two('', yes, { status: 'failed' }), at('qa', 'b', 'Continue with a new message', yes)), /was stopped/, 'the other one looked again, and not at this part'); assert.equal(all(...two('PASS\nTESTED: partly', yes), at('qa', 'a', 'Continue with a new message', yes)), '');
   /* one after the other is not two at once: the later one speaks for the role, as before */
   assert.equal(all(at('qa', 'a', '', 'PASS\nTESTED: partly'), at('qa', 'b', '', yes)), ''); assert.equal(all(at('qa', 'a', '', '', { status: 'failed', agentId: undefined }), at('qa', 'b', '', yes)), '', 'one that never began');
   /* a no is over when that module was built and tested again, not when the other one was */
-  const fixed = (...t) => all(...two('FAIL\nTESTED: yes', yes), at('frontend', 'f2', 'Orders: repair', ''), at('reviewer', 'r2', '', 'APPROVED'), ...t); assert.match(fixed(at('qa', 'c', 'Stock: again', yes)), /qa \(Orders\) still says/); assert.equal(fixed(at('qa', 'c', 'Orders: again', yes)), ''); assert.equal(fixed(at('qa', 'c', 'Everything once more', yes)), '');
-  /* also one after the other: only the whole name of the module counts, in small or large letters, and a name that is no clear module is not everything */
-  const later = (first, second) => all(at('qa', 'a', first, 'FAIL\nTESTED: yes'), at('frontend', 'f3', 'repair', ''), at('reviewer', 'r3', '', 'APPROVED'), at('qa', 'c', second, yes)); for (const [a, b, ok] of [['Orders: x', 'orders: y', true], ['Orders: x', 'Everything', true], ['', 'Again', true], ['Orders: x', 'Stock: y', false], ['Orders: x', 'Orders list: y', false], ['Orders: x', 'Stock: and what Orders shows', false], ['', 'Orders: y', false], ['Orders: x', `${'long '.repeat(12)}: y`, false]]) assert.equal(later(a, b) === '', ok, `${a} | ${b}`); assert.match(later('Orders: x', 'Stock: y'), /Only a look at the same module/);
+  const fixed = (...t) => all(...two('FAIL\nTESTED: yes', yes), at('frontend', 'f2', '[Orders] repair', ''), at('reviewer', 'r2', '', 'APPROVED'), ...t); assert.match(fixed(at('qa', 'c', '[Stock] again', yes)), /^Nobody has tested the last change of Orders\. The last report of qa \(Orders\) still says/); assert.equal(fixed(at('qa', 'c', '[Orders] again', yes)), ''); assert.equal(fixed(at('qa', 'c', 'Everything once more', yes)), '');
 });
 
 test('after a start, a step that was cut off while it was added is put right first, and then added again', async () => {
@@ -209,7 +207,7 @@ test('what counts as finished, and which files always wait for the owner', async
   for (const t of ['Looks fine to me.', 'Types: PASS', 'PASS tests/a.test.js', 'NOT APPROVED', '']) assert.match(missing([ask, did('frontend'), said('reviewer', t), qa, end], TEAM), /reviewer has no verdict/, t);
   assert.match(missing([ask, did('frontend'), said('reviewer', 'APPROVED\nCHANGES NEEDED server/a.js: a hole'), qa, end], TEAM), /reviewer still says/, 'a no with a file behind it is a no');
   for (const t of ['CHANGES NEEDED before the change goes in', 'FAIL without the fix: the sign-in is open']) assert.match(missing([ask, did('frontend'), said('reviewer', t), qa, end], TEAM), /still says/, t);
-  assert.match(missing([ask, did('frontend'), { ...said('reviewer', 'I saw something odd.'), agentId: 'a' }, { ...said('reviewer', 'APPROVED'), agentId: 'b' }, qa, end], TEAM), /reviewer has no verdict/, 'the yes of one does not hide the other');
+  assert.match(missing([ask, did('frontend'), { ...said('reviewer', 'I saw something odd.'), agentId: 'a', id: 'a' }, { ...said('reviewer', 'APPROVED'), agentId: 'b', beside: ['a'] }, qa, end], TEAM), /reviewer has no verdict/, 'the yes of one does not hide the other');
   for (const t of ['**Final verdict:** APPROVED', 'Verdict: **APPROVED**', '## APPROVED', 'reviewer: APPROVED']) assert.equal(missing([ask, did('frontend'), said('reviewer', t), qa, end], TEAM), '', t);
   assert.match(missing([ask, did('frontend'), did('reviewer'), said('qa', 'FAIL\nTypes: PASS\nPASS tests/a.test.js\nTESTED: yes'), end], TEAM), /qa still says/, 'one part that passes is not the verdict');
   assert.equal(missing([...all, end, user, say('It keeps the data for a year.')], TEAM), '', 'an answer changes nothing'); assert.match(missing([...all, say('PHASE: complete except the sign-in')], TEAM), /except the sign-in/);

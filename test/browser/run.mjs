@@ -4,7 +4,7 @@
    The pictures land in the folder it names at the end (BOTMATES_PICTURES chooses another one). No Claude, no account and no internet are used. */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);   /* "node --test" also looks into this folder */
-const { openBrowser, until } = await import('./chrome.mjs'), { office, QUESTION, CHOICE, LINKED } = await import('./office.mjs');
+const { openBrowser, until } = await import('./chrome.mjs'), { office, QUESTION, CHOICE, LINKED } = await import('./office.mjs'), { ROLES } = await import('../../server/library.js');
 
 const pictures = process.env.BOTMATES_PICTURES || fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-pictures-')), MAC = process.platform === 'darwin', WIN = process.platform === 'win32', begun = Date.now(); fs.mkdirSync(pictures, { recursive: true });
 const o = await office({ pace: 250 }), browser = await openBrowser(), p = browser.page, failed = []; let shots = 0, at = '';
@@ -252,7 +252,7 @@ await step('A new agent from a ready expert', async () => {
   await p.click('#dlg .experts button', 'Queue engineer'); await p.until('the filled in form', `document.querySelector('#dlg .hatch input[required]').value === 'queue-engineer' && document.querySelector('#dlg .hatch textarea').value.includes('Queue engineer'.slice(1))`);
   await p.run(`[...document.querySelectorAll('#dlg .skills input[type=checkbox]')].find(x => x.value === 'find-the-cause').click()`); await look('new-agent-form'); await p.click('#dlg .acts .main', 'Create agent'); await p.until('the closed window', `!document.getElementById('dlg').open`);
   await p.size(390, 800); await show({ page: pr.id }, '.team2'); await p.run(`document.getElementById('newagent').click()`); await p.wait('#dlg .experts button', 'Backend engineer'); await look('new-agent-phone'); await p.run(`document.getElementById('dlg').close()`);
-  const made = fs.readFileSync(path.join(pr.path, '.claude/agents/queue-engineer.md'), 'utf8'); if (!/^skills: find-the-cause$/m.test(made) || !made.includes('senior expert')) throw new Error('The new agent lacks its skill or its knowledge'); if (!fs.existsSync(path.join(pr.path, '.claude/skills/find-the-cause/SKILL.md'))) throw new Error('The skill was not put into the project');
+  const made = fs.readFileSync(path.join(pr.path, '.claude/agents/queue-engineer.md'), 'utf8'); if (!/^skills: find-the-cause$/m.test(made) || !ROLES.find(r => r.name === 'queue-engineer').knows.every(k => made.includes(k))) throw new Error('The new agent lacks its skill or its knowledge'); if (!fs.existsSync(path.join(pr.path, '.claude/skills/find-the-cause/SKILL.md'))) throw new Error('The skill was not put into the project');
 });
 await browser.close(); await o.close();
 console.log(`${failed.length ? `${failed.length} FAILED` : 'All good'}, ${Math.round((Date.now() - begun) / 1000)} s, ${shots} pictures in ${pictures}`); process.exit(failed.length ? 1 : 0);
