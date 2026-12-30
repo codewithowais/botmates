@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { ownText, namesIn, parseAgent } from './store.js';
 import { rights } from './access.js';
+import { newText } from './library.js';
 import { parseHead, value } from './profile.js';
 
 const TOOL = /^(?:\*|[A-Za-z_][\w.:-]*(?:\*|\([^()\n]+\))?)$/, SKILL = /^[A-Za-z0-9][\w.:-]*$/, EFFORT = /^(low|medium|high|xhigh|max)$/;
@@ -32,4 +33,10 @@ export function borrow(text, fallback) {
     return { ...a, description: value(head, 'description') || a.description, tools: !tools || tools.includes('*') ? null : tools, not, skills: listed(head, 'skills', SKILL) || [], ...(turns ? { turns: Number(turns) } : {}), ...(effort ? { effort } : {}), file: text };
   } catch (e) { if (e instanceof Unclear) return left; throw e; }
 }
-export const teamIn = dir => namesIn(path.join(dir, '.claude', 'agents')).filter(f => f.endsWith('.md')).flatMap(f => { const text = ownText(dir, path.join(dir, '.claude', 'agents', f)); return [text === null ? { name: f.slice(0, -3), left: true } : borrow(text, f.slice(0, -3))]; });
+/* An agent whose file says more than these few things stays exactly as Claude Code reads it. */
+const SIMPLE = new Set(['name', 'description', 'model', 'tools', 'disallowedTools', 'skills', 'maxTurns', 'effort', 'color']);
+export const simple = a => !a.left && parseHead(a.file).fields.every(f => SIMPLE.has(f.key));
+/* A role that is still as BotMates once wrote it gets its words of today when it starts; all else in the file counts as it stands. The file is not written: it lies in the owner's Git, where a change that nobody made would be a surprise, and in a task it would look like the work of the team. */
+const today = a => { const now = simple(a) && newText(a.instructions); return now ? { ...a, instructions: now, newer: true } : a; };
+export const roleNow = (text, fallback) => today(borrow(text, fallback));
+export const teamIn = dir => namesIn(path.join(dir, '.claude', 'agents')).filter(f => f.endsWith('.md')).flatMap(f => { const text = ownText(dir, path.join(dir, '.claude', 'agents', f)); return [text === null ? { name: f.slice(0, -3), left: true } : roleNow(text, f.slice(0, -3))]; });

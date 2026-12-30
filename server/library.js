@@ -1,5 +1,6 @@
 /* Experts that can be added to any project. Each becomes a normal agent file in the project, which the owner can edit. */
-import { RULES, kindOf } from './standards.js';
+import { createHash } from 'node:crypto';
+import { rolesRules } from './standards.js';
 
 const READ = 'Read, Grep, Glob, Bash', PAPER = 'Read, Grep, Glob, Write, Edit';
 const r = (group, name, title, knows, tools) => ({ group, name, title, knows, tools });
@@ -25,7 +26,7 @@ export const ROLES = [
 ];
 
 export function instructionsFor(role, { domain, focus } = {}) {
-  const rules = RULES[kindOf(role.name)], about = [domain, focus].map(s => String(s || '').trim()).filter(Boolean);
+  const rules = rolesRules(role.name), about = [domain, focus].map(s => String(s || '').trim()).filter(Boolean);
   return `You are this project's ${role.title[0].toLowerCase() === role.title[0] || /^(CTO|UX|QA|AI)/.test(role.title) ? role.title.split(':')[0] : role.title[0].toLowerCase() + role.title.split(':')[0].slice(1)}.
 
 Follow \`CLAUDE.md\`, and read the papers you are given.
@@ -34,4 +35,38 @@ Take care of:
 ${role.knows.map(k => '- ' + k).join('\n')}
 ${about.length ? `\nThis project's field:\n${about.join('\n\n')}\n` : ''}${typeof rules === 'string' ? `\nHow you work:\n${rules}\n` : ''}
 Be honest about what you did not check. Do not commit, push, deploy or change live data unless the owner asks.`;
+}
+
+/* The words of a role are copied into the agent's file when it joins, so a team keeps old ones for ever. Here stand the marks (a hash) of all words BotMates ever wrote: a file that still has exactly these was not changed by its owner.
+   In two parts: the role, and how it works. What the owner said about the field stands between them, and stays. A test fails when new words are not in here yet; old marks are never taken out. */
+export const ONCE = {
+  'product': '468ad353e8c586e6 50699de4a4995dd5',
+  'architect': '62ef71885e6ad96d 90b643025c765b92',
+  'ux-designer': '03af684ac757b36f 556ee7d58490c61b',
+  'frontend-engineer': '9f2f926885888672 376e744de516c16e',
+  'backend-engineer': '2f082021c6aac02f 8572e040e541caae',
+  'database-engineer': 'dcd50b286228d064 8ff685cecab64da3',
+  'queue-engineer': '645f56dac83a9469 1a6f2dbd797c7193 6d3f0a099a26a2a3',
+  'ai-engineer': '590a50afb88865ab e41d3eba318bd38e',
+  'mobile-engineer': '70ab5f12ae7da76e 45ca638603be2a5d',
+  'devops-engineer': '284c36a99521c1e9 9e48fced4b36a60b',
+  'integration-engineer': '42b5b10c8e961299 bbb541357d751006',
+  'data-engineer': 'd8ca8f0d6b2a7b04 a41c60db52554c65',
+  'performance-engineer': 'a0b08d5ba709cf53 4a67a42d047d9b62',
+  'reviewer': '3baa32c808234951 9d3284c4d383080d',
+  'security-reviewer': 'c8aac13b04516ffe b6cf5de59dd87dbd',
+  'qa-engineer': '4490caf2bab307a7 9f19d478254a0831',
+  'tech-writer': '3e9ef8545a3e662b ac3601c5213da824',
+  'software-engineer': '4c7418e29a3521f0 49b6685a47a821cf',
+};
+export const RULED = '3fc13f8dd6fa8091 0085343a36194cbd a7a4cfeaa46af62c 380a431b4551b06d ad0452d281e0ac9a 275d7012972a7024 92c80ccb31362a28 9bc98044fbea636e fde81e4d5d493cb0 36c563fe3dc59621 3248ab8888fab2bd 144cdf8353dbc6fd 5672bc0ada5c601d 5f397723a4c90e8b b346655c26b3b305 b755e2e89ace4249 c928f42ed1d85af2 e7afa14c8bd10d0b 805be24eb4287e15 4e2b2dcbedd356cf 32d6575ce98d91ff 3f8af15739594005 6bfcd8c85f0444dc 6601893b8ba5d2df 73220ca424efa638 f234d0e5fc7ff30d 43f45a9b7f765367 8ec003d424c7b804 bf149f57b3247008 699e3581cb5f5b49';
+const FIELD = '\nThis project\'s field:\n', WORK = '\nHow you work:\n', END = '\nBe honest about what you did not check.', mark = s => createHash('sha256').update(s).digest('hex').slice(0, 16);
+export function fingerprint(text) {
+  const t = String(text || '').replace(/\r\n/g, '\n').trim(), end = t.lastIndexOf(END), w = t.lastIndexOf(WORK, end), f = t.indexOf(FIELD), stop = w < 0 ? end : w; if (end < 0 || f > stop) return null;
+  return { role: mark(t.slice(0, f < 0 ? stop : f) + t.slice(end)), rules: w < 0 ? '' : mark(t.slice(w, end)), field: f < 0 ? '' : t.slice(f + FIELD.length, stop).trim() };
+}
+/* The words of today for a text BotMates once wrote, or '' for one that somebody changed, or that is not old. */
+export function newText(text) {
+  const p = fingerprint(text), role = p && ROLES.find(r => ONCE[r.name]?.split(' ').includes(p.role)); if (!role || (p.rules ? !RULED.split(' ').includes(p.rules) : typeof rolesRules(role.name) === 'string')) return '';
+  const now = instructionsFor(role, { domain: p.field }); return now === String(text).replace(/\r\n/g, '\n').trim() ? '' : now;
 }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
 import { SHELF } from './skills.js';
-import { builds as builder, settled, stageOf, triedOf } from './progress.js';
+import { builds as builder, samePart, settled, stageOf, triedOf } from './progress.js';
 import { mustTrust } from './access.js';
 
 const MOST = 12, MORE = 3, TRIES = 2, FILE = 'docs/product/phases.json';
@@ -74,10 +74,10 @@ function says(l, who) {
   return name && !own(name) || /[\u274C\u26A0\u{1F534}\u{1F6D1}]/u.test(mark) || /^[\s*_`:=\u2013\u2014-]*(no|not|not yet)[\s*_`.]*$/i.test(rest) || /^\s+[\w@.-]*[/.]\w/.test(rest) && !/^\s+(\d+)\s*\/\s*\1(?!\.?\w|\/)/.test(rest) ? '' : w;
 }
 const verdict = i => String(i.result || '').split(/\r?\n/).map(l => says(l, i.who)).findLast(Boolean) || '';
-/* Of two at once with one name, neither speaks for the other: only the same agent does, or a later one for the same module or for everything. */
-const named = i => i.part ? `${i.who} (${i.part})` : i.who, same = (a, b) => !!a.agentId && a.agentId === b.agentId;
-const beside = (items, a, b) => a.who === b.who && items.some(x => (x === b || same(x, b)) && x.beside?.includes(a.id)) || items.some(x => (x === a || same(x, a)) && x.beside?.includes(b.id));
-const covers = (items, b, a) => { if (b.who !== a.who) return false; if (same(a, b)) return true; if (beside(items, a, b)) return false; const says = p => `${b.part || ''} ${b.job || ''}`.toLowerCase().includes(p.toLowerCase()), others = items.filter(x => x.part && x.part !== a.part && beside(items, a, x)).map(x => x.part); return !a.part || !others.length || says(a.part) || !others.some(says); };
+/* Who speaks for the report of another: the same agent, or a later one with the same name for exactly the same module, or for everything, which is one that names no module. In doubt nobody does. */
+const named = i => i.part ? `${i.who} (${i.part})` : i.who, same = (a, b) => !!a.agentId && a.agentId === b.agentId, whole = i => !i.part && !/:\s/.test(i.job || '');
+const beside = (items, a, b) => items.some(x => (x === b || same(x, b)) && x.beside?.includes(a.id) || (x === a || same(x, a)) && x.beside?.includes(b.id));
+const covers = (items, b, a) => b.who === a.who && (same(a, b) || !beside(items, a, b) && (whole(b) || !!b.part && samePart(a.part, b.part)));
 export function missing(all, team = [], files = []) {
   const items = settled(all), asked = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), has = n => team.some(a => stageOf(a) === n);
   /* only what was said since the last message counts, and "complete" with an exception is not complete */
@@ -92,7 +92,7 @@ export function missing(all, team = [], files = []) {
   const cut = open.filter(i => i.status === 'failed').map(named); if (cut.length) return `${cut.join(' and ')} was stopped before the report. Have that part looked at again.`;
   /* A no stays until the very same agent says yes, or until somebody built again and the role looked at that. Two of one role may look at different parts at once: the yes of one says nothing about the no of the other. */
   const looks = items.map((i, k) => ({ i, k, w: i.who && [3, 4].includes(stageOf(i.who)) && i.status === 'done' ? verdict(i) : '' })).filter(x => x.w), solved = a => looks.some(b => b.k > a.k && !NO.test(b.w) && b.i.who === a.i.who && (a.i.agentId && a.i.agentId === b.i.agentId || covers(items, b.i, a.i) && items.slice(a.k + 1, b.k).some(builds)));
-  const no = [...new Set(looks.filter(a => NO.test(a.w) && !solved(a)).map(a => named(a.i)))]; if (no.length) return `The last report of ${no.join(' and ')} still says that it is not right. Have it repaired and looked at again, or let the same agent look again (SendMessage).`;
+  const no = [...new Set(looks.filter(a => NO.test(a.w) && !solved(a)).map(a => named(a.i)))]; if (no.length) return `The last report of ${no.join(' and ')} still says that it is not right. Have it repaired and looked at again, or let the same agent look again (SendMessage). ${/\(/.test(no.join()) ? 'Only a look at the same module, named the same way at the beginning of the description, or one at everything answers it.' : ''}`.trim();
   /* a report without a verdict is not a yes: the last one of everybody who looked at the last change must have it */
   const ends = new Map(); for (const n of [3, 4]) for (const i of after(n)) ends.set(i.agentId || i, [named(i), verdict(i)]); const mute = [...new Set([...ends.values()].filter(([, w]) => !w).map(([who]) => who))];
   return mute.length ? `The last report of ${mute.join(' and ')} has no verdict. A reviewer ends with a line APPROVED or CHANGES NEEDED, a tester with a line PASS or FAIL.` : '';

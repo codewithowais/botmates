@@ -203,6 +203,20 @@ test('builders at the same time cannot write over each other, and never more tha
   r.close(chat.id);
 });
 
+test('every way to start a builder counts, none counts twice, and asking for ever is stopped', async () => {
+  const { store, project } = setup(), seen = {}, r = new Runner(store, () => {}, { query: fake(seen), limits: { builders: 2, pause: 0 } }), chat = store.newChat(project.id, null); await r.send(chat, 'go'); await until(() => r.requests(chat.id).length); const l = r.live.get(chat.id), hook = seen.options.hooks.PreToolUse[0].hooks[0];
+  const use = (id, name, input) => r.handle(l, { type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } }), ask = async (id, name, input) => { use(id, name, input); return (await hook({ tool_name: name, tool_input: input, tool_use_id: id })).hookSpecificOutput?.permissionDecisionReason || ''; }, begin = (id, agent) => r.handle(l, { type: 'system', subtype: 'task_started', task_id: agent, tool_use_id: id }), over = (id, agent) => r.handle(l, { type: 'system', subtype: 'task_notification', task_id: agent, tool_use_id: id, status: 'completed', summary: 'x' }), agent = (id, input = {}) => ask(id, 'Agent', { description: id, prompt: id, ...input }), wake = (id, to) => ask(id, 'SendMessage', { to, message: id });
+  assert.equal(await agent('a', { subagent_type: 'frontend', name: 'Orla' }), ''); begin('a', 'ak'); over('a', 'ak'); assert.equal(await agent('b', { subagent_type: 'frontend', name: 'Bela' }), ''); begin('b', 'bk'); assert.equal(await agent('c'), '', 'no kind: it can do everything'); begin('c', 'ck');
+  /* two at work: a finished one may not come back by a message, under its number or its name, and one at work may be written to */
+  assert.match(await wake('d', 'ak'), /2 builders are at work/); assert.match(await wake('e', 'Orla'), /2 builders/); assert.match(await agent('f'), /2 builders/); assert.equal(await wake('g', 'bk'), ''); assert.equal(await wake('g2', 'Bela'), ''); assert.equal(await wake('g3', 'frontend'), ''); assert.equal(await agent('h', { subagent_type: 'reviewer' }), ''); begin('h', 'hk'); over('h', 'hk'); assert.equal(await wake('i', 'hk'), '', 'a reviewer'); assert.equal(l.count.full, 3);
+  /* the next one that starts ends the count; two messages to the same one are one start */
+  over('b', 'bk'); assert.equal(await wake('j', 'ak'), ''); assert.equal(l.count.full, 0); assert.equal(await wake('k', 'ak'), ''); assert.match(await wake('m', 'bk'), /2 builders/, 'the woken one counts before it has said a word');
+  /* the name of a module on a permission slip cannot turn or hide a word */
+  l.helpers.set('z', { who: 'qa', part: 'Pay\u202eyap' }); void r.ask(l, 'Bash', { command: 'ls' }, { agentID: 'z', signal: new AbortController().signal, suggestions: [] }); await until(() => r.requests(chat.id).some(x => x.helper === 'qa')); assert.equal(r.requests(chat.id).find(x => x.helper === 'qa').part, 'Pay\u2039U+202E\u203ayap');
+  for (let i = 0; i < 3; i++) await agent(`n${i}`); assert.equal(l.stopping, false); await agent('o'); await until(() => l.stopping); assert.match(l.why, /kept repeating/);
+  r.close(chat.id);
+});
+
 test('an agent woken after a restart is shown as working, with its reply', () => {
   const { store, project } = setup(), r = new Runner(store, () => {}), chat = store.newChat(project.id, null);
   const l = { chat, items: [{ kind: 'tool', id: 'old', who: 'qa', agentId: 'k', status: 'done' }], tools: new Map(), inner: new Map(), work: new Map(), pending: new Map(), helpers: new Map(), working: true, streaming: null };

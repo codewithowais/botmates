@@ -1025,7 +1025,7 @@ $('profile').onclick = guard(async () => {
     busy.end(); said.hidden = false; hear(said.textContent); go.disabled = false;
   } }, 'Draft the change');
   dialog(label(agent), p.model ? `Uses the ${models.nameOf(p.model)} model.` : 'Uses your usual Claude model.', [
-    el('div', { className: 'askbox' }, field('Ask for a change in your own words', ask), go, said), field('What it helps with', about), skills, el('section', { className: 'learnt' }, el('h3', {}, `What ${label(agent)} learned`), lessons.list(projectId, agent)), field('Instructions and expertise', how), ...notes.map(n => field(n.label, n.box))],
+    el('div', { className: 'askbox' }, field('Ask for a change in your own words', ask), go, said), field('What it helps with', about), skills, el('section', { className: 'learnt' }, el('h3', {}, `What ${label(agent)} learned`), lessons.list(projectId, agent)), field('Instructions and expertise', how), p.newer && el('p', {}, 'BotMates has newer words for this role, and the agent already works with them. The file in your project stays as it is until you save this profile.'), ...notes.map(n => field(n.label, n.box))],
   'Save profile', async () => {
     await post('/api/agent/save', { projectId, name: agent, version: p.version, description: about.value, instructions: how.value, skills: [...p.skills.filter(s => boxes.some(b => b.checked && b.value === s)), ...boxes.filter(b => b.checked && !p.skills.includes(b.value)).map(b => b.value)],
       knowledge: Object.fromEntries(notes.map(n => [n.key, { text: n.box.value, version: n.version }])) });

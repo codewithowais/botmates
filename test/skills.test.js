@@ -34,7 +34,7 @@ test('design skills of the project come first, then the owner\u2019s, and a chan
   const home = temp(), project = { path: temp() }, says = () => screenRules(project, 'frontend', { home });
   assert.doesNotMatch(says(), /of its own|The owner has/);
   skill(home, 'frontend-design', 'Makes user interfaces'); skill(home, 'kubernetes', 'Runs clusters'); put(path.join(home, '.claude/skills/ui-long/SKILL.md'), `---\nname: ui-long\ndescription: UI\n---\n${'x'.repeat(30000)}`);
-  assert.match(says(), /The owner has design skills too/); assert.ok(says().includes(path.join(home, '.claude', 'skills', 'frontend-design', 'SKILL.md'))); assert.doesNotMatch(says(), /kubernetes|ui-long/);
+  assert.match(says(), /The owner has a design skill too/); skill(home, 'ui-more', 'UI'); assert.doesNotMatch(says(), /ui-more/, 'one is enough'); assert.equal(ownFolders(project, home).length, 1); assert.ok(says().includes(path.join(home, '.claude', 'skills', 'frontend-design', 'SKILL.md'))); assert.doesNotMatch(says(), /kubernetes|ui-long/);
   skill(project.path, 'house-style', 'The design system of this shop'); assert.match(says(), /design skills of its own: house-style/); assert.doesNotMatch(says(), /The owner has/);
   skill(project.path, 'modern-interface', 'Ours, changed'); assert.match(says(), /own copy of modern-interface/);
   /* a name from a folder is only repeated when it is a plain name */

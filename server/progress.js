@@ -17,8 +17,9 @@ export function begins(items, t, was) {
   const on = items.filter(i => i !== t && i.who && i.status === 'running'), part = was ? was.part : partOf(t.job); if (part) t.part = part;
   if ([3, 4].includes(stageOf(t.who)) && on.some(builds)) t.early = true; const same = on.filter(i => i.who === t.who).map(i => i.id); if (same.length) t.beside = same; return t;
 }
-/* "Orders: the screens" is about the module Orders */
-export const partOf = job => /^\s*([^:\n]{1,40}?)\s*:\s/.exec(String(job || ''))?.[1] || '';
+/* "Orders: the screens" is about the module Orders. A model writes it and the owner reads it, so it is a short name in letters of any script, with nothing in it that is invisible, looks like code or turns the line. */
+export const partOf = job => (/^\s*([^:\n]{1,40}?)\s*:\s/.exec(String(job || ''))?.[1] || '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N} .,&+/()'-]/gu, '').replace(/(\p{M}{3})\p{M}+/gu, '$1').replace(/ +/g, ' ').trim();
+export const samePart = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
 /* who only reads, and who writes the papers */
 export const HELPERS = /^(Explore|Plan|claude-code-guide)$|(^|-)((tech|technical|docs?)-writer|documentation(-\w+)?)$/, builds = i => stageOf(i.who) === 2 && !HELPERS.test(i.who);
 /* QA says in the last line of its report whether it really tried the thing: the work of a tester who was stopped by a refused command is done, but nothing was tested. An older report has no such line; there only plain words count.
@@ -39,7 +40,7 @@ export function progress(all, busy = false) {
     /* several may be at the same desk, each with a part: it is at work as long as one of them is */
     const on = (runs[at] ||= []).filter(x => x.status === 'running'); runs[at].push(i); if (i.status === 'running') on.push(i); const now = on.at(-1) || i, all = on.map(({ who, part = '' }) => ({ who, part }));
     /* one module that was cut off or not tested, and not done again, is not made good by the others */
-    const left = runs[at].filter((x, k) => x === i || x.part && x.agentId && !runs[at].slice(k + 1).some(y => y.agentId === x.agentId || !y.part || y.part === x.part));
+    const left = runs[at].filter((x, k) => x === i || x.part && x.agentId && !runs[at].slice(k + 1).some(y => y.agentId === x.agentId || !y.part || samePart(y.part, x.part)));
     s.who = now.who; s.n++; s.state = now.status === 'done' && left.some(x => x.status === 'failed') ? 'failed' : now.status; delete s.part; if (now.part) s.part = now.part; delete s.all; if (all.length > 1) s.all = all; delete s.old; delete s.tried; if (i.early) s.old = true; const less = at === 4 && left.filter(x => x.status === 'done').map(x => triedOf(x.result)).find(Boolean); if (less) s.tried = less;
     /* what was reviewed or tested before somebody built again says nothing about the last change */
     if (at === 2 && !LOOKERS.test(i.who)) for (const n of [3, 4, 5]) if (steps[n]) steps[n].old = true;

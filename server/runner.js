@@ -10,7 +10,7 @@ import { kit, sdk } from './kit.js';
 import { keepNotice, withNotices } from './notices.js';
 import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
 import { usedUp, away } from './resume.js';
-import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE } from './light.js';
+import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
 import { begins, builds, cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
@@ -258,7 +258,7 @@ export class Runner {
       fs.mkdirSync(this.proofDir(project), { recursive: true });
       if (way.codex && linked) throw new UserError('Tasks for linked projects need Claude Code for now. Choose another model.');
       if (way.codex) return this.startCodex(l, project, dir, way, note);
-      const crew = linked ? linked.team(chat) : this.store.agents(project), looks = this.looksFile(chat, project), team = crew.map(a => a.was || a.name);
+      const newest = linked ? {} : renewed(dir), crew = linked ? linked.team(chat) : this.store.agents(project).map(a => Object.hasOwn(newest, a.name) ? { ...a, instructions: newest[a.name].prompt } : a), looks = this.looksFile(chat, project), team = crew.map(a => a.was || a.name);
       /* an agent of linked projects may carry the name of its project in front ("web-backend-engineer"), so its own name counts */
       const how = name => { if (!linked) return codeRules(name, dir); const a = crew.find(a => a.name === name); return a ? codeRules(a.was || name, linked.one(chat, a.from[0]).dir) : ''; };
       const screens = name => { if (!linked) return screenRules(project, name, { team, dir, looks }); const a = crew.find(a => a.name === name); if (!a) return ''; const dirs = a.from.map(k => linked.one(chat, k).dir);
@@ -288,6 +288,8 @@ export class Runner {
         const some = [...new Set([...skillsFor(project).filter(s => s.where === 'project' || crew.some(a => a.skills?.includes(s.name))).map(s => s.name), ...w.skills])]; Object.assign(options, lightOptions(dir, some, l.lightFile = path.join(path.dirname(this.store.file), 'light', `${randomUUID()}.json`), undefined, walls ? { sandbox: walls } : {}, { keep: w.plugins, hide: w.own, services: w.services || /mcp__claude_ai/.test(told) }));
         if (!chat.agent && crew.length) { const team = new Set(crew.map(a => a.name)); options.agents = workers(dir, some.length + w.plugins.length > 0); options.disallowedTools = [...options.disallowedTools, ...[...SPARE, ...w.agents].filter(n => !team.has(n)).map(n => `Agent(${n})`)]; }
       }
+      /* a role as BotMates wrote it once is given in its words of today; the file stays as it is */
+      if (Object.keys(newest).length) options.agents = { ...newest, ...options.agents };
       l.walls = !!walls && !linked; l.priced = !!way.claude; l.resumed = !!options.resume; l.query = this.query({ prompt: l.inbox, options });
       this.live.set(chat.id, l);
       this.read(l);
@@ -324,17 +326,23 @@ export class Runner {
   }
   /* the first try failed, so nothing was written */
   lets(l, i) { for (const [f, w] of l.wrote || []) if (w.id === i.tool_use_id) l.wrote.delete(f); return {}; }
-  /* More builders at once than this computer and the owner's plan carry. The first ones go on, and the others get their turn. */
-  crowded(l, i) {
-    const k = l.items.findIndex(x => x.id === i.tool_use_id), kind = String(i.tool_input?.subagent_type || ''); if (i.agent_id || !isAgentCall(i.tool_name) || !kind || !builds({ who: kind })) return '';
-    return (k < 0 ? l.items : l.items.slice(0, k)).filter(x => x.who && x.status === 'running' && builds(x)).length < this.limits.builders ? '' : `${this.limits.builders} builders are at work, and that is the most at once here. This one was not started. Start it when one of them has finished.`;
+  /* More builders at once than this computer and the owner's plan carry. The first ones go on, and the others get their turn. An agent that is woken with a message builds again too, and one without a kind can do everything, so it counts. */
+  crowded(l, { tool_name: name, tool_input: input, agent_id: who, tool_use_id: id }) {
+    if (who || !isAgentCall(name)) return ''; const begun = (l.count.builders ||= new Map()), on = x => x.status === 'running', to = name === 'SendMessage' ? String(input?.to || '') : '', last = f => l.items.findLast(x => x.who && x.id !== id && f(x));
+    const past = to && (last(x => x.agentId === to || x.called === to) || last(x => x.who === to && on(x)) || last(x => x.who === to));
+    if (!builds({ who: past?.who || !to && input?.subagent_type || 'helper' })) return '';
+    /* those that run, and those that were let through and have not said a word yet */
+    const busy = new Set(l.items.filter(x => x.who && x.agentId && on(x) && builds(x)).map(x => x.agentId)), key = past?.agentId || id; for (const [k, a] of begun) { const t = l.tools.get(k); if (!t || on(t)) busy.add(t?.agentId || a); }
+    if (busy.has(key)) return '';   /* it is at work already */
+    if (busy.size < this.limits.builders) { begun.set(id, key); l.count.full = 0; return ''; }
+    return `${this.limits.builders} builders are at work, and that is the most at once here. This one was not started. Start it when one of them has finished, and do not ask again before that.`;
   }
   /* Stops work that goes round in circles. First the agent is told; if it carries on, the chat is stopped. */
   limit(l, { tool_name: name, tool_input: input, agent_id: who = '', tool_use_id: id }) {
     const c = l.count, max = this.limits; let why = '';
     const broke = this.budget?.refuse(l); if (broke) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${broke}` } };
-    const full = this.crowded(l, { tool_name: name, tool_input: input, agent_id: who, tool_use_id: id }); if (full) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${full}` } };
-    if (isAgentCall(name) && !who) { if (c.agents >= (l.chat.phase ? Math.max(max.phase, max.agents) : max.agents)) why = `Agents were already started ${c.agents} times for this request. Start no more.`; else c.agents++; }
+    const full = this.crowded(l, { tool_name: name, tool_input: input, agent_id: who, tool_use_id: id });
+    if (full) why = full; else if (isAgentCall(name) && !who) { if (c.agents >= (l.chat.phase ? Math.max(max.phase, max.agents) : max.agents)) why = `Agents were already started ${c.agents} times for this request. Start no more.`; else c.agents++; }
     else if (name !== 'mcp__computer__look') {
       const key = `${who} ${name} ${JSON.stringify(input)}`, n = c.steps.get(key) || { same: 0, all: 0 }; n.same++; n.all++; c.steps.set(key, n);
       if (isEdit(name) || name === 'mcp__computer__act') for (const [k, s] of c.steps) if (k !== key) s.same = 0;
@@ -343,9 +351,10 @@ export class Runner {
     }
     if (!why) return {};
     /* steps sent together count as one try, so the agent gets to read the answer first */
-    if (Date.now() - (c.last || 0) >= max.pause) { c.over++; c.last = Date.now(); }
-    if (c.over > 4 && !l.stopping) { setImmediate(() => this.stop(l.chat.id, 'BotMates stopped this because the same work kept repeating. Everything done so far is saved. Tell the manager what to do differently.').catch(() => {})); }
-    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why} Do not try it again. Report what is done, what is not and why it is stuck, and let the owner decide.` } };
+    if (Date.now() - (c.last || 0) >= max.pause) { if (full) c.full = (c.full || 0) + 1; else c.over++; c.last = Date.now(); }
+    /* too many builders is no mistake of the work: it counts only until the next one could start */
+    if (c.over + (c.full || 0) > 4 && !l.stopping) { setImmediate(() => this.stop(l.chat.id, 'BotMates stopped this because the same work kept repeating. Everything done so far is saved. Tell the manager what to do differently.').catch(() => {})); }
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why}${full ? '' : ' Do not try it again. Report what is done, what is not and why it is stuck, and let the owner decide.'}` } };
   }
   /* Tells the owner once when nothing has happened for a long time. */
   watch(l) {
@@ -525,7 +534,7 @@ export class Runner {
       const report = at >= 0 && !l.items.slice(at + 1).some(i => i.kind === 'text' && i.text.length > 250) ? { who: l.items[at].who, text: l.items[at].result } : null;
       /* "the plan above" is in the chat; the board shows only the question, so the text comes with it */
       const from = l.items.findLastIndex(i => i.kind === 'user'), said = question && !agentID ? l.items.slice(from + 1).findLast(i => i.kind === 'text')?.text || '' : '';
-      const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null, part: agentID && l.helpers.get(agentID)?.part || '',
+      const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null, part: visible(agentID && l.helpers.get(agentID)?.part || ''),
         detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0,
         /* what it is about in fixed words (web/asks.js), or null when that is not certain. The hook before each step says where the agent's shell stands. */
         plain: question ? null : inProject(plainAsk(name, input, { dir, cwd }), spot)?.map(([what, names]) => [what, names.map(visible)]) || null, kinds: question ? null : kindsOf(name, input, { dir, cwd }), unboxed: unboxed(name, input) };

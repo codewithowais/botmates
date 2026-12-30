@@ -5,8 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { textOf } from './store.js';
-import { parseHead } from './profile.js';
-import { teamIn } from './borrow.js';
+import { simple, teamIn } from './borrow.js';
 
 /* Tools of Claude Code that nobody uses here: BotMates has its own schedules, copies, messages and reviews. Their explanations alone are about 5,000 tokens that every agent would read with every step. */
 export const UNUSED = ['Workflow', 'ScheduleWakeup', 'CronCreate', 'CronDelete', 'CronList', 'NotebookEdit', 'ReportFindings', 'ShareOnboardingGuide', 'SendUserFile', 'RemoteTrigger', 'PushNotification', 'EnterWorktree', 'ExitWorktree', 'PublishPlugin', 'SavePlugin', 'ListAgents'];
@@ -27,11 +26,12 @@ const filesIn = (dir, deep = 3) => { let all = []; try { all = fs.readdirSync(di
 export const ownThings = (home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')) => ({ commands: filesIn(path.join(home, 'commands')), agents: filesIn(path.join(home, 'agents')).map(n => n.split(':').pop()).filter(n => /^[\w-]{1,64}$/.test(n)) });
 /* Helpers of Claude Code itself that a manager with a team has no work for */
 export const SPARE = ['Plan', 'statusline-setup', 'claude-code-guide', 'claude'];
+const given = (a, not) => ({ description: a.description || a.name, prompt: a.instructions, ...(a.tools ? { tools: a.tools } : {}), ...(not.length ? { disallowedTools: [...new Set(not)] } : {}), ...(a.skills.length ? { skills: a.skills } : {}), ...(a.model ? { model: a.model } : {}), ...(a.turns ? { maxTurns: a.turns } : {}), ...(a.effort ? { effort: a.effort } : {}) });
 /* Agents without a list of tools get every tool, also the one that starts other agents. Its explanation and the list of all agents on this computer are a fifth of what they begin with, and only the manager gives out work.
-   An agent whose file says more than these few things stays exactly as Claude Code reads it. */
-const SIMPLE = new Set(['name', 'description', 'model', 'tools', 'disallowedTools', 'skills', 'maxTurns', 'effort', 'color']);
-/* skills: whether there are any worth a list. BotMates' own ones are read as files. */
-export const workers = (dir, skills = true) => Object.fromEntries(teamIn(dir).filter(a => !a.left && !a.tools && parseHead(a.file).fields.every(f => SIMPLE.has(f.key))).map(a => [a.name, { description: a.description || a.name, prompt: a.instructions, disallowedTools: [...new Set([...a.not, 'Agent', 'Task', ...(skills || a.skills.length ? [] : ['Skill'])])], ...(a.skills.length ? { skills: a.skills } : {}), ...(a.model ? { model: a.model } : {}), ...(a.turns ? { maxTurns: a.turns } : {}), ...(a.effort ? { effort: a.effort } : {}) }]));
+   skills: whether there are any worth a list. BotMates' own ones are read as files. */
+export const workers = (dir, skills = true) => Object.fromEntries(teamIn(dir).filter(a => simple(a) && !a.tools).map(a => [a.name, given(a, [...a.not, 'Agent', 'Task', ...(skills || a.skills.length ? [] : ['Skill'])])]));
+/* only those whose words are newer than their file (server/borrow.js), with nothing else changed */
+export const renewed = dir => Object.fromEntries(teamIn(dir).filter(a => a.newer).map(a => [a.name, given(a, a.not)]));
 /* dir: the folder the chat works in. skills: the project's own ones. file: where to write; a command line can be read by others on this computer */
 export function lightOptions(dir, skills, file, home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), more = {}, { keep = [], hide = [], services = true } = {}) {
   /* each name becomes part of a permission rule, and a folder in a project may be called anything */

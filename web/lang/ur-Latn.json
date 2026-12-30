@@ -249,6 +249,7 @@
       "Not tested. Last change not reviewed, {n} {file|files} to add": "Test nahi hua. Aakhri tabdeeli ka review nahi hua, add karne ko {n} {file|files}",
       "Review and test at the same time": "Review aur test aik sath",
       "At work together: {who} and {who2}": "Aik sath kaam par: {who} aur {who2}",
+      "BotMates has newer words for this role, and the agent already works with them. The file in your project stays as it is until you save this profile.": "BotMates ke paas is role ke liye naye alfaaz hain, aur agent pehle se unhi ke sath kaam karta hai. Aap ke project ki file waisi hi rehti hai jab tak aap yeh profile save na karein.",
       "{n} agents are at work together": "{n} agents aik sath kaam par hain",
       "{n} agents work at the same time, each on a part": "{n} agents aik sath kaam kar rahe hain, har aik apne hisse par",
       "{n} at work": "{n} kaam par",

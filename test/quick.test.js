@@ -59,6 +59,7 @@ test('two builders at once, or a review beside a builder: everybody at work is n
 test('several of one role are told apart by their module, and one that was cut off is not hidden by the others', () => {
   const f = (part, status = 'running', agentId = part) => ({ ...a('frontend-engineer', status), part, agentId }), work = (items, crew) => task([ask('build it'), ...items], { state: 'working', now: { who: 'frontend-engineer', part: items.at(-1).part }, crew }), name = n => n;
   assert.deepEqual(['Orders: the screens', 'Orders screens', 'Stock', undefined, `${'x'.repeat(50)}: y`].map(partOf), ['Orders', '', '', '', '']);
+  assert.deepEqual(['Or\u202eders\u200b: x', '<b>Money</b> `rm`: x', '\u0622\u0631\u0688\u0631\u0632: x', 'Orders, stock & mail (2): x', `Za${'\u0301'.repeat(20)}: x`, '***: x'].map(partOf), ['Orders', 'bMoney/b rm', '\u0622\u0631\u0688\u0631\u0632', 'Orders, stock & mail (2)', 'Z\u00e1\u0301\u0301\u0301', '']);
   let t = work([f('Orders'), f('Stock'), f('Money')]); assert.equal(says(t, name), 'At work together: frontend-engineer: Orders, frontend-engineer: Stock and frontend-engineer: Money'); assert.equal(draw(t)[2].small, '3 at work'); assert.match(draw(t)[2].title, /Orders, frontend-engineer: Stock, /);
   assert.equal(says(work([f('Orders'), f('Stock'), f('Money'), f('Mail')]), name), '4 agents are at work together'); assert.equal(says(work([f('Orders', 'done'), f('Stock')]), name), 'Build: frontend-engineer: Stock');
   /* a line for each, and only the words that changed are written again */
