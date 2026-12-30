@@ -227,8 +227,9 @@ export class Journeys {
   }
   /* What a reviewer saw: the copy when the review began, and only if it was the same at the end. Whatever changes it later, also a command, is seen that way. */
   saw(chatId, item) {
-    if (!item?.who || stageOf(item.who) !== 3 || !['running', 'done'].includes(item.status)) return; const j = this.all.find(j => this.now(j)?.chatId === chatId), p = j && this.now(j), dir = this.chat(chatId)?.work?.dir; if (!dir) return;
-    const key = `${chatId}:${item.id}`, tree = () => this.desk.copies.checked(dir).then(s => s.tree), m = this.marks.get(key);
+    if (!item?.who || stageOf(item.who) !== 3 || !['running', 'done'].includes(item.status)) return; const j = this.all.find(j => this.now(j)?.chatId === chatId), p = j && this.now(j), dir = this.chat(chatId)?.work?.dir, key = `${chatId}:${item.id}`;
+    /* an ordinary task has no phase to write it to, and a copy of the project for nothing takes time */
+    if (!p || !dir) return void this.marks.delete(key); const tree = () => this.desk.copies.checked(dir).then(s => s.tree), m = this.marks.get(key);
     if (item.status === 'running') { if (!m) this.marks.set(key, { chatId, from: tree().catch(() => null) }); return; }
     if (!m || m.end) return; m.end = Promise.all([m.from, tree()]).then(async ([from, to]) => { if (!from) return; const moved = await this.differs(dir, from, to); if (moved.length) p.unsteady = moved.slice(0, 50); else { p.reviewed = { tree: from }; delete p.unsteady; } this.store.save(); }).catch(e => console.error('The state after a review could not be kept:', e.message));
   }

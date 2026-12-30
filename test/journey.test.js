@@ -38,6 +38,16 @@ async function place(does, more = {}) {
   return { ...o, team, post, p, j, wait, begin: (more = {}) => post('journey/start', { projectId: p.id, text: 'Bookings for clinics', ...more }) };
 }
 
+test('an ordinary task has no phase: its reviews make no copy of the project for that, and nothing goes wrong in the log', async () => {
+  const o = await place((t, dir) => { put(dir, 'src/a.js', 'export default 1;\n'); return { build: true, review: true, say: 'Done.' }; }), said = [], error = console.error; console.error = (...a) => said.push(a.join(' '));
+  try {
+    const J = o.desk.journeys, copies = J.desk.copies, checked = copies.checked, saw = J.saw; let copied = 0, reviews = 0; copies.checked = function (...a) { copied++; return checked.apply(this, a); };
+    /* only what happens inside saw() counts: a task needs copies for other things too */
+    J.saw = function (id, item) { const before = copied; saw.call(this, id, item); if (item.who === 'reviewer') { reviews++; assert.equal(this.marks.size, 0); assert.equal(copied, before, 'a copy for nothing'); } };
+    const { id } = await o.post('task', { projectId: o.p.id, text: 'Change a word' }); await until('the review', () => reviews > 1 && o.store.chat(id).work.state !== 'running' && o.runner.status(id) === 'idle'); await new Promise(r => setTimeout(r, 200)); assert.deepEqual(said.filter(l => /after a review/.test(l)), []);
+  } finally { console.error = error; await o.close(); }
+});
+
 test('a plan, one yes, and every phase after the other lands in the project; the last look adds what is missing, once', async () => {
   const o = await place((t, dir) => {
     if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('Ground', 'Bookings')); const n = phase(t); put(dir, `src/p${n}.js`, `export default ${n};\n`); if (n === 3) put(dir, 'docs/product/phases.json', PLAN('Bookings', 'Reminders')); return GOOD;
