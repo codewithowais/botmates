@@ -20,13 +20,17 @@ function crew(does) {
       for (const who of [d.build && 'frontend', d.review && 'reviewer', d.test && 'qa'].filter(Boolean)) { const a = `${id}-${who}`; yield says([{ type: 'tool_use', id: a, name: 'Agent', input: { subagent_type: who, description: who, prompt: 'Do it' } }]); yield { type: 'system', subtype: 'task_started', task_id: `${a}k`, tool_use_id: a }; if (who === 'reviewer' && d.during) { await new Promise(r => setTimeout(r, 500)); d.during(); } yield { type: 'system', subtype: 'task_notification', task_id: `${a}k`, tool_use_id: a, status: 'completed', summary: who === 'qa' ? `Fine.\nPASS\nTESTED: ${d.test}` : who === 'reviewer' ? d.verdict ?? 'APPROVED' : 'Fine.' }; }
       /* several at once: [[who, what they do, what they report], ...] in groups that follow each other */
       for (const g of d.groups || []) { const n = crypto.randomUUID().slice(0, 8); for (const [i, [who]] of g.entries()) { yield says([{ type: 'tool_use', id: `${n}${i}`, name: 'Agent', input: { subagent_type: who, description: who, prompt: 'x' } }]); yield { type: 'system', subtype: 'task_started', task_id: `${n}${i}k`, tool_use_id: `${n}${i}` }; } await new Promise(r => setTimeout(r, 500)); for (const [i, [who, act, report]] of g.entries()) { act?.(); yield { type: 'system', subtype: 'task_notification', task_id: `${n}${i}k`, tool_use_id: `${n}${i}`, status: 'completed', summary: report || (who === 'qa' ? 'PASS\nTESTED: yes' : who === 'reviewer' ? 'APPROVED' : 'Fine.') }; await new Promise(r => setTimeout(r, 400)); } }
-      if (d.late) { await new Promise(r => setTimeout(r, 400)); d.late(); }
+      if (d.late) { await new Promise(r => setTimeout(r, 400)); await d.late(); }
       yield says([{ type: 'text', text: d.say || 'Done.' }]); yield { type: 'result', subtype: 'success' };
     } }
     return Object.assign(run(), { interrupt: async () => stop(), setPermissionMode: async () => {}, setModel: async () => {}, supportedModels: async () => [], getContextUsage: async () => ({ totalTokens: 1, maxTokens: 200000, categories: [] }) });
   } };
 }
 const put = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); }, plans = t => /^Plan a whole product/.test(t), phase = t => Number(t.match(/^This is phase (\d+)/m)?.[1] || 0), GOOD = { build: true, review: true, test: 'yes', say: 'It works.\nPHASE: complete' };
+/* No look at the plan runs or is on its way. A fixed wait is no proof of that: on a slow computer one was still running, and it saw what the test changed afterwards. */
+const quiet = async o => { const J = o.desk.journeys; for (let still = 0; still < 10;) { await Promise.all(J.locks.values()); await new Promise(r => setTimeout(r, 30)); still = J.timers.size ? 0 : still + 1; } };
+/* what the reviewers saw at the end is written down; what comes now comes after the review, however slow Git is here */
+const reviewed = async o => { for (const m of o.desk.journeys.marks.values()) await m.end; };
 async function place(does, more = {}) {
   const team = crew(does), o = await office({ journeyPause: 30, ...more, runnerOptions: { query: team.query } }), post = async (url, b) => { if (url === 'journey/go' && !('seen' in b)) b = { ...b, seen: j().seen }; const r = await fetch(`http://localhost:${o.server.address().port}/api/${url}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: `http://localhost:${o.server.address().port}`, 'x-botmates': '1', 'x-botmates-key': o.key }, body: JSON.stringify(b) }), a = await r.json(); if (!r.ok) throw new Error(a.error || r.status); return a; };
   more.shop?.(o); await post('projects', { path: o.shop }); const p = o.known(), j = () => o.desk.journeys.view(p.id), wait = (what, f) => until(`${what}`, () => f(j())).catch(e => { throw new Error(`${e.message}; it is ${JSON.stringify(j())}`); });
@@ -140,13 +144,13 @@ test('nobody is there: a request for a yes ends as a no after a while, and only 
 
 test('after a start, a step that was cut off while it was added is put right first, and then added again', async () => {
   const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('One')); put(dir, `src/p${phase(t)}.js`, ''); return GOOD; }); try {
-    await o.begin(); const { id } = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id }); await o.wait('the owner', j => j.why === 'add'); await new Promise(r => setTimeout(r, 200));
-    const j = o.store.data.journeys[0]; j.auto = true; let mended; o.desk.mending = new Promise(r => { mended = r; }); const woke = o.desk.journeys.wake(); await new Promise(r => setTimeout(r, 200)); assert.equal(o.has('src/p1.js'), false, 'nothing before it is put right'); mended(); await woke; await o.wait('phase 1', j => j.phases[0].done); assert.ok(o.has('src/p1.js'));
+    await o.begin(); const { id } = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id }); await o.wait('the owner', j => j.why === 'add'); await quiet(o);
+    const j = o.store.data.journeys[0], add = o.desk.add.bind(o.desk); let adds = 0, mended; o.desk.add = (...x) => { adds++; return add(...x); }; j.auto = true; o.desk.mending = new Promise(r => { mended = r; }); const woke = o.desk.journeys.wake(); await new Promise(r => setTimeout(r, 200)); assert.equal(adds, 0, 'nothing before it is put right'); assert.equal(o.has('src/p1.js'), false); mended(); await woke; await o.wait('phase 1', j => j.phases[0].done); assert.ok(o.has('src/p1.js'));
   } finally { await o.close(); }
 });
 
 test('what a command changes after the review is reviewed again; tests and words are not', async () => {
-  let n = 0; const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('One')); n++; put(dir, `src/a${n}.js`, `${n}`); return { ...GOOD, late: n === 1 ? () => put(dir, 'src/a1.js', 'other') : n === 2 ? () => { put(dir, 'tests/a.js', 'x'); put(dir, 'docs/product/PROGRESS.md', 'x'); } : null }; }); try {
+  let n = 0; const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('One')); n++; put(dir, `src/a${n}.js`, `${n}`); return { ...GOOD, late: n === 1 ? async () => { await reviewed(o); put(dir, 'src/a1.js', 'other'); } : n === 2 ? async () => { await reviewed(o); put(dir, 'tests/a.js', 'x'); put(dir, 'docs/product/PROGRESS.md', 'x'); } : null }; }); try {
     await o.begin(); const { id } = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id }); await o.wait('the owner', j => j.why === 'add'); assert.equal(o.team.heard.length, 3); assert.match(o.team.heard[2], /changed after the review: src\/a1\.js/);
   } finally { await o.close(); }
 });

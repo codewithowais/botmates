@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { clearAfter, discard, identity } from './platform.js';
+import { clearAfter, discard, pin } from './platform.js';
 
 /* Tools keep whole installations below the home folder. They are looked for at their old place, or the app would not start. */
 const TOOLS = { NVM_DIR: '.nvm', VOLTA_HOME: '.volta', FNM_DIR: '.fnm', ASDF_DATA_DIR: '.asdf', MISE_DATA_DIR: '.local/share/mise', PYENV_ROOT: '.pyenv', RBENV_ROOT: '.rbenv', RUSTUP_HOME: '.rustup', CARGO_HOME: '.cargo', GOPATH: 'go', BUN_INSTALL: '.bun', COREPACK_HOME: '.cache/node/corepack', NPM_CONFIG_CACHE: '.npm', NPM_CONFIG_USERCONFIG: '.npmrc' };
@@ -22,7 +22,7 @@ export function makePlace(area) {
   fs.mkdirSync(area, { recursive: true }); for (const d of fs.readdirSync(area)) try { fs.rmSync(path.join(area, d), { recursive: true, force: true, maxRetries: 2 }); } catch { /* still in use */ }
   const root = fs.mkdtempSync(path.join(area, 'home-')); for (const d of ['.config', '.local/share', '.local/state', '.cache', ...(process.platform === 'darwin' ? ['Library/Application Support', 'Library/Caches', 'Library/Preferences'] : process.platform === 'win32' ? ['AppData/Roaming', 'AppData/Local'] : [])]) fs.mkdirSync(path.join(root, d), { recursive: true });
   /* Not beside it: the path to a task's copy is long, and programs talk through files here whose path may have only about 100 letters. */
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-')), id = identity(tmp), cleared = clearAfter(tmp); /* the profile of a browser that the app opens lies here too */ return { root, tmp, clean: () => { try { if (discard(tmp, id)) cleared(); } catch { /* the system tidies this folder too */ } } };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-')), held = pin(tmp), cleared = clearAfter(tmp); /* the profile of a browser that the app opens lies here too */ return { root, tmp, clean: () => { try { if (discard(held)) cleared(); } catch { /* the system tidies this folder too */ } } };
 }
 
 const FILES = ['.env', '.env.local', '.env.development', '.env.development.local', '.env.production', '.env.production.local'];

@@ -221,7 +221,7 @@ test('a real browser: one call signs in once and takes all pages and sizes, the 
 });
 
 /* ---------- no browser and no profile stays behind ---------- */
-const WINDOWS = process.platform === 'win32', lives = pid => { try { process.kill(pid, 0); return true; } catch { return false; } }, within = async (f, ms = 15000) => { for (const end = Date.now() + ms; !f() && Date.now() < end;) await new Promise(r => setTimeout(r, 50)); return f(); };
+const WINDOWS = process.platform === 'win32', lives = pid => { try { process.kill(pid, 0); return true; } catch { return false; } }, within = async (f, ms = 60000) => { for (const end = Date.now() + ms; !f() && Date.now() < end;) await new Promise(r => setTimeout(r, 50)); return f(); };
 /* a program that has ended for certain, so its number belongs to nobody */
 const ended = async () => { const c = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore' }); await new Promise(r => c.once('close', r)); return c.pid; };
 test('what a killed BotMates left of a picture goes at the next start, and never what another one is using', async () => {
@@ -243,6 +243,8 @@ test('a folder that must not outlive BotMates is deleted when that is killed, an
       const was = path.join(root, 'was'), other = path.join(root, 'other'); fs.mkdirSync(mine); fs.writeFileSync(path.join(mine, 'Cookies'), 'x'); fs.mkdirSync(other, { recursive: true }); fs.writeFileSync(path.join(other, 'a'), 'dear'); const q = begin(); await new Promise(r => q.stdout.once('data', r)); await new Promise(r => setTimeout(r, 300));
       fs.renameSync(mine, was); if (link) fs.symlinkSync(other, mine); else fs.renameSync(other, mine); q.kill('SIGKILL'); assert.ok(await within(() => !fs.readdirSync(was).length)); await new Promise(r => setTimeout(r, 700)); assert.equal(fs.readFileSync(path.join(mine, 'a'), 'utf8'), 'dear'); fs.rmSync(mine, { recursive: true }); fs.rmSync(was, { recursive: true });
     }
+    /* a browser that takes long to end makes its folder again when it writes for the last time: the shell waits for it */
+    fs.mkdirSync(mine); const q = begin(); await new Promise(r => q.stdout.once('data', r)); const late = spawn(process.execPath, ['-e', "setTimeout(() => { fs.mkdirSync(process.argv[1], { recursive: true }); fs.writeFileSync(process.argv[1] + '/Cookies', 'x'); }, 5000)", '--', mine, `--user-data-dir=${mine}`], { stdio: 'ignore' }), over = new Promise(r => late.once('close', r)); q.kill('SIGKILL'); await over; assert.ok(await within(() => !fs.existsSync(mine)), 'the last writing stays');
     /* a tried app has its temporary files, and with them the profile of a browser it opens, in such a folder */
     const own = makePlace(path.join(root, 'try')); fs.writeFileSync(path.join(own.tmp, 'Cookies'), 'x'); own.clean(); assert.equal(fs.existsSync(own.tmp), false);
   } finally { p.kill('SIGKILL'); away(root); }

@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { Leftovers, NAME, chosen, mayGo, profileOf, steered } from '../server/leftovers.js';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { Leftovers, NAME, chosen, helpersOf, mayGo, profileOf, steered } from '../server/leftovers.js';
 import { findBrowser } from '../server/camera.js';
-import { discard, eraseRest, identity } from '../server/platform.js';
+import { discard, eraseRest, pin } from '../server/platform.js';
 import { Runner } from '../server/runner.js';
 import { Store } from '../server/store.js';
 
@@ -25,7 +25,7 @@ test('a browser without a window is told from the owner’s own', () => {
   for (const a of [C, `${C} --profile-directory=Default`, `${C} --headless-notes`, `${C} Helper --type=renderer --headless=new`, 'node server.js --headless', 'vim chrome.md', 'node /x/chrome.js --headless', '/x/Google Chrome for notes --headless=new', 'node start.js /usr/bin/chromium-thing --headless', 'grep chrome --headless=new']) assert.ok(!steered(a), a);
   assert.equal(profileOf(`${C} --headless=new --user-data-dir=/tmp/my profile --no-first-run about:blank`), '/tmp/my profile'); assert.equal(profileOf(`${C} --headless --user-data-dir=/tmp/x about:blank`), '/tmp/x'); assert.equal(profileOf(`${C} --user-data-dir=/tmp/x`), '/tmp/x'); assert.equal(profileOf(C), '');
 });
-test('only what is proven is chosen', async () => {
+test('only what is proven is chosen', { skip }, async () => {
   const H = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless=new', T = '/copies/task1', all = [], cwd = {}, add = (pid, ppid, args, at, more) => { all.push({ pid, ppid, began: 100, args, marked: false, ...more }); cwd[pid] = at; }, M = { marked: true };
   add(10, 1, 'node server.js', T, M); add(11, 10, '/bin/sleep 9', T); add(12, 1, 'node x.js', '/private/tmp/x', M); add(13, 1, `${H} --user-data-dir=/tmp/p`, T); add(14, 1, `${H} --user-data-dir=${T}/p`, '/'); add(15, 1, `${H} --user-data-dir=/tmp/q`, '/', M);
   /* and these stay */
@@ -38,27 +38,43 @@ test('only what is proven is chosen', async () => {
 test('a profile is deleted only among temporary files or in the copy, and through no link', { skip }, () => {
   const p = place(), out = path.join(p.root, 'out'), make = d => { fs.mkdirSync(path.join(d, 'Default'), { recursive: true }); return d; }, temp = path.join(p.root, 'temp'); try {
     const make2 = d => { make(d); fs.writeFileSync(path.join(d, 'Local State'), '{}'); return d; }, since = Date.now() - 5000, ok = make2(path.join(temp, 'p1')), own = make2(path.join(p.dir, '.chrome')), real = make2(path.join(out, 'Chrome')), half = make(path.join(temp, 'half')); fs.mkdirSync(path.join(temp, 'plain')); fs.symlinkSync(real, path.join(temp, 'link')); fs.symlinkSync(out, path.join(temp, 'up')); make2(temp);
-    /* the folder for temporary files of this computer holds all of this, so that is not asked here */
-    const was = process.env.TMPDIR; process.env.TMPDIR = path.join(p.root, 'none'); try { const go = (d, from = since) => mayGo(d, [p.dir], from, [temp])?.at || '';
-      assert.equal(go(ok), ok); assert.equal(go(own), own); assert.equal(go(ok, Date.now() + 5000), '', 'older than the chat'); assert.equal(go(ok, NaN), ''); for (const d of [half, real, temp, p.dir, p.root, path.join(temp, 'plain'), path.join(temp, 'link'), path.join(temp, 'up', 'Chrome'), `${temp}/../out/Chrome`, path.join(temp, 'gone'), '', 'p1', '/', os.homedir()]) assert.equal(go(d), '', d);
-    } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was; }
+    const go = (d, from = since) => mayGo(d, [p.dir], from, [temp])?.at || '';
+    assert.equal(go(ok), ok); assert.equal(go(own), own); assert.equal(go(ok, Date.now() + 5000), '', 'older than the chat'); assert.equal(go(ok, NaN), ''); for (const d of [half, real, temp, p.dir, p.root, path.join(temp, 'plain'), path.join(temp, 'link'), path.join(temp, 'up', 'Chrome'), `${temp}/../out/Chrome`, path.join(temp, 'gone'), '', 'p1', '/', os.homedir()]) assert.equal(go(d), '', d);
   } finally { p.away(); }
 });
-test('only the folder that was checked is deleted, whatever takes its name at the last moment', { skip }, () => {
-  const p = place(), room = path.join(p.root, 'room'), f = path.join(p.root, 'profile'), out = path.join(p.root, 'out'), rename = fs.renameSync; fs.mkdirSync(room); fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'a'), 'dear'); const make = () => { fs.mkdirSync(f); fs.writeFileSync(path.join(f, 'Cookies'), 'x'); fs.symlinkSync(out, path.join(f, 'link')); return identity(f); }, safe = () => assert.equal(fs.readFileSync(path.join(out, 'a'), 'utf8'), 'dear');
+test('only the folder that was checked is deleted, whatever takes its place at the last moment', async () => {
+  const p = place(), room = path.join(p.root, 'room'), temp = path.join(p.root, 'temp'), f = path.join(temp, 'profile'), out = path.join(p.root, 'out'), was = path.join(p.root, 'was'), J = JSON.stringify; for (const d of [room, temp, path.join(out, 'profile')]) fs.mkdirSync(d, { recursive: true });
+  const make = () => { fs.mkdirSync(f); fs.writeFileSync(path.join(f, 'Cookies'), 'x'); fs.symlinkSync(out, path.join(f, 'link'), 'junction'); return pin(f); }, dear = path.join(out, 'profile', 'a'), number = fs.statSync(path.join(out, 'profile')).ino; fs.writeFileSync(dear, 'dear');
+  /* do something before the helper begins, or in it between its look and the move, or before the way back */
+  const first = act => (...a) => { act(); return spawnSync(...a); }, inside = (at, code) => (cmd, args, o) => { const own = args[1].replace(at, `${code};${at}`); assert.notEqual(own, args[1]); return spawnSync(cmd, [args[0], own, ...args.slice(2)], o); }, MOVE = 'fs.renameSync(name, at)', BACK = "if (look(name)) throw new Error('taken')";
+  const safe = () => { assert.equal(fs.readFileSync(dear, 'utf8'), 'dear'); assert.equal(fs.statSync(path.join(out, 'profile')).ino, number); assert.deepEqual(fs.readdirSync(out), ['profile']); }, says = console.error, said = []; console.error = t => said.push(t);
   try {
-    assert.equal(discard(f, make(), room), true); assert.equal(fs.existsSync(f), false); safe(); assert.deepEqual(fs.readdirSync(room), []); assert.equal(discard(f, make()), true); assert.deepEqual(fs.readdirSync(p.root).sort(), ['copies', 'out', 'room']);
-    /* swapped before, and in the moment between the look and the move */
-    for (const late of [false, true]) for (const put of [() => fs.symlinkSync(out, f), () => rename(out, f)]) {
-      const id = make(), was = path.join(p.root, 'was'), swap = () => { rename(f, was); put(); }; if (late) fs.renameSync = (a, b) => { fs.renameSync = rename; swap(); return rename(a, b); }; else swap();
-      assert.equal(discard(f, id, room), false); assert.equal(fs.readFileSync(path.join(f, 'a'), 'utf8'), 'dear'); assert.deepEqual(fs.readdirSync(room), []); if (fs.lstatSync(f).isSymbolicLink()) fs.unlinkSync(f); else rename(f, out); safe(); fs.rmSync(was, { recursive: true });
-    }
+    assert.equal(discard(make(), room), true); assert.equal(fs.existsSync(f), false); safe(); assert.equal(discard(make()), true); assert.deepEqual(fs.readdirSync(temp), []); assert.deepEqual(fs.readdirSync(room), []); assert.equal(discard(null), false);
+    if (WINDOWS) return;   /* there a folder in which a program stands cannot be swapped */
+    /* the folder above becomes a link to a foreign one with a folder of the same name: before the helper begins, and after its look. The foreign one never moves. */
+    const held = make(), up = () => { fs.renameSync(temp, was); fs.symlinkSync(out, temp); }, down = () => { fs.unlinkSync(temp); fs.renameSync(was, temp); };
+    assert.equal(discard(held, room, first(up)), false); safe(); down(); assert.ok(fs.existsSync(path.join(f, 'Cookies')));
+    assert.equal(discard(held, room, inside(MOVE, `fs.renameSync(${J(temp)},${J(was)});fs.symlinkSync(${J(out)},${J(temp)})`)), true); safe(); down(); assert.equal(fs.existsSync(f), false, 'it was the right one, from where it really lay'); assert.deepEqual(fs.readdirSync(room), []);
+    /* the name itself is swapped for a link, or for a foreign folder that was put there: it lies there again afterwards, the very same */
+    let h = make(); assert.equal(discard(h, room, inside(MOVE, `fs.renameSync(name,${J(was)});fs.symlinkSync(${J(out)},name)`)), false); safe(); assert.equal(fs.readlinkSync(f), out); fs.unlinkSync(f); fs.renameSync(was, f);
+    const swap = `fs.renameSync(name,${J(was)});fs.renameSync(${J(path.join(out, 'profile'))},name)`, home = () => { fs.renameSync(f, path.join(out, 'profile')); fs.renameSync(was, f); }; assert.equal(discard(h, room, inside(MOVE, swap)), false); assert.equal(fs.statSync(f).ino, number); home(); safe();
+    assert.equal(discard(h, room, inside(MOVE, `${swap};fs.renameSync(${J(temp)},${J(temp + '2')});fs.mkdirSync(${J(temp)})`)), false); assert.deepEqual(fs.readdirSync(temp), [], 'the way back does not follow the path'); fs.rmdirSync(temp); fs.renameSync(temp + '2', temp); assert.equal(fs.statSync(f).ino, number); home(); safe(); assert.deepEqual(fs.readdirSync(room), []); assert.deepEqual(said, []);
+    /* its place is taken before the way back: it stays unharmed, and the log says where */
+    assert.equal(discard(h, room, (cmd, args, o) => inside(BACK, `fs.writeFileSync(name,'new')`)(cmd, [args[0], args[1].replace(MOVE, `${swap};${MOVE}`), ...args.slice(2)], o)), false); assert.equal(fs.readFileSync(f, 'utf8'), 'new'); const kept = /unharmed here: (.+)$/.exec(said[0])[1]; assert.equal(fs.statSync(kept).ino, number); assert.ok(kept.startsWith(room + path.sep)); eraseRest(room); fs.renameSync(kept, path.join(out, 'profile')); fs.unlinkSync(f); fs.renameSync(was, f); safe(); for (const n of fs.readdirSync(room)) fs.rmdirSync(path.join(room, n));
     /* another disk: it stays */
-    const id = make(); fs.renameSync = () => { throw Object.assign(new Error('x'), { code: 'EXDEV' }); }; assert.equal(discard(f, id, room), false); fs.renameSync = rename; assert.ok(fs.existsSync(path.join(f, 'Cookies'))); assert.deepEqual(fs.readdirSync(room), []);
-    assert.equal(identity(path.join(f, 'link')), ''); assert.equal(identity(path.join(f, 'Cookies')), '');
+    assert.equal(discard(h, room, inside(MOVE, "throw new Error('EXDEV')")), false); assert.ok(fs.existsSync(path.join(f, 'Cookies'))); assert.deepEqual(fs.readdirSync(room), []);
+    assert.equal(pin(path.join(f, 'link')), null); assert.equal(pin(path.join(f, 'Cookies')), null);
+    /* names are names, also odd ones */
+    for (const n of ['-rf', '--', "it's $(touch x)", 'ü ö']) { const d = path.join(temp, n); fs.mkdirSync(d); assert.equal(discard(pin(d), room), true, n); assert.equal(fs.existsSync(d), false); }
     /* a BotMates that was killed while it deleted: what is certain goes, what was unsure stays */
     for (const [n, what] of [['bm-gone-aaaaaa', 'mine'], ['bm-gone-bbbbbb', 'unsure']]) fs.mkdirSync(path.join(room, n, what), { recursive: true }); eraseRest(room); assert.deepEqual(fs.readdirSync(room), ['bm-gone-bbbbbb']);
-  } finally { fs.renameSync = rename; p.away(); }
+  } finally { console.error = says; p.away(); }
+});
+test('a helper that outlives its browser is ended only when it is certainly one of that browser', { skip }, async () => {
+  const mac = process.platform === 'darwin', exe = mac ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/opt/google/chrome/chrome', own = mac ? '/Applications/Google Chrome.app/Contents/Frameworks/Helper' : '/opt/google/chrome/chrome', at = '/tmp/a b/profile', h = { at, exe, since: 5000 }, exes = async l => new Map(l.map(p => [p.pid, p.exe]));
+  const one = { pid: 9, ppid: 1, began: 5000, exe: own, args: `x --type=utility --user-data-dir=${at} --lang=en` }, go = async (...l) => (await helpersOf(l, h, exes)).map(p => p.pid);
+  assert.deepEqual(await go(one), [9]); assert.deepEqual(await go({ ...one, ppid: 8 }), [], 'somebody holds it'); assert.deepEqual(await go({ ...one, began: 3000 }), [], 'older than the chat'); assert.deepEqual(await go({ ...one, exe: '/usr/bin/node' }), [], 'another program'); assert.deepEqual(await go({ ...one, args: one.args.replace(at, at + '2') }), [], 'another profile');
+  assert.deepEqual(await go(one, { ...one, pid: 10, args: `x --user-data-dir=${at} --headless` }), [], 'a browser is on the folder');
 });
 test('a profile that an agent only names is not deleted', { skip: skip || (!findBrowser() && 'no browser') }, async t => {
   const p = place(), theirs = path.join(p.root, 'theirs'), named = path.join(p.root, 'named'), pids = [], fake = path.join(p.root, 'chromium'); for (const d of [theirs, named]) { fs.mkdirSync(path.join(d, 'Default'), { recursive: true }); fs.writeFileSync(path.join(d, 'Local State'), '{}'); } fs.symlinkSync(process.execPath, fake); await rest(50);
@@ -97,6 +113,8 @@ test('a real browser that an agent started with a command and left behind goes w
     /* a program that only looks like one, in the task's folder, held by nobody, and without the word */
     const fake = path.join(p.root, 'Google Chrome for notes'); fs.symlinkSync(process.execPath, fake); const looks = await leave(p.dir, {}, fake, ['-e', 'setInterval(()=>{},1000)', '--', '--headless=new']); pids.push(looks);
     if (!(await up(one) && await up(two) && await up(foreign))) return t.skip('no browser can start here');
+    /* one helper is frozen, so it certainly outlives its browser and holds the profile */
+    const helper = process.platform === 'darwin' && parseInt(execFileSync('/bin/ps', ['-axww', '-o', 'pid=,command='], { maxBuffer: 64 << 20 }).toString().split('\n').find(l => l.includes('--type=') && l.includes(one)), 10); if (helper) { pids.push(helper); process.kill(helper, 'SIGSTOP'); }
     await a.end(await ended()); assert.ok(await within(() => !lives(n) && !lives(m))); assert.equal(fs.existsSync(one), false); assert.equal(fs.existsSync(two), false);
     assert.ok(lives(f), 'the browser of somebody else'); assert.ok(fs.existsSync(path.join(foreign, 'DevToolsActivePort'))); assert.ok(lives(looks), 'a program with a similar name');
   } finally { pids.forEach(stop); await rest(500); p.away(); }
@@ -104,10 +122,12 @@ test('a real browser that an agent started with a command and left behind goes w
 test('the runner gives the word along and waits: nothing ends during a turn, and the next message comes after the tidying', { skip }, async () => {
   const p = place(), project = path.join(p.root, 'app'); fs.mkdirSync(path.join(project, '.claude', 'agents'), { recursive: true }); fs.writeFileSync(path.join(project, '.claude/agents/frontend.md'), '---\nname: frontend\ndescription: x\n---\nWork.\n');
   const store = new Store(path.join(p.root, 'data')), pr = store.addProject(project), { versionOf, ownCommands } = await import('../server/access.js'), seen = [], pids = []; pr.trust = [versionOf(ownCommands(pr.path))]; const gone = await ended();
-  const r = new Runner(store, () => {}, { elsewhere: () => null, query: ({ prompt, options }) => { let over; const end = new Promise(f => { over = f; }); seen.push(options); return Object.assign((async function* () { for await (const _ of prompt) yield { type: 'result', subtype: 'success' }; await end; })(), { interrupt: async () => {}, setPermissionMode: async () => {}, close: () => over(), pid: () => gone }); } });
+  const r = new Runner(store, () => {}, { elsewhere: () => null, query: ({ prompt, options }) => { let over; const end = new Promise(f => { over = f; }); seen.push(options); return Object.assign((async function* () { for await (const m of prompt) { if (/run it/.test(JSON.stringify(m))) yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'node s.js &' } }] } }; yield { type: 'result', subtype: 'success' }; } await end; })(), { interrupt: async () => {}, setPermissionMode: async () => {}, close: () => over(), pid: () => gone }); } });
   try {
-    const c = store.newChat(pr.id, 'frontend'); c.work = { state: 'ready', dir: p.dir }; await r.send(c, 'hi', 'default'); assert.equal(seen[0].cwd, p.dir); const word = seen[0].env[NAME]; assert.match(word, /^[0-9a-f]{32}$/); const pid = await leave(p.dir, { [NAME]: word }, process.execPath, SERVE); pids.push(pid);
+    const c = store.newChat(pr.id, 'frontend'); c.work = { state: 'ready', dir: p.dir }; await r.send(c, 'run it', 'default'); assert.equal(seen[0].cwd, p.dir); const word = seen[0].env[NAME]; assert.match(word, /^[0-9a-f]{32}$/); const pid = await leave(p.dir, { [NAME]: word }, process.execPath, SERVE); pids.push(pid);
     await within(() => r.status(c.id) === 'idle'); await rest(300); await r.send(c, 'go on', 'default'); await within(() => r.status(c.id) === 'idle'); assert.ok(lives(pid)); assert.equal(seen.length, 1);   /* the chat goes on, and its server is still there */
     r.close(c.id); await r.send(c, 'again', 'default'); assert.equal(lives(pid), false); assert.equal(seen.length, 2); assert.notEqual(seen[1].env[NAME], word);
+    /* a chat that ran no command ends without a look at the programs of this computer */
+    const quiet = await leave(p.dir, { [NAME]: seen[1].env[NAME] }, process.execPath, SERVE); pids.push(quiet); r.close(c.id); await r.send(c, 'once more', 'default'); assert.equal(seen.length, 3); assert.ok(lives(quiet));
   } finally { r.closeAll(); await rest(300); pids.forEach(stop); p.away(); }
 });

@@ -51,6 +51,8 @@ export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, 
 const LIMITS = { agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500 };
 /* With several projects a name alone does not say which one is meant */
 const inProject = (says, spot) => !spot || !says ? says : says.every(([, names]) => names.length) ? says.map(([what, names]) => [what, names.map(n => `${spot.key}/${n}`)]) : null;
+/* the tools that can leave a program running: a chat that used none of them ends without a look at the programs of this computer */
+const STARTS = /^(Bash|PowerShell|Monitor)$|^mcp__(?!app__|computer__)/;
 const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', isEdit = n => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n);
 
 /* The Claude Code of this computer, also when an app started from the Dock knows nothing of the Terminal's settings. */
@@ -381,7 +383,7 @@ export class Runner {
       if (!l.chat.agent) l.chat.interrupted = 'crashed';
       this.say(l, 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.'); this.over?.(l.chat, 'crashed'); this.lost?.(l.chat);
     }
-    this.end(l); await l.mark?.end(l.query?.pid?.()); this.running.delete(l); over();
+    this.end(l); await l.mark?.end(l.ran && l.query?.pid?.());   /* the chat is reported as ended already; only its next start waits for this */ this.running.delete(l); over();
   }
   /* Claude cannot be reached: tell the owner why it takes so long. The same line is updated, so they do not pile up. */
   retry(l, m) {
@@ -436,7 +438,7 @@ export class Runner {
           item.text = b.text; if (m.message.model && m.message.model !== '<synthetic>') item.model = m.message.model;
           if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
-        } else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
+        } else if (b.type === 'tool_use') { const t = toolItem(b); if (STARTS.test(b.name)) l.ran = true; if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
           if (b.name === 'SendMessage') { const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }
         }
@@ -484,7 +486,7 @@ export class Runner {
     for (const b of content) {
       if (m.type === 'assistant' && b.type === 'text' && b.text.trim()) this.addWork(l, who, { kind: 'text', id: randomUUID(), text: b.text });
       else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { const given = l.items.findLast(i => i.who && i.agentId && i.agentId === m.agent_id) || l.tools.get(m.parent_tool_use_id); if (given?.who && b.input?.message) given.result = fit(b.input.message); const same = handback(l.work.get(who) || [], b.input?.message || ''); if (same) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: same }); else if (b.input?.message) this.addWork(l, who, { kind: 'text', id: b.id, text: b.input.message }); }
-      else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.inner.set(b.id, t); this.addWork(l, who, t); this.skilled(l, who, b); }
+      else if (b.type === 'tool_use') { const t = toolItem(b); if (STARTS.test(b.name)) l.ran = true; if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.inner.set(b.id, t); this.addWork(l, who, t); this.skilled(l, who, b); }
       else if (b.type === 'tool_result') { const t = finishTool(l.inner.get(b.tool_use_id), b); if (t) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: t }); }
     }
   }
