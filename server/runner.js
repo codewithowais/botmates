@@ -343,9 +343,9 @@ export class Runner {
     const c = l.count, max = this.limits; let why = '';
     const broke = this.budget?.refuse(l); if (broke) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${broke}` } };
     const full = this.crowded(l, { tool_name: name, tool_input: input, agent_id: who, tool_use_id: id });
-    /* One builder too many is no mistake of the work, and those at work are never stopped for it. Who asks for the very same again and again while nobody has begun or ended rests until somebody reports. */
-    if (full) { const now = l.items.filter(x => x.who).map(x => `${x.id} ${x.agentId ? x.status : ''}`).filter(x => !x.endsWith(' ')).join(), key = JSON.stringify([input?.to, input?.subagent_type, input?.description]), f = c.full?.now === now ? c.full : c.full = { now, asked: new Map() }, n = (f.asked.get(key) || 0) + 1; f.asked.set(key, n);
-      return { ...(n > 4 ? { continue: false, stopReason: 'The builders are at work.' } : {}), hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${full}` } }; }
+    /* One builder too many is no mistake of the work, and those at work are never stopped for it. Who asks for the very same again and again, or for the same in other words each time, while nobody has begun or ended, rests until somebody reports. */
+    if (full) { const now = l.items.filter(x => x.who).map(x => `${x.id} ${x.agentId ? x.status : ''}`).filter(x => !x.endsWith(' ')).join(), key = JSON.stringify([input?.to, input?.subagent_type, input?.description]), f = c.full?.now === now ? c.full : c.full = { now, asked: new Map() }, n = (f.asked.get(key) || 0) + 1; f.asked.set(key, n); f.all = (f.all || 0) + 1;
+      return { ...(n > 4 || f.all > 12 ? { continue: false, stopReason: 'The builders are at work.' } : {}), hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${full}` } }; }
     if (isAgentCall(name) && !who) { if (c.agents >= this.starts(l)) why = `Agents were already started ${c.agents} times for this request. Start no more.`; else c.agents++; }
     else if (name !== 'mcp__computer__look') {
       const key = `${who} ${name} ${JSON.stringify(input)}`, n = c.steps.get(key) || { same: 0, all: 0 }; n.same++; n.all++; c.steps.set(key, n);

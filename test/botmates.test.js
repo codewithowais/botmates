@@ -216,11 +216,13 @@ test('every way to start a builder counts, none counts twice, and asking for eve
   /* the name of a module on a permission slip cannot turn or hide a word */
   l.helpers.set('z', { who: 'qa', part: 'Pay\u202eyap' }); void r.ask(l, 'Bash', { command: 'ls' }, { agentID: 'z', signal: new AbortController().signal, suggestions: [] }); await until(() => r.requests(chat.id).some(x => x.helper === 'qa')); assert.equal(r.requests(chat.id).find(x => x.helper === 'qa').part, 'Pay\u2039U+202E\u203ayap');
   /* Many modules one after the other are no mistake, and those at work are never stopped for it. The very same start again and again, while nothing happens, only ends the turn: the next report wakes the manager. */
-  for (let i = 0; i < 9; i++) assert.match(await agent(`n${i}`, { subagent_type: 'frontend' }), /2 builders/); const same = async i => { use(`s${i}`, 'Agent', {}); return hook({ tool_name: 'Agent', tool_input: { subagent_type: 'frontend', description: 'Again' }, tool_use_id: `s${i}` }); };
+  for (let i = 0; i < 6; i++) assert.match(await agent(`n${i}`, { subagent_type: 'frontend' }), /2 builders/); const same = async (i, description = 'Again') => { use(`s${i}`, 'Agent', {}); return hook({ tool_name: 'Agent', tool_input: { subagent_type: 'frontend', description }, tool_use_id: `s${i}` }); };
   for (let i = 0; i < 4; i++) assert.equal((await same(i)).continue, undefined); const rest = await same(4); assert.equal(rest.continue, false); assert.equal(rest.hookSpecificOutput.permissionDecision, 'deny'); await new Promise(f => setTimeout(f, 20)); assert.equal(l.stopping, false); assert.equal(l.count.over, 0);
   begin('k', 'ak'); over('k', 'ak');
   assert.equal((await same(5)).continue, undefined, 'somebody has finished');
- r.close(chat.id);
+  /* the same in other words each time: twelve refusals in all are borne, the one just now among them */
+  const other = []; for (let i = 6; i < 18; i++) other.push((await same(i, `other words ${i}`)).continue); assert.deepEqual(other, [...Array(11).fill(undefined), false]);
+  r.close(chat.id);
 });
 
 test('a request may start more agents when modules are really built, and never without an end', () => {

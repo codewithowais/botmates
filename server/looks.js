@@ -16,28 +16,50 @@ export const partOf = job => headOf(job).part;
 export const samePart = (a, b) => low(String(a || '')) === low(String(b || ''));
 
 const pieces = s => s.split(/\s*(?:[,&+/]|\s(?:and|aur|und)\s)\s*/iu).filter(Boolean), inside = (text, name) => new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')}($|[^\\p{L}\\p{M}\\p{N}])`, 'iu').test(text);
-/* The modules that builders were given. One name before a colon alone may be anything; two of them are a division. "Orders and Stock" is no module of its own when both are there. */
-export function modulesOf(jobs) {
-  const all = new Map(), sure = new Set(); for (const j of jobs) { const h = j.fixed || j.all ? j : headOf(j.job); if (h.part) { all.set(low(h.part), h.part); if (h.fixed) sure.add(low(h.part)); } }
-  const keys = [...all.keys()].filter(k => all.size > 1 || sure.has(k)); return keys.filter(k => { const p = pieces(k); return p.length < 2 || !p.every(x => keys.includes(x)); }).map(k => all.get(k));
+/* A word that means everything wins over a module beside it ("the whole phase after the Orders fix"), but not when it belongs to that module ("all screens of Orders"), and "everything except Orders" is no look that can be counted. */
+const WHOLE = /(?<![\p{L}\p{N}])(all|everything|whole|entire|complete)(?![\p{L}\p{N}])/giu, LESS = /(?<![\p{L}\p{N}])(except|excluding|without|but|not|only|just)(?![\p{L}\p{N}])/iu, OF = /^\s*(([\p{L}\p{N}-]+\s+){0,2}(of|in|for|at|on|about)\s+)?(the\s+)?$/iu;
+const LOOK = /^(review|test|check|audit|look|run|suite|round|pass|qa|acceptance|inspection)/u;
+const whole = (text, names) => [...low(text).matchAll(WHOLE)].some(m => { const rest = low(text).slice(m.index + m[0].length); return !names.some(n => rest.includes(n) && OF.test(rest.slice(0, rest.indexOf(n)))); });
+const headed = j => j.fixed || j.all ? j : headOf(j.job), restOf = (h, j) => h.part ? String(j.job || '').replace(/^\s*(\[[^\]\n]*\]\s*:?|[^:\n]*:)\s*/, '') : String(j.job || ''), short = s => /(\u2026|\.\.\.)$/.test(s);
+/* Which parts of the work there are. list: the builders and looks in the order they began, { build: true, job, ... } or { said }.
+   sure: the modules. Only the names in brackets with which the work was divided, before anybody looked at it. After that a manager writes "[Repair]", "[Shared]" or a word nobody foresees, and such a builder may touch everything. A base that was approved before anybody had a name may come first, when at least two modules follow it.
+   more: every other name of a builder. It has to be looked at too, but its work is never taken for a part only. */
+export function modulesOf(list) {
+  const heads = list.map(x => x.build ? headed(x) : null), from = heads.findIndex(h => h?.fixed && !work(h.part)), names = new Map(), sure = new Map();
+  for (const h of heads) if (h?.part && !names.has(low(h.part))) names.set(low(h.part), h.part);
+  if (from >= 0) { const end = list.findIndex((x, k) => k > from && !x.build), before = list.slice(0, from).findLast(x => !x.build); for (const h of heads.slice(from, end < 0 ? undefined : end)) if (h?.fixed && !work(h.part)) sure.set(low(h.part), h.part); if (before && (sure.size < 2 || before.said !== 'yes')) sure.clear(); }
+  /* one name for all the work is simply its name */
+  else if (names.size === 1 && heads.every(h => !h || h.part)) for (const [k, v] of names) sure.set(k, v);
+  const joint = (k, of) => { const p = pieces(k); return p.length > 1 && p.every(x => of.has(x)); }; for (const k of [...sure.keys()]) if (joint(k, sure)) sure.delete(k);
+  return { cut: from >= 0, plain: list.map((x, k) => heads[k] && !heads[k].part ? low(String(x.job || '').trim()) : '').filter(Boolean), sure: [...sure.values()], more: [...names].filter(([k]) => !sure.has(k) && !joint(k, sure)).map(([, v]) => v) };
 }
-/* What a piece of work is about: the names of modules, or null for everything. A name that nobody knows counts as itself, so it never passes for everything while there are modules. */
-export function scopeOf(j, modules) {
-  const h = j.fixed || j.all ? j : headOf(j.job); if (h.all) return null; const known = modules.map(low), part = low(h.part || '');
-  if (part && (h.fixed || known.length)) { if (known.includes(part)) return [part]; const p = pieces(part); return p.length > 1 && p.every(x => known.includes(x)) ? p : [part]; }
-  const named = known.filter(k => inside(String(j.job || ''), k)); return named.length ? named : null;
+/* What a builder may touch: the module of its name and each one that its text names. null is everything: another name, no name at all, a text that was cut short. */
+export function touches(j, { sure, more }) {
+  const h = headed(j), known = sure.map(low), text = restOf(h, j), part = low(h.part || ''), own = known.includes(part) ? [part] : pieces(part); if (h.all || part && !own.every(x => known.includes(x)) || short(text) || more.some(m => inside(text, low(m)))) return null;
+  const all = [...new Set([...part ? own : [], ...known.filter(k => inside(text, k))])]; return all.length && (part || !whole(text, known)) ? all : null;
 }
+/* What a look is about. null is everything, [] nothing that can be counted: a name in brackets that no builder had. Without brackets a sentence that names no part is about everything. Where the work was divided in brackets, or has several names, one name before a colon that says nothing of a look ("Mail: work") is a part that nobody knows. */
+export function looksAt(j, { sure, more, plain = [], cut }) {
+  const h = headed(j), names = [...sure, ...more].map(low), part = low(h.part || ''), rest = restOf(h, j); if (h.all) return null; if (names.includes(part)) return [part];
+  const of = text => { const p = pieces(low(text)); if (p.length > 1 && p.every(x => names.includes(x))) return p; const n = names.filter(k => inside(text, k)); return n.length && LESS.test(text) && whole(text, names) ? [] : whole(text, names) ? null : n; };
+  const free = text => { const m = /^([^:\n]{1,80}):\s/.exec(text); for (const t of m ? [m[1], text.slice(m[0].length)] : [text]) { const s = of(t); if (!s || s.length || LESS.test(t) && whole(t, names)) return s; } return short(text) || m && names.length && (plain.includes(low(m[1].trim())) || (cut || names.length > 1) && !low(m[1]).split(/[^\p{L}\p{N}]+/u).some(w => LOOK.test(w) || WORK.has(w)) && !whole(text, names)) ? [] : null; };
+  if (!h.fixed) return free(String(j.job || '')); const s = of(h.part); return !s || s.length ? s : work(h.part) ? free(rest) : [];
+}
+/* An agent that was woken goes on with its first piece of work (was). A builder touches what the message names as well; a look is about something else only when the message begins with a name in brackets. text: null when the message cannot be read whole. */
+export const touchesAgain = (was, text, m) => { const own = touches(was, m); if (!own || text === null) return null; const h = headOf(text); if (h.all || h.fixed && !m.sure.some(x => samePart(x, h.part)) || /(?<![\p{L}\p{N}])(everything|whole|entire)(?![\p{L}\p{N}])/iu.test(text) || m.more.some(x => inside(text, low(x)))) return null; return [...new Set([...own, ...m.sure.map(low).filter(k => inside(text, k))])]; };
+export const looksAgain = (was, text, m) => { const h = text === null ? null : headOf(text); return !h ? [] : h.all || h.fixed ? looksAt(h, m) : looksAt(was, m); };
 
 /* What is still open at the end of a phase. One rule: each module, or simply everything when there are none, needs a yes of each kind after the last work on it, and everybody who did not say yes must be answered.
    list, in the order things began: { build: true, scope } for work that changes files, or { at: 3 review or 4 test, who, id, agent, scope, said, early, beside } for a look.
    said: 'yes', 'no', 'mute' (a report without a verdict), 'cut' (stopped before the report), 'none' or 'part' (not or only partly tested). early: somebody was still building. beside: the ids of those with the same name who ran at the same time.
+   modules: every part that needs its look; '' is the rest of the work, which only a look at everything covers.
    need: which kinds of looks are asked for. Gives back [{ at, why: 'never' | what was said, names: modules or who }], the first one first. */
 export function openIn(list, need, modules = []) {
-  const out = [], about = (x, u) => !x.scope || x.scope.includes(u), known = modules.map(low);
+  const out = [], about = (x, u) => !x.scope || x.scope.includes(u), units = [...new Set(modules.map(low))]; if (!units.length || units.length < 2 && list.some(x => x.build && !x.scope)) units.push('');
   for (const at of [3, 4]) {
-    const looks = list.map((x, k) => ({ ...x, k })).filter(x => x.at === at), units = [...new Set([...known, ...looks.filter(x => x.fixed).flatMap(x => x.scope || [])])]; if (!units.length) units.push('');
-    const last = u => list.findLastIndex(x => x.build && about(x, u)), names = a => a.scope || units;
-    const twins = (a, b) => list.some(x => (x.id === b.id || b.agent && x.agent === b.agent) && x.beside?.includes(a.id) || (x.id === a.id || a.agent && x.agent === a.agent) && x.beside?.includes(b.id));
+    const looks = list.map((x, k) => ({ ...x, k })).filter(x => x.at === at);
+    const last = u => list.findLastIndex(x => x.build && about(x, u)), names = a => a.scope?.some(u => units.includes(u)) ? a.scope : units;
+    const twins = (a, b) => a.beside?.includes(b.id) || b.beside?.includes(a.id);
     /* a later yes about the same. The same agent speaks for itself. Another one with the same name (a tester for any tester, unless it was a no) does when they did not run at once; after a no only when somebody repaired it in between. */
     const answers = (a, b) => b.k > a.k && b.said === 'yes' && !b.early && (!!a.agent && a.agent === b.agent || (a.who === b.who || at === 4 && a.said !== 'no') && !twins(a, b) && (a.said !== 'no' || list.slice(a.k + 1, b.k).some(x => x.build && names(a).some(u => about(x, u)))));
     if (need.includes(at)) { const never = units.filter(u => !looks.some(x => x.k > last(u) && !x.early && about(x, u))); if (never.length) out.push({ at, why: 'never', names: never.map(u => modules.find(m => low(m) === u) || u).filter(Boolean) }); }

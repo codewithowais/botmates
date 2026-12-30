@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
 import { SHELF } from './skills.js';
 import { builds as builder, settled, stageOf, triedOf } from './progress.js';
-import { headOf, modulesOf, openIn, scopeOf } from './looks.js';
+import { looksAgain, looksAt, modulesOf, openIn, partOf, touches, touchesAgain } from './looks.js';
 import { mustTrust } from './access.js';
 
 const MOST = 12, MORE = 3, TRIES = 2, FILE = 'docs/product/phases.json';
@@ -83,20 +83,25 @@ export function missing(all, team = [], files = []) {
   if (said[1].toLowerCase() === 'open' || more) return line(more, 600) || 'The team says that the phase is not complete.';
   /* work that changes files. Code that a writer of papers changes is still seen, because the files are compared with what the reviewer saw */
   const builds = i => i.who ? builder(i) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || ''));
-  /* An agent that was woken goes on with its first piece of work; a builder also with each module that the message names. */
-  const first = i => i.agentId && items.find(x => x.who && x.agentId === i.agentId) || i, modules = modulesOf(items.filter(i => i.who && builds(i)).map(first)), about = i => { const f = first(i), own = scopeOf(f, modules); return own && f !== i && builds(i) ? [...new Set([...own, ...scopeOf({ job: i.detail }, modules) || []])] : own; };
+  const first = i => i.agentId && items.find(x => x.who && x.agentId === i.agentId) || i, looked = i => [3, 4].includes(stageOf(i.who)) && (i.status === 'done' || i.status === 'failed' && i.agentId);
   /* a look that never began (refused, no agent) is none */
-  const list = items.flatMap(i => builds(i) ? [{ build: true, scope: i.who ? about(i) : null }] : i.who && [3, 4].includes(stageOf(i.who)) && (i.status === 'done' || i.status === 'failed' && i.agentId) ? [{ at: stageOf(i.who), who: i.who, name: named(i), id: i.id, agent: i.agentId, scope: about(i), fixed: !!first(i).fixed || !!headOf(first(i).job).fixed, said: saidBy(i), early: i.early, beside: i.beside }] : []);
-  const changed = list.some(x => x.build) || files.some(f => code(String(f?.file ?? f))), open = openIn(list, [3, 4].filter(n => has(n) && (n === 4 || changed)), modules); if (!open.length) return '';
+  const list = items.flatMap(i => builds(i) ? [{ build: true, of: i }] : i.who && looked(i) ? [{ of: i, at: stageOf(i.who), who: i.who, name: named(i), id: i.id, agent: i.agentId, said: saidBy(i), early: i.early, beside: i.beside }] : []);
+  const m = modulesOf(list.map(x => x.build ? { build: true, ...x.of.who ? first(x.of) : { job: '' } } : x));
+  for (const x of list) { const i = x.of, f = i.who && first(i); x.scope = !f ? null : f === i ? (x.build ? touches : looksAt)(i, m) : (x.build ? touchesAgain : looksAgain)(f, messageOf(i, !x.build), m); }
+  /* work under no name that may touch everything: with two modules each of them is looked at again, otherwise it needs a look at everything */
+  const parts = [...m.sure, ...m.more, ...(m.sure.length < 2 && list.some(x => x.build && !x.scope && !(x.of.who && partOf(first(x.of).job))) ? [''] : [])];
+  const changed = list.some(x => x.build) || files.some(f => code(String(f?.file ?? f))), open = openIn(list, [3, 4].filter(n => has(n) && (n === 4 || changed)), parts); if (!open.length) return '';
   /* everything that is open at once: a round for each would cost the owner a round each */
   const who = (why, at) => [...new Set(open.filter(x => x.why === why && (!at || x.at === at)).flatMap(x => x.names))].join(' and '), is = why => open.some(x => x.why === why), never = (at, did) => open.some(x => x.why === 'never' && x.at === at) && `Nobody has ${did} the last change${who('never', at) ? ` of ${who('never', at)}` : ''}.`;
   return [never(3, 'reviewed'), never(4, 'tested'), is('none') ? 'The test could not be done.' : is('part') && 'Only a part of it was tested.', is('cut') && `${who('cut')} was stopped before the report. Have that part looked at again.`,
     is('no') && `The last report of ${who('no')} still says that it is not right. Have it repaired and looked at again, or let the same agent look again (SendMessage).`, is('mute') && `The last report of ${who('mute')} has no verdict. A reviewer ends with a line APPROVED or CHANGES NEEDED, a tester with a line PASS or FAIL.`,
-    (modules.length || list.some(x => x.at && x.scope)) && 'A look at everything has a description that begins with "[all]", one at a module with its name, such as "[Orders]".'].filter(Boolean).join(' ');
+    (m.sure.length || m.more.length || list.some(x => x.at && x.scope)) && 'A look at everything has a description, or a message, that begins with "[all]", one at a module with its name, such as "[Orders]". The same holds for a repair.'].filter(Boolean).join(' ');
 }
 const named = i => i.part ? `${i.who} (${i.part})` : i.who;
-/* What a look came to. A tester who could try nothing has found nothing, also when the report says FAIL. */
-const saidBy = i => { if (i.status === 'failed') return 'cut'; const tried = stageOf(i.who) === 4 ? triedOf(i.result) : '', w = verdict(i); return tried === 'none' ? 'none' : NO.test(w) ? 'no' : tried || (w ? 'yes' : 'mute'); };
+/* The message to a woken agent, from what is kept of the call. null when it cannot be read, or was cut short: for a builder any word may be missing then, for a look its beginning is enough. */
+const messageOf = (i, start) => { if (start && !i.detail) return ''; try { const m = JSON.parse(i.detail).message ?? ''; return typeof m === 'string' ? m : null; } catch { return start ? /"message":\s*"((?:[^"\\]|\\.){1,200})/.exec(i.detail)?.[1].replace(/\\n/g, '\n') ?? null : null; } };
+/* What a look came to. A tester who says in the fixed line that nothing was tried was held up, also when the report says FAIL, and another one may try. Words about it somewhere in the report take no clear FAIL away. */
+const saidBy = i => { if (i.status === 'failed') return 'cut'; const tried = stageOf(i.who) === 4 ? triedOf(i.result) : '', w = verdict(i); return tried === 'none' && !(NO.test(w) && !/^[\s>*_`#-]*TESTED[*_`]*\s*:/im.test(i.result)) ? 'none' : NO.test(w) ? 'no' : tried || (w ? 'yes' : 'mute'); };
 
 const FILES = `Write the plan into these two files, and change nothing else in the project:
 - docs/product/PLAN.md: who it is for, what is there already, how it is built, the rules that are never broken, and the phases.
