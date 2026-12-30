@@ -7,8 +7,9 @@ import { mustTrust, readCommands, versionOf } from '../server/access.js'; import
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-steady-'))), put = (dir, files) => { for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); } return dir; };
 
 test('a look at a project does not stop the server, and each look is new', async () => {
-  const d = put(temp(), Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`a${i % 20}/b${i}/x.js`, '']))); let turns = 0, on = true; (async () => { while (on) { turns++; await new Promise(setImmediate); } })();
-  assert.deepEqual(await readCommands(d), []); on = false; /* a look in this thread leaves time for one only; the answer of another thread cannot come before the second. How many more there are depends on how busy the computer is */ assert.ok(turns > 1, `only ${turns} other things happened meanwhile`);
+  const d = put(temp(), Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`a${i % 20}/b${i}/x.js`, '']))); let answered = false; const look = readCommands(d).finally(() => { answered = true; });
+  /* What this thread works out by itself is there before the event loop goes on; the answer of another thread cannot be. That does not depend on how busy the computer is. */
+  for (let i = 0; i < 1000; i++) await null; assert.equal(answered, false, 'the look was made in this thread'); assert.deepEqual(await look, []);
   put(d, { '.mcp.json': '{"a":1}' }); const one = await readCommands(d); assert.equal(one.length, 1); put(d, { '.mcp.json': '{"a":2}' }); assert.notEqual(versionOf(await readCommands(d)), versionOf(one));
   await assert.rejects(readCommands(null), e => !(e instanceof UserError)); const p = { id: 'x', name: 'x', path: d, trust: [] }; await assert.rejects(mustTrust(p), e => e instanceof UserError && e.trust.items.length === 1);
 });
