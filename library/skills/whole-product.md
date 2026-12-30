@@ -34,6 +34,7 @@ A phase is what a team can build, review and test in one go: one clear result th
 - One codebase and one database until a number says otherwise. A second service, a queue server or a cache needs a reason in the plan. A queue in the database is enough for most products, and a change and its job are saved together.
 - What the project uses already wins. Otherwise choose what is well known, kept up to date and runs on the owner's computer with one command.
 - Name every package of the whole plan in the first phase and install them there, so the owner is asked once.
+- Server and screens in folders of their own, with one file for what they share, so two can build at the same time. Delays of retries and schedules are settings.
 - Agents may work in a sandbox where a database server such as Postgres cannot start. Say in the plan how it is started, as a command for the owner, and let every test make and drop a database of its own.
 
 ## What "ready for real customers" means
@@ -59,4 +60,4 @@ Go through this list when you plan and again at the end. For each line: which ph
 
 ## Finish a phase
 
-Run everything that worked before, not only what is new. Upgrade a database that holds data of the phase before. Take out what is half done. Write the progress file. Say "complete" only when every check of the phase was seen working.
+On the final code, once: run everything that worked before, not only what is new. Upgrade a database that holds data of the phase before. Take out what is half done. Write the progress file. Say "complete" only when every check of the phase was seen working.

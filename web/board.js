@@ -6,14 +6,17 @@ export const ago = ms => { const m = Math.floor(ms / 60000); return m < 1 ? 'jus
 export const deskOf = t => { const s = t.steps || [], r = s.findLastIndex(x => x?.state === 'running'); return r >= 0 ? r : s.findLastIndex(Boolean); };
 export const at2 = ms => { const d = new Date(ms), time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? `at ${time}` : `on ${d.toLocaleDateString([], { weekday: 'long' })} at ${time}`; };
 /* a small change is reviewed and tested at the same time */
-const together = t => t.steps?.[3]?.state === 'running' && t.steps[4]?.state === 'running';
+const together = t => crowd(t).length === 2 && t.steps[3]?.state === 'running' && t.steps[4]?.state === 'running';
+/* everybody who is at work right now: two builders with a part each, or a review of one part while the next is built */
+const crowd = t => (t.steps || []).flatMap(s => s?.state === 'running' ? s.all || [s.who] : []);
+const named = (l, label) => `${l.slice(0, -1).map(label).join(', ')} and ${label(l.at(-1))}`;
 export function says(t, label) {
   const at = deskOf(t), files = `${t.files} ${t.files === 1 ? 'file' : 'files'}`;
   switch (t.state) {
     case 'queued': return t.budget ? 'Waiting, the limit for today is reached' : 'Waiting for a free place';
     case 'copying': return t.linked ? 'Making its own copies of the projects…' : 'Making its own copy of the project…';
     case 'waiting': return 'Needs your answer';
-    case 'working': return together(t) ? 'Review and test at the same time' : t.now?.who ? `${STAGES[at]}: ${label(t.now.who)}` : 'Manager is working';
+    case 'working': return together(t) ? 'Review and test at the same time' : crowd(t).length > 1 ? `At work together: ${named(crowd(t), label)}` : t.now?.who ? `${STAGES[at]}: ${label(t.now.who)}` : 'Manager is working';
     case 'cloud': return t.fetching ? 'Coming back to this computer. This takes about a minute' : t.link ? 'In Claude\u2019s cloud' : 'Answer Claude Code in Terminal to start it';
     case 'failed': return 'Could not start';
     case 'interrupted': return t.budget ? 'Stopped at its limit' : t.inTurn ? 'Goes on as soon as there is room' : t.goOnAt && !t.limit ? `Connection lost, tries again ${at2(t.goOnAt)}` : t.limit ? t.goOnAt ? `Plan used up, goes on ${at2(t.goOnAt)}` : 'Plan used up' : `Stopped${at >= 0 ? ` at ${STAGES[at]}` : ''}${t.stopped ? '' : ' when BotMates closed'}`;
@@ -41,6 +44,7 @@ export function tells(t, label) {
   const at = deskOf(t); if (!live(t)) return 'Everyone is done'; if (t.state === 'copying') return t.linked ? 'Making copies of your projects, so your own files stay as they are' : 'Making a copy of your project, so your own files stay as they are';
   if (t.state === 'waiting') return `${label(t.now?.who)} has a question and waits for you`;
   if (together(t)) return `${label(t.steps[3].who)} reads the changes while ${label(t.steps[4].who)} tries out the result`;
+  if (crowd(t).length > 1) return `${named(crowd(t), label)} work at the same time, each on a part`;
   return t.now?.who && at >= 0 ? DOES[at](label(t.steps[at].who)) : at < 0 ? 'The manager reads your request' : 'The manager passes the work on';
 }
 /* what really happened to it, never more */
@@ -61,10 +65,10 @@ export function lane({ el, seal, label }, t, open) {
   const at = deskOf(t), going = live(t);
   const ol = el('ol', { className: 'lane' + (going ? ' going' : '') }, ...STAGES.map((name, i) => {
     const s = t.steps?.[i], here = i === at && going, state = !s ? past(t, i) || 'todo' : here && t.state === 'waiting' ? 'waiting' : s.state === 'running' && !going ? 'failed' : s.state === 'done' && s.tried === 'none' ? 'missing' : s.state;
-    const b = el('button', { type: 'button', disabled: !s, title: s ? `${label(s.who)}: open this chat` : state === 'skipped' ? `${name}: no agent did this` : state === 'missing' ? `${name}: not done` : `${name}: nobody yet`, ariaLabel: [tr(name), s && label(s.who), tr(DESK[state] || ''), s?.old && tr('Before the last change')].filter(Boolean).join('. '), onclick: e => { e.stopPropagation(); open(s.who); } }, s ? seal(s.who, state, i === at ? t.now?.text : '') : el('span', { className: 'empty' }), el('span', { className: 'plank' }), el('span', { className: 'name' }, name), el('small', {}, !s ? state === 'skipped' ? 'Skipped' : state === 'missing' ? 'Not done' : '' : s.old && state === 'done' ? 'Outdated' : state === 'waiting' ? 'Asks you' : state === 'running' ? '' : state === 'failed' ? t.state === 'interrupted' && i === at ? 'Stopped' : 'Did not finish' : s.n > 1 ? `Round ${s.n}` : ''));
-    return el('li', { className: state + (at >= 0 && i <= at ? ' past' : '') + (i === at ? ' here' : '') }, b);
+    const b = el('button', { type: 'button', disabled: !s, title: s ? `${(s.all || [s.who]).map(label).join(', ')}: open this chat` : state === 'skipped' ? `${name}: no agent did this` : state === 'missing' ? `${name}: not done` : `${name}: nobody yet`, ariaLabel: [tr(name), s && (s.all || [s.who]).map(label).join(', '), tr(DESK[state] || ''), s?.old && tr('Before the last change')].filter(Boolean).join('. '), onclick: e => { e.stopPropagation(); open(s.who); } }, s ? seal(s.who, state, s.who === t.now?.who ? t.now.text : '') : el('span', { className: 'empty' }), el('span', { className: 'plank' }), el('span', { className: 'name' }, name), el('small', {}, !s ? state === 'skipped' ? 'Skipped' : state === 'missing' ? 'Not done' : '' : s.old && state === 'done' ? 'Outdated' : state === 'waiting' ? 'Asks you' : state === 'running' ? s.all ? `${s.all.length} at work` : '' : state === 'failed' ? t.state === 'interrupted' && i === at ? 'Stopped' : 'Did not finish' : s.n > 1 ? `Round ${s.n}` : ''));
+    return el('li', { who: s?.who, className: state + (at >= 0 && i <= at ? ' past' : '') + (i === at ? ' here' : '') }, b);
   }));
   return ol;
 }
 /* the same in small, for lists */
-export const dots = (el, t) => { const at = deskOf(t); return el('span', { className: 'dots', ariaHidden: 'true', title: at >= 0 ? STAGES[at] : '' }, ...STAGES.map((_, i) => el('i', { className: !t.steps?.[i] ? past(t, i) : i === at && live(t) ? t.state === 'waiting' ? 'waiting' : 'now' : t.steps[i].state === 'failed' ? 'failed' : t.steps[i].tried === 'none' ? 'missing' : 'done' }))); };
+export const dots = (el, t) => { const at = deskOf(t); return el('span', { className: 'dots', ariaHidden: 'true', title: at >= 0 ? STAGES[at] : '' }, ...STAGES.map((_, i) => el('i', { className: !t.steps?.[i] ? past(t, i) : live(t) && (i === at || t.steps[i].state === 'running') ? t.state === 'waiting' && i === at ? 'waiting' : 'now' : t.steps[i].state === 'failed' ? 'failed' : t.steps[i].tried === 'none' ? 'missing' : 'done' }))); };

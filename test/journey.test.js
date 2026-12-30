@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hooks, missing, phasesIn, phaseText, planText, scriptsIn, steers } from '../server/journey.js';
+import { again, hooks, Journeys, missing, phasesIn, phaseText, planText, scriptsIn, steers } from '../server/journey.js';
 import { toItems } from '../server/messages.js';
 import { office, temp } from './browser/office.mjs';
 
@@ -136,6 +136,18 @@ test('nobody is there: a request for a yes ends as a no after a while, and only 
     await o.begin({ alone: true }); await o.wait('the end', j => j.state === 'done'); assert.deepEqual(o.team.answers.map(a => a.behavior), ['deny', 'deny']); assert.match(o.team.answers[0].message, /was not allowed/); assert.match(o.team.answers[1].message, /you would recommend/);
   } finally { await o.close(); }
   const x = await place(team, { journeyPatience: 100 }); try { await x.begin(); const { id } = await x.wait('the plan', j => j.state === 'agree' && j); await x.post('journey/agree', { id, auto: true }); await x.wait('the question', j => j.asks); await new Promise(r => setTimeout(r, 500)); assert.equal(x.j().asks, true, 'an owner who is there is waited for'); } finally { await x.close(); }
+});
+
+test('a permission waits one minute, a question three', () => {
+  let open = [{ id: 'may' }, { id: 'which', question: true }]; const said = [], c = { id: 'c', work: { state: 'ready' } }, store = { data: { chats: [c], journeys: [{ id: 'j', alone: true, state: 'planning', plan: 'c' }] } }, j = new Journeys({ store, desk: { tell: () => {} }, runner: { requests: () => open, answer: (_, id) => { said.push(id); open = open.filter(r => r.id !== id); } } });
+  try { for (const [s, want] of [[0, []], [59, []], [60, ['may']], [179, ['may']], [180, ['may', 'which']]]) { j.nobody(1e12 + s * 1000); assert.deepEqual(said, want, `after ${s} seconds`); } } finally { j.close(); }
+});
+
+test('only the look at the last change is missing: only that is asked for, and a look that began too early does not count', () => {
+  const did = (who, more) => ({ kind: 'tool', name: 'Agent', who, status: 'done', result: /review/.test(who) ? 'APPROVED' : 'PASS\nTESTED: yes', ...more }), end = { kind: 'text', text: 'PHASE: complete' }, all = (r, q) => missing([{ kind: 'user', text: 'Build' }, did('backend'), did('frontend'), did('reviewer', r), did('qa', q), end], TEAM);
+  assert.equal(all(), ''); assert.match(all({ early: true }), /reviewed the last change/); assert.match(all({}, { early: true }), /tested the last change/); assert.match(all({ early: true, result: 'CHANGES NEEDED' }), /reviewed/);
+  for (const why of [all({ early: true }), all({}, { early: true }), all({ result: 'Fine.' }), 'These files were changed after the review: src/a.js.']) { assert.match(again(why), /what changed last, and what it touches/, why); assert.doesNotMatch(again(why), /every point of the phase/); }
+  for (const why of ['mail is missing', 'Only a part of it was tested.', all({ result: 'CHANGES NEEDED' })]) assert.match(again(why), /every point of the phase again/, why); for (const why of ['mail', all({ early: true })]) assert.match(again(why), /"PHASE: complete" or "PHASE: open: "/);
 });
 
 test('after a start, a step that was cut off while it was added is put right first, and then added again', async () => {

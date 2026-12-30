@@ -15,6 +15,7 @@ test('messages with names, numbers and a second message inside are translated as
     ['Saved, but the test failed. Ollama is not running at http://localhost:11434.', 'Save ho gaya, lekin test fail hua. Ollama yahan nahi chal raha: http://localhost:11434.'],
     ['No connection to Claude. Check the internet. Trying again by itself (3 of 10)…', 'Claude se connection nahi. Internet check karein. Khud dobara koshish ho rahi hai (3 / 10)…'],
     ['This task reached its limit of $5.00, with about $5.10 used. The last step was finished, and everything done so far is saved.', 'Yeh kaam apni $5.00 ki had tak pohanch gaya, taqreeban $5.10 istemal hue. Aakhri step poora ho gaya, aur ab tak ka sab kuch save hai.'],
+    ['The computer slept for 8 hours, so nothing was done in that time.', 'Computer 8 ghante soya raha, is liye us waqt mein koi kaam nahi hua.'], ['At work together: Backend, Database and Frontend', 'Aik sath kaam par: Backend, Database aur Frontend'],
     ['Open issues of me/shop on GitHub. Each one you mark becomes a task in its own copy of the project. Nothing is written to GitHub.', 'GitHub par me/shop ke khule issues. Jo aap mark karein woh project ki apni copy mein aik kaam ban jata hai. GitHub par kuch nahi likha jata.'],
   ]) assert.equal(look(en), to);
 });

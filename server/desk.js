@@ -15,7 +15,7 @@ import { shared } from './owndata.js';
 import { Linked } from './linked.js';
 import { childEnv } from './shell.js';
 
-const POINTS = 30, keyOf = t => createHash('sha256').update(String(t || '').trim()).digest('hex').slice(0, 16);
+const NAP = 30000, POINTS = 30, keyOf = t => createHash('sha256').update(String(t || '').trim()).digest('hex').slice(0, 16);
 
 const AT_ONCE = Math.max(1, Number(process.env.BOTMATES_TASKS) || (os.totalmem() < 12e9 ? 2 : 3));   /* more would slow the Mac down */
 
@@ -155,9 +155,24 @@ export class Desk {
   }
   /* The Mac does not fall asleep by itself while somebody is working. Closing the lid still puts it to sleep. */
   stayAwake() {
-    const need = this.awake && !this.closing && this.store.data.chats.some(c => this.runner.status(c.id) === 'working');
+    const busy = !this.closing && this.store.data.chats.some(c => this.runner.status(c.id) === 'working'), need = this.awake && busy;
     if (need && !this.keeper) { this.keeper = keepAwake(); }
     else if (!need && this.keeper) { this.keeper.kill(); this.keeper = null; }
+    if (busy && !this.clock) { this.nap = { at: Date.now(), ms: 0, calm: 0, tasks: new Set() }; this.clock = setInterval(() => this.slept(), NAP).unref(); }
+    else if (!busy && this.clock) { this.slept(); clearInterval(this.clock); this.clock = null; this.woke(); }
+  }
+  /* The clock of a computer that sleeps goes on, a timer does not: a look every half minute that comes much too late was a sleep.
+     With its lid closed a Mac wakes for some seconds again and again, a whole night long. That is one sleep, so it is told when the computer has stayed awake for five minutes. */
+  slept(now = Date.now()) {
+    const n = this.nap, gap = now - n.at - NAP; n.at = now;
+    if (gap > 2 * NAP) { n.ms += gap; n.calm = 0; for (const c of this.store.data.chats) if (c.work && !c.agent && this.runner.status(c.id) === 'working') n.tasks.add(c.id); }
+    else if (n.ms && ++n.calm >= 10) this.woke();
+  }
+  /* A few minutes are not worth a word. */
+  woke() {
+    const n = this.nap, min = Math.round(n.ms / 60000), hours = Math.round(min / 60), text = min < 120 ? `The computer slept for ${min} minutes, so nothing was done in that time.` : `The computer slept for ${hours} hours, so nothing was done in that time.`; let told = false;
+    if (min >= 5) for (const id of n.tasks) { const c = this.store.data.chats.find(c => c.id === id); if (c?.work && c.work.state !== 'removed') { this.tell(c, text); told = true; } } if (told) this.store.save();
+    n.ms = n.calm = 0; n.tasks.clear();
   }
 
   /* One thing at a time with the files of a task: two open pages, or a message and a button, must not meet in the middle. */

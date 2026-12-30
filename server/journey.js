@@ -82,7 +82,7 @@ export function missing(all, team = [], files = []) {
   const said = items.slice(asked + 1).filter(i => i.kind === 'text' && !i.who).flatMap(i => [...String(i.text || '').matchAll(/^[\s>*_`#-]*PHASE[*_`]*\s*:[\s*_`]*(complete|open)\b(.*)$/gim)]).at(-1);
   if (!said) return 'The last line does not say whether the phase is complete.'; const more = said[2].replace(/^[\s*_`:.,\u2013-]+|[\s*_`]+$/g, '');
   if (said[1].toLowerCase() === 'open' || more) return line(more, 600) || 'The team says that the phase is not complete.';
-  const builds = i => i.who ? stageOf(i.who) === 2 && !HELPERS.test(i.who) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || '')), built = items.findLastIndex(builds), after = n => items.slice(built + 1).filter(i => i.who && stageOf(i.who) === n && i.status === 'done');
+  const builds = i => i.who ? stageOf(i.who) === 2 && !HELPERS.test(i.who) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || '')), built = items.findLastIndex(builds), after = n => items.slice(built + 1).filter(i => i.who && !i.early && stageOf(i.who) === n && i.status === 'done');
   if ((built >= 0 || files.some(f => code(String(f?.file ?? f)))) && has(3) && !after(3).length) return 'Nobody has reviewed the last change.';
   if (has(4)) { const test = after(4).at(-1); if (!test) return 'Nobody has tested the last change.'; const tried = triedOf(test.result); if (tried) return tried === 'none' ? 'The test could not be done.' : 'Only a part of it was tested.'; }
   /* A no stays until the very same agent says yes, or until somebody built again and the role looked at that. Two of one role may look at different parts at once: the yes of one says nothing about the no of the other. */
@@ -122,20 +122,23 @@ Look at the whole product with fresh eyes, as if somebody else had made it. Star
 Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title).join('; ') || 'none'}. Leave the way open for them.
 `}
 How to work:
-- Take the full way: design, build in parts, a review of each part others stand on before the next one, tests, product check.
-- Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Nobody changes code while the last review runs: it counts only for the files it saw. The last review and the last test need files that stand still: tests are written before them, and what a test run leaves behind is ignored by Git.
-- Everything from before must still work: run its tests at the start and at the end. Data from before must survive.
+- Take the full way: design, build in parts, review, tests, product check. Two parts are built at the same time where the design allows it.
+- Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Who said no looks again at the repair.
+- BotMates checks that a review and a test followed the last change of code, even one line. They count only when they began after the last builder had finished and the files stood still while they ran: so tests are written before them, and what a test run leaves behind is ignored by Git.
+- Everything from before must still work: QA runs all tests once, on the final code. Data from before must survive.
 - ${j.alone ? ALONE : 'Decide small things yourself and write them down. Ask the owner only when nobody else can decide and the work cannot go on without it.'}
-- At the end write into docs/product/PROGRESS.md, in short: what works now, how it was checked, what was decided, what is weak or not checked.
+- At the end write into docs/product/PROGRESS.md, in short: what works now, how it was checked (commands and results), what was decided, what is weak or not checked.
 The very last line of your answer to the owner is exactly "PHASE: complete" when every point above was seen working, or "PHASE: open: " and what is missing.`; };
-const again = why => `This phase is not finished yet: ${why}\nGo on with exactly that: repair or build what is missing, have the last change reviewed and tested, and look at every point of the phase again. If something cannot be done here at all, say what and why, and what the owner would have to do. End with the line "PHASE: complete" or "PHASE: open: " and what is missing.`;
+/* when only the look at the last change is missing, only that is asked for: everything else was seen already */
+const SMALL = /^(Nobody has (reviewed|tested) the last change|These files were changed after the review|These files changed while the review ran|The last report of .* has no verdict)/;
+export const again = why => `This phase is not finished yet: ${why}\n${SMALL.test(why) ? 'Now that nobody builds, have what changed last, and what it touches, reviewed and tested, both at the same time and while the files stand still, and repair what they find. What was seen working before does not have to be tried again.' : 'Go on with exactly that: repair or build what is missing, have the last change reviewed and tested, and look at every point of the phase again.'} If something cannot be done here at all, say what and why, and what the owner would have to do. End with the line "PHASE: complete" or "PHASE: open: " and what is missing.`;
 const ofPlan = f => f === FILE || /^docs\/.*\.md$/.test(f);
 const badPlan = why => `The plan cannot be used yet: ${why}\n${FILES}`;
 const LAST = { title: 'The whole product, with fresh eyes', goal: 'Somebody who did not build it uses the whole product, finds what is wrong or missing, and it is repaired.', checks: ['It starts from a clean copy the way the README says', 'Each kind of user can do their work from beginning to end', 'Every line of "ready for real customers" is done, or named as not done with its reason', 'All tests pass'], last: true };
 
 export class Journeys {
   /* resume: goes on with a task that was stopped. delay: after the last word of a task the reason of a stop is still written down */
-  constructor({ store, desk, runner, resume, changed = () => {}, delay = 1500, patience = 10 * 60000 }) { Object.assign(this, { store, desk, runner, resume, changed, delay, patience }); this.asked = new Map(); this.watch = setInterval(() => this.nobody(), Math.min(15000, patience / 4)).unref(); store.data.journeys ||= []; this.locks = new Map(); this.timers = new Map(); this.marks = new Map(); }
+  constructor({ store, desk, runner, resume, changed = () => {}, delay = 1500, patience = 60000 }) { Object.assign(this, { store, desk, runner, resume, changed, delay, patience }); this.asked = new Map(); this.watch = setInterval(() => this.nobody(), Math.min(15000, patience / 4)).unref(); store.data.journeys ||= []; this.locks = new Map(); this.timers = new Map(); this.marks = new Map(); }
   get all() { return this.store.data.journeys; }
   one(id) { const j = this.all.find(j => j.id === id); if (!j) throw new UserError('This product plan is not there any more.'); return j; }
   of(projectId) { return this.all.findLast(j => j.projectId === projectId && j.state !== 'off'); }
@@ -231,12 +234,13 @@ export class Journeys {
   async alone(j, job) { const was = this.locks.get(j.id) || Promise.resolve(), run = was.then(() => job(j)); this.locks.set(j.id, run.catch(() => {})); try { return await run; } finally { this.poke(j.projectId); } }
   /* something happened in this project */
   poke(projectId) { const j = this.of(projectId); if (!j || ['done', 'off'].includes(j.state) || this.timers.has(j.id)) return; this.timers.set(j.id, setTimeout(() => { this.timers.delete(j.id); const run = (this.locks.get(j.id) || Promise.resolve()).then(() => this.look(j)).catch(e => { console.error('A product plan could not go on:', e.message); if (j.state !== 'off') this.wait(j, 'error', e.message); }); this.locks.set(j.id, run); }, this.delay).unref()); }
-  /* "Do it all, to the end": a request that nobody answers would hold everything for ever. After a while the answer is no, never yes, and the team looks for another way. */
+  /* "Do it all, to the end": a request that nobody answers would hold everything for ever. After a minute the answer is no, never yes, and the team looks for another way.
+     A question waits three times as long: the team is told to ask none, so one that comes anyway is worth reading for an owner who happens to be there. */
   nobody(now = Date.now()) {
     const open = new Set(); for (const j of this.all) {
       if (!j.alone || !['planning', 'running'].includes(j.state)) continue; const c = this.chat(this.now(j)?.chatId || j.plan); if (!c) continue;
       for (const r of this.runner.requests(c.id)) {
-        open.add(r.id); if (!this.asked.has(r.id)) this.asked.set(r.id, now); if (now - this.asked.get(r.id) < this.patience) continue;
+        open.add(r.id); if (!this.asked.has(r.id)) this.asked.set(r.id, now); if (now - this.asked.get(r.id) < this.patience * (r.question ? 3 : 1)) continue;
         try { this.runner.answer(c.id, r.id, { decision: 'deny', message: r.question ? 'The owner is not here to answer. Take the answer you would recommend, if it can be changed later, and write down what you decided and why.' : 'The owner is not here to allow this, so it was not allowed. Do not try to reach the same thing in a way that avoids the question. Find a way that needs no permission, or leave this part out, use a stand-in that is named as one, and say in the report what the owner has to allow or do.' }); this.desk.tell(c, r.question ? 'Nobody answered this question, so the team decides by itself.' : 'Nobody answered, so this was not allowed. The team goes on without it.'); } catch (e) { if (!(e instanceof UserError)) throw e; }
       }
     }

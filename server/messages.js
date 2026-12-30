@@ -1,6 +1,7 @@
 /* Turns Claude Code messages into the simple items the screen shows:
    {kind:'user'|'text'|'tool'|'notice', id, ...} */
 import { skillIn } from './skills.js';
+import { tooEarly } from './progress.js';
 const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 
@@ -156,7 +157,7 @@ export function toItems(messages, helper = false) {
         if (b.type === 'text' && (signedOut(b.text) || m.message.model === '<synthetic>' && b.text.trim() === 'No response requested.')) continue;   /* written by the program after a stop, not by an agent */
         if (b.type === 'text' && b.text.trim()) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.text, ...(m.message.model === '<synthetic>' ? { program: true } : m.message.model ? { model: m.message.model } : {}) });
         else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { if (b.input?.message && !handback(items, b.input.message)) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.input.message }); }
-        else if (b.type === 'tool_use') { const t = toolItem(b); tools.set(b.id, t); items.push(t); }
+        else if (b.type === 'tool_use') { const t = toolItem(b); /* what ran before a message of the owner may have been cut off, and nothing here says so */ if (t.who && tooEarly(items.slice(items.findLastIndex(i => i.kind === 'user') + 1), t.who)) t.early = true; tools.set(b.id, t); items.push(t); }
       }
     }
     for (const i of items.slice(from)) i.at = at;

@@ -11,6 +11,8 @@ export function settled(items, busy = false) {
 }
 /* Claude Code's own helpers that only read */
 const LOOKERS = /^(Explore|Plan|claude-code-guide)$/;
+/* A review or a test may begin on a finished part while another is still being built. Then it says nothing about the last change, and that is written down when it begins: later nobody can see it. */
+export const tooEarly = (items, who) => [3, 4].includes(stageOf(who)) && items.some(i => i.who && i.status === 'running' && stageOf(i.who) === 2 && !LOOKERS.test(i.who));
 /* QA says in the last line of its report whether it really tried the thing: the work of a tester who was stopped by a refused command is done, but nothing was tested. An older report has no such line; there only plain words count.
    'none': nothing was tested. 'part': some of it was not. */
 export function triedOf(text) {
@@ -19,14 +21,16 @@ export function triedOf(text) {
 }
 export function progress(all, busy = false) {
   const items = settled(all, busy);
-  let steps = [];
+  let steps = [], runs = [];
   for (const i of items) {
     /* a new request after a finished round starts a new line */
-    if (i.kind === 'user' && !/^To [\w-]+: /.test(i.text) && steps[4] && steps.every(s => !s || s.state !== 'running')) steps = [];
+    if (i.kind === 'user' && !/^To [\w-]+: /.test(i.text) && steps[4] && steps.every(s => !s || s.state !== 'running')) steps = [], runs = [];
     if (!i.who) continue;
     /* a team without a reviewer gives the review to somebody else who did not build it */
     const own = stageOf(i.who), at = own === 0 && steps[4] ? 5 : own < 2 && steps[2] && /^(re-?|independent |code )?review/i.test(i.job || '') ? 3 : own, s = steps[at] ||= { who: i.who, n: 0 };
-    s.who = i.who; s.n++; s.state = i.status; delete s.old; delete s.tried; if (at === 4 && i.status === 'done' && triedOf(i.result)) s.tried = triedOf(i.result);
+    /* several may be at the same desk, each with a part: it is at work as long as one of them is */
+    const on = (runs[at] ||= []).filter(x => x.status === 'running'); runs[at].push(i); if (i.status === 'running') on.push(i); const now = on.at(-1) || i, all = [...new Set(on.map(x => x.who))];
+    s.who = now.who; s.n++; s.state = now.status; delete s.all; if (all.length > 1) s.all = all; delete s.old; delete s.tried; if (i.early) s.old = true; if (at === 4 && i.status === 'done' && triedOf(i.result)) s.tried = triedOf(i.result);
     /* what was reviewed or tested before somebody built again says nothing about the last change */
     if (at === 2 && !LOOKERS.test(i.who)) for (const n of [3, 4, 5]) if (steps[n]) steps[n].old = true;
   }

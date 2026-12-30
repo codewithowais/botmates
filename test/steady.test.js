@@ -25,3 +25,15 @@ test('everything that moves while somebody writes shares one picture', async () 
     assert.equal(frames.length, 0, 'the next picture is not asked for at once'); await new Promise(r => setTimeout(r, 60)); assert.equal(frames.length, 1); without(b); frames.shift()(performance.now()); assert.deepEqual(said, ['a', 'b']);
   } finally { delete globalThis.requestAnimationFrame; console.error = quiet; }
 });
+
+test('a night with the lid closed is told once in the chat of the task that was at work', () => {
+  const dir = temp(), store = new Store(path.join(dir, 'data')), project = store.addProject(put(path.join(dir, 'app'), { 'a.txt': '' })), at = new Set(), runner = { status: id => at.has(id) ? 'working' : 'idle', live: new Map() }, desk = new Desk({ store, runner, dataDir: path.join(dir, 'data'), changed: () => {}, awake: false });
+  const [on, off] = ['on', 'off'].map(t => store.newChat(project.id, null, { title: t, work: { state: 'ready' } })), notes = c => (c.work.notes || []).map(n => n.text), MIN = 60000; at.add(on.id); desk.stayAwake(); assert.ok(desk.clock);
+  let now = desk.nap.at; const go = (ms, n = 1) => { for (let i = 0; i < n; i++) desk.slept(now += ms); };
+  go(30000, 20); go(45000); assert.deepEqual(notes(on), [], 'a slow moment is no sleep');
+  /* it wakes for a moment again and again */
+  for (let i = 0; i < 24; i++) { go(20 * MIN + 30000); go(30000, 2); } assert.deepEqual(notes(on), [], 'not in the middle of the night'); go(30000, 10); assert.deepEqual(notes(on), ['The computer slept for 8 hours, so nothing was done in that time.']); assert.deepEqual(notes(off), []);
+  go(3 * MIN + 30000); go(30000, 10); assert.equal(notes(on).length, 1, 'a short nap is not worth a word');
+  /* the work ends before the five minutes are over */
+  go(50 * MIN + 30000); at.clear(); desk.stayAwake(); assert.equal(notes(on)[1], 'The computer slept for 50 minutes, so nothing was done in that time.'); assert.equal(desk.clock, null);
+});

@@ -12,7 +12,7 @@ import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, re
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
-import { cutOff } from './progress.js';
+import { cutOff, tooEarly } from './progress.js';
 import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
@@ -433,7 +433,7 @@ export class Runner {
           item.text = b.text; if (m.message.model && m.message.model !== '<synthetic>') item.model = m.message.model;
           if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
-        } else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
+        } else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); if (t.who && tooEarly(l.items, t.who)) t.early = true; this.add(l, t); this.skilled(l, chat.agent || '', b);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
           if (b.name === 'SendMessage') { const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }
         }
@@ -489,7 +489,7 @@ export class Runner {
     const t = l.tools.get(m.tool_use_id) || l.helpers.get(m.task_id);
     if (!t) return;
     const known = this.nameOf(l, m.task_id);
-    if (m.subtype === 'task_started') { l.helpers.set(m.task_id, t); if (!t.who && t.name === 'SendMessage') { t.who = known || m.subagent_type || 'helper'; t.job = 'Continue with a new message'; t.status = 'running'; delete t.result; } if (t.who) t.agentId = m.task_id; }
+    if (m.subtype === 'task_started') { l.helpers.set(m.task_id, t); if (!t.who && t.name === 'SendMessage') { t.who = known || m.subagent_type || 'helper'; t.job = 'Continue with a new message'; t.status = 'running'; delete t.result; if (tooEarly(l.items, t.who)) t.early = true; } if (t.who) t.agentId = m.task_id; }
     if (!t.who) return;
     if (m.subtype === 'task_progress') { if (t.status === 'running') t.now = m.summary || t.now; }
     if (m.subtype === 'task_notification') { if (t.status === 'running') { t.status = m.status === 'completed' ? 'done' : 'failed'; t.result ||= realReport(m.summary); } delete t.now; }
