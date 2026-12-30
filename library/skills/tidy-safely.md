@@ -10,10 +10,9 @@ description: "Refactors code in small safe steps while behaviour stays the same.
 The behaviour before and after must be the same.
 
 1. Find the tests for this part and run them. If there are none, first write a few that record what the code does now, also the odd cases.
-2. List what is hard about the code: names, double code, long functions, tangled parts. Choose only what helps the next change.
-3. Make one small change, run the tests, then the next one.
-4. Do not mix in new features or fixes. Write down bugs you find and leave them.
-5. Keep public names and data formats. If one must change, ask first.
-6. At the end, read the whole diff and take back every line that does not help.
+2. Choose only what helps the next change, and only in files that are yours to change.
+3. After each step run the tests of this part, not all of them.
+4. No new features or fixes in between. Write down bugs you find and leave them.
+5. Keep public names, data formats, error texts and the order of results. If one must change, ask first.
 
 Report what is simpler now, what you left alone, and which tests ran.

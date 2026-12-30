@@ -9,11 +9,11 @@ description: "Writes alt text for images, following their purpose on the page. U
 ---
 Look at each picture and at the text around it. The same picture can need different words on another page.
 
-- Say what the picture tells the reader here, usually in under 125 characters.
+- Say what the picture tells the reader here, in one short sentence.
 - A picture that is a link or button: say where it leads or what it does.
 - A chart: say the main point, and put the numbers in text or a table nearby.
 - Text inside the picture: write that text.
-- Only decoration: an empty alt (`alt=""`), not a missing one.
+- Only decoration, or the same words stand beside it: an empty alt (`alt=""`), not a missing one.
 - Do not start with "picture of". Do not guess who a person is or how they feel.
 
 Give a list with file, alt text and, where you are unsure, one question.

@@ -9,11 +9,11 @@ description: "Turns a goal into a short plan with outcomes, steps, risks and a f
 ---
 Make a plan somebody can start with today.
 
-1. Say the goal in one sentence, and how we will see that it is reached. If the goal is unclear, ask one question first.
+1. The goal in one sentence, and how we will see that it is reached. Only if it is unclear, ask one question first.
 2. Read what is already there. Name the parts, people or services the plan touches.
-3. Write 3 to 7 steps. Each one ends in something that can be shown or tested. Mark what depends on what.
-4. Choose the smallest first step that proves the riskiest assumption.
-5. List up to five risks: how we would notice each one, and what we would do then.
-6. List what is left out on purpose.
+3. Three to seven steps. Each ends in something that can be shown or tested. Mark what depends on what, and what can be done at the same time.
+4. The first step is the smallest one that proves the riskiest assumption.
+5. Up to five risks: how we would notice each one, and what we would do then.
+6. What is left out on purpose.
 
-Give no dates or hours unless the owner gave a deadline. Mark guesses as guesses. End with the one decision that is needed now.
+No dates or hours unless the owner gave a deadline. Mark guesses. End with the one decision that is needed now.

@@ -3,8 +3,8 @@
 Read only the parts you need.
 
 ## Fonts
-- The project's own font first. Otherwise an open one from Google Fonts by a link with `display=swap` (say so in the report), or from the project's packages if it has them. Good today, for a page: Bricolage Grotesque, Schibsted Grotesk, Familjen Grotesk, Onest. For a tool: Geist, Instrument Sans, Hanken Grotesk, Figtree. Weights 400 to 700.
-- The picture tool shows no fonts from the internet. So name a fallback of similar width (`system-ui, sans-serif`), and leave room: headings may get 5% wider.
+- The project's own font first. Otherwise an open one: as a file in the project when you can get it (nothing is asked of Google then, it works offline, and the picture tool shows it), or from Google Fonts by a link with `display=swap`; say which in the report. Good today, for a page: Bricolage Grotesque, Schibsted Grotesk, Familjen Grotesk, Onest. For a tool: Geist, Instrument Sans, Hanken Grotesk, Figtree. Weights 400 to 700.
+- The picture tool shows no fonts from the internet: name a fallback (`system-ui, sans-serif`), and leave room for headings 5% wider.
 - Urdu and Arabic need their own font (Noto Nastaliq Urdu, Noto Naskh Arabic), more line height, and no letter spacing.
 
 ## Without photos
@@ -42,7 +42,7 @@ Build every list on this pattern: one line of 52 px on a wide screen, two lines 
 .state { grid-area: 1 / 3; justify-self: end; font-size: 14px; color: var(--quiet) }
 .state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: currentColor }
 .state.due { color: var(--warn) }
-.do { grid-area: 2 / 3; justify-self: end; min-height: 40px }
+.do { grid-area: 2 / 3; justify-self: end; min-height: 44px }
 .bar { position: sticky; bottom: 0; padding: 12px 16px; background: var(--page); border-top: 1px solid var(--line) } .bar .main { width: 100% }
 @media (min-width: 900px) {
   .row { grid-template-columns: 60px minmax(150px, 1.2fr) minmax(0, 1.2fr) 150px 96px 124px; align-items: center; min-height: 52px; padding: 5px 16px }
@@ -50,7 +50,7 @@ Build every list on this pattern: one line of 52 px on a wide screen, two lines 
   .state, .do { grid-area: auto; justify-self: start } .do { grid-column: 6; min-height: 36px } .bar { display: none }
 }
 ```
-The bar comes last in the page, so it covers no row at the end. A name is never cut with dots: it wraps. One action in a row; a second one, such as Cancel, opens with the row.
+The bar comes last in the page, so it covers no row. A name is never cut with dots: it wraps. One action in a row; a second one, such as Cancel, opens with the row.
 
 ## Forms
 - The label above the field, two short ones side by side on a wide screen. Mark what may stay empty. The button says what happens, on a phone in full width.
