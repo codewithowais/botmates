@@ -1,3 +1,12 @@
+### New in 0.32
+
+- **A whole product from one request.** Say what it should be, in an empty folder or in a project you have already. The team looks at what is there, makes a plan in steps, and then builds one step after the other: each in a copy of its own, reviewed, tested and added to your project. At the end it uses the whole product with fresh eyes and adds what is missing. You find it on the page of your project.
+- **You choose how much you want to be asked.** "Do it all, to the end" asks nothing. Or you read the plan first and say yes once, or look at each step before it is added. You can set a limit in dollars, pause, and undo each step.
+- **A step that is not finished does not count.** BotMates itself looks whether the last change was reviewed and tested and whether both said yes. If not, the team goes on with that step. After two tries it is your turn.
+- **Nobody there?** With "Do it all", a request for permission that nobody answers for 10 minutes ends as a no, never as a yes, and the team looks for another way.
+- **Some files always wait for you:** those that steer agents, and those that run by themselves. In a project where npm starts a script by itself, for example "prepare" or "postinstall", every step waits for you to look.
+- **Databases:** agents use only the test database that the project itself names. They no longer look for another one on your computer.
+
 ### New in 0.31
 
 This version is about one thing: what you wrote yourself is safe when a task is added, taken out and added again. Please update.
