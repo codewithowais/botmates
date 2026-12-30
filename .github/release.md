@@ -1,3 +1,13 @@
+### New in 0.33
+
+- **Several builders at once.** Large work is divided into parts, and up to four agents build at the same time (two on a computer with less than 12 GB of memory), also several of the same kind: three frontend engineers on three screens. You see each with its part, for example "Frontend Engineer: Orders". Small work stays with one, because dividing it would only take longer.
+- **They do not get in each other's way.** What one agent has written, no other can change while the first is still at work. This does not cover files that a command writes.
+- **Finished means every part.** When the team builds a whole product, each part needs its own review and its own test, and every "no" needs an answer. When it is not clear what a check looked at, it is done again.
+- **Pictures much faster.** Agents take up to 12 pictures of your app in one go: nine pictures behind a sign-in took 6 seconds on our Mac in place of 25.
+- **No browser stays behind.** Chrome windows that agents open without you seeing them are closed when the work ends, and their history and data are deleted. Your own Chrome is never touched. On Windows this covers the browser of the picture tool, but not yet one that an agent starts with a command of its own.
+- **Your team knows more, also the one you have.** All ready roles and skills were looked through, shortened and corrected. Agents you already have work with the new text by themselves, unless you changed theirs. Your project's files stay as they are.
+- **Less waiting when you are away.** With "Do it all", a request for permission waits 1 minute and a question 3 minutes. A permission ends as a no, never as a yes.
+
 ### New in 0.32
 
 - **A whole product from one request.** Say what it should be, in an empty folder or in a project you have already. The team looks at what is there, makes a plan in steps, and then builds one step after the other: each in a copy of its own, reviewed, tested and added to your project. At the end it uses the whole product with fresh eyes and adds what is missing. You find it on the page of your project.
