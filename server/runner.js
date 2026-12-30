@@ -22,6 +22,7 @@ import { fence } from './fence.js';
 import { taskNote, isLooking } from './tasks.js';
 import { computerServer, computer as own } from './computer.js';
 import { Pictures, pictureServer } from './pictures.js';
+import { Leftovers } from './leftovers.js';
 import { ROLES } from './library.js';
 import { STUDIO } from './home.js';
 import { countAside, countUse } from './extras.js';
@@ -50,6 +51,8 @@ export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, 
 const LIMITS = { builders: BUILDERS, agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500 };
 /* With several projects a name alone does not say which one is meant */
 const inProject = (says, spot) => !spot || !says ? says : says.every(([, names]) => names.length) ? says.map(([what, names]) => [what, names.map(n => `${spot.key}/${n}`)]) : null;
+/* the tools that can leave a program running: a chat that used none of them ends without a look at the programs of this computer */
+const STARTS = /^(Bash|PowerShell|Monitor)$|^mcp__(?!app__|computer__)/;
 const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', isEdit = n => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n);
 
 /* The Claude Code of this computer, also when an app started from the Dock knows nothing of the Terminal's settings. */
@@ -80,7 +83,7 @@ export class Runner {
   constructor(store, emit, { query = askClaudeCode, readSession = wholeSession, readHelper = async (session, id) => (await kit()).getSubagentMessages(session, id), elsewhere = openElsewhere, limits = {}, device = own, connections, codex = codexQuery, pictures } = {}) {
     this.running = new Map(); this.ending = new Map();   /* programs, and the promise that they have ended */
     const dataDir = path.dirname(store.file); this.connections = connections || new Connections(dataDir); this.codexChats = new CodexChats(dataDir); this.codex = codex;
-    this.device = device; this.atMac = null; this.pictures = pictures || new Pictures(path.join(dataDir, 'pictures'));
+    this.device = device; this.atMac = null; this.pictures = pictures || new Pictures(path.join(dataDir, 'pictures')); this.leftovers = new Leftovers(path.join(dataDir, 'started'));
     this.limits = { ...LIMITS, ...limits };
     if (store?.file) for (const old of ['light', 'light.json']) fs.rmSync(path.join(path.dirname(store.file), old), { recursive: true, force: true });   /* left over when the computer was switched off */
     this.store = store; this.emit = emit; this.warm = Number(process.env.BOTMATES_OPEN) || warm(); this.query = query; this.readSession = async id => this.codexChats.has(id) ? this.codexChats.read(id) : readSession(id); this.readHelper = readHelper; this.elsewhere = elsewhere;
@@ -265,7 +268,7 @@ export class Runner {
         return screenRules(project, a.was || name, { team, dir: dirs[0], looks, list: dirs.flatMap(d => skillsFor({ path: d })).filter((x, i, all) => all.findIndex(y => y.name === x.name) === i) }); };
       const atFence = fence(), walls = ownCopy(chat) && wallsFor(dir, path.dirname(this.store.file)), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
       const options = {
-        ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, /* a task's copy is a folder for once: notes that Claude Code keeps for a folder would never be read again */ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...(chat.work ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {}), ...childEnv(), ...way.env },
+        ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, /* a task's copy is a folder for once: notes that Claude Code keeps for a folder would never be read again */ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...(chat.work ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {}), ...childEnv(), ...way.env, ...this.marked(l, dir) },
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Agent|Task', hooks: [async i => this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
@@ -306,7 +309,7 @@ export class Runner {
     const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), !project.studio && this.lessons?.give(chat, project, chat.agent || '', !chat.agent), screens, note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
     const may = () => ['acceptEdits', 'auto'].includes(l.mode) && !Object.keys(this.taken(l)).length;
     if (!may()) this.add(l, { kind: 'notice', id: randomUUID(), text: 'Codex cannot ask you in the middle of its work. With this permission it only reads. Choose "May change files" to let it change files in this folder.' });
-    l.resumed = false; l.query = this.codex({ prompt: l.inbox, chats: this.codexChats, sessionId: chat.sessionId, thread: chat.thread, onThread: t => { chat.thread = t; this.store.save(); }, dir, extra: [this.proofDir(project)], write: may, model: way.model, rules, env: childEnv(), used: chat.used });
+    l.resumed = false; l.query = this.codex({ prompt: l.inbox, chats: this.codexChats, sessionId: chat.sessionId, thread: chat.thread, onThread: t => { chat.thread = t; this.store.save(); }, dir, extra: [this.proofDir(project)], write: may, model: way.model, rules, env: { ...childEnv(), ...this.marked(l, dir) }, used: chat.used });
     this.live.set(chat.id, l); this.read(l); return l;
   }
 
@@ -386,6 +389,8 @@ export class Runner {
     if (this.atMac !== l) this.device.forget?.(); this.atMac = l; return null;
   }
 
+  /* So that what an agent leaves running can be told from everything else later (server/leftovers.js) */
+  marked(l, dir) { l.mark = this.leftovers.begin(l.chat.work ? dir : ''); return l.mark.env; }
   /* What the camera may know about this task (server/pictures.js) */
   photoJob(l, project, dir) { return { id: l.chat.id, dir, root: this.proofRoot, project: project.id, command: project.tryWith, pid: l.query?.pid?.(), off: () => l.stopping || !!l.closed }; }
   /* Two chats must not change the same project's files at once. The one that started first keeps going. */
@@ -406,7 +411,7 @@ export class Runner {
       if (!l.chat.agent) l.chat.interrupted = 'crashed';
       this.say(l, 'Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.'); this.over?.(l.chat, 'crashed'); this.lost?.(l.chat);
     }
-    this.end(l); this.running.delete(l); over();
+    this.end(l); await l.mark?.end(l.ran && l.query?.pid?.());   /* the chat is reported as ended already; only its next start waits for this */ this.running.delete(l); over();
   }
   /* Claude cannot be reached: tell the owner why it takes so long. The same line is updated, so they do not pile up. */
   retry(l, m) {
@@ -461,7 +466,7 @@ export class Runner {
           item.text = b.text; if (m.message.model && m.message.model !== '<synthetic>') item.model = m.message.model;
           if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
-        } else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); if (t.who) begins(l.items, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
+        } else if (b.type === 'tool_use') { const t = toolItem(b); if (STARTS.test(b.name)) l.ran = true; if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); if (t.who) begins(l.items, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
           if (b.name === 'SendMessage') { const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }
         }
@@ -509,7 +514,7 @@ export class Runner {
     for (const b of content) {
       if (m.type === 'assistant' && b.type === 'text' && b.text.trim()) this.addWork(l, who, { kind: 'text', id: randomUUID(), text: b.text }, of);
       else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { const given = of; if (given?.who && b.input?.message) given.result = fit(b.input.message); const same = handback((l.work.get(who) || []).filter(i => i.by === given?.agentId), b.input?.message || ''); if (same) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: same }); else if (b.input?.message) this.addWork(l, who, { kind: 'text', id: b.id, text: b.input.message }, of); }
-      else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.inner.set(b.id, t); this.addWork(l, who, t, of); this.skilled(l, who, b); }
+      else if (b.type === 'tool_use') { const t = toolItem(b); if (STARTS.test(b.name)) l.ran = true; if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.inner.set(b.id, t); this.addWork(l, who, t, of); this.skilled(l, who, b); }
       else if (b.type === 'tool_result') { const t = finishTool(l.inner.get(b.tool_use_id), b); if (t) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: t }); }
     }
   }

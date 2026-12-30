@@ -1,14 +1,24 @@
-/* What QA can do with a page before its picture is taken: click, write, choose, press a key, load it again, read it. It happens in the same locked browser (server/camera.js), so it reaches the task's own page and nothing else.
+/* What QA can do with a page before and between its pictures: click, write, choose, press a key, load it again, read it, take a picture of it. It happens in the same locked browser (server/camera.js), so it reaches the task's own page and nothing else.
    The page is asked in a world of its own, where the scripts of the page cannot change what BotMates looks for. A thing is only pressed when a person could press it too: it is seen, switched on, and nothing lies over it. */
-export const DOES = ['click', 'write', 'choose', 'press', 'open', 'reload', 'read'], MOST = 20;
+export const DOES = ['click', 'write', 'choose', 'press', 'open', 'reload', 'read', 'picture'], MOST = 20, PICTURES = 12;
+export const SIZE = { width: [320, 1920, 1280], height: [320, 3000, 800] };
+export const sizeOf = (kind, n) => { const [min, max, usual] = SIZE[kind]; if (n === undefined) return usual; if (!Number.isInteger(n) || n < min || n > max) throw new Error(`The ${kind} must be between ${min} and ${max}.`); return n; };
+export const fromOf = n => { if (n === undefined) return 0; if (!Number.isInteger(n) || n < 0 || n > 30000) throw new Error('The place to begin must be between 0 and 30000.'); return n; };
+export const picturesIn = steps => steps.reduce((n, s) => n + (s.widths?.length || 0), 0);
 const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35], Space: [32, ' ', ' '] };
-/* Only plain words and numbers come through. */
-export function stepsOf(list) {
+/* Only plain words and numbers come through. usual: the size of the call, for the pictures that name none. */
+export function stepsOf(list, usual = {}) {
   if (list === undefined) return []; if (!Array.isArray(list) || list.length > MOST) throw new Error(`Give up to ${MOST} steps.`);
-  return list.map((s, i) => { const bad = why => { throw new Error(`Step ${i + 1}: ${why}`); }, words = (k, max) => s[k] === undefined ? '' : typeof s[k] === 'string' && s[k].length <= max ? s[k] : bad(`"${k}" is too long or no text.`);
-    if (!s || !DOES.includes(s.do)) bad(`"do" is one of ${DOES.join(', ')}.`); const on = words('on', 300), text = words('text', 2000); if (['click', 'write', 'choose'].includes(s.do) && !on.trim()) bad('"on" is missing: the words on the thing, or a CSS selector.');
+  const steps = list.map((s, i) => { const bad = why => { throw new Error(`Step ${i + 1}: ${why}`); }, words = (k, max) => s[k] === undefined ? '' : typeof s[k] === 'string' && s[k].length <= max ? s[k] : bad(`"${k}" is too long or no text.`);
+    if (!s || !DOES.includes(s.do)) bad(`"do" is one of ${DOES.join(', ')}.`);
+    if (s.do === 'picture') try {
+      const widths = s.widths === undefined ? [sizeOf('width', usual.width)] : s.widths; if (!Array.isArray(widths) || !widths.length || widths.length > PICTURES) throw new Error(`"widths" is a list of up to ${PICTURES} numbers, such as [1280, 390].`);
+      return { do: 'picture', on: '', text: '', ok: true, widths: [...new Set(widths.map(n => sizeOf('width', n ?? 0)))], height: sizeOf('height', s.height ?? usual.height), from: fromOf(s.from), dark: (s.dark ?? usual.dark) === true };
+    } catch (e) { bad(e.message); }
+    const on = words('on', 300), text = words('text', 2000); if (['click', 'write', 'choose'].includes(s.do) && !on.trim()) bad('"on" is missing: the words on the thing, or a CSS selector.');
     if (s.do === 'open' && (!text.startsWith('/') || text.startsWith('//') || /[\\\x00-\x20\x7f]/.test(text))) bad('"text" is the path of a page in this app, for example /students.');
     const key = text || on; if (s.do === 'press' && !KEYS[key]) bad(`"text" is one of ${Object.keys(KEYS).join(', ')}.`); return { do: s.do, on: ['press', 'open'].includes(s.do) ? '' : on, text: s.do === 'press' ? key : text, ok: s.ok !== false }; });
+  if (picturesIn(steps) > PICTURES) throw new Error(`One call takes up to ${PICTURES} pictures; every width of a picture step is one.`); return steps;
 }
 /* These two run inside the page. */
 function find(on, kind) {
@@ -41,13 +51,15 @@ function words() {
   return `${(document.body?.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 2500)}${fields.length ? `\n${fields.join(' ')}` : ''}`;
 }
 const rest = ms => new Promise(r => setTimeout(r, ms));
-/* ask: speaks to this page. check(): throws when the page has left the app. Gives back a line for each step; the first one that fails ends them, because the next ones build on it. */
-export async function act(ask, steps, { check, again, open, answer, settle = 300 }) {
+/* ask: speaks to this page. check(): throws when the page has left the app. look(step, width): takes a picture and says of which page. usual(wait): back to the size of the call, where the other steps happen. begin(name): which step is next. Gives back a line for each step; the first one that fails ends them, because the next ones build on it. */
+export async function act(ask, steps, { check, again, open, answer, look, usual = () => {}, begin = () => {}, settle = 300 }) {
   const inside = async (f, ...args) => { const { frameTree } = await ask('Page.getFrameTree'), { executionContextId } = await ask('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'botmates' }), r = await ask('Runtime.callFunctionOn', { functionDeclaration: String(f), executionContextId, returnByValue: true, arguments: args.map(value => ({ value })) }); if (r.exceptionDetails) throw new Error('The page could not be read.'); return r.result.value; };
   const calm = async () => { await rest(settle); for (let i = 0; i < 40; i++) { try { if (await inside(function () { return document.readyState; }) === 'complete') break; } catch { /* the page is changing */ } await rest(100); } await check(); };
   const out = []; let failed = false;
   for (const [i, s] of steps.entries()) {
-    const name = `${i + 1}. ${s.do}${s.on ? ` "${s.on.slice(0, 80)}"` : ''}${s.text ? `: ${s.text.slice(0, 80)}` : ''}`, no = why => { out.push(`${name} - FAILED, it ${why}.`); failed = true; }; answer(s.ok);
+    const name = `${i + 1}. ${s.do}${s.on ? ` "${s.on.slice(0, 80)}"` : ''}${s.text ? `: ${s.text.slice(0, 80)}` : ''}`, no = why => { out.push(`${name} - FAILED, it ${why}.`); failed = true; }; answer(s.ok); begin(`${i + 1} (${s.do})`);
+    if (s.do === 'picture') { let at; for (const w of s.widths) at = await look(s, w); out.push(`${name} of ${at.slice(0, 80)}, ${s.widths.join(', ')} wide - done`); continue; }
+    await usual(!['open', 'reload'].includes(s.do));
     if (s.do === 'read') { out.push(`${name}:\n${await inside(words)}`); continue; }
     if (s.do === 'reload') await again();
     else if (s.do === 'open') await open(s.text);
@@ -63,5 +75,5 @@ export async function act(ask, steps, { check, again, open, answer, settle = 300
     }
     await calm(); out.push(`${name} - done`);
   }
-  answer(false); return { lines: out, failed, words: await inside(words) };
+  answer(false); begin(''); return { lines: out, failed, words: await inside(words) };
 }

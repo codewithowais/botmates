@@ -1,4 +1,4 @@
-/* One picture of one page, taken with a browser that is already on this computer. The browser runs on the owner's side, outside Claude Code's sandbox, so it is locked in:
+/* Pictures of one app, taken with a browser that is already on this computer. The browser runs on the owner's side, outside Claude Code's sandbox, so it is locked in:
    it starts empty (no sign-ins of the owner), without a window, and everything it asks for goes through a gate here that knows one address only, the port of the task's own app.
    A redirect, a picture or a script from anywhere else, BotMates itself and other programs on this computer included, ends at that gate. */
 import fs from 'node:fs';
@@ -7,8 +7,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { findProgram, MAC, WIN } from './platform.js';
-import { act } from './hands.js';
+import { findProgram, guard, MAC, WIN } from './platform.js';
+import { act, picturesIn } from './hands.js';
 
 const there = f => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 /* Only the usual places. No setting names another program. */
@@ -63,15 +63,16 @@ export function lock(home, port) { const d = path.join(home, 'Default'); fs.mkdi
 export const flags = (proxy, home) => ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${home}`, `--proxy-server=http://127.0.0.1:${proxy}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic',
   '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-breakpad', '--use-mock-keychain', '--password-store=basic', '--hide-scrollbars', '--mute-audio', 'about:blank'];
 
-/* url: the page, on http://localhost:port. host: the one address where its server listens. first: an address of the same app that has to be opened before. home: an empty folder for the browser, where no agent can write. Gives back the picture, or throws the reason in plain words. */
-export async function snap({ browser, home, port, host, url, first = '', width, height, dark = false, from = 0, steps = [], signal, patience = 30000, settle = 700, run = spawn }) {
+/* url: the page, on http://localhost:port. host: the one address where its server listens. first: an address of the same app that has to be opened before. home: an empty folder for the browser, where no agent can write. still(): throws when another program answers on the port now; asked between two pictures too.
+   Opening the browser and signing in take the seconds, not the picture. So the steps can take several in this one browser, and nothing has to stay open between two calls. Gives back the pictures, or throws the reason in plain words. */
+export async function snap({ browser, home, port, host, url, first = '', width, height, dark = false, from = 0, steps = [], signal, still = () => {}, patience = 30000 + 2000 * picturesIn(steps), settle = 700, run = (...a) => guard(spawn(...a), false, 3) }) {   /* it ends by itself when its pipes close; the guard is for one that hangs */
   const ours = u => ['http:', 'ws:'].includes(u.protocol) && ['localhost', '127.0.0.1'].includes(u.hostname) && Number(u.port || 80) === port, mine = u => { try { return new URL(u).protocol === 'http:' && ours(new URL(u)); } catch { return false; } };
   if (!mine(url) || (first && !mine(first))) throw new Error('That is not a page of this app.');
-  const door = await gate(port, host); let child, late, cut = () => {};
+  const door = await gate(port, host); let child, b, late, cut = () => {}, doing = ''; const pictures = [];
   try {
     if (signal?.aborted) throw new Error('The work was stopped.');
     lock(home, port); child = run(browser, flags(door.port, home), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true }); child.on('error', () => {});   /* it could not be started */
-    const b = talk(child), slow = new Promise((ok, no) => { late = setTimeout(() => no(new Error('The page did not finish loading in time.')), patience); cut = () => { child.kill('SIGKILL'); no(new Error('The work was stopped.')); }; signal?.addEventListener('abort', cut); });
+    b = talk(child); const slow = new Promise((ok, no) => { late = setTimeout(() => no(new Error('The page did not finish loading in time.')), patience); cut = () => no(new Error('The work was stopped.')); signal?.addEventListener('abort', cut); });
     const job = async () => {
       const { targetId } = await b.ask('Target.createTarget', { url: 'about:blank' }), { sessionId } = await b.ask('Target.attachToTarget', { targetId, flatten: true }), ask = (m, p) => b.ask(m, p, sessionId);
       const wanted = others(ours); let status = 0, loaded = () => {}, yes = false; const said = new Set(), hear = t => { if (said.size < 6) said.add(String(t).replace(/\s+/g, ' ').slice(0, 240)); }; const { frameTree } = await ask('Page.getFrameTree'), top = frameTree.frame.id;
@@ -85,25 +86,37 @@ export async function snap({ browser, home, port, host, url, first = '', width, 
         if (m.method === 'Runtime.exceptionThrown') hear(`Error in the page: ${m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text}`);
       });
       await b.ask('Browser.setDownloadBehavior', { behavior: 'deny' }); await ask('Page.enable'); await ask('Network.enable'); await ask('Runtime.enable');
-      await ask('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
-      if (dark) await ask('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+      let now = {}; const usual = { width, height, dark };
+      const fit = async (to, wait) => {
+        const size = to.width !== now.width || to.height !== now.height, light = !!to.dark !== !!now.dark; if (!size && !light) return; now = to;
+        if (size) await ask('Emulation.setDeviceMetricsOverride', { width: to.width, height: to.height, deviceScaleFactor: 1, mobile: to.width < 600 });
+        if (light) await ask('Emulation.setEmulatedMedia', { features: to.dark ? [{ name: 'prefers-color-scheme', value: 'dark' }] : [] }); if (wait) await rest(Math.min(300, settle));
+      };
+      await fit(usual);
       const go = async to => { const done = new Promise(r => { loaded = r; }); const r = await ask('Page.navigate', { url: to }); if (r.errorText) throw new Error(`The page could not be opened (${r.errorText}).`); await done; };
       if (first) { await go(first); await rest(300); }
       await go(url); await rest(settle);
       /* The browser says itself whose page it shows. That is compared letter by letter, not an address that was read a second time here. */
       const where = async () => { const { frame } = (await ask('Page.getFrameTree')).frameTree; if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(frame.securityOrigin) || !mine(frame.url)) throw new Error('The page went on to an address outside this app. That was refused.'); return frame.url + (frame.urlFragment || ''); };
       await where(); const again = async () => { const done = new Promise(r => { loaded = r; }); await ask('Page.reload'); await done; };
-      const did = steps.length ? await act(ask, steps, { check: where, again, open: to => go(`http://localhost:${port}${to}`), answer: v => { yes = v; }, settle: Math.min(300, settle) }) : null, at = await where();
-      /* the part of a long page that begins so far down, or its end */
-      const tall = from && (await ask('Page.getLayoutMetrics')).cssContentSize.height, y = Math.max(0, Math.min(from, tall - height));
-      const { data } = await ask('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!y, ...(y ? { clip: { x: 0, y, width, height, scale: 1 } } : {}) });
-      await where();
-      const now = new URL(at); return { png: Buffer.from(data, 'base64'), status, at: now.pathname + now.search + now.hash, refused: wanted.list(), did, said: [...said] };   /* what the page asked for; the gate also turns away what the browser wants for itself */
+      const shoot = async ({ width, height, dark, from }) => {
+        /* the part of a long page that begins so far down, or its end */
+        const at = new URL(await where()), tall = from && (await ask('Page.getLayoutMetrics')).cssContentSize.height, y = Math.max(0, Math.min(from, tall - height));
+        const { data } = await ask('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!y, ...(y ? { clip: { x: 0, y, width, height, scale: 1 } } : {}) });
+        await where(); pictures.push({ png: Buffer.from(data, 'base64'), status, at: at.pathname + at.search + at.hash, width, height, dark, from });
+      };
+      const look = async (s, width) => { const to = { ...s, width }; await Promise.all([fit(to, true), still()]); await shoot(to); return pictures.at(-1).at; };
+      const did = steps.length ? await act(ask, steps, { check: where, again, open: to => go(`http://localhost:${port}${to}`), answer: v => { yes = v; }, look, usual: wait => fit(usual, wait), begin: name => { doing = name; }, settle: Math.min(300, settle) }) : null;
+      if (!pictures.length || did.failed) { await fit(usual, true); await shoot({ ...usual, from }); }   /* the one at the end, or where the steps stopped */
+      return { ...pictures.at(-1), refused: wanted.list(), did, said: [...said], pictures };   /* what the page asked for; the gate also turns away what the browser wants for itself */
     };
     const work = job(); work.catch(() => {}); return await Promise.race([work, slow, b.lost]);
+  } catch (e) {
+    if (doing && !signal?.aborted) e.message += ` It was at step ${doing}${pictures.length ? ', and the pictures before it were not kept' : ''}.`; throw e;   /* so that the next call can leave that step out */
   } finally {
     clearTimeout(late); signal?.removeEventListener('abort', cut); door.end();
-    if (child?.pid && child.exitCode === null) { const over = new Promise(r => child.once('close', r)); child.kill('SIGKILL'); await Promise.race([over, rest(3000)]); }
+    /* It is asked to end, so that it also takes back what it put among the system's temporary files. One that does not listen is ended. */
+    if (child?.pid && child.exitCode === null && child.signalCode == null) { const over = new Promise(r => child.once('close', r)), out = new Promise(r => child.once('exit', r)); await Promise.race([out, b.ask('Browser.close').then(() => rest(1000), () => {}), rest(1500)]); child.kill('SIGKILL'); await Promise.race([over, rest(3000)]); }
     for (const x of child?.stdio || []) x?.destroy();   /* a helper of the browser that ends later must not keep our side open */
   }
 }

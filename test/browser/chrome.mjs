@@ -1,6 +1,6 @@
 /* Drives the Chrome or Edge that is already on this computer, over its own debugging protocol and Node's WebSocket. Nothing has to be installed.
    Nothing here waits for a fixed time: every step waits until the page is in the state it needs, and says what was missing when that takes too long. */
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { guard } from '../../server/platform.js';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { clearAfter, discard, guard, ownerless, pin } from '../../server/platform.js';
 import { spawn } from 'node:child_process';
 
 const WIN = process.platform === 'win32', MAC = process.platform === 'darwin', LONG = 20000, pause = ms => new Promise(r => setTimeout(r, ms));
@@ -13,16 +13,21 @@ export function findBrowser() {
 /* asks again and again until there is an answer */
 export async function until(what, look, ms = LONG) { const end = Date.now() + ms; let last; for (;;) { try { const r = await look(); if (r) return r; } catch (e) { last = e; } if (Date.now() > end) throw new Error(`Waited ${ms / 1000} s for: ${what}${last ? ` (${last.message})` : ''}`); await pause(40); } }
 
+/* A browser that is steered over a port lives on for days when a run is cut off, because nobody tells it that the run is over. With the two pipes as well it ends by itself as soon as they close, on Windows too; the guard is for one that hangs. */
+export function startBrowser(program, home, args) { const c = guard(spawn(program, ['--remote-debugging-pipe', '--remote-debugging-port=0', `--user-data-dir=${home}`, ...args], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], windowsHide: true }), false, 3); for (const s of c.stdio.slice(3)) s?.on('error', () => {}); c.stdio[4]?.resume(); return c; }
 export async function openBrowser(program = findBrowser()) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-browser-'));
+  /* its history, cookies and cache go with it, always. What a killed run could not delete goes at the next one. */
+  const temp = fs.realpathSync(os.tmpdir()); for (const d of ownerless(temp, 'botmates-browser')) discard(pin(d)); const home = fs.mkdtempSync(path.join(temp, `botmates-browser-${process.pid}-`)), held = pin(home), cleared = clearAfter(home); let b;
+  const end = async () => { if (b?.child?.exitCode === null && b.child.signalCode === null) { const gone = new Promise(r => b.child.once('exit', r)); b.child.kill('SIGKILL'); await Promise.race([gone, pause(3000)]); } if (discard(held)) cleared(); };
+  try {
   const begin = async more => {
-    const child = spawn(program, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${home}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--use-mock-keychain', '--password-store=basic', '--mute-audio', '--force-device-scale-factor=1', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true }); guard(child);   /* a check that is cut off leaves no browser behind */
+    const child = startBrowser(program, home, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--use-mock-keychain', '--password-store=basic', '--mute-audio', '--force-device-scale-factor=1', ...more, 'about:blank']); b = { child };
     let said = ''; child.stderr.on('data', d => { said = (said + d).slice(-1500); }); child.on('error', e => { said += e.message; child.failed = true; });
     const note = path.join(home, 'DevToolsActivePort'), at = await until('the browser to start', () => { if (child.failed || child.exitCode !== null) return 'gone'; const [port, way] = fs.readFileSync(note, 'utf8').split('\n'); return way && `ws://127.0.0.1:${port}${way.trim()}`; }, 60000);
     return at === 'gone' ? { said } : { child, at };
   };
   /* some Linux computers do not let a browser build its own sandbox; it only ever opens the page of this office */
-  let b = await begin([]); if (!b.child && process.platform === 'linux') b = await begin(['--no-sandbox']); if (!b.child) throw new Error(`${program} did not start. ${b.said}`);
+  b = await begin([]); if (!b.child && process.platform === 'linux') b = await begin(['--no-sandbox']); if (!b.child) throw new Error(`${program} did not start. ${b.said}`);
   const socket = new WebSocket(b.at), waiting = new Map(), ears = new Set(); let n = 0; await new Promise((ok, no) => { socket.onopen = ok; socket.onerror = () => no(new Error('The browser did not let us in.')); });
   socket.onmessage = e => { const m = JSON.parse(e.data), w = waiting.get(m.id); if (w) { waiting.delete(m.id); m.error ? w.no(new Error(`${w.method}: ${m.error.message}`)) : w.ok(m.result); } else for (const f of ears) f(m); };
   socket.onclose = () => { for (const w of waiting.values()) w.no(new Error('The browser is gone.')); waiting.clear(); };
@@ -30,7 +35,8 @@ export async function openBrowser(program = findBrowser()) {
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' }), { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const page = new Page((m, p) => send(m, p, sessionId)); ears.add(m => { if (m.sessionId === sessionId) page.heard(m); }); await page.begin();
   const version = (await send('Browser.getVersion')).product;
-  return { page, version, async close() { const gone = new Promise(r => b.child.once('exit', r)); await send('Browser.close').catch(() => {}); await Promise.race([gone, pause(5000)]); b.child.kill('SIGKILL'); socket.close(); try { fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* Windows may hold a file a moment longer; it lies among the temporary files */ } } };
+  return { page, version, pid: b.child.pid, home, async close() { const gone = new Promise(r => b.child.once('exit', r)); if (b.child.exitCode === null && b.child.signalCode === null) { send('Browser.close').catch(() => {}); await Promise.race([gone, pause(5000)]); } socket.close(); await end(); } };
+  } catch (e) { await end(); throw e; }
 }
 
 /* Runs in the page: the first thing you can see that fits, by selector and by the words in it */

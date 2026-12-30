@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 
 export const WIN = process.platform === 'win32', MAC = process.platform === 'darwin';
 const works = f => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } };
@@ -82,10 +82,49 @@ export const CLAUDE = [path.join('@anthropic-ai', 'claude-code', 'bin', 'claude.
 
 /* A program that BotMates started must not live on when BotMates is gone all of a sudden, after a crash or a forced end. A tiny shell waits on a pipe that only BotMates holds: when that closes, it ends the program.
    It looks again until nobody is left: a program that is starting another one in that very moment would leave it behind.
-   group: with everything the program has started. When the program ends by itself, the shell goes too. */
-export function guard(child, group = false) {
-  if (WIN || !child.pid) return child; const w = spawn('/bin/sh', ['-c', `read -r _; for i in 1 2 3 4 5 6; do kill -KILL "$1" || exit; sleep 0.2; done`, 'botmates-guard', group ? `-${child.pid}` : String(child.pid)], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+   group: with everything the program has started. grace: seconds in which it may end by itself first. When the program ends by itself, the shell goes too. */
+export function guard(child, group = false, grace = 0) {
+  if (WIN || !child.pid) return child; const w = spawn('/bin/sh', ['-c', `read -r _; i=0; while [ $i -lt ${grace * 5} ]; do kill -0 "$1" || exit; sleep 0.2; i=$((i+1)); done; for i in 1 2 3 4 5 6; do kill -KILL "$1" || exit; sleep 0.2; done`, 'botmates-guard', group ? `-${child.pid}` : String(child.pid)], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
   w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); child.once('close', () => w.kill('SIGKILL')); return child;
+}
+/* Which folder it is, whatever its name says a moment later. Empty: a link, no folder, or one of another user. */
+export const identity = d => { try { const s = fs.lstatSync(d, { bigint: true }); return s.isDirectory() && (WIN || s.uid === BigInt(process.getuid())) ? `${s.dev} ${s.ino}` : ''; } catch { return ''; } };
+/* A folder and the one it lies in, held fast by their numbers, for discard(). Looked up once: afterwards nobody follows the path again. */
+export function pin(folder) { const id = identity(folder); if (!id) return null; try { const up = fs.realpathSync.native(path.dirname(folder)), s = fs.statSync(up, { bigint: true }); return { name: path.basename(folder), id, up, upId: `${s.dev} ${s.ino}` }; } catch { return null; } }
+/* This runs in a program of its own that stands in the folder above, so it uses nothing from here. A name without a path always means the same place there, whatever is swapped further up. */
+function carry() {
+  const fs = require('node:fs'), path = require('node:path'), WIN = process.platform === 'win32', [name, id, up, upId, room] = process.argv.slice(1), end = said => process.stdout.write(said), look = d => fs.lstatSync(d, { bigint: true, throwIfNoEntry: false }), which = d => { const s = look(d); return s?.isDirectory() ? `${s.dev} ${s.ino}` : ''; };
+  if (process.cwd() !== up || which('.') !== upId) return end('other'); if (!look(name)) return end('gone'); if (which(name) !== id) return end('other');
+  const own = fs.mkdtempSync(path.join(room, 'bm-gone-')), at = path.join(own, 'unsure'), mine = path.join(own, 'mine');
+  try {
+    for (let i = 0; ; i++) try { fs.renameSync(name, at); break; } catch (e) { if (!WIN || i > 9) return end('left'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); }   /* Windows holds a file a moment longer; another disk never works */
+    /* Something else came. It goes back to the same name in the same place, and never over anything that lies there now. */
+    if (which(at) !== id) try { const s = look(at); if (look(name)) throw new Error('taken'); if (s.isDirectory()) fs.renameSync(at, name); else if (s.isSymbolicLink()) { fs.symlinkSync(fs.readlinkSync(at), name); fs.unlinkSync(at); } else { fs.linkSync(at, name); fs.unlinkSync(at); } return end('other'); } catch { return end(`kept ${path.resolve(at)}`); }
+    fs.renameSync(at, mine); if (WIN) fs.rmSync(mine, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); else require('node:child_process').spawnSync('/bin/rm', ['-rf', '--', mine], { stdio: 'ignore' });   /* rm keeps hold of each folder it goes into, so nothing inside can be swapped for a link either */
+    end(look(mine) ? 'left' : 'gone');
+  } finally { try { fs.rmdirSync(own); } catch { /* what could not go back or not be deleted stays here */ } }
+}
+/* Deletes exactly the pinned folder. Between a look and the deleting, somebody could put another folder or a link in its place or further up. So it is first moved to where only BotMates goes, looked at again there, and deleted there.
+   room: a private folder of BotMates; without one, a new one beside the folder, for folders that BotMates made itself. On another disk it cannot be moved, and stays. Says whether it is gone.
+   The program is the one that runs BotMates: Node, or in the packed app the app itself, which works as Node with that setting. */
+export function discard(p, room = '', run = spawnSync) {
+  if (!p) return false; const { SystemRoot, TEMP, TMP } = process.env, r = run(process.execPath, ['-e', `(${carry})()`, '--', p.name, p.id, p.up, p.upId, room && path.resolve(room)], { cwd: p.up, encoding: 'utf8', timeout: 60000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ELECTRON_RUN_AS_NODE: '1', ...(WIN ? { SystemRoot, TEMP, TMP } : {}) } }), said = String(r.stdout || '');
+  if (said.startsWith('kept ')) console.error(`Another folder was in the place of one that BotMates wanted to delete, and its place is taken now. It is unharmed here: ${said.slice(5)}`); return said === 'gone';
+}
+const erase = d => { if (WIN) return fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); try { execFileSync('/bin/rm', ['-rf', '--', d], { stdio: 'ignore', timeout: 20000 }); } catch { /* it is tried again at the next start */ } };
+/* what was on its way out when BotMates was killed */
+export function eraseRest(room) { let all; try { all = fs.readdirSync(room); } catch { return; } for (const n of all) if (/^bm-gone-\w{6}$/.test(n)) { const own = path.join(room, n), mine = path.join(own, 'mine'); if (identity(own) && identity(mine)) erase(mine); try { fs.rmdirSync(own); } catch { /* not empty */ } } }
+/* A folder that must be gone when BotMates is, such as the profile of a browser with its history and cookies. Another tiny shell deletes it when BotMates ends before it could. A browser that is just ending writes once more, on a busy computer after many seconds, and would make the folder again. So the shell waits until no program names the folder as its profile, and goes on until it has stayed empty for a while, two minutes at most.
+   The shell stands in the folder from the beginning and empties the place where it stands, not a name: whoever swaps the name for a link or another folder gains nothing.
+   It looks whether the folder is empty, because find on a Mac says "done" also when something could not be deleted. Give the path of a folder that BotMates has just made. Call what comes back once the folder is deleted. Windows has no such shell; there ownerless() finds the folder at the next start. */
+export function clearAfter(folder) {
+  const id = identity(folder); if (WIN || !id) return () => {}; const w = spawn('/bin/sh', ['-c', `set -- "$1" "$2" $(ls -di .); [ "$2" = "$3" ] || exit; read -r _; i=0; e=0; while [ $i -lt 240 ] && [ $e -lt 4 ]; do i=$((i+1)); case "$(ps -axww -o args=)" in *"--user-data-dir=$1"*) e=0; sleep 0.5; continue;; esac; if [ -z "$(ls -A .)" ]; then e=$((e+1)); else e=0; find . -mindepth 1 -delete; [ -z "$(ls -A .)" ] || find . -type d -execdir chmod u+rwx {} \\;; fi; sleep 0.5; done; find . -mindepth 1 -delete; [ "$1" -ef . ] && rmdir "$1"`, 'botmates-clear', folder, id.split(' ')[1]], { cwd: folder, stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+  w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); return () => w.kill('SIGKILL');
+}
+/* Folders of ours carry the number of the program that made them: name-<number>-xxxxxx. Only those whose maker does not live any more are given; when the number is in use again, the folder waits for a later start. */
+export function ownerless(dir, name) {
+  const lives = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } }; let all; try { all = fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return all.filter(e => { const m = e.isDirectory() && e.name.startsWith(`${name}-`) && /^(\d+)-\w{6}$/.exec(e.name.slice(name.length + 1)); return m && !lives(Number(m[1])); }).map(e => path.join(dir, e.name));
 }
 /* The same without a gap. A guard that is started second comes too late when BotMates ends in that very moment (on Linux that is easy to hit). So one shell starts the guard and then becomes the program itself, under the same number.
    The program is asked first and has three seconds to end what it started itself. A line on the fourth pipe says that it ended and nothing is left to do. */
