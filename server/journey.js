@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
 import { SHELF } from './skills.js';
 import { builds as builder, settled, stageOf, triedOf } from './progress.js';
-import { looksAgain, looksAt, modulesOf, openIn, partOf, touches, touchesAgain } from './looks.js';
+import { halfAgain, halfAt, halfOf, looksAgain, looksAt, modulesOf, openIn, partOf, touches, touchesAgain } from './looks.js';
 import { mustTrust } from './access.js';
 
 const MOST = 12, MORE = 3, TRIES = 2, FILE = 'docs/product/phases.json';
@@ -88,16 +88,20 @@ export function missing(all, team = [], files = []) {
   const list = items.flatMap(i => builds(i) ? [{ build: true, of: i }] : i.who && looked(i) ? [{ of: i, at: stageOf(i.who), who: i.who, name: named(i), id: i.id, agent: i.agentId, said: saidBy(i), early: i.early, beside: i.beside }] : []);
   const m = modulesOf(list.map(x => x.build ? { build: true, ...x.of.who ? first(x.of) : { job: '' } } : x));
   for (const x of list) { const i = x.of, f = i.who && first(i); x.scope = !f ? null : f === i ? (x.build ? touches : looksAt)(i, m) : (x.build ? touchesAgain : looksAgain)(f, messageOf(i, !x.build), m); }
+  /* two share one look: one of them has the fixed name of a half, or two at the same time begin with one each. Then such a beginning counts as a half everywhere */
+  const shared = at => { const l = list.filter(x => x.at === at); return l.some(x => halfAt(first(x.of)) || x.of !== first(x.of) && halfAgain({}, messageOf(x.of, true) || '') || l.some(y => x.beside?.includes(y.id) && halfOf(x.of) && halfOf(y.of) && halfOf(x.of) !== halfOf(y.of))); }, halved = { 3: shared(3), 4: shared(4) };
+  for (const x of list) if (x.at) { const f = first(x.of); x.half = f === x.of ? halfAt(f, halved[x.at]) : halfAgain(f, messageOf(x.of, true) || '', halved[x.at]); }
   /* work under no name that may touch everything: with two modules each of them is looked at again, otherwise it needs a look at everything */
-  const parts = [...m.sure, ...m.more, ...(m.sure.length < 2 && list.some(x => x.build && !x.scope && !(x.of.who && partOf(first(x.of).job))) ? [''] : [])];
+  const parts = [...m.sure, ...m.more, ...(m.sure.length < 2 && list.some(x => x.build && !x.scope && !(x.of.who && !first(x.of).all && partOf(first(x.of).job))) ? [''] : [])];
   const changed = list.some(x => x.build) || files.some(f => code(String(f?.file ?? f))), open = openIn(list, [3, 4].filter(n => has(n) && (n === 4 || changed)), parts); if (!open.length) return '';
   /* everything that is open at once: a round for each would cost the owner a round each */
   const who = (why, at) => [...new Set(open.filter(x => x.why === why && (!at || x.at === at)).flatMap(x => x.names))].join(' and '), is = why => open.some(x => x.why === why), never = (at, did) => open.some(x => x.why === 'never' && x.at === at) && `Nobody has ${did} the last change${who('never', at) ? ` of ${who('never', at)}` : ''}.`;
-  return [never(3, 'reviewed'), never(4, 'tested'), is('none') ? 'The test could not be done.' : is('part') && 'Only a part of it was tested.', is('cut') && `${who('cut')} was stopped before the report. Have that part looked at again.`,
+  const half = (at, did) => open.filter(x => x.why === 'half' && x.at === at).map(x => `Nobody has ${did} the last change${x.names.length ? ` of ${x.names.join(' and ')}` : ''} in full: the half "[all: ${x.half}]" is missing.`).join(' ');
+  return [never(3, 'reviewed'), half(3, 'reviewed'), never(4, 'tested'), half(4, 'tested'), is('none') ? 'The test could not be done.' : is('part') && 'Only a part of it was tested.', is('cut') && `${who('cut')} was stopped before the report. Have that part looked at again.`,
     is('no') && `The last report of ${who('no')} still says that it is not right. Have it repaired and looked at again, or let the same agent look again (SendMessage).`, is('mute') && `The last report of ${who('mute')} has no verdict. A reviewer ends with a line APPROVED or CHANGES NEEDED, a tester with a line PASS or FAIL.`,
-    (m.sure.length || m.more.length || list.some(x => x.at && x.scope)) && 'A look at everything has a description, or a message, that begins with "[all]", one at a module with its name, such as "[Orders]". The same holds for a repair.'].filter(Boolean).join(' ');
+    (is('half') || m.sure.length || m.more.length || list.some(x => x.at && x.scope)) && 'A look at everything has a description, or a message, that begins with "[all]", one at a module with its name, such as "[Orders]". The same holds for a repair.'].filter(Boolean).join(' ');
 }
-const named = i => i.part ? `${i.who} (${i.part})` : i.who;
+const named = i => i.part ? `${i.who} (${i.part}${i.half && !i.all ? `: ${i.half}` : ''})` : i.who;
 /* The message to a woken agent, from what is kept of the call. null when it cannot be read, or was cut short: for a builder any word may be missing then, for a look its beginning is enough. */
 const messageOf = (i, start) => { if (start && !i.detail) return ''; try { const m = JSON.parse(i.detail).message ?? ''; return typeof m === 'string' ? m : null; } catch { return start ? /"message":\s*"((?:[^"\\]|\\.){1,200})/.exec(i.detail)?.[1].replace(/\\n/g, '\n') ?? null : null; } };
 /* What a look came to. A tester who says in the fixed line that nothing was tried was held up, also when the report says FAIL, and another one may try. Words about it somewhere in the report take no clear FAIL away. */

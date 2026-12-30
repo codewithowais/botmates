@@ -15,7 +15,7 @@ const LOOKERS = /^(Explore|Plan|claude-code-guide)$/;
 /* A review or a test may begin on a finished part while another is still being built. Then it says nothing about the last change, and that is written down when it begins: later nobody can see it.
    beside: who of the same name was at work then. Several with one name each have a module, so the yes of one is not the yes of the other. was: the piece of work this one goes on with. */
 export function begins(items, t, was) {
-  const on = items.filter(i => i !== t && i.who && i.status === 'running'), h = was || headOf(t.job); if (!was) t.job = h.job; for (const k of ['part', 'fixed', 'all']) if (h[k]) t[k] = h[k];
+  const on = items.filter(i => i !== t && i.who && i.status === 'running'), h = was || headOf(t.job); if (!was) t.job = h.job; for (const k of ['part', 'fixed', 'all', 'half']) if (h[k]) t[k] = h[k];
   if ([3, 4].includes(stageOf(t.who)) && on.some(builds)) t.early = true; const same = on.filter(i => i.who === t.who).map(i => i.id); if (same.length) t.beside = same; return t;
 }
 /* who only reads, and who writes the papers */

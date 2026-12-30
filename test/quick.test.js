@@ -20,7 +20,7 @@ test('the manager has a short way for small changes, and risky work keeps the fu
 test('large work: nobody waits for what does not need waiting, and every look stays', () => {
   for (const skill of [true, false]) {
     const m = managerPrompt(TEAM, skill); assert.match(m, /start in one message their review and, after it, all modules/); assert.match(m, /wait for it only when no test has shown yet that a new data structure, or what keeps customers and rights apart, works/);
-    assert.match(m, /two testers start together, each with a verdict: "\[all\] server"[^\n]*"\[all\] screens"/); assert.match(m, /Whatever changes later, even one line, is reviewed and tested again/); assert.match(m, /after a repair together with the second round[^.]*; what changes in the code after that it looks at too/); assert.match(m, /only when it is ACCEPTED and the last round has passed/);
+    assert.match(m, /two testers start together, half each: "\[all: server\]"[^\n]*"\[all: screens\]"[^\n]*wake the one it concerns for a whole look \("\[all\]"\)/); assert.match(m, /Whatever changes later, even one line, is reviewed and tested again/); assert.match(m, /after a repair together with the second round[^.]*; what changes in the code after that it looks at too/); assert.match(m, /only when it is ACCEPTED and the last round has passed/);
   }
   assert.match(rulesFor('qa', '/p'), /a port, a database and a new temporary folder \(mktemp -d\) of your own/); assert.match(rulesFor('architect'), /one section with all its builder has to know/); assert.match(rulesFor('engineer'), /no stand-in server[^\n]*the join has to try the rest/);
 });
