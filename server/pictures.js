@@ -4,6 +4,7 @@
    (Asking the owner for a yes to start it outside was tried and taken out: between the yes and the start, and after it, the agent can change what runs.)
    The agent asks for a path, a port, a size and what to do on the page (server/hands.js), nothing else. It names no address, no command, no file and no browser. */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { sdk, z } from './kit.js';
@@ -34,16 +35,20 @@ const open = d => { fs.chmodSync(d, 0o700); for (const e of fs.readdirSync(d, { 
 const clear = d => { const go = () => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); try { go(); } catch { try { open(d); go(); } catch { /* tidied before the next picture */ } } };
 const STOPPED = 'The work was stopped, so there is no picture.';
 
+/* A browser needs about 400 MB and one core while it works. */
+export const browsers = (total = os.totalmem(), cores = os.cpus().length) => total < 12e9 || cores < 6 ? 1 : total < 24e9 ? 2 : 3;
+
 export class Pictures {
   /* room: a folder of BotMates that agents cannot write to */
-  constructor(room, { browser = findBrowser, shoot = snap, whose = listener, copy = (from, to) => copyFolder(from, to, false, true) } = {}) { Object.assign(this, { room, browser, shoot, copy, whose }); this.jobs = new Map(); this.line = Promise.resolve(); }
+  constructor(room, { browser = findBrowser, shoot = snap, whose = listener, copy = (from, to) => copyFolder(from, to, false, true), many = browsers() } = {}) { Object.assign(this, { room, browser, shoot, copy, whose }); this.jobs = new Map(); this.lines = new Map(); this.free = many; this.waiting = []; }
   /* What a killed BotMates left behind: a copy of the app, and the browser's profile with its cookies. At each start and before each picture. Never what another BotMates is using right now. Folders without a number are from before 0.28. */
   tidy() { if (!identity(this.room)) return; /* a link leads elsewhere */ for (const d of ownerless(this.room, 'shot')) clear(d); let all = []; try { all = fs.readdirSync(this.room); } catch { /* no picture yet */ } for (const d of all) if (/^shot-\w{6}$/.test(d)) { const f = path.join(this.room, d); try { if (Date.now() - fs.lstatSync(f).mtimeMs > 864e5) clear(f); } catch { /* gone */ } } }
-  /* job: { id, dir, root, project, command, pid: this task's Claude Code, off() -> the chat was stopped or closed }. One picture at a time. */
+  /* job: { id, dir, root, project, command, pid: this task's Claude Code, env: the word of this start, off() -> the chat was stopped or closed }.
+     One server of a task is only ever used by one call at a time, in the order they came, because each may count on what the one before it did. Calls for different servers, such as those of two testers, run side by side, as many as this computer carries. */
   take(job, want) {
     const cut = new AbortController(), mine = this.jobs.get(job.id) || new Set(); this.jobs.set(job.id, mine.add(cut)); const go = () => { if (cut.signal.aborted || job.off?.()) throw new Error(STOPPED); };
-    const p = this.line.then(() => this.one(job, want, cut.signal, go)); this.line = p.catch(() => {});
-    return p.finally(() => { mine.delete(cut); if (!mine.size && this.jobs.get(job.id) === mine) this.jobs.delete(job.id); });
+    const key = `${job.id} ${want?.port ?? ''}`, p = (this.lines.get(key) || Promise.resolve()).then(async () => { go(); if (this.free > 0) this.free--; else await new Promise(r => this.waiting.push(r)); try { return await this.one(job, want, cut.signal, go); } finally { const next = this.waiting.shift(); if (next) next(); else this.free++; } }), done = p.catch(() => {}); this.lines.set(key, done);
+    return p.finally(() => { if (this.lines.get(key) === done) this.lines.delete(key); mine.delete(cut); if (!mine.size && this.jobs.get(job.id) === mine) this.jobs.delete(job.id); });
   }
   async one(job, { path: at, port, width, height, dark, from, steps } = {}, signal, go) {
     at = pathOf(at); width = sizeOf('width', width); height = sizeOf('height', height); fromOf(from); steps = stepsOf(steps, { width, height, dark }); if (port !== undefined) portOf(port); go();
@@ -55,7 +60,7 @@ export class Pictures {
     const kept = shot => { const many = steps.some(s => s.do === 'picture'), pictures = (shot.pictures || [{ ...shot, width, height }]).map(({ png, ...s }) => ({ file: keep(job.root, job.project, many ? s.at.replace(/\?[^#]*/, '') : at, s.width, png), ...s })); return { ...pictures.at(-1), refused: shot.refused, did: shot.did, said: shot.said || [], pictures }; };
     try {
       if (port !== undefined) {
-        const mine = await this.whose(port, job.pid), still = async () => { if ((await this.whose(port, job.pid)).key !== mine.key) throw new Error('Meanwhile another program answers on this port, so the picture was thrown away. Try again.'); };
+        const mine = await this.whose(port, job.pid, job.env), still = async () => { if ((await this.whose(port, job.pid, job.env)).key !== mine.key) throw new Error('Meanwhile another program answers on this port, so the picture was thrown away. Try again.'); };
         go(); const shot = await shootAt(port, { host: mine.host, still }); await still(); go();
         return kept(shot);
       }
@@ -76,9 +81,9 @@ export class Pictures {
 /* projects: their names, when the task has a copy of several (server/linked.js) */
 export function pictureServer(pictures, job, projects) {
   return sdk.createSdkMcpServer({ name: 'app', version: '1.0.0', alwaysLoad: true, tools: [
-    sdk.tool('picture', 'Takes a screenshot of one page of the app in this task\'s copy, in a real browser, and saves it as proof, also when the sandbox stops your own browser. Plain pages (an index.html with its scripts and styles) need nothing else. An app with a server of its own: start it first with Bash and run_in_background: true, then give its port. Each call opens the page in an empty browser, nobody signed in, does your steps one after the other and then takes the picture, so one call holds a whole test: sign in, write, click, open another page, reload, read. A call costs seconds and a further picture in it almost nothing: with "picture" among the steps, each in one or more widths, take all pages, states and sizes in one call (then none is added at the end). You also get what became of each step, the errors of the page and its words at the end. Look at the picture with Read before you use it.',
+    sdk.tool('picture', 'Takes a screenshot of one page of the app in this task\'s copy, in a real browser, and saves it as proof, also when the sandbox stops your own browser. Plain pages (an index.html with its scripts and styles) need nothing else. An app with a server of its own: start it first with Bash and run_in_background: true, then give its port. Each call opens the page in an empty browser, nobody signed in, does your steps one after the other and then takes the picture, so one call holds a whole test: sign in, write, click, open another page, reload, wait for words to appear, read. A call costs seconds and a further picture in it almost nothing: with "picture" among the steps, each in one or more widths, take all pages, states and sizes in one call (then none is added at the end). You also get what became of each step, the errors of the page and its words at the end. Look at the picture with Read before you use it.',
       { ...(projects ? { project: z.enum(projects).describe('the project the page belongs to') } : {}), path: z.string().optional().describe('page in the app, such as /about.html; the start page if left out'), port: z.number().optional().describe('only for an app with a server of its own: the port of the one you started'), width: z.number().optional().describe('320 to 1920, usually 1280, or 390 for a phone'), height: z.number().optional().describe('320 to 3000, usually 800'), from: z.number().optional().describe('for a long page: how many pixels from the top the picture begins, usually 0'), dark: z.boolean().optional().describe('true shows the page as somebody with a dark screen sees it'),
-        steps: z.array(z.object({ do: z.enum(DOES), on: z.string().optional().describe('for click, write and choose: the words on the thing (its text, label or placeholder), or a CSS selector'), text: z.string().optional().describe('what to write or to choose; for press the key, such as Enter; for open the path of the page'), ok: z.boolean().optional().describe('false answers a question box of the page with Cancel, otherwise OK'),
+        steps: z.array(z.object({ do: z.enum(DOES), on: z.string().optional().describe('for click, write and choose: the words on the thing (its text, label or placeholder), or a CSS selector; for wait: the words, or a CSS selector, that will appear within 10 seconds'), text: z.string().optional().describe('what to write or to choose; for press the key, such as Enter; for open the path of the page; for wait without "on" a number of seconds'), ok: z.boolean().optional().describe('false answers a question box of the page with Cancel, otherwise OK'),
           widths: z.array(z.number()).optional().describe(`for picture: one picture in each width, such as [1280, 390]; up to ${PICTURES} pictures in a call`), height: z.number().optional().describe('for picture'), from: z.number().optional().describe('for picture'), dark: z.boolean().optional().describe('for picture') })).max(MOST).optional().describe('what to do on the page, like a person') },
       async a => {
         try {

@@ -10,9 +10,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { Pictures, keep, pathOf, pictureServer, sizeOf } from '../server/pictures.js';
+import { Pictures, browsers, keep, pathOf, pictureServer, sizeOf } from '../server/pictures.js';
 import { describeTool } from '../server/messages.js';
-import { PICTURES, stepsOf } from '../server/hands.js';
+import { PICTURES, stepsOf, waitsIn } from '../server/hands.js';
 import { openBrowser } from './browser/chrome.mjs';
 import { findBrowser, flags, gate, others, snap } from '../server/camera.js';
 import { copyFolder } from '../server/platform.js';
@@ -218,6 +218,26 @@ test('a real browser: one call signs in once and takes all pages and sizes, the 
   for (const [one, many] of [[wide, 0], [phone, 1], [dark, 2]]) assert.ok(one.pictures.length === 1 && one.png.equals(r.pictures[many].png), `picture ${many + 1} differs from its single call`);
   assert.equal(stuck.did.failed, true); assert.equal(stuck.pictures.length, 2);   /* the second shows where it stopped */
   await assert.rejects(go([sign, { do: 'picture' }, { do: 'open', text: '/slow' }], { patience: 6000 }), /in time\. It was at step 3 \(open\), and the pictures before it were not kept/);
+});
+test('a real browser: nothing sleeps longer than the page needs, and what comes late is still in the picture', async t => {
+  if (!browser) return t.skip('no browser'); const hits = [];
+  /* a search that begins when the writing stops, a list that loads slowly, a box that fades in, a drawing that answers to another size after a moment, and words that come after a second */
+  const PAGE = `<input aria-label="Name"><input aria-label="City"><input aria-label="Search" oninput="clearTimeout(window.t);t=setTimeout(()=>{found.textContent='Found '+this.value},200)"><b id="found"></b><button onclick="fetch('/slow').then(r=>r.text()).then(x=>{list.innerHTML='<button onclick=\\'n.textContent=1\\'>'+x+'</button>'})">Load</button><div id="list"></div><i id="n"></i><button onclick="setTimeout(()=>{late.textContent='All saved'},1000)">Save</button><p id="late"></p><p id="wide"></p><script>onresize=()=>setTimeout(()=>{wide.textContent='Width '+innerWidth},150)</script>`;
+  const go = steps => start((q, a) => { hits.push(q.url); if (q.url === '/slow') return void setTimeout(() => a.end('Row one'), 700); a.setHeader('Content-Type', 'text/html'); a.end(PAGE); }, { steps: stepsOf(steps) }), w = (on, text) => ({ do: 'write', on, text }), c = on => ({ do: 'click', on }), read = { do: 'read' };
+  const r = await go([w('Name', 'Ada'), w('City', 'Bern'), w('Search', 'tea'), read, c('Load'), c('Row one'), c('Save'), { do: 'wait', on: 'all saved' }, read, { do: 'picture', widths: [600] }, { do: 'wait', text: '0.2' }]); assert.equal(r.did.failed, false, r.did.lines.join('\n'));
+  assert.match(r.did.lines[3], /Found tea/); assert.match(r.did.lines[3], /\[Name: Ada\] \[City: Bern\]/); assert.match(r.did.lines[8], /Row one[\s\S]*1[\s\S]*All saved/); assert.match(r.did.lines[10], /0\.2 seconds - done/);
+  const no = await go([{ do: 'wait', on: '#never' }]); assert.match(no.did.lines[0], /FAILED, it did not appear within 10 seconds/);
+  for (const bad of [{}, { text: '11' }, { text: 'long' }, { text: '0' }]) assert.throws(() => stepsOf([{ do: 'wait', ...bad }]), /Step 1: /); assert.equal(waitsIn(stepsOf([{ do: 'wait', on: 'x' }, { do: 'wait', text: '3' }, read])), 13);
+});
+test('two testers take pictures side by side; calls for one server keep their order, and no more browsers run than allowed', async () => {
+  const p = place(), log = []; let on = 0, most = 0; const pics = new Pictures(room(p), { browser: () => 'b', many: 2, whose: async () => ({ host: '127.0.0.1', key: 'a' }), shoot: async o => { log.push(`${o.port}+`); most = Math.max(most, ++on); await new Promise(r => setTimeout(r, 60)); on--; log.push(`${o.port}-`); if (o.width === 666) throw new Error('broken'); return SHOT; } });
+  try {
+    const all = [pics.take(job(p), { port: 4101, width: 666 }), pics.take(job(p), { port: 4101 }), pics.take(job(p), { port: 4102 }), pics.take(job(p), { port: 4103 }), pics.take(job(p, { id: 'c2' }), { port: 4101 })]; const said = await Promise.allSettled(all); assert.deepEqual(said.map(s => s.status), ['rejected', ...Array(4).fill('fulfilled')]);
+    assert.equal(most, 2); assert.deepEqual(log.slice(0, 2), ['4101+', '4102+']); assert.equal(pics.free, 2); assert.equal(pics.lines.size, 0); assert.deepEqual(fs.readdirSync(room(p)), []);
+    /* stopped while it waits: the ones after it still get their turn */
+    const a = pics.take(job(p, { id: 'x' }), { port: 4101 }), b = pics.take(job(p, { id: 'y' }), { port: 4101 }), c = pics.take(job(p, { id: 'z' }), { port: 4101 }), d = pics.take(job(p, { id: 'w' }), { port: 4101 }); pics.stop('z'); await assert.rejects(c, /stopped/); await Promise.all([a, b, d]); assert.equal(pics.free, 2);
+    assert.deepEqual([[8e9, 8], [16e9, 4], [16e9, 8], [32e9, 10]].map(x => browsers(...x)), [1, 1, 2, 3]);
+  } finally { away(p.root); }
 });
 
 /* ---------- no browser and no profile stays behind ---------- */

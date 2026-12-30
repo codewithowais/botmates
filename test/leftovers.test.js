@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { listener } from '../server/listens.js';
 import { Leftovers, NAME, chosen, helpersOf, mayGo, profileOf, steered } from '../server/leftovers.js';
 import { findBrowser } from '../server/camera.js';
 import { discard, eraseRest, pin } from '../server/platform.js';
@@ -130,4 +131,34 @@ test('the runner gives the word along and waits: nothing ends during a turn, and
     /* a chat that ran no command ends without a look at the programs of this computer */
     const quiet = await leave(p.dir, { [NAME]: seen[1].env[NAME] }, process.execPath, SERVE); pids.push(quiet); r.close(c.id); await r.send(c, 'once more', 'default'); assert.equal(seen.length, 3); assert.ok(lives(quiet));
   } finally { r.closeAll(); await rest(300); pids.forEach(stop); p.away(); }
+});
+test('what npm and a script that broke off left running goes when BotMates is closed, not only when it is opened again', { skip }, async () => {
+  /* As a real team did it: "npm run dev &" in a command that ended, and a test script that started the server and then failed */
+  const J = JSON.stringify, p = place(), app = p.dir, note = path.join(p.root, 'pids'), pids = [], project = path.join(p.root, 'app'), from = n => J(new URL(`../server/${n}.js`, import.meta.url).href); fs.writeFileSync(path.join(app, 'package.json'), '{"name":"a","scripts":{"dev":"node server.js --dev"}}'); fs.writeFileSync(path.join(app, 'server.js'), `require('node:fs').appendFileSync(${J(note)},process.pid+' '+process.ppid+'\\n');setInterval(()=>{},1000)`);
+  fs.writeFileSync(path.join(app, 'try.cjs'), `require('node:child_process').spawn('node',['server.js'],{cwd:${J(app)},stdio:'ignore'}).unref();setTimeout(()=>{throw new Error('broke off')},200)`); fs.mkdirSync(path.join(project, '.claude', 'agents'), { recursive: true }); fs.writeFileSync(path.join(project, '.claude/agents/frontend.md'), '---\nname: frontend\ndescription: x\n---\nWork.\n');
+  /* a BotMates with a pretended Claude Code, which needs a moment to end like the real one */
+  const botmates = path.join(p.root, 'botmates.mjs'); fs.writeFileSync(botmates, `import { spawn, spawnSync } from 'node:child_process'; import { Runner } from ${from('runner')}; import { Store } from ${from('store')}; import { versionOf, ownCommands } from ${from('access')}; import { endWell } from ${from('index')};
+const store = new Store(${J(path.join(p.root, 'data'))}), pr = store.addProject(${J(project)}); pr.trust = [versionOf(ownCommands(pr.path))];
+const runner = new Runner(store, () => {}, { elsewhere: () => null, query: ({ prompt, options }) => { let over; const end = new Promise(f => { over = f; }), claude = spawn(process.execPath, ['-e', "process.on('SIGTERM',()=>setTimeout(()=>process.exit(),800));setInterval(()=>{},1000)"], { stdio: 'ignore' });
+  return Object.assign((async function* () { for await (const _ of prompt) { spawnSync('/bin/sh', ['-c', 'npm run dev >/dev/null 2>&1 & node try.cjs; sleep 1'], { cwd: ${J(app)}, env: { ...process.env, ...options.env }, stdio: 'ignore' }); yield { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'x' } }] } }; yield { type: 'result', subtype: 'success' }; } await end; })(), { interrupt: async () => {}, setPermissionMode: async () => {}, close: () => { claude.kill(); over(); }, pid: () => claude.pid }); } });
+endWell({ runner, desk: {}, previews: { closeAll() {} }, updates: {} }); const c = store.newChat(pr.id, 'frontend'); c.work = { state: 'ready', dir: ${J(app)} }; await runner.send(c, 'go', 'default'); setInterval(() => { if (runner.status(c.id) === 'idle') console.log('idle'); }, 200);`);
+  const b = spawn(process.execPath, [botmates], { stdio: ['ignore', 'pipe', 'inherit'] }), gone = new Promise(r => b.once('exit', r)); let said = ''; b.stdout.on('data', d => { said += d; });
+  try {
+    assert.ok(await within(() => said && fs.existsSync(note) && fs.readFileSync(note, 'utf8').trim().split('\n').length === 2, 20000)); const left = [...new Set(fs.readFileSync(note, 'utf8').trim().split(/\s+/).map(Number))].filter(n => n > 1 && lives(n)); pids.push(...left); assert.ok(left.length >= 2);
+    const t = Date.now(); b.kill('SIGTERM'); b.kill('SIGINT'); assert.equal(await gone, 0); assert.ok(Date.now() - t < 2900, 'sooner than the window gives up'); assert.ok(await within(() => left.every(n => !lives(n)), 500), 'all of them ended'); assert.deepEqual(fs.readdirSync(path.join(p.root, 'data', 'started')), []);
+  } finally { b.kill('SIGKILL'); pids.forEach(stop); p.away(); }
+});
+test('a program whose environment nobody can read is known by what it started, and only when it is younger than the chat up to the last one', async () => {
+  const at = '/copy', w = (pid, ppid, more = {}) => ({ pid, ppid, began: 5000, args: 'x', marked: false, ...more }), places = async l => new Map(l.map(p => [p.pid, p.at || at])), go = async (...l) => (await chosen(l, { dirs: [at], since: 5000, temp: [], mac: true, places, exes: async () => new Map() })).map(p => p.pid).sort((a, b) => a - b);
+  assert.deepEqual(await go(w(10, 1), w(11, 10), w(12, 11, { marked: true })), [10, 11, 12]);
+  assert.deepEqual(await go(w(9, 1, { began: 1000 }), w(10, 9), w(12, 10, { marked: true })), [12], 'the first one was there before the chat, such as the owner\'s Terminal');
+  assert.deepEqual(await go(w(10, 1, { at: '/elsewhere' }), w(12, 10, { marked: true })), [12], 'it works in another folder'); assert.deepEqual(await go(w(process.pid, 1), w(10, process.pid), w(12, 10, { marked: true })), [12], 'BotMates itself still holds it');
+  assert.deepEqual(await go(w(10, 1), w(12, 10)), [], 'nobody has the word');
+});
+test('a server that was started with "&" is shown in a picture, because it has the word; one without it is not', { skip: process.platform !== 'darwin' && 'only a Mac can say whose server it is' }, async () => {
+  const p = place(), a = new Leftovers(p.room).begin(p.dir), pids = [], port = 20000 + Math.floor(Math.random() * 20000), on = n => ['-e', `require('node:net').createServer().listen(${n},'127.0.0.1')`];
+  try {
+    pids.push(await leave(p.dir, a.env, process.execPath, on(port)), await leave(p.dir, {}, process.execPath, [...on(port + 1), `${NAME}=${a.env[NAME]}`])); let r; for (let i = 0; !r && i < 50; i++) { await rest(100); r = await listener(port, process.pid, a.env).catch(() => null); }
+    assert.equal(r?.host, '127.0.0.1'); await assert.rejects(listener(port, process.pid), /not started by this task/); await assert.rejects(listener(port, process.pid, { [NAME]: '0'.repeat(32) }), /not started by this task/); await assert.rejects(listener(port + 1, process.pid, a.env), /not started by this task/, 'the word among the arguments is no proof');
+  } finally { pids.forEach(stop); p.away(); }
 });
