@@ -1,0 +1,85 @@
+/* What agents leave running, and everything that must be left alone (server/leftovers.js). */
+import './tidy.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { Leftovers, NAME, chosen, mayGo, profileOf, steered } from '../server/leftovers.js';
+import { findBrowser } from '../server/camera.js';
+import { Runner } from '../server/runner.js';
+import { Store } from '../server/store.js';
+
+const WINDOWS = process.platform === 'win32', MAC = process.platform === 'darwin', skip = WINDOWS && 'nothing is ended on Windows', rest = ms => new Promise(r => setTimeout(r, ms));
+const lives = pid => { try { process.kill(pid, 0); return true; } catch { return false; } }, within = async (f, ms = 8000) => { for (const end = Date.now() + ms; !f() && Date.now() < end;) await rest(50); return f(); }, stop = pid => { try { process.kill(pid, 'SIGKILL'); } catch { /* it has ended */ } };
+const place = () => { const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bm-left-'))), dir = path.join(root, 'copies', 'task1'), room = path.join(root, 'started'); fs.mkdirSync(dir, { recursive: true }); return { root, dir, room, away: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) }; };
+/* as an agent does it: a shell starts something with "&" and ends, so that nobody holds it any more. Gives its number. */
+const leave = async (cwd, env, program, args = []) => { const c = spawn('/bin/sh', ['-c', '"$@" >/dev/null 2>&1 & echo $!', 'sh', program, ...args], { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] }); let t = ''; c.stdout.on('data', d => { t += d; }); await new Promise(r => c.once('close', r)); return Number(t); };
+/* the program of the chat itself, which has ended when its leftovers are looked for */
+const ended = async () => { const c = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore' }); await new Promise(r => c.once('close', r)); return c.pid; }, SERVE = ['-e', "require('http').createServer((q,a)=>a.end('x')).listen(0,'127.0.0.1')"];
+
+test('a browser without a window is told from the owner’s own', () => {
+  const C = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'; for (const a of [`${C} --headless=new --user-data-dir=/tmp/x`, '/x/chrome-headless-shell --headless --remote-debugging-pipe', `${C} --remote-debugging-port=0 about:blank`, '/usr/bin/chromium --headless']) assert.ok(steered(a), a);
+  for (const a of [C, `${C} --profile-directory=Default`, `${C} --headless-notes`, `${C} Helper --type=renderer --headless=new`, 'node server.js --headless', 'vim chrome.md', 'node /x/chrome.js --headless', '/x/Google Chrome for notes --headless=new', 'node start.js /usr/bin/chromium-thing --headless', 'grep chrome --headless=new']) assert.ok(!steered(a), a);
+  assert.equal(profileOf(`${C} --headless=new --user-data-dir=/tmp/my profile --no-first-run about:blank`), '/tmp/my profile'); assert.equal(profileOf(`${C} --headless --user-data-dir=/tmp/x about:blank`), '/tmp/x'); assert.equal(profileOf(`${C} --user-data-dir=/tmp/x`), '/tmp/x'); assert.equal(profileOf(C), '');
+});
+test('only what is proven is chosen', async () => {
+  const H = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless=new', T = '/copies/task1', all = [], cwd = {}, add = (pid, ppid, args, at, more) => { all.push({ pid, ppid, began: 100, args, marked: false, ...more }); cwd[pid] = at; }, M = { marked: true };
+  add(10, 1, 'node server.js', T, M); add(11, 10, '/bin/sleep 9', T); add(12, 1, 'node x.js', '/private/tmp/x', M); add(13, 1, `${H} --user-data-dir=/tmp/p`, T); add(14, 1, `${H} --user-data-dir=${T}/p`, '/'); add(15, 1, `${H} --user-data-dir=/tmp/q`, '/', M);
+  /* and these stay */
+  add(20, 1, 'gradle daemon', '/Users/a/.gradle', M); add(21, 1, 'node server.js', T); add(22, 1, 'node server.js', '/copies/task10', M); add(23, 1, `${H} --user-data-dir=/tmp/r`, '/copies/task10'); add(24, 500, `${H} --user-data-dir=/tmp/s`, T); add(25, 1, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', T); add(26, 1, 'node late.js', T, { marked: true, began: 300 }); add(27, 1, '/bin/sh -c x botmates-guard 5', T, M); add(28, 1, 'claude', T, M); add(29, 28, 'node mcp.js', T);
+  const go = async more => (await chosen(all, { dirs: [T], skip: [28], before: 200, temp: ['/private/tmp'], mac: true, places: async l => new Map(l.map(p => [p.pid, cwd[p.pid]])), ...more })).map(p => p.pid).sort();
+  assert.deepEqual(await go(), [10, 11, 12, 13, 14, 15]); assert.deepEqual(await go({ mac: false }), [10, 11, 12, 15]);   /* elsewhere the word can be read on a browser too, so its folder alone is no proof */
+  assert.deepEqual(await go({ dirs: [] }), [15]);   /* a chat without a copy: a server that the owner asked for stays */
+});
+test('a profile is deleted only among temporary files or in the copy, and through no link', { skip }, () => {
+  const p = place(), out = path.join(p.root, 'out'), make = d => { fs.mkdirSync(path.join(d, 'Default'), { recursive: true }); return d; }, temp = path.join(p.root, 'temp'); try {
+    const ok = make(path.join(temp, 'p1')), own = make(path.join(p.dir, '.chrome')), real = make(path.join(out, 'Chrome')); fs.mkdirSync(path.join(temp, 'plain')); fs.symlinkSync(real, path.join(temp, 'link')); fs.symlinkSync(out, path.join(temp, 'up')); make(path.join(temp, 'Default', '..'));
+    /* the folder for temporary files of this computer holds all of this, so that is not asked here */
+    const was = process.env.TMPDIR; process.env.TMPDIR = path.join(p.root, 'none'); try { const go = d => mayGo(d, [p.dir], [temp]);
+      assert.equal(go(ok), ok); assert.equal(go(own), own); for (const d of [real, temp, p.dir, p.root, path.join(temp, 'plain'), path.join(temp, 'link'), path.join(temp, 'up', 'Chrome'), `${temp}/../out/Chrome`, path.join(temp, 'gone'), '', 'p1', '/', os.homedir()]) assert.equal(go(d), '', d);
+    } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was; }
+  } finally { p.away(); }
+});
+test('a server that an agent left is ended with its task; one of somebody else in the same folder, and one of the next start, are not', { skip }, async () => {
+  const p = place(), left = new Leftovers(p.room), a = left.begin(p.dir), pids = []; try {
+    assert.match(a.env[NAME], /^[0-9a-f]{32}$/); assert.equal(fs.readdirSync(p.room).length, 1); const own = await leave(p.dir, a.env, process.execPath, SERVE), b = left.begin(p.dir), next = await leave(p.dir, b.env, process.execPath, SERVE), users = await leave(p.dir, {}, process.execPath, SERVE), asks = await leave(p.dir, {}, process.execPath, ['-e', 'setInterval(()=>{},1000)', `${NAME}=${a.env[NAME]}`]); pids.push(own, next, users, asks); await rest(300);
+    await a.end(await ended()); assert.equal(lives(own), false); for (const n of [next, users, asks]) assert.ok(lives(n)); assert.equal(fs.readdirSync(p.room).length, 1);
+    /* without a copy the server stays */
+    const c = left.begin(), chat = await leave(p.dir, c.env, process.execPath, SERVE); pids.push(chat); await rest(300); await c.end(await ended()); assert.ok(lives(chat));
+    await b.end(await ended()); assert.equal(lives(next), false); assert.ok(lives(users)); assert.deepEqual(fs.readdirSync(p.room), []);
+  } finally { pids.forEach(stop); p.away(); }
+});
+test('a server that does not listen to the first word is ended too', { skip }, async () => {
+  const p = place(), a = new Leftovers(p.room).begin(p.dir), pid = await leave(p.dir, a.env, process.execPath, ['-e', "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"]); try { await rest(500); await a.end(await ended()); assert.ok(await within(() => !lives(pid))); } finally { stop(pid); p.away(); }
+});
+test('after a BotMates that was killed the next one does it, and it never touches the tasks of one that is running', { skip }, async () => {
+  const p = place(), other = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' }), left = new Leftovers(p.room), pids = []; try {
+    const make = async by => { const m = left.begin(p.dir), f = path.join(p.room, `${m.env[NAME]}.json`); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), by })); const pid = await leave(p.dir, m.env, process.execPath, SERVE); pids.push(pid); return pid; };
+    const old = await make(await ended()), theirs = await make(other.pid), mine = await make(process.pid); fs.writeFileSync(path.join(p.room, `${'0'.repeat(32)}.json`), 'broken'); await rest(300); await new Leftovers(p.room).tidy(); assert.equal(lives(old), false); assert.ok(lives(theirs) && lives(mine)); assert.equal(fs.readdirSync(p.room).length, 2);
+    await new Leftovers(path.join(p.root, 'none')).tidy();
+  } finally { other.kill('SIGKILL'); pids.forEach(stop); p.away(); }
+});
+test('a real browser that an agent started with a command and left behind goes with its profile; others survive', { skip: skip || (!findBrowser() && 'no browser') }, async t => {
+  const p = place(), a = new Leftovers(p.room).begin(p.dir), away = path.join(p.root, 'copies', 'task10'), browser = findBrowser(), pids = []; fs.mkdirSync(away);
+  const chrome = async (cwd, env, home, more = []) => { fs.mkdirSync(home); const pid = await leave(cwd, env, browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${home}`, '--no-first-run', '--use-mock-keychain', '--password-store=basic', ...more, 'about:blank']); pids.push(pid); return pid; }, up = home => within(() => fs.existsSync(path.join(home, 'DevToolsActivePort')), 20000);
+  try {
+    const one = path.join(p.root, 'profile one'), two = path.join(p.dir, '.profile'), foreign = path.join(p.root, 'foreign'), n = await chrome(p.dir, a.env, one), m = await chrome(p.dir, a.env, two), f = await chrome(away, {}, foreign);
+    /* a program that only looks like one, in the task's folder, held by nobody, and without the word */
+    const fake = path.join(p.root, 'Google Chrome for notes'); fs.symlinkSync(process.execPath, fake); const looks = await leave(p.dir, {}, fake, ['-e', 'setInterval(()=>{},1000)', '--', '--headless=new']); pids.push(looks);
+    if (!(await up(one) && await up(two) && await up(foreign))) return t.skip('no browser can start here');
+    await a.end(await ended()); assert.ok(await within(() => !lives(n) && !lives(m))); assert.equal(fs.existsSync(one), false); assert.equal(fs.existsSync(two), false);
+    assert.ok(lives(f), 'the browser of somebody else'); assert.ok(fs.existsSync(path.join(foreign, 'DevToolsActivePort'))); assert.ok(lives(looks), 'a program with a similar name');
+  } finally { pids.forEach(stop); await rest(500); p.away(); }
+});
+test('the runner gives the word along and waits: nothing ends during a turn, and the next message comes after the tidying', { skip }, async () => {
+  const p = place(), project = path.join(p.root, 'app'); fs.mkdirSync(path.join(project, '.claude', 'agents'), { recursive: true }); fs.writeFileSync(path.join(project, '.claude/agents/frontend.md'), '---\nname: frontend\ndescription: x\n---\nWork.\n');
+  const store = new Store(path.join(p.root, 'data')), pr = store.addProject(project), { versionOf, ownCommands } = await import('../server/access.js'), seen = [], pids = []; pr.trust = [versionOf(ownCommands(pr.path))]; const gone = await ended();
+  const r = new Runner(store, () => {}, { elsewhere: () => null, query: ({ prompt, options }) => { let over; const end = new Promise(f => { over = f; }); seen.push(options); return Object.assign((async function* () { for await (const _ of prompt) yield { type: 'result', subtype: 'success' }; await end; })(), { interrupt: async () => {}, setPermissionMode: async () => {}, close: () => over(), pid: () => gone }); } });
+  try {
+    const c = store.newChat(pr.id, 'frontend'); c.work = { state: 'ready', dir: p.dir }; await r.send(c, 'hi', 'default'); assert.equal(seen[0].cwd, p.dir); const word = seen[0].env[NAME]; assert.match(word, /^[0-9a-f]{32}$/); const pid = await leave(p.dir, { [NAME]: word }, process.execPath, SERVE); pids.push(pid);
+    await within(() => r.status(c.id) === 'idle'); await rest(300); await r.send(c, 'go on', 'default'); await within(() => r.status(c.id) === 'idle'); assert.ok(lives(pid)); assert.equal(seen.length, 1);   /* the chat goes on, and its server is still there */
+    r.close(c.id); await r.send(c, 'again', 'default'); assert.equal(lives(pid), false); assert.equal(seen.length, 2); assert.notEqual(seen[1].env[NAME], word);
+  } finally { r.closeAll(); await rest(300); pids.forEach(stop); p.away(); }
+});

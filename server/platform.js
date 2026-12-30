@@ -88,7 +88,7 @@ export function guard(child, group = false, grace = 0) {
   w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); child.once('close', () => w.kill('SIGKILL')); return child;
 }
 /* A folder that must be gone when BotMates is, such as the profile of a browser with its history and cookies. Another tiny shell deletes it when BotMates ends before it could. It tries for a few seconds: a browser that is just ending may still write.
-   Give the folder's real path. Call what comes back once the folder is deleted. Windows has no such shell; there ownerless() finds the folder at the next start. */
+   Give the path of a folder that BotMates has just made. Call what comes back once the folder is deleted. Windows has no such shell; there ownerless() finds the folder at the next start. */
 export function clearAfter(folder) {
   if (WIN) return () => {}; const w = spawn('/bin/sh', ['-c', `read -r _; for i in 1 2 3 4 5 6 7 8; do rm -rf -- "$1" || find "$1" -type d -exec chmod u+rwx {} \\;; sleep 0.5; done`, 'botmates-clear', folder], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
   w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); return () => w.kill('SIGKILL');

@@ -22,7 +22,7 @@ export function makePlace(area) {
   fs.mkdirSync(area, { recursive: true }); for (const d of fs.readdirSync(area)) try { fs.rmSync(path.join(area, d), { recursive: true, force: true, maxRetries: 2 }); } catch { /* still in use */ }
   const root = fs.mkdtempSync(path.join(area, 'home-')); for (const d of ['.config', '.local/share', '.local/state', '.cache', ...(process.platform === 'darwin' ? ['Library/Application Support', 'Library/Caches', 'Library/Preferences'] : process.platform === 'win32' ? ['AppData/Roaming', 'AppData/Local'] : [])]) fs.mkdirSync(path.join(root, d), { recursive: true });
   /* Not beside it: the path to a task's copy is long, and programs talk through files here whose path may have only about 100 letters. */
-  const tmp = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'bm-')), cleared = clearAfter(tmp); /* the profile of a browser that the app opens lies here too */ return { root, tmp, clean: () => { try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); cleared(); } catch { /* the system tidies this folder too */ } } };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-')), cleared = clearAfter(tmp); /* the profile of a browser that the app opens lies here too */ return { root, tmp, clean: () => { try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); cleared(); } catch { /* the system tidies this folder too */ } } };
 }
 
 const FILES = ['.env', '.env.local', '.env.development', '.env.development.local', '.env.production', '.env.production.local'];
