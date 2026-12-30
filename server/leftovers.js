@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { MAC, WIN } from './platform.js';
+import { MAC, WIN, discard, eraseRest, identity } from './platform.js';
 
 export const NAME = 'BOTMATES_MARK';
 const rest = ms => new Promise(r => setTimeout(r, ms)), lives = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
@@ -17,7 +17,7 @@ const say = (cmd, args) => new Promise(r => execFile(cmd, args, { timeout: 10000
 const real = d => { try { return fs.realpathSync.native(d); } catch { return ''; } }, inside = (f, dirs) => !!f && dirs.some(d => d && (f === d || f.startsWith(d + path.sep)));
 const temps = () => [...new Set([os.tmpdir(), '/tmp', '/var/tmp'].map(real).filter(Boolean))];
 
-/* A browser that a program steers: never the owner's own, which has a window and no such line. The helpers of a browser go with it. */
+/* A browser that a program steers, by its words: never the owner's own, which has a window and no such line. Which program it really is, the system says (exesOf). The helpers of a browser go with it. */
 const BROWSER = /(^|\/)(google chrome( (for testing|beta|dev|canary))?|google-chrome(-\w+)?|chrome|chromium(-browser)?|chrome-headless-shell|headless_shell|microsoft edge|microsoft-edge(-\w+)?|msedge|brave browser|brave(-browser)?)$/i;
 export const steered = args => BROWSER.test(args.split(/\s--/)[0].trim()) && /\s--(headless|remote-debugging-(pipe|port))(?=[=\s]|$)/.test(args) && !/\s--type=/.test(args);
 export const profileOf = args => /\s--user-data-dir=(.*?)(?=\s--|\s(?:about|https?|data|file):|\s*$)/.exec(args)?.[1] || '';
@@ -40,25 +40,35 @@ async function placesOf(list) {
   const at = new Map(); if (!list.length) return at; if (!MAC) { for (const p of list) try { at.set(p.pid, fs.readlinkSync(`/proc/${p.pid}/cwd`).replace(/ \(deleted\)$/, '')); } catch { /* it has just ended */ } return at; }
   let pid = 0; for (const l of (await say('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-Fpn', '-p', list.map(p => p.pid).join(',')])).split('\n')) if (l[0] === 'p') pid = Number(l.slice(1)); else if (l[0] === 'n') at.set(pid, l.slice(1)); return at;
 }
+/* the file that really runs, whatever the program calls itself */
+async function exesOf(list) {
+  const at = new Map(); if (!list.length) return at; if (!MAC) { for (const p of list) try { at.set(p.pid, fs.readlinkSync(`/proc/${p.pid}/exe`).replace(/ \(deleted\)$/, '')); } catch { /* it has just ended */ } return at; }
+  let pid = 0; for (const l of (await say('/usr/sbin/lsof', ['-a', '-d', 'txt', '-Fpn', '-p', list.map(p => p.pid).join(',')])).split('\n')) if (l[0] === 'p') pid = Number(l.slice(1)); else if (l[0] === 'n' && !at.has(pid)) at.set(pid, l.slice(1)); return at;   /* the first one is the program itself, the rest are its libraries */
+}
 /* Which of all programs are to be ended. dirs: the folders of the task, none for a chat without a copy. before: nothing that began later counts; it may belong to the next start of the same chat. */
-export async function chosen(all, { dirs, skip = [], before = Infinity, temp = temps(), mac = MAC, places = placesOf }) {
+export async function chosen(all, { dirs, skip = [], before = Infinity, temp = temps(), mac = MAC, places = placesOf, exes = exesOf }) {
   const by = new Map(all.map(p => [p.pid, p])), off = new Set([process.pid, ...skip]), from = p => { for (let i = 0; p && i < 100; i++) { if (off.has(p.pid)) return false; if (p.marked) return true; p = by.get(p.ppid); } return false; };
-  const could = all.filter(p => p.pid > 1 && !off.has(p.pid) && p.began <= before && !/\bbotmates-(guard|clear)\b/.test(p.args)), sure = new Set(could.filter(from)), loose = could.filter(p => mac && dirs.length && !sure.has(p) && p.ppid === 1 && steered(p.args)), at = await places([...sure, ...loose]);
-  return [...[...sure].filter(p => steered(p.args) || (dirs.length && inside(at.get(p.pid), [...dirs, ...temp]))), ...loose.filter(p => inside(at.get(p.pid), dirs) || inside(profileOf(p.args), dirs))];
+  const could = all.filter(p => p.pid > 1 && !off.has(p.pid) && p.began <= before && !/\bbotmates-(guard|clear)\b/.test(p.args)), sure = new Set(could.filter(from)), loose = could.filter(p => mac && dirs.length && !sure.has(p) && p.ppid === 1 && steered(p.args)), at = await places([...sure, ...loose]), exe = await exes([...sure, ...loose].filter(p => steered(p.args)));
+  for (const p of [...sure, ...loose]) { p.exe = exe.get(p.pid) || ''; p.browser = BROWSER.test(p.exe); }
+  return [...[...sure].filter(p => p.browser || (dirs.length && inside(at.get(p.pid), [...dirs, ...temp]))), ...loose.filter(p => p.browser && (inside(at.get(p.pid), dirs) || inside(profileOf(p.args), dirs)))];
 }
-/* A profile may be deleted only when it is a real folder in the system's place for temporary files or in the task's copy, reached through no link, and looks like a profile. */
-export function mayGo(profile, dirs, temp = temps()) {
-  if (!path.isAbsolute(profile) || path.normalize(profile) !== profile.replace(/\/$/, '')) return ''; const roots = [...new Set([...dirs, ...temp, os.tmpdir(), '/tmp', '/var/tmp'])].map(d => [path.resolve(d), real(d)]).filter(([, r]) => r);
-  for (const [d, r] of roots) for (const root of [d, r]) { const rel = path.relative(root, profile); if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue; const f = path.join(r, rel); if (real(f) !== f || !fs.lstatSync(f).isDirectory()) continue; return ['Local State', 'Default', 'DevToolsActivePort'].some(n => fs.existsSync(path.join(f, n))) ? f : ''; }
-  return '';
+/* A profile may be deleted only when it is a real folder of this user in the system's place for temporary files or in the task's copy, reached through no link, born after this start of the chat (since), and has the inside of a profile.
+   An agent can name any folder to a browser, so the browser's word alone is not enough. Gives where it is and which folder it is. */
+export function mayGo(profile, dirs, since, temp = temps()) {
+  if (!path.isAbsolute(profile) || path.normalize(profile) !== profile.replace(/\/$/, '')) return null; const roots = [...new Set([...dirs, ...temp, os.tmpdir(), '/tmp', '/var/tmp'])].map(d => [path.resolve(d), real(d)]).filter(([, r]) => r);
+  for (const [d, r] of roots) for (const root of [d, r]) { const rel = path.relative(root, profile); if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue; const at = path.join(r, rel); if (real(at) !== at) continue;
+    const id = identity(at); if (!id || !(fs.lstatSync(at).birthtimeMs >= since)) return null; return identity(path.join(at, 'Default')) && ['Local State', 'DevToolsActivePort'].some(n => fs.lstatSync(path.join(at, n), { throwIfNoEntry: false })?.isFile()) ? { at, id } : null; }
+  return null;
 }
-async function sweep({ mark, dirs, skip, before }) {
+async function sweep({ mark, dirs, skip, before, since, room }) {
   if (WIN) return []; const list = await chosen(await programs(mark), { dirs, skip, before }); if (!list.length) return list;
+  /* looked at before and after the browser ends: what is deleted must be the folder it really had */
+  const had = list.filter(p => p.browser && !inside(p.exe, [...dirs, ...temps()])).map(p => mayGo(profileOf(p.args), dirs, since)).filter(Boolean);
   const hit = (p, s) => { try { process.kill(p.pid, s); } catch { /* it has ended */ } }; for (const p of list) hit(p, 'SIGTERM'); for (let i = 0; i < 20 && list.some(p => lives(p.pid)); i++) await rest(100);
   /* the same number may meanwhile be another program, so it is looked up again */
   let now = await programs(mark); const same = p => now.some(q => q.pid === p.pid && q.began === p.began && q.args === p.args), stuck = list.filter(same); for (const p of stuck) hit(p, 'SIGKILL'); if (stuck.length) { await rest(300); now = await programs(mark); }
   const used = d => now.some(p => p.args.includes(d) || p.args.includes(d.replace(/^\/private/, '')));
-  for (const d of new Set(list.filter(p => steered(p.args)).map(p => mayGo(profileOf(p.args), dirs)))) { if (!d) continue; for (let i = 0; i < 10 && used(d); i++) { await rest(300); now = await programs(mark); }   /* a helper of the browser may end a moment later */ if (!used(d)) try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* it lies among the temporary files */ } }
+  for (const { at, id } of had) { for (let i = 0; i < 10 && used(at); i++) { await rest(300); now = await programs(mark); }   /* a helper of the browser may end a moment later */ if (!used(at) && mayGo(at, dirs, since)?.id === id) discard(at, id, room); }
   return list;
 }
 
@@ -67,15 +77,15 @@ export class Leftovers {
   constructor(room) { this.room = room; }
   /* own: the task's copy, or nothing. Gives the variable for the program, and end(pid), to be called when nobody listens to it any more. */
   begin(own = '') {
-    const mark = randomBytes(16).toString('hex'), dirs = [real(own)].filter(Boolean), note = path.join(this.room, `${mark}.json`), gone = () => { try { fs.rmSync(note, { force: true }); } catch { /* it is only looked at once more */ } }; let once;
-    try { fs.mkdirSync(this.room, { recursive: true, mode: 0o700 }); fs.writeFileSync(note, JSON.stringify({ by: process.pid, dirs }), { mode: 0o600 }); } catch { /* a full disk stops no work */ }
+    const since = Date.now(), mark = randomBytes(16).toString('hex'), dirs = [real(own)].filter(Boolean), note = path.join(this.room, `${mark}.json`), gone = () => { try { fs.rmSync(note, { force: true }); } catch { /* it is only looked at once more */ } }; let once;
+    try { fs.mkdirSync(this.room, { recursive: true, mode: 0o700 }); fs.writeFileSync(note, JSON.stringify({ by: process.pid, dirs, since }), { mode: 0o600 }); } catch { /* a full disk stops no work */ }
     return { env: { [NAME]: mark }, end: pid => once ||= (async () => {
-      const before = Date.now(); if (pid) { for (let i = 0; i < 50 && lives(pid); i++) await rest(100); await sweep({ mark, dirs, skip: [pid], before }).catch(e => console.error('What an agent left running could not be ended:', e.message)); } gone();   /* it is still writing its chat until it has ended */
+      const before = Date.now(); if (pid) { for (let i = 0; i < 50 && lives(pid); i++) await rest(100); await sweep({ mark, dirs, skip: [pid], before, since, room: this.room }).catch(e => console.error('What an agent left running could not be ended:', e.message)); } gone();   /* it is still writing its chat until it has ended */
     })() };
   }
   /* after a BotMates that was killed */
   async tidy(before = Date.now()) {
     let all = []; try { all = fs.readdirSync(this.room); } catch { return; }
-    for (const n of all) if (/^[0-9a-f]{32}\.json$/.test(n)) { const f = path.join(this.room, n); try { const { by, dirs } = JSON.parse(fs.readFileSync(f, 'utf8')); if (by === process.pid || lives(by)) continue; await sweep({ mark: n.slice(0, 32), dirs: dirs.filter(d => typeof d === 'string' && path.isAbsolute(d)), before }); } catch (e) { console.error('A note about started programs could not be used:', e.message); } fs.rmSync(f, { force: true }); }
+    if (identity(this.room)) eraseRest(this.room); for (const n of all) if (/^[0-9a-f]{32}\.json$/.test(n)) { const f = path.join(this.room, n); try { const { by, dirs, since } = JSON.parse(fs.readFileSync(f, 'utf8')); if (by === process.pid || lives(by)) continue; await sweep({ mark: n.slice(0, 32), dirs: dirs.filter(d => typeof d === 'string' && path.isAbsolute(d)), before, since: Number.isFinite(since) ? since : Infinity, room: this.room }); } catch (e) { console.error('A note about started programs could not be used:', e.message); } fs.rmSync(f, { force: true }); }
   }
 }

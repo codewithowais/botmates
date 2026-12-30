@@ -8,7 +8,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { sdk, z } from './kit.js';
 import { guess, pageIn, pages } from './preview.js';
-import { clearAfter, copyFolder, ownerless, placeOf } from './platform.js';
+import { clearAfter, copyFolder, identity, ownerless, placeOf } from './platform.js';
 import { findBrowser, snap } from './camera.js';
 import { DOES, MOST, PICTURES, fromOf, sizeOf, stepsOf } from './hands.js';
 import { listener } from './listens.js';
@@ -38,7 +38,7 @@ export class Pictures {
   /* room: a folder of BotMates that agents cannot write to */
   constructor(room, { browser = findBrowser, shoot = snap, whose = listener, copy = (from, to) => copyFolder(from, to, false, true) } = {}) { Object.assign(this, { room, browser, shoot, copy, whose }); this.jobs = new Map(); this.line = Promise.resolve(); }
   /* What a killed BotMates left behind: a copy of the app, and the browser's profile with its cookies. At each start and before each picture. Never what another BotMates is using right now. Folders without a number are from before 0.28. */
-  tidy() { for (const d of ownerless(this.room, 'shot')) clear(d); let all = []; try { all = fs.readdirSync(this.room); } catch { /* no picture yet */ } for (const d of all) if (/^shot-\w{6}$/.test(d)) { const f = path.join(this.room, d); try { if (Date.now() - fs.lstatSync(f).mtimeMs > 864e5) clear(f); } catch { /* gone */ } } }
+  tidy() { if (!identity(this.room)) return; /* a link leads elsewhere */ for (const d of ownerless(this.room, 'shot')) clear(d); let all = []; try { all = fs.readdirSync(this.room); } catch { /* no picture yet */ } for (const d of all) if (/^shot-\w{6}$/.test(d)) { const f = path.join(this.room, d); try { if (Date.now() - fs.lstatSync(f).mtimeMs > 864e5) clear(f); } catch { /* gone */ } } }
   /* job: { id, dir, root, project, command, pid: this task's Claude Code, off() -> the chat was stopped or closed }. One picture at a time. */
   take(job, want) {
     const cut = new AbortController(), mine = this.jobs.get(job.id) || new Set(); this.jobs.set(job.id, mine.add(cut)); const go = () => { if (cut.signal.aborted || job.off?.()) throw new Error(STOPPED); };
@@ -48,7 +48,7 @@ export class Pictures {
   async one(job, { path: at, port, width, height, dark, from, steps } = {}, signal, go) {
     at = pathOf(at); width = sizeOf('width', width); height = sizeOf('height', height); fromOf(from); steps = stepsOf(steps, { width, height, dark }); if (port !== undefined) portOf(port); go();
     const browser = this.browser(); if (!browser) throw new Error('No Chrome, Edge, Chromium or Brave was found on this computer, so no picture can be taken. Say so in your report.');
-    fs.mkdirSync(this.room, { recursive: true, mode: 0o700 }); this.tidy();
+    fs.mkdirSync(this.room, { recursive: true, mode: 0o700 }); if (!identity(this.room)) throw new Error('The folder for pictures leads somewhere else.'); this.tidy();
     const own = fs.mkdtempSync(path.join(this.room, `shot-${process.pid}-`)), still = path.join(own, 'app'), cleared = clearAfter(own); let s;
     const shootAt = async (port, more) => { const base = `http://localhost:${port}`, home = path.join(own, 'browser'); fs.mkdirSync(home, { mode: 0o700 }); const shot = await this.shoot({ browser, home, port, url: base + pathOf(at, base), width, height, dark: dark === true, from: fromOf(from), steps, signal, ...more }); go(); return shot; };
     /* Several pictures get the name of the page that each one shows, without what follows a "?": it may be a key. */

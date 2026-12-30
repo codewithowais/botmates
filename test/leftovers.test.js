@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Leftovers, NAME, chosen, mayGo, profileOf, steered } from '../server/leftovers.js';
 import { findBrowser } from '../server/camera.js';
+import { discard, eraseRest, identity } from '../server/platform.js';
 import { Runner } from '../server/runner.js';
 import { Store } from '../server/store.js';
 
@@ -29,18 +30,45 @@ test('only what is proven is chosen', async () => {
   add(10, 1, 'node server.js', T, M); add(11, 10, '/bin/sleep 9', T); add(12, 1, 'node x.js', '/private/tmp/x', M); add(13, 1, `${H} --user-data-dir=/tmp/p`, T); add(14, 1, `${H} --user-data-dir=${T}/p`, '/'); add(15, 1, `${H} --user-data-dir=/tmp/q`, '/', M);
   /* and these stay */
   add(20, 1, 'gradle daemon', '/Users/a/.gradle', M); add(21, 1, 'node server.js', T); add(22, 1, 'node server.js', '/copies/task10', M); add(23, 1, `${H} --user-data-dir=/tmp/r`, '/copies/task10'); add(24, 500, `${H} --user-data-dir=/tmp/s`, T); add(25, 1, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', T); add(26, 1, 'node late.js', T, { marked: true, began: 300 }); add(27, 1, '/bin/sh -c x botmates-guard 5', T, M); add(28, 1, 'claude', T, M); add(29, 28, 'node mcp.js', T);
-  const go = async more => (await chosen(all, { dirs: [T], skip: [28], before: 200, temp: ['/private/tmp'], mac: true, places: async l => new Map(l.map(p => [p.pid, cwd[p.pid]])), ...more })).map(p => p.pid).sort();
+  const go = async more => (await chosen(all, { dirs: [T], skip: [28], before: 200, temp: ['/private/tmp'], mac: true, places: async l => new Map(l.map(p => [p.pid, cwd[p.pid]])), exes: async l => new Map(l.map(p => [p.pid, p.args.split(' --')[0]])), ...more })).map(p => p.pid).sort();
   assert.deepEqual(await go(), [10, 11, 12, 13, 14, 15]); assert.deepEqual(await go({ mac: false }), [10, 11, 12, 15]);   /* elsewhere the word can be read on a browser too, so its folder alone is no proof */
+  assert.deepEqual(await go({ exes: async l => new Map(l.map(p => [p.pid, '/usr/local/bin/node'])) }), [10, 11, 12]);   /* it only calls itself a browser */
   assert.deepEqual(await go({ dirs: [] }), [15]);   /* a chat without a copy: a server that the owner asked for stays */
 });
 test('a profile is deleted only among temporary files or in the copy, and through no link', { skip }, () => {
   const p = place(), out = path.join(p.root, 'out'), make = d => { fs.mkdirSync(path.join(d, 'Default'), { recursive: true }); return d; }, temp = path.join(p.root, 'temp'); try {
-    const ok = make(path.join(temp, 'p1')), own = make(path.join(p.dir, '.chrome')), real = make(path.join(out, 'Chrome')); fs.mkdirSync(path.join(temp, 'plain')); fs.symlinkSync(real, path.join(temp, 'link')); fs.symlinkSync(out, path.join(temp, 'up')); make(path.join(temp, 'Default', '..'));
+    const make2 = d => { make(d); fs.writeFileSync(path.join(d, 'Local State'), '{}'); return d; }, since = Date.now() - 5000, ok = make2(path.join(temp, 'p1')), own = make2(path.join(p.dir, '.chrome')), real = make2(path.join(out, 'Chrome')), half = make(path.join(temp, 'half')); fs.mkdirSync(path.join(temp, 'plain')); fs.symlinkSync(real, path.join(temp, 'link')); fs.symlinkSync(out, path.join(temp, 'up')); make2(temp);
     /* the folder for temporary files of this computer holds all of this, so that is not asked here */
-    const was = process.env.TMPDIR; process.env.TMPDIR = path.join(p.root, 'none'); try { const go = d => mayGo(d, [p.dir], [temp]);
-      assert.equal(go(ok), ok); assert.equal(go(own), own); for (const d of [real, temp, p.dir, p.root, path.join(temp, 'plain'), path.join(temp, 'link'), path.join(temp, 'up', 'Chrome'), `${temp}/../out/Chrome`, path.join(temp, 'gone'), '', 'p1', '/', os.homedir()]) assert.equal(go(d), '', d);
+    const was = process.env.TMPDIR; process.env.TMPDIR = path.join(p.root, 'none'); try { const go = (d, from = since) => mayGo(d, [p.dir], from, [temp])?.at || '';
+      assert.equal(go(ok), ok); assert.equal(go(own), own); assert.equal(go(ok, Date.now() + 5000), '', 'older than the chat'); assert.equal(go(ok, NaN), ''); for (const d of [half, real, temp, p.dir, p.root, path.join(temp, 'plain'), path.join(temp, 'link'), path.join(temp, 'up', 'Chrome'), `${temp}/../out/Chrome`, path.join(temp, 'gone'), '', 'p1', '/', os.homedir()]) assert.equal(go(d), '', d);
     } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was; }
   } finally { p.away(); }
+});
+test('only the folder that was checked is deleted, whatever takes its name at the last moment', { skip }, () => {
+  const p = place(), room = path.join(p.root, 'room'), f = path.join(p.root, 'profile'), out = path.join(p.root, 'out'), rename = fs.renameSync; fs.mkdirSync(room); fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'a'), 'dear'); const make = () => { fs.mkdirSync(f); fs.writeFileSync(path.join(f, 'Cookies'), 'x'); fs.symlinkSync(out, path.join(f, 'link')); return identity(f); }, safe = () => assert.equal(fs.readFileSync(path.join(out, 'a'), 'utf8'), 'dear');
+  try {
+    assert.equal(discard(f, make(), room), true); assert.equal(fs.existsSync(f), false); safe(); assert.deepEqual(fs.readdirSync(room), []); assert.equal(discard(f, make()), true); assert.deepEqual(fs.readdirSync(p.root).sort(), ['copies', 'out', 'room']);
+    /* swapped before, and in the moment between the look and the move */
+    for (const late of [false, true]) for (const put of [() => fs.symlinkSync(out, f), () => rename(out, f)]) {
+      const id = make(), was = path.join(p.root, 'was'), swap = () => { rename(f, was); put(); }; if (late) fs.renameSync = (a, b) => { fs.renameSync = rename; swap(); return rename(a, b); }; else swap();
+      assert.equal(discard(f, id, room), false); assert.equal(fs.readFileSync(path.join(f, 'a'), 'utf8'), 'dear'); assert.deepEqual(fs.readdirSync(room), []); if (fs.lstatSync(f).isSymbolicLink()) fs.unlinkSync(f); else rename(f, out); safe(); fs.rmSync(was, { recursive: true });
+    }
+    /* another disk: it stays */
+    const id = make(); fs.renameSync = () => { throw Object.assign(new Error('x'), { code: 'EXDEV' }); }; assert.equal(discard(f, id, room), false); fs.renameSync = rename; assert.ok(fs.existsSync(path.join(f, 'Cookies'))); assert.deepEqual(fs.readdirSync(room), []);
+    assert.equal(identity(path.join(f, 'link')), ''); assert.equal(identity(path.join(f, 'Cookies')), '');
+    /* a BotMates that was killed while it deleted: what is certain goes, what was unsure stays */
+    for (const [n, what] of [['bm-gone-aaaaaa', 'mine'], ['bm-gone-bbbbbb', 'unsure']]) fs.mkdirSync(path.join(room, n, what), { recursive: true }); eraseRest(room); assert.deepEqual(fs.readdirSync(room), ['bm-gone-bbbbbb']);
+  } finally { fs.renameSync = rename; p.away(); }
+});
+test('a profile that an agent only names is not deleted', { skip: skip || (!findBrowser() && 'no browser') }, async t => {
+  const p = place(), theirs = path.join(p.root, 'theirs'), named = path.join(p.root, 'named'), pids = [], fake = path.join(p.root, 'chromium'); for (const d of [theirs, named]) { fs.mkdirSync(path.join(d, 'Default'), { recursive: true }); fs.writeFileSync(path.join(d, 'Local State'), '{}'); } fs.symlinkSync(process.execPath, fake); await rest(50);
+  const a = new Leftovers(p.room).begin(p.dir), young = path.join(p.root, 'young'); fs.mkdirSync(path.join(young, 'Default'), { recursive: true }); fs.writeFileSync(path.join(young, 'Local State'), '{}');
+  try {
+    /* a real browser on a folder that was there before the chat, and something that is called like one on a new folder */
+    const one = await leave(p.dir, a.env, findBrowser(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${theirs}`, '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank']), two = await leave(p.dir, a.env, fake, ['-e', 'setInterval(()=>{},1000)', '--', '--headless', `--user-data-dir=${young}`]); pids.push(one, two);
+    if (!await within(() => fs.existsSync(path.join(theirs, 'DevToolsActivePort')), 20000)) return t.skip('no browser can start here');
+    await a.end(await ended()); assert.ok(await within(() => !lives(one) && !lives(two))); for (const d of [theirs, young, named]) assert.ok(fs.existsSync(path.join(d, 'Local State')), d);
+  } finally { pids.forEach(stop); await rest(500); p.away(); }
 });
 test('a server that an agent left is ended with its task; one of somebody else in the same folder, and one of the next start, are not', { skip }, async () => {
   const p = place(), left = new Leftovers(p.room), a = left.begin(p.dir), pids = []; try {

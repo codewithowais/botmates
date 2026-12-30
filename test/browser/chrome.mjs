@@ -1,6 +1,6 @@
 /* Drives the Chrome or Edge that is already on this computer, over its own debugging protocol and Node's WebSocket. Nothing has to be installed.
    Nothing here waits for a fixed time: every step waits until the page is in the state it needs, and says what was missing when that takes too long. */
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { clearAfter, guard, ownerless } from '../../server/platform.js';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { clearAfter, discard, guard, identity, ownerless } from '../../server/platform.js';
 import { spawn } from 'node:child_process';
 
 const WIN = process.platform === 'win32', MAC = process.platform === 'darwin', LONG = 20000, pause = ms => new Promise(r => setTimeout(r, ms));
@@ -15,11 +15,10 @@ export async function until(what, look, ms = LONG) { const end = Date.now() + ms
 
 /* A browser that is steered over a port lives on for days when a run is cut off, because nobody tells it that the run is over. With the two pipes as well it ends by itself as soon as they close, on Windows too; the guard is for one that hangs. */
 export function startBrowser(program, home, args) { const c = guard(spawn(program, ['--remote-debugging-pipe', '--remote-debugging-port=0', `--user-data-dir=${home}`, ...args], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], windowsHide: true }), false, 3); for (const s of c.stdio.slice(3)) s?.on('error', () => {}); c.stdio[4]?.resume(); return c; }
-const wipe = d => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); return true; } catch { return false; /* Windows may hold a file a moment longer */ } };
 export async function openBrowser(program = findBrowser()) {
   /* its history, cookies and cache go with it, always. What a killed run could not delete goes at the next one. */
-  const temp = fs.realpathSync(os.tmpdir()); for (const d of ownerless(temp, 'botmates-browser')) wipe(d); const home = fs.mkdtempSync(path.join(temp, `botmates-browser-${process.pid}-`)), cleared = clearAfter(home); let b;
-  const end = async () => { if (b?.child?.exitCode === null && b.child.signalCode === null) { const gone = new Promise(r => b.child.once('exit', r)); b.child.kill('SIGKILL'); await Promise.race([gone, pause(3000)]); } if (wipe(home)) cleared(); };
+  const temp = fs.realpathSync(os.tmpdir()); for (const d of ownerless(temp, 'botmates-browser')) discard(d, identity(d)); const home = fs.mkdtempSync(path.join(temp, `botmates-browser-${process.pid}-`)), id = identity(home), cleared = clearAfter(home); let b;
+  const end = async () => { if (b?.child?.exitCode === null && b.child.signalCode === null) { const gone = new Promise(r => b.child.once('exit', r)); b.child.kill('SIGKILL'); await Promise.race([gone, pause(3000)]); } if (discard(home, id)) cleared(); };
   try {
   const begin = async more => {
     const child = startBrowser(program, home, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--use-mock-keychain', '--password-store=basic', '--mute-audio', '--force-device-scale-factor=1', ...more, 'about:blank']); b = { child };

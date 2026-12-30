@@ -87,10 +87,28 @@ export function guard(child, group = false, grace = 0) {
   if (WIN || !child.pid) return child; const w = spawn('/bin/sh', ['-c', `read -r _; i=0; while [ $i -lt ${grace * 5} ]; do kill -0 "$1" || exit; sleep 0.2; i=$((i+1)); done; for i in 1 2 3 4 5 6; do kill -KILL "$1" || exit; sleep 0.2; done`, 'botmates-guard', group ? `-${child.pid}` : String(child.pid)], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
   w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); child.once('close', () => w.kill('SIGKILL')); return child;
 }
+/* Which folder it is, whatever its name says a moment later. Empty: a link, no folder, or one of another user. */
+export const identity = d => { try { const s = fs.lstatSync(d, { bigint: true }); return s.isDirectory() && (WIN || s.uid === BigInt(process.getuid())) ? `${s.dev} ${s.ino}` : ''; } catch { return ''; } };
+const wait = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/* Deletes exactly the folder with this identity. Between a look and the deleting, somebody could put another folder or a link in its place. So it is first moved to where only BotMates goes, looked at again there, and deleted there.
+   What turns out to be something else goes back. room: a private folder of BotMates; without one, a new one beside the folder, for folders that BotMates made itself. On another disk it cannot be moved, and stays. Says whether it is gone. */
+export function discard(folder, id, room = '') {
+  if (!id || identity(folder) !== id) return !fs.existsSync(folder); let own; try { own = fs.mkdtempSync(path.join(room || path.dirname(folder), 'bm-gone-')); } catch { return false; } const at = path.join(own, 'unsure'), mine = path.join(own, 'mine');
+  try {
+    for (let i = 0; ; i++) try { fs.renameSync(folder, at); break; } catch (e) { if (!WIN || i > 9) throw e; wait(200); }   /* Windows holds a file a moment longer */
+    if (identity(at) !== id) { if (!fs.existsSync(folder)) fs.renameSync(at, folder); return false; }
+    fs.renameSync(at, mine); erase(mine); return !fs.existsSync(mine);
+  } catch { return false; } finally { try { fs.rmdirSync(own); } catch { /* what could not go back or not be deleted stays here */ } }
+}
+/* rm keeps hold of each folder it goes into, so nothing inside can be swapped for a link either */
+const erase = d => { if (WIN) return fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); try { execFileSync('/bin/rm', ['-rf', '--', d], { stdio: 'ignore', timeout: 20000 }); } catch { /* looked at below */ } };
+/* what was on its way out when BotMates was killed */
+export function eraseRest(room) { let all; try { all = fs.readdirSync(room); } catch { return; } for (const n of all) if (/^bm-gone-\w{6}$/.test(n)) { const own = path.join(room, n), mine = path.join(own, 'mine'); if (identity(own) && identity(mine)) erase(mine); try { fs.rmdirSync(own); } catch { /* not empty */ } } }
 /* A folder that must be gone when BotMates is, such as the profile of a browser with its history and cookies. Another tiny shell deletes it when BotMates ends before it could. It tries for a few seconds: a browser that is just ending may still write.
-   Give the path of a folder that BotMates has just made. Call what comes back once the folder is deleted. Windows has no such shell; there ownerless() finds the folder at the next start. */
+   The shell stands in the folder from the beginning and empties the place where it stands, not a name: whoever swaps the name for a link or another folder gains nothing.
+   It looks whether the folder is empty, because find on a Mac says "done" also when something could not be deleted. Give the path of a folder that BotMates has just made. Call what comes back once the folder is deleted. Windows has no such shell; there ownerless() finds the folder at the next start. */
 export function clearAfter(folder) {
-  if (WIN) return () => {}; const w = spawn('/bin/sh', ['-c', `read -r _; for i in 1 2 3 4 5 6 7 8; do rm -rf -- "$1" || find "$1" -type d -exec chmod u+rwx {} \\;; sleep 0.5; done`, 'botmates-clear', folder], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+  const id = identity(folder); if (WIN || !id) return () => {}; const w = spawn('/bin/sh', ['-c', `set -- "$1" "$2" $(ls -di .); [ "$2" = "$3" ] || exit; read -r _; for i in 1 2 3 4 5 6 7 8; do find . -mindepth 1 -delete; [ -z "$(ls -A .)" ] || find . -type d -execdir chmod u+rwx {} \\;; [ "$1" -ef . ] && rmdir "$1"; sleep 0.5; done`, 'botmates-clear', folder, id.split(' ')[1]], { cwd: folder, stdio: ['pipe', 'ignore', 'ignore'], detached: true });
   w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); return () => w.kill('SIGKILL');
 }
 /* Folders of ours carry the number of the program that made them: name-<number>-xxxxxx. Only those whose maker does not live any more are given; when the number is in use again, the folder waits for a later start. */

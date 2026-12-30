@@ -235,9 +235,14 @@ test('what a killed BotMates left of a picture goes at the next start, and never
 });
 test('a folder that must not outlive BotMates is deleted when that is killed, and only that one', { skip: WINDOWS && 'Windows does it at the next start' }, async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bm-gone-'))), mine = path.join(root, "it's mine $(touch x)"), near = path.join(root, "it's mine"), out = path.join(root, 'out'); for (const d of [path.join(mine, 'locked', 'deep'), near, out]) fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(out, 'a'), ''); fs.symlinkSync(out, path.join(mine, 'link')); fs.writeFileSync(path.join(mine, 'locked', 'deep', 'a'), ''); fs.chmodSync(path.join(mine, 'locked'), 0o500);
-  const p = spawn(process.execPath, ['--input-type=module', '-e', `import { clearAfter } from ${JSON.stringify(new URL('../server/platform.js', import.meta.url).href)}; clearAfter(process.argv[1]); console.log('on'); setInterval(() => {}, 1000);`, mine], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const begin = () => spawn(process.execPath, ['--input-type=module', '-e', `import { clearAfter } from ${JSON.stringify(new URL('../server/platform.js', import.meta.url).href)}; clearAfter(process.argv[1]); console.log('on'); setInterval(() => {}, 1000);`, mine], { stdio: ['ignore', 'pipe', 'inherit'] }), p = begin();
   try {
     await new Promise(r => p.stdout.once('data', r)); assert.ok(fs.existsSync(mine)); p.kill('SIGKILL'); assert.ok(await within(() => !fs.existsSync(mine))); assert.deepEqual(fs.readdirSync(root).sort(), ["it's mine", 'out']); assert.deepEqual(fs.readdirSync(out), ['a']);
+    /* whoever swaps the name for another folder or a link gains nothing: the shell empties the folder it was given */
+    for (const link of [false, true]) {
+      const was = path.join(root, 'was'), other = path.join(root, 'other'); fs.mkdirSync(mine); fs.writeFileSync(path.join(mine, 'Cookies'), 'x'); fs.mkdirSync(other, { recursive: true }); fs.writeFileSync(path.join(other, 'a'), 'dear'); const q = begin(); await new Promise(r => q.stdout.once('data', r)); await new Promise(r => setTimeout(r, 300));
+      fs.renameSync(mine, was); if (link) fs.symlinkSync(other, mine); else fs.renameSync(other, mine); q.kill('SIGKILL'); assert.ok(await within(() => !fs.readdirSync(was).length)); await new Promise(r => setTimeout(r, 700)); assert.equal(fs.readFileSync(path.join(mine, 'a'), 'utf8'), 'dear'); fs.rmSync(mine, { recursive: true }); fs.rmSync(was, { recursive: true });
+    }
     /* a tried app has its temporary files, and with them the profile of a browser it opens, in such a folder */
     const own = makePlace(path.join(root, 'try')); fs.writeFileSync(path.join(own.tmp, 'Cookies'), 'x'); own.clean(); assert.equal(fs.existsSync(own.tmp), false);
   } finally { p.kill('SIGKILL'); away(root); }
