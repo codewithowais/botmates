@@ -26,7 +26,7 @@ test('a role as BotMates once wrote it gets the words of today, and one that the
 });
 
 test('the agent starts with the words of today, the file and all the owner chose stay', async () => {
-  const mine = old.replace('name: reviewer', 'name: my-reviewer').trimEnd() + '\nAnd the prices.\n', odd = old.replace('name: reviewer', 'name: odd').replace('color: red', 'memory: project'), { d, dir, at } = app({ reviewer: old, 'my-reviewer': mine, odd }), store = new Store(path.join(d, 'data')), p = store.addProject(dir), { versionOf, ownCommands } = await import('../server/access.js'); p.trust = [versionOf(ownCommands(p.path))];
+  const mine = old.replace('name: reviewer', 'name: my-reviewer').replace(/\n- Follow each changed function[^\n]*/, '').trimEnd() + '\nAnd the prices.\n', odd = old.replace('name: reviewer', 'name: odd').replace('color: red', 'memory: project'), { d, dir, at } = app({ reviewer: old, 'my-reviewer': mine, odd }), store = new Store(path.join(d, 'data')), p = store.addProject(dir), { versionOf, ownCommands } = await import('../server/access.js'); p.trust = [versionOf(ownCommands(p.path))];
   const seen = [], q = ({ options }) => { seen.push(options); return Object.assign((async function* () {})(), { interrupt: async () => {}, setPermissionMode: async () => {}, close() {} }); };
   for (const [light, agent] of [[true, null], [false, null], [true, 'reviewer'], [false, 'reviewer']]) {
     seen.length = 0; store.data.light = light; const r = new Runner(store, () => {}, { query: q, elsewhere: () => null }); await r.send(store.newChat(p.id, agent), 'hi', 'default'); r.closeAll(); const o = seen[0], a = o.agents.reviewer, say = `${light} ${agent}`;

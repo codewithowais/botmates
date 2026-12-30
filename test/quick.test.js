@@ -1,9 +1,9 @@
 /* A small change takes the short way: builder, then review and test side by side. The board still says who really worked. */
 import './tidy.mjs';
-import test from 'node:test'; import assert from 'node:assert/strict';
+import fs from 'node:fs'; import test from 'node:test'; import assert from 'node:assert/strict';
 import { fence, HINT } from '../server/fence.js';
 import { taskNote } from '../server/tasks.js'; import { toItems } from '../server/messages.js';
-import { managerPrompt, rulesFor } from '../server/standards.js'; import { progress } from '../server/progress.js'; import { partOf } from '../server/looks.js'; import { gaps, proud, makeUp, says, tells, lane, dots, together1 } from '../web/board.js';
+import { DIVIDED, managerPrompt, rulesFor } from '../server/standards.js'; import { phaseText } from '../server/journey.js'; import { progress } from '../server/progress.js'; import { HALVES, headOf, partOf } from '../server/looks.js'; import { gaps, proud, makeUp, says, tells, lane, dots, together1 } from '../web/board.js';
 
 const a = (who, status = 'done', job = '') => ({ kind: 'tool', who, status, job }), ask = text => ({ kind: 'user', text }), task = (items, more = {}) => ({ state: 'ready', files: 2, steps: progress(items), ...more }), TEAM = ['product', 'architect', 'engineer', 'security-reviewer', 'reviewer', 'qa-engineer'].map(name => ({ name }));
 /* a page small enough to look at the board without a browser */
@@ -17,12 +17,16 @@ test('the manager has a short way for small changes, and risky work keeps the fu
   }
   assert.match(managerPrompt([{ name: 'engineer' }, { name: 'security-reviewer' }], false), /start security-reviewer and the test at the same time/); assert.match(managerPrompt([{ name: 'engineer' }], false), /start the review and the test at the same time/);
 });
-test('large work: nobody waits for what does not need waiting, and every look stays', () => {
+test('one review and one test of the whole, one round of repairs, and only what breaks something asked for opens it', () => {
   for (const skill of [true, false]) {
-    const m = managerPrompt(TEAM, skill); assert.match(m, /start in one message their review and, after it, all modules/); assert.match(m, /wait for it only when no test has shown yet that a new data structure, or what keeps customers and rights apart, works/);
-    assert.match(m, /two testers start together, half each: "\[all: server\]"[^\n]*"\[all: screens\]"[^\n]*wake the one it concerns for a whole look \("\[all\]"\)/); assert.match(m, /Whatever changes later, even one line, is reviewed and tested again/); assert.match(m, /after a repair together with the second round[^.]*; what changes in the code after that it looks at too/); assert.match(m, /only when it is ACCEPTED and the last round has passed/);
+    const m = managerPrompt(TEAM, skill), last = m.slice(m.indexOf('- When code changed, somebody')).split('\n')[0]; assert.match(last, /one review and one test of the whole, when everything is built/); assert.match(last, /each finding to the builder whose file it is, these builders at the same time; then the same reviewer reads the fix and the same QA repeats what it touches/); assert.match(last, /is not repaired, only reported\. Code that changes after the last look, even one line, is looked at again/);
+    assert.match(m, /addresses and fields between server and screens, start both builders in one message[^\n]*tried on the real server/); assert.match(m, /Product check, on the full way, once: [^\n]*after a repair, at the same time as the second look\.[^\n]*only when it is ACCEPTED and the second look has passed/);
+    /* what only very large work needs stands in a file of its own */
+    assert.match(m, /four or more separate parts/); assert.ok(m.includes(DIVIDED)); assert.doesNotMatch(m, /in brackets|\[all|two testers|finished module/); assert.ok(m.length < 9000, String(m.length));
   }
-  assert.match(rulesFor('qa', '/p'), /a port, a database and a new temporary folder \(mktemp -d\) of your own/); assert.match(rulesFor('architect'), /one section with all its builder has to know/); assert.match(rulesFor('engineer'), /no stand-in server[^\n]*the join has to try the rest/);
+  const far = fs.readFileSync(DIVIDED, 'utf8'); assert.equal(headOf(far.match(/"(\[Orders\][^"]*)"/)[1]).part, 'Orders'); assert.equal(headOf(`${far.match(/begin with "(\[all\])"/)[1]} x`).all, true); for (const h of HALVES) assert.ok(far.includes(`"[all: ${h}]"`), h);
+  assert.match(phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), /one review and one test of the whole at the same time/);
+  assert.match(rulesFor('qa', '/p'), /a port, a database and a new temporary folder \(mktemp -d\) of your own/); assert.match(rulesFor('architect'), /fix each address between them, the fields sent and answered/); assert.match(rulesFor('engineer'), /no stand-in server, and are tried on the real one/); assert.match(rulesFor('product'), /NOT ACCEPTED is only for what the owner asked for/);
 });
 test('two that work side by side do not touch the files of the project', () => {
   assert.match(rulesFor('reviewer'), /Change no file of the project/); assert.match(rulesFor('qa', '/p'), /Never put an older version into the project's files/);

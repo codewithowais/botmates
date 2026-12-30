@@ -136,12 +136,11 @@ Look at the whole product with fresh eyes, as if somebody else had made it. Star
 Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title).join('; ') || 'none'}. Leave the way open for them.
 `}
 How to work:
-- Take the full way: design, build, review, tests, product check, several modules at once where the design has them.
-- Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Who said no looks again at the repair.
-- BotMates checks that a review and a test followed the last change of code, even one line. They count only when they began after the last builder had finished and the files stood still while they ran: so tests are written before them, and what a test run leaves behind is ignored by Git.
-- Everything from before must still work: QA runs all tests once, on the final code. Data from before must survive.
+- Take the full way: design, build, one review and one test of the whole at the same time, product check.
+- Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Nobody changes code while the last review runs: it counts only for the files it saw. The last review and the last test need files that stand still: tests are written before them, and what a test run leaves behind is ignored by Git.
+- Everything from before must still work: run its tests at the start and at the end. Data from before must survive.
 - ${j.alone ? ALONE : 'Decide small things yourself and write them down. Ask the owner only when nobody else can decide and the work cannot go on without it.'}
-- At the end write into docs/product/PROGRESS.md, in short: what works now, how it was checked (commands and results), what was decided, what is weak or not checked.
+- At the end write into docs/product/PROGRESS.md, in short: what works now, how it was checked, what was decided, what is weak or not checked.
 The very last line of your answer to the owner is exactly "PHASE: complete" when every point above was seen working, or "PHASE: open: " and what is missing.`; };
 /* when only the look at the last change is missing, only that is asked for: everything else was seen already */
 const SMALL = /^(Nobody has (reviewed|tested) the last change|These files were changed after the review|These files changed while the review ran|The last report of .* has no verdict|.* was stopped before the report)/;

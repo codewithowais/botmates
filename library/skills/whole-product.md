@@ -20,7 +20,7 @@ One request can make a screen. A product is made in phases, and each phase leave
 
 ## The order that works
 
-1. **The ground.** The data and what keeps customers apart, sign-in, rights, the frame of the pages, the look, example data, one command that starts everything, tests. No later phase begins before it was reviewed.
+1. **The ground.** The data and what keeps customers apart, sign-in, rights, the frame of the pages, the look, example data, one command that starts everything, tests. Nothing is built on it before it was reviewed.
 2. **The one thing people come for,** from the first click to the result, before anything beside it.
 3. **What makes it complete:** work in the background, messages, search, files, settings, reports, connections to other services.
 4. **The business:** plans and limits, payments behind a port with a local stand-in, help for the people who run it.
@@ -34,7 +34,6 @@ A phase is what a team can build, review and test in one go: one clear result th
 - One codebase and one database until a number says otherwise. A second service, a queue server or a cache needs a reason in the plan. A queue in the database is enough for most products, and a change and its job are saved together.
 - What the project uses already wins. Otherwise choose what is well known, kept up to date and runs on the owner's computer with one command.
 - Name every package of the whole plan in the first phase and install them there, so the owner is asked once.
-- A folder for each module (orders, customers, invoices), and few shared files, so several can build at the same time. Delays of retries and schedules are settings.
 - Agents may work in a sandbox where a database server such as Postgres cannot start. Say in the plan how it is started, as a command for the owner, and let every test make and drop a database of its own.
 
 ## What "ready for real customers" means
@@ -60,4 +59,4 @@ Go through this list when you plan and again at the end. For each line: which ph
 
 ## Finish a phase
 
-On the final code, once: run everything that worked before, not only what is new. Upgrade a database that holds data of the phase before. Take out what is half done. Write the progress file. Say "complete" only when every check of the phase was seen working.
+Run everything that worked before, not only what is new. Upgrade a database that holds data of the phase before. Take out what is half done. Write the progress file. Say "complete" only when every check of the phase was seen working.
