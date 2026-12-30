@@ -13,7 +13,7 @@ export async function listener(port, root, env = {}) {
   if (!MAC) throw new Error('Here BotMates cannot look at an app that you started yourself. If your own browser does not work either, say in your report that nobody saw it, and that the owner can look with "Try it".');
   const out = await say('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fpn']), found = []; let pid = 0;
   for (const l of out.split('\n')) if (l[0] === 'p') pid = Number(l.slice(1)); else if (l[0] === 'n') found.push([pid, l.slice(1).replace(/:\d+$/, '')]);
-  if (!found.length) throw new Error(`Nothing listens on port ${port}. Start the app first, with Bash and run_in_background: true, and wait until it answers.`);
+  if (!found.length) throw Object.assign(new Error(`Nothing listens on port ${port}. Either the app was not started or it ended: look at what its command wrote. Start it with Bash and run_in_background: true, wait until it answers, and call this tool again.`), { nobody: true });
   const all = new Map((await say('/bin/ps', ['-axo', 'pid=,ppid='])).split('\n').map(l => l.trim().split(/\s+/).map(Number)));
   /* everybody on this port, not only one of them: two programs can share a number on different addresses */
   const [name, word] = Object.entries(env)[0] || [], own = new Set(); for (const [p] of word ? found : []) if (!under(p, root, all)) { const [has, args] = await Promise.all([say('/bin/ps', ['-Eww', '-o', 'command=', '-p', String(p)]), say('/bin/ps', ['-ww', '-o', 'command=', '-p', String(p)])]); if (args.trim() && !args.includes(word) && has.includes(` ${name}=${word}`)) own.add(p); }

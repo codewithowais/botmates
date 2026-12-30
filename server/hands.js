@@ -1,16 +1,16 @@
 /* What QA can do with a page before and between its pictures: click, write, choose, press a key, load it again, wait for something, read it, take a picture of it. It happens in the same locked browser (server/camera.js), so it reaches the task's own page and nothing else.
    The page is asked in a world of its own, where the scripts of the page cannot change what BotMates looks for. A thing is only pressed when a person could press it too: it is seen, switched on, and nothing lies over it. */
-export const DOES = ['click', 'write', 'choose', 'press', 'open', 'reload', 'wait', 'read', 'picture'], MOST = 20, PICTURES = 12;
+export const DOES = ['click', 'write', 'choose', 'press', 'open', 'reload', 'wait', 'read', 'picture'], MOST = 40, PICTURES = 12;
 export const SIZE = { width: [320, 1920, 1280], height: [320, 3000, 800] };
 export const sizeOf = (kind, n) => { const [min, max, usual] = SIZE[kind]; if (n === undefined) return usual; if (!Number.isInteger(n) || n < min || n > max) throw new Error(`The ${kind} must be between ${min} and ${max}.`); return n; };
 export const fromOf = n => { if (n === undefined) return 0; if (!Number.isInteger(n) || n < 0 || n > 30000) throw new Error('The place to begin must be between 0 and 30000.'); return n; };
 export const picturesIn = steps => steps.reduce((n, s) => n + (s.widths?.length || 0), 0);
 /* seconds that the steps may wait on purpose */
-export const waitsIn = steps => steps.reduce((n, s) => n + (s.do === 'wait' ? s.for || 10 : 0), 0);
-const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35], Space: [32, ' ', ' '] };
+export const waitsIn = steps => steps.reduce((n, s) => n + (s.do === 'wait' ? s.for : 0), 0);
+const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], 'Shift+Tab': [9], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35], Space: [32, ' ', ' '] };
 /* Only plain words and numbers come through. usual: the size of the call, for the pictures that name none. */
 export function stepsOf(list, usual = {}) {
-  if (list === undefined) return []; if (!Array.isArray(list) || list.length > MOST) throw new Error(`Give up to ${MOST} steps.`);
+  if (list === undefined) return []; if (!Array.isArray(list) || list.length > MOST) throw new Error(Array.isArray(list) ? `These are ${list.length} steps, and one call takes up to ${MOST}. Nothing was done. Divide them into two calls; each one signs in again.` : 'The steps are no list.');
   const steps = list.map((s, i) => { const bad = why => { throw new Error(`Step ${i + 1}: ${why}`); }, words = (k, max) => s[k] === undefined ? '' : typeof s[k] === 'string' && s[k].length <= max ? s[k] : bad(`"${k}" is too long or no text.`);
     if (!s || !DOES.includes(s.do)) bad(`"do" is one of ${DOES.join(', ')}.`);
     if (s.do === 'picture') try {
@@ -18,9 +18,10 @@ export function stepsOf(list, usual = {}) {
       return { do: 'picture', on: '', text: '', ok: true, widths: [...new Set(widths.map(n => sizeOf('width', n ?? 0)))], height: sizeOf('height', s.height ?? usual.height), from: fromOf(s.from), dark: (s.dark ?? usual.dark) === true };
     } catch (e) { bad(e.message); }
     const on = words('on', 300), text = words('text', 2000); if (['click', 'write', 'choose'].includes(s.do) && !on.trim()) bad('"on" is missing: the words on the thing, or a CSS selector.');
-    if (s.do === 'wait') { const n = Number(text); if (!on.trim() && !(n >= 0.1 && n <= 10)) bad('"on" is missing: the words that will appear, or a CSS selector. Or give "text", a number of seconds up to 10.'); return { do: 'wait', on, text: on.trim() ? '' : text, ok: true, for: on.trim() ? 0 : n }; }
+    if (s.do === 'wait') { const n = text.trim() ? Number(text) : on.trim() ? 10 : 0; if (!(n >= 0.1 && n <= 90)) bad(text.trim() ? '"text" is a number of seconds, from 0.1 to 90.' : '"on" is missing: the words that will appear, or a CSS selector. Or give "text", a number of seconds up to 90.'); return { do: 'wait', on, text: on.trim() ? '' : text, ok: true, for: n }; }
     if (s.do === 'open' && (!text.startsWith('/') || text.startsWith('//') || /[\\\x00-\x20\x7f]/.test(text))) bad('"text" is the path of a page in this app, for example /students.');
     const key = text || on; if (s.do === 'press' && !KEYS[key]) bad(`"text" is one of ${Object.keys(KEYS).join(', ')}.`); return { do: s.do, on: ['press', 'open'].includes(s.do) ? '' : on, text: s.do === 'press' ? key : text, ok: s.ok !== false }; });
+  if (steps.reduce((n, s) => n + (s.do === 'wait' && !s.on.trim() ? s.for : 0), 0) > 120) throw new Error('The steps wait more than 120 seconds together. Can the test set the time of the app instead?');
   if (picturesIn(steps) > PICTURES) throw new Error(`One call takes up to ${PICTURES} pictures; every width of a picture step is one.`); return steps;
 }
 /* These two run inside the page. */
@@ -31,7 +32,7 @@ function find(on, kind) {
   let n = null, hidden = false; const word = /^[a-z]+\d?$/i.test(on.trim()), pick = () => { try { const l = [...document.querySelectorAll(on)]; n = take(l); hidden ||= !n && l.length > 0; } catch { /* words, and no selector */ } }; if (!word) pick();
   if (!n) { const l = [...document.querySelectorAll(kind === 'click' ? `button,a,summary,label,option,[role],[onclick],[tabindex],${FIELD}` : kind === 'choose' ? 'select' : FIELD)]; n = take(l.filter(x => names(x).includes(want))) || take(l.filter(x => names(x).some(t => t.includes(want))).sort((a, b) => a.innerText.length - b.innerText.length)); hidden ||= !n && l.some(x => names(x).includes(want)); }
   if (!n && kind === 'click') { const l = [...document.body.querySelectorAll('*')].filter(x => plain(x.innerText) === want); n = take(l.reverse()); }
-  if (!n && word && !hidden) pick(); if (!n) return { no: hidden ? 'is on the page, but it cannot be seen' : 'was not found' };
+  if (!n && word && !hidden) pick(); if (!n) return { no: hidden ? 'is on the page, but it cannot be seen' : 'was not found', there: [...new Set([...document.querySelectorAll(kind === 'click' ? 'button,a[href],summary,[role=button],[role=tab],[role=menuitem],input[type=submit],input[type=checkbox],input[type=radio]' : kind === 'choose' ? 'select' : FIELD)].filter(seen).map(x => (plain(kind !== 'click' && x.labels?.[0]?.innerText.replace(x.tagName === 'SELECT' ? x.innerText : '', '')) || names(x)[0] || '').slice(0, 40)).filter(Boolean))].slice(0, 15) };
   const link = n.closest('a[href]'); if (kind === 'click' && link && !/^(https?|blob|javascript|data):$/.test(link.protocol)) return { no: `opens another program (${link.protocol.slice(0, 20)}), so it was not pressed` };
   if (n.disabled || n.closest('fieldset[disabled],[inert]')) return { no: 'is switched off' }; if (kind === 'write' && n.readOnly) return { no: 'cannot be changed' }; if (n.type === 'file') return { no: 'asks for a file, and there is none to give' };
   n.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -46,19 +47,22 @@ function put(on, text, kind) {
   if (kind === 'choose') { const names = s => [s.ariaLabel, s.name, s.title, ...[...s.labels || []].map(l => l.innerText)].map(plain); let l = []; try { l = [...document.querySelectorAll(on)].filter(s => s.tagName === 'SELECT'); } catch { /* words */ } if (!l.length) { const all = [...document.querySelectorAll('select')]; l = all.filter(s => names(s).includes(plain(on))); if (!l.length) l = all.filter(s => names(s).some(t => t.includes(plain(on)))); } n = l.find(s => s.checkVisibility()); if (!n) return 'was not found';
     const o = [...n.options].find(o => plain(o.text) === plain(text) || o.value === text); if (!o) return `has no choice "${text.slice(0, 60)}". It has: ${[...n.options].slice(0, 12).map(o => o.text.trim().slice(0, 40)).join(', ')}`; if (o.disabled) return `does not let "${text.slice(0, 60)}" be chosen`; n.focus(); n.value = o.value; said(); return ''; }
   if (kind === 'all') { if (n.select) n.select(); else getSelection().selectAllChildren(n); return ''; }
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, text); said(); return n.value ? '' : `does not take "${text.slice(0, 60)}"`;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, text); said(); return n.value || !text ? '' : `does not take "${text.slice(0, 60)}"`;
 }
 /* Is it there, seen by a person? For "wait". */
-function there(on) { const seen = n => n.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && n.getClientRects().length > 0, plain = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase(); if (!/^[a-z]+\d?$/i.test(on.trim())) try { if ([...document.querySelectorAll(on)].some(seen)) return true; } catch { /* words, and no selector */ } return plain(document.body?.innerText).includes(plain(on)); }
+function there(on) { const seen = n => n.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && n.getClientRects().length > 0, plain = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase(); if (!/^[a-z]+\d?$/i.test(on.trim())) try { if ([...document.querySelectorAll(on)].some(seen)) return true; } catch { /* words, and no selector */ } return plain(document.body?.innerText).includes(plain(on)) || /^[a-z]+\d?$/.test(on.trim()) && [...document.querySelectorAll(on.trim())].some(seen); }
+/* The browser itself stops a form with an empty or wrong field, and its bubble is not in the page or in a picture. */
+function bubble() { const n = document.activeElement; return n?.validationMessage ? `The browser itself stopped the form at "${(n.ariaLabel || n.labels?.[0]?.innerText || n.name || n.placeholder || '').trim().slice(0, 40)}": ${n.validationMessage.slice(0, 160)}` : ''; }
 /* Resolves when the page has not changed for a moment and nothing on it moves, or after "most" at the latest. */
 export function calmed(least, most) {
   return new Promise(ok => { const begun = performance.now(); let last = begun; const eye = new MutationObserver(() => { last = performance.now(); }); eye.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
     const look = () => { const now = performance.now(), moves = document.readyState !== 'complete' || document.getAnimations().some(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime)); if (moves) last = now; if (now - last >= least || now - begun >= most) { eye.disconnect(); ok(now - last >= least); } else setTimeout(look, 15); }; requestAnimationFrame(() => requestAnimationFrame(look)); setTimeout(look, 60); });
 }
-/* The words on the page, with what stands in its fields: a model that sees no pictures can check with them. */
+/* The words on the page, with what stands in its fields: a model that sees no pictures can check with them. The choices of a long list would push the rest out, so of a list only the chosen one is told. */
 function words() {
-  const fields = [...document.querySelectorAll('input,textarea,select')].filter(n => n.type !== 'password' && n.type !== 'hidden' && n.checkVisibility()).slice(0, 40).map(n => `[${(n.ariaLabel || n.labels?.[0]?.innerText || n.placeholder || n.name || n.id || n.type || '').trim().slice(0, 40)}: ${/^(checkbox|radio)$/.test(n.type) ? n.checked ? 'on' : 'off' : String(n.tagName === 'SELECT' ? n.selectedOptions[0]?.text : n.value).slice(0, 80)}${n.disabled ? ', switched off' : ''}]`);
-  return `${(document.body?.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 2500)}${fields.length ? `\n${fields.join(' ')}` : ''}`;
+  const lists = [...document.querySelectorAll('select')].map(s => s.innerText).filter(t => t.length > 60).sort((a, b) => b.length - a.length), short = t => lists.reduce((t, l) => t.split(l).join(''), String(t || ''));
+  const fields = [...document.querySelectorAll('input,textarea,select')].filter(n => n.type !== 'password' && n.type !== 'hidden' && n.checkVisibility()).slice(0, 40).map(n => `[${(n.ariaLabel || n.labels?.[0]?.innerText.replace(n.tagName === 'SELECT' ? n.innerText : '', '') || n.placeholder || n.name || n.id || n.type || '').trim().slice(0, 40)}: ${/^(checkbox|radio)$/.test(n.type) ? n.checked ? 'on' : 'off' : String(n.tagName === 'SELECT' ? n.selectedOptions[0]?.text || '' : n.value).slice(0, 80)}${n.disabled ? ', switched off' : ''}]`);
+  return `${short(document.body?.innerText).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 2500)}${fields.length ? `\n${fields.join(' ')}` : ''}`;
 }
 const rest = ms => new Promise(r => setTimeout(r, ms));
 /* ask: speaks to this page. check(): throws when the page has left the app. look(step, width): takes a picture and says of which page. usual(wait): back to the size of the call, where the other steps happen. quiet(most): waits until nothing moves or loads any more, at most so long. begin(name): which step is next. Gives back a line for each step; the first one that fails ends them, because the next ones build on it. */
@@ -68,17 +72,21 @@ export async function act(ask, steps, { check, again, open, answer, look, usual 
   let since = Date.now(); const calm = async whole => { since = Date.now(); if (whole) await rest(settle); else await quiet(settle); for (let i = 0; i < 40; i++) { try { if (await inside(function () { return document.readyState; }) === 'complete') break; } catch { /* the page is changing */ } await rest(100); } await check(); };
   const out = []; let failed = false;
   for (const [i, s] of steps.entries()) {
-    const name = `${i + 1}. ${s.do}${s.on ? ` "${s.on.slice(0, 80)}"` : ''}${s.text ? `: ${s.text.slice(0, 80)}` : ''}`, no = why => { out.push(`${name} - FAILED, it ${why}.`); failed = true; }; let secret = false; answer(s.ok); begin(`${i + 1} (${s.do})`);
+    const name = `${i + 1}. ${s.do}${s.on ? ` "${s.on.slice(0, 80)}"` : ''}${s.text ? `: ${s.text.slice(0, 80)}` : ''}`, no = (why, more = '') => { out.push(`${name} - FAILED, it ${why}.${more ? ` ${more}.` : ''}`); failed = true; }; let secret = false; answer(s.ok); begin(`${i + 1} (${s.do})`);
     if (s.do === 'picture') { let at; for (const w of s.widths) at = await look(s, w); out.push(`${name} of ${at.slice(0, 80)}, ${s.widths.join(', ')} wide - done`); continue; }
     await usual(!['open', 'reload'].includes(s.do));
-    if (s.do === 'wait') { if (s.for) await rest(s.for * 1000); else { const till = Date.now() + 10000; let seen = false; for (;;) { try { seen = await inside(there, s.on); } catch { /* the page is changing */ } if (seen || Date.now() > till) break; await rest(50); } await check(); if (!seen) { no('did not appear within 10 seconds'); break; } } since = Date.now(); out.push(`${name}${s.for ? ' seconds' : ''} - done`); continue; }
+    if (s.do === 'wait') {
+      if (!s.on.trim()) await rest(s.for * 1000);
+      else { const till = Date.now() + s.for * 1000; let seen = false; for (;;) { try { seen = await inside(there, s.on); } catch { /* the page is changing */ } if (seen || Date.now() > till) break; await rest(50); } await check(); if (!seen) { const why = await inside(bubble).catch(() => ''); no(`did not appear within ${s.for} seconds`, why || 'What the page says now stands below'); break; } }
+      since = Date.now(); out.push(`${name}${s.on.trim() ? '' : ' seconds'} - done`); continue;
+    }
     if (s.do === 'read') { out.push(`${name}:\n${await inside(words)}`); continue; }
     if (s.do === 'reload') await again();
     else if (s.do === 'open') await open(s.text);
-    else if (s.do === 'press') { const [code, text, key] = KEYS[s.text], k = { key: key || s.text, code: s.text, windowsVirtualKeyCode: code }; await ask('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...k, ...(text ? { text } : {}) }); await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); }
+    else if (s.do === 'press') { const [code, text, key] = KEYS[s.text], k = { key: key || s.text, code: s.text, windowsVirtualKeyCode: code, ...(s.text === 'Shift+Tab' ? { key: 'Tab', code: 'Tab', modifiers: 8 } : {}) }; await ask('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...k, ...(text ? { text } : {}) }); await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); }
     else {
-      let at = await inside(find, s.on, s.do); while (at.no && Date.now() - since < (/not found|cannot be seen/.test(at.no) ? 5 : 1) * settle) { await rest(50); await check(); at = await inside(find, s.on, s.do); }   /* it may just be coming */ if (at.no) { no(at.no); break; } secret = at.secret;   /* nothing searches while a password is written */
-      if (at.choose) { const why = await inside(put, s.on, s.text, 'choose'); if (why) { no(why); break; } }
+      let at = await inside(find, s.on, s.do); while (at.no && Date.now() - since < (/not found|cannot be seen/.test(at.no) ? 5 : 1) * settle) { await rest(50); await check(); at = await inside(find, s.on, s.do); }   /* it may just be coming */ if (at.no) { no(at.no, [/>>|:has-text|:text|^(text|role|xpath)=/.test(s.on) && 'Give the words on it or a plain CSS selector, nothing of Playwright', at.there?.length && `There is: ${at.there.join(', ')}`].filter(Boolean).join('. ')); break; } secret = at.secret;   /* nothing searches while a password is written */
+      if (at.choose) { let why; do { if (why) await rest(50); why = await inside(put, s.on, s.text, 'choose'); } while (/^(has no choice|was not found)/.test(why) && Date.now() - since < 5 * settle); /* the choices may just be loading */ if (why) { no(why); break; } }
       else {
         const mouse = (type, more) => ask('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, ...more });
         if (!at.special) { await mouse('mouseMoved'); await mouse('mousePressed', { button: 'left', clickCount: 1 }); await mouse('mouseReleased', { button: 'left', clickCount: 1 }); }

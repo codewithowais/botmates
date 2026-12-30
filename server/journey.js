@@ -152,7 +152,7 @@ const LAST = { title: 'The whole product, with fresh eyes', goal: 'Somebody who 
 
 export class Journeys {
   /* resume: goes on with a task that was stopped. delay: after the last word of a task the reason of a stop is still written down */
-  constructor({ store, desk, runner, resume, changed = () => {}, delay = 1500, patience = 60000 }) { Object.assign(this, { store, desk, runner, resume, changed, delay, patience }); this.asked = new Map(); this.watch = setInterval(() => this.nobody(), Math.min(15000, patience / 4)).unref(); store.data.journeys ||= []; this.locks = new Map(); this.timers = new Map(); this.marks = new Map(); }
+  constructor({ store, desk, runner, resume, changed = () => {}, delay = 1500, patience = 60000 }) { Object.assign(this, { store, desk, runner, resume, changed, delay, patience }); this.asked = new Map(); this.watch = setInterval(() => this.nobody(), Math.min(15000, patience / 4)).unref(); store.data.journeys ||= []; this.locks = new Map(); this.timers = new Map(); this.marks = new Map(); this.hold = 30000; }
   get all() { return this.store.data.journeys; }
   one(id) { const j = this.all.find(j => j.id === id); if (!j) throw new UserError('This product plan is not there any more.'); return j; }
   of(projectId) { return this.all.findLast(j => j.projectId === projectId && j.state !== 'off'); }
@@ -230,8 +230,13 @@ export class Journeys {
     if (!item?.who || stageOf(item.who) !== 3 || !['running', 'done'].includes(item.status)) return; const j = this.all.find(j => this.now(j)?.chatId === chatId), p = j && this.now(j), dir = this.chat(chatId)?.work?.dir, key = `${chatId}:${item.id}`;
     /* an ordinary task has no phase to write it to, and a copy of the project for nothing takes time */
     if (!p || !dir) return void this.marks.delete(key); const tree = () => this.desk.copies.checked(dir).then(s => s.tree), m = this.marks.get(key);
-    if (item.status === 'running') { if (!m) this.marks.set(key, { chatId, from: tree().catch(() => null) }); return; }
-    if (!m || m.end) return; m.end = Promise.all([m.from, tree()]).then(async ([from, to]) => { if (!from) return; const moved = await this.differs(dir, from, to); if (moved.length) p.unsteady = moved.slice(0, 50); else { p.reviewed = { tree: from }; delete p.unsteady; } this.store.save(); }).catch(e => console.error('The state after a review could not be kept:', e.message));
+    if (item.status === 'running') { if (!m) { const m = { chatId, at: Date.now() }; this.marks.set(key, m); m.from = tree().catch(() => null).finally(() => { m.ready = true; }); } return; }
+    if (!m || m.end) return; m.end = Promise.all([m.late ? null : m.from, tree()]).then(async ([from, to]) => { if (!from) { p.blind = Date.now(); return this.store.save(); } if (m.at > p.blind) delete p.blind; const moved = await this.differs(dir, from, to); if (moved.length) p.unsteady = moved.slice(0, 50); else { p.reviewed = { tree: from }; delete p.unsteady; } this.store.save(); }).catch(e => console.error('The state after a review could not be kept:', e.message));
+  }
+  /* Before each step of a reviewer: it reads nothing before the state at the start is taken, or a change in that moment would count as seen. When that takes too long it goes on, and the review does not count. Costs nothing when it is taken. */
+  async still(chatId, who, signal) {
+    const open = stageOf(who || '') === 3 ? [...this.marks.values()].filter(m => m.chatId === chatId && !m.ready && !m.late && !m.end) : [];
+    await Promise.all(open.map(m => { let t, off; const over = new Promise(r => { off = r; t = setTimeout(() => { m.late = !m.ready; r(); }, Math.max(0, m.at + this.hold - Date.now())); signal?.addEventListener('abort', off); if (signal?.aborted) r(); }); return Promise.race([m.from, over]).finally(() => { clearTimeout(t); signal?.removeEventListener('abort', off); }); }));
   }
   /* every review that has ended is written down */
   async noted(chatId) { for (const [k, m] of this.marks) if (m.chatId === chatId && m.end) { await m.end; this.marks.delete(k); } }
@@ -300,7 +305,7 @@ export class Journeys {
       if (why) return this.wait(j, why, c?.work?.error); if (at && p.half !== at) { this.finish(j, p); continue; }
       /* what is checked is what is added: the copy is named before the checks and compared when it is added */
       const project = this.store.project(j.projectId), { tree, files, read, packages } = await this.files(c), team = this.store.agents(project).map(a => a.name); let left = missing(await this.runner.items(c), team, files);
-      if (!left && team.some(a => stageOf(a) === 3) && files.some(f => code(f.file) && !test(f.file))) { await this.noted(c.id); const more = await this.later(c, p, tree); if ((!more || more.length) && p.unsteady) left = `These files changed while the review ran, so it does not count: ${names(p.unsteady)}. Does a test run leave them behind? Then let Git ignore them. Let the review run again while nobody changes a file.`; else if (!more) left = 'Nobody has reviewed the last change.'; else if (more.length) left = `These files were changed after the review: ${names(more)}.`; }
+      if (!left && team.some(a => stageOf(a) === 3) && files.some(f => code(f.file) && !test(f.file))) { await this.noted(c.id); const more = await this.later(c, p, tree); if (p.blind) left = 'The state of the files at the start of a review could not be taken in time, so that review does not count. Let it run once more.'; else if ((!more || more.length) && p.unsteady) left = `These files changed while the review ran, so it does not count: ${names(p.unsteady)}. Does a test run leave them behind? Then let Git ignore them. Let the review run again while nobody changes a file.`; else if (!more) left = 'Nobody has reviewed the last change.'; else if (more.length) left = `These files were changed after the review: ${names(more)}.`; }
       if (this.over(j) || this.stands(c) !== '') return;
       if (left) return this.push(j, p, c, again(left), left);
       if (!files.length) { this.finish(j, p); continue; }
