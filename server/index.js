@@ -37,7 +37,7 @@ import { Previews } from './preview.js';
 import { Pulls } from './pulls.js';
 import { Resume } from './resume.js';
 import { crewFor, lacking } from './crew.js';
-import { Journeys } from './journey.js';
+import { Journeys, scriptsIn } from './journey.js';
 import { ROLES, instructionsFor } from './library.js';
 import { Budget } from './budget.js';
 import { Backup } from './backup.js';
@@ -317,6 +317,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/models/refresh': b => newModels(b.now === true),
     'POST /api/upload': b => { const p = store.project(b.projectId); return { path: keepFile(path.join(runner.proofDir(p), 'added'), b.name, b.data) }; },
     'GET /api/skills': q => skillsFor(store.project(q.get('project'))).map(({ name, about, where }) => ({ name, about: String(about || '').slice(0, 160), where })),
+    'GET /api/journey/scripts': q => ({ scripts: scriptsIn(store.project(q.get('project')).path) }),
     'POST /api/journey/start': b => { runner.connections.resolve(b.model); return journeys.start(b); },
     'POST /api/journey/agree': async b => { await journeys.agree(b.id, { auto: b.auto === true, most: b.most, seen: b.seen }); return {}; },
     'POST /api/journey/go': async b => { await journeys.go(b.id, b.seen); return {}; },

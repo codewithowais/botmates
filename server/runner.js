@@ -8,7 +8,7 @@ import path from 'node:path';
 import { wholeSession } from './whole.js';
 import { kit, sdk } from './kit.js';
 import { keepNotice, withNotices } from './notices.js';
-import { wordsOf, toItems, toolItem, finishTool, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
+import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
@@ -102,7 +102,7 @@ export class Runner {
   async told(from) {
     const items = toItems(await this.readSession(from));
     /* A stopped review must not look like a finished one after a restart. */
-    await Promise.all(items.filter(i => i.unsure).map(async i => { delete i.unsure; const end = endOf(await this.readHelper(from, i.agentId).catch(() => [])); if (end === null) i.status = 'failed'; else if (end) i.result = end.slice(0, 12000); }));
+    await Promise.all(items.filter(i => i.unsure).map(async i => { delete i.unsure; const end = endOf(await this.readHelper(from, i.agentId).catch(() => [])); if (end === null) i.status = 'failed'; else if (end) i.result = fit(end); }));
     return items;
   }
   /* What each agent did for this manager chat: agent name -> items */
@@ -480,7 +480,7 @@ export class Runner {
     const who = l.tools.get(m.parent_tool_use_id)?.who || this.nameOf(l, m.agent_id), content = m.message?.content; if (!who || !Array.isArray(content)) return;
     for (const b of content) {
       if (m.type === 'assistant' && b.type === 'text' && b.text.trim()) this.addWork(l, who, { kind: 'text', id: randomUUID(), text: b.text });
-      else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { const given = l.items.findLast(i => i.who && i.agentId && i.agentId === m.agent_id) || l.tools.get(m.parent_tool_use_id); if (given?.who && b.input?.message) given.result = String(b.input.message).slice(0, 12000); const same = handback(l.work.get(who) || [], b.input?.message || ''); if (same) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: same }); else if (b.input?.message) this.addWork(l, who, { kind: 'text', id: b.id, text: b.input.message }); }
+      else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { const given = l.items.findLast(i => i.who && i.agentId && i.agentId === m.agent_id) || l.tools.get(m.parent_tool_use_id); if (given?.who && b.input?.message) given.result = fit(b.input.message); const same = handback(l.work.get(who) || [], b.input?.message || ''); if (same) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: same }); else if (b.input?.message) this.addWork(l, who, { kind: 'text', id: b.id, text: b.input.message }); }
       else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.inner.set(b.id, t); this.addWork(l, who, t); this.skilled(l, who, b); }
       else if (b.type === 'tool_result') { const t = finishTool(l.inner.get(b.tool_use_id), b); if (t) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: t }); }
     }

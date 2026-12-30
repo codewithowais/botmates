@@ -14,7 +14,7 @@ const line = (t, n) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 /* files that steer the agents or run by themselves elsewhere: the owner looks at these before they reach the project */
 const STEERS = /(^|\/)((CLAUDE|AGENTS|GEMINI|CONVENTIONS)(\.\w+)?\.md|lefthook(-local)?\.(ya?ml|toml|json)|bunfig\.toml|mise(\.\w+)?\.toml|Jenkinsfile|[^/]+\.gypi?|(azure|bitbucket)-pipelines\.yml)(\/|$)/i;
 /* a name with a dot in front is mostly a setting that some tool follows by itself: only these are known to do no harm */
-const CALM = /^\.(gitignore|gitkeep|keep|dockerignore|npmignore|easignore|editorconfig|prettierignore|eslintignore|nvmrc|node-version|env\.example|env\.sample|well-known)$/i;
+const CALM = /^\.(gitignore|gitkeep|keep|dockerignore|npmignore|easignore|editorconfig|prettierignore|eslintignore|nvmrc|node-version|env\.example|env\.sample|well-known|last-run\.json)$/i;
 const steering = f => STEERS.test(f) || f.split('/').some(n => n.startsWith('.') && !CALM.test(n));
 /* scripts that npm starts without being asked */
 const SELF = ['preinstall', 'install', 'postinstall', 'prepublish', 'postpublish', 'preprepare', 'prepare', 'postprepare', 'predependencies', 'dependencies', 'postdependencies', 'pnpm:devPreinstall'];
@@ -24,15 +24,27 @@ const plain = f => { try { return fs.lstatSync(f).isFile() ? fs.readFileSync(f, 
 /* The files of a step that npm would run without being asked. Which files such a script reaches in the end cannot be said for certain by reading it (it may call others, build a name, start a tool with a setting of its own).
    So nothing is guessed: where a package.json has a script like that, each step waits for the owner with all its files. No name of a command is trusted either: a package can bring its own husky. read: gives a file as it was checked, or null. packages: every package.json that is there. */
 export async function hooks(files, read, project, packages = []) {
-  const names = files.map(f => String(f?.file ?? f).replaceAll('\\', '/')), isPack = f => /(^|\/)package\.json$/i.test(f), out = new Set();
-  for (const f of names) if (isPack(f) && selfRun(await read(f), 'copy') !== selfRun(plain(path.join(project, f)), 'project')) out.add(f);
-  for (const f of new Set(['package.json', ...packages, ...names.filter(isPack)])) {
-    const t = await read(f); if (t === null) continue; let own; try { const s = JSON.parse(t.replace(/^\uFEFF/, ''))?.scripts || {}; own = SELF.some(n => s[n]); } catch { own = true; }
-    if (own) return [...new Set([...out, ...names])];
-  }
-  return [...out];
+  const { changed, runs } = await ownRuns(files, read, project, packages); return runs.length ? [...new Set([...changed, ...files.map(nameOf)])] : changed;
 }
-const code = f => !/^docs\/|\.md$|phases\.json$/i.test(f), test = f => /(^|\/)(tests?|__tests__|e2e|specs?)\/|\.(test|spec)\.\w+$/i.test(f);
+/* the same in two parts, so that the owner hears which it is. changed: the files that change such a script. runs: where one stands, with its name */
+export async function ownRuns(files, read, project, packages = []) {
+  const packs = files.map(nameOf).filter(f => /(^|\/)package\.json$/i.test(f)), changed = [], runs = [];
+  for (const f of packs) if (selfRun(await read(f), 'copy') !== selfRun(plain(path.join(project, f)), 'project')) changed.push(f);
+  for (const f of new Set(['package.json', ...packages, ...packs])) { const s = selfIn(await read(f)); if (s) runs.push(`${f} (${s})`); }
+  return { changed, runs };
+}
+const nameOf = f => String(f?.file ?? f).replaceAll('\\', '/');
+const selfIn = t => { if (t === null) return ''; try { const s = JSON.parse(t.replace(/^\uFEFF/, ''))?.scripts || {}; return SELF.filter(n => s[n]).join(', '); } catch { return 'cannot be read'; } };
+/* What the start says before anything is begun: a quick look at the usual places, never at installed packages. Each step looks at all of them again. */
+export function scriptsIn(dir) {
+  const out = []; let left = 2000; const go = (at, deep) => { let all; try { all = fs.readdirSync(path.join(dir, at), { withFileTypes: true }); } catch { return; }
+    if (all.some(e => e.name === 'package.json')) { const f = path.posix.join(at, 'package.json'), s = selfIn(plain(path.join(dir, f))); if (s) out.push(`${f} (${s})`); }
+    if (deep) for (const e of all) if (e.isDirectory() && !/^\.|^node_modules$/.test(e.name) && left-- > 0) go(path.posix.join(at, e.name), deep - 1); };
+  go('', 2); return names(out);
+}
+const code = f => !/^docs\/|\.md$|phases\.json$/i.test(f), test = f => /(^|\/)(tests?|__tests__|__snapshots__|e2e|specs?)\/|\.(test|spec)\.\w+$|_test\.(go|py|rb|dart|exs|cc|cpp|[jt]sx?)$|(^|\/)test_[\w-]+\.py$|\.snap$/i.test(f);
+/* What a test run only leaves behind: reports in their usual place, and a database. Not program text in there, and not in src/coverage, which may be a part of the product. The caller also asks that the project does not have the file yet: in doubt it is a change. */
+const LEFT = /^(?:(?:apps|packages)\/[^/]+\/)?(?:coverage\/(?:lcov-report\/.+|[^/]+\.(?:info|json|xml|html))|test-results\/.+\.(?:json|xml|html|txt|md|png|webm|zip)|playwright-report\/(?:index\.html|(?:data|trace)\/.+))$|\.(?:db|sqlite3?)(?:-(?:wal|shm|journal))?$/i;
 /* a long list is never cut without a word */
 const names = list => { const few = list.slice(0, 8).map(f => line(f, 60)); return few.join(', ') + (list.length > few.length ? `, +${list.length - few.length}` : ''); };
 export const steers = files => files.map(f => String(f?.file ?? f).replaceAll('\\', '/')).filter(steering);
@@ -52,21 +64,30 @@ export function phasesOf(text, file = FILE) {
 }
 /* Whether a phase is really finished: its own last word, and the review and the test after the last change, looked for in the whole task. '' means yes. */
 /* the last word of a report, on a line of its own beginning. "Types: PASS" and "PASS tests/a.test.js" are about one thing only, not the verdict. */
-const VERDICT = /^[\s>*_`#-]*(?:([\w -]{1,40})[*_`]*:[\s*_`]*)?(CHANGES NEEDED|FAIL|(?:APPROVED|PASS)(?!\s+[\w@.-]*[/.]\w))\b/gm, SAYS = /verdict|result|decision|conclusion|status|overall|review|^qa/i;
-const verdict = i => [...String(i.result || '').matchAll(VERDICT)].filter(m => !m[1] || SAYS.test(m[1]) || m[1].trim() === i.who || /^(CH|FAIL)/.test(m[2])).at(-1)?.[2] || '';
-const HELPERS = /^(Explore|Plan|claude-code-guide)$/;
+const MARK = '[\\s>*_`#\\p{Extended_Pictographic}\\u2713\\uFE0F-]*', NAMED = `^(${MARK})(?:([\\w -]{1,40}?)[*_\`]*(?:\\s*:|\\s+[\\u2013\\u2014-]\\s)${MARK})?`;
+const VERDICT = new RegExp(`${NAMED}(CHANGES NEEDED|FAIL|APPROVED|PASS)\\b(.*)$`, 'u'), ALONE_IN_LINE = new RegExp(`${NAMED}(changes needed|fail|approved|pass)[\\s*_\`.!]*$`, 'iu'), SAYS = /verdict|result|decision|conclusion|status|overall|review|^qa/i, NO = /^(CH|FAIL)/;
+/* The form is free, the meaning is not. A count of nothing ("FAIL: 0") and the proof that a test fails without the change are no verdict; "PASS 14/14" is one, "PASS 13/14" and "PASS tests/a.test.js" are not. */
+const OLD = /^\W*(without|before) (the|this) (fix|change|repair)\b(?!.*\b(after|still|also|and|but|too|with)\b)/i, NONE = /^[\s*_`:=(]*(0|none|nothing)[\s*_`.)]*$/i;
+function says(l, who) {
+  const own = n => SAYS.test(n) || n.trim() === who, a = ALONE_IN_LINE.exec(l), m = VERDICT.exec(l) || a && (a[2] ? own(a[2]) : /^[A-Z]/.test(a[3])) && a; if (!m) return ''; const [, mark, name, word, rest = ''] = m, w = word.toUpperCase();
+  if (NONE.test(rest)) return ''; if (NO.test(w)) return OLD.test(rest) || name && OLD.test(name.replace(/^\s*(without|before)\s*$/i, '$1 the change')) ? '' : w;
+  return name && !own(name) || /[\u274C\u26A0\u{1F534}\u{1F6D1}]/u.test(mark) || /^[\s*_`:=\u2013\u2014-]*(no|not|not yet)[\s*_`.]*$/i.test(rest) || /^\s+[\w@.-]*[/.]\w/.test(rest) && !/^\s+(\d+)\s*\/\s*\1(?!\.?\w|\/)/.test(rest) ? '' : w;
+}
+const verdict = i => String(i.result || '').split(/\r?\n/).map(l => says(l, i.who)).findLast(Boolean) || '';
+/* who only reads, and who writes the papers: every step ends with a page of them. Code that a writer changes is still seen, because the files are compared with what the reviewer saw. */
+const HELPERS = /^(Explore|Plan|claude-code-guide)$|(^|-)((tech|technical|docs?)-writer|documentation(-\w+)?)$/;
 export function missing(all, team = [], files = []) {
   const items = settled(all), asked = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), has = n => team.some(a => stageOf(a) === n);
   /* only what was said since the last message counts, and "complete" with an exception is not complete */
   const said = items.slice(asked + 1).filter(i => i.kind === 'text' && !i.who).flatMap(i => [...String(i.text || '').matchAll(/^[\s>*_`#-]*PHASE[*_`]*\s*:[\s*_`]*(complete|open)\b(.*)$/gim)]).at(-1);
   if (!said) return 'The last line does not say whether the phase is complete.'; const more = said[2].replace(/^[\s*_`:.,\u2013-]+|[\s*_`]+$/g, '');
   if (said[1].toLowerCase() === 'open' || more) return line(more, 600) || 'The team says that the phase is not complete.';
-  const built = items.findLastIndex(i => i.who ? stageOf(i.who) === 2 && !HELPERS.test(i.who) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || ''))), after = n => items.slice(built + 1).filter(i => i.who && stageOf(i.who) === n && i.status === 'done');
+  const builds = i => i.who ? stageOf(i.who) === 2 && !HELPERS.test(i.who) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || '')), built = items.findLastIndex(builds), after = n => items.slice(built + 1).filter(i => i.who && stageOf(i.who) === n && i.status === 'done');
   if ((built >= 0 || files.some(f => code(String(f?.file ?? f)))) && has(3) && !after(3).length) return 'Nobody has reviewed the last change.';
   if (has(4)) { const test = after(4).at(-1); if (!test) return 'Nobody has tested the last change.'; const tried = triedOf(test.result); if (tried) return tried === 'none' ? 'The test could not be done.' : 'Only a part of it was tested.'; }
-  /* the last word of each reviewer and tester, as they begin or end their report with it */
-  const words = new Map(); for (const i of items) if (i.who && [3, 4].includes(stageOf(i.who)) && i.status === 'done') { const w = verdict(i); if (w) words.set(i.who, w); }
-  const no = [...words].filter(([, w]) => w === 'CHANGES NEEDED' || w === 'FAIL').map(([who]) => who); if (no.length) return `The last report of ${no.join(' and ')} still says that it is not right.`;
+  /* A no stays until the very same agent says yes, or until somebody built again and the role looked at that. Two of one role may look at different parts at once: the yes of one says nothing about the no of the other. */
+  const looks = items.map((i, k) => ({ i, k, w: i.who && [3, 4].includes(stageOf(i.who)) && i.status === 'done' ? verdict(i) : '' })).filter(x => x.w), solved = a => looks.some(b => b.k > a.k && !NO.test(b.w) && b.i.who === a.i.who && (a.i.agentId && a.i.agentId === b.i.agentId || items.slice(a.k + 1, b.k).some(builds)));
+  const no = [...new Set(looks.filter(a => NO.test(a.w) && !solved(a)).map(a => a.i.who))]; if (no.length) return `The last report of ${no.join(' and ')} still says that it is not right. Have it repaired and looked at again, or let the same agent look again (SendMessage).`;
   /* a report without a verdict is not a yes: the last one of everybody who looked at the last change must have it */
   const ends = new Map(); for (const n of [3, 4]) for (const i of after(n)) ends.set(i.who, verdict(i)); const mute = [...ends].filter(([, w]) => !w).map(([who]) => who);
   return mute.length ? `The last report of ${mute.join(' and ')} has no verdict. A reviewer ends with a line APPROVED or CHANGES NEEDED, a tester with a line PASS or FAIL.` : '';
@@ -102,12 +123,13 @@ Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title
 `}
 How to work:
 - Take the full way: design, build in parts, a review of each part others stand on before the next one, tests, product check.
-- Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Nobody changes code while the last review runs: it counts only for the files it saw.
+- Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Nobody changes code while the last review runs: it counts only for the files it saw. The last review and the last test need files that stand still: tests are written before them, and what a test run leaves behind is ignored by Git.
 - Everything from before must still work: run its tests at the start and at the end. Data from before must survive.
 - ${j.alone ? ALONE : 'Decide small things yourself and write them down. Ask the owner only when nobody else can decide and the work cannot go on without it.'}
 - At the end write into docs/product/PROGRESS.md, in short: what works now, how it was checked, what was decided, what is weak or not checked.
 The very last line of your answer to the owner is exactly "PHASE: complete" when every point above was seen working, or "PHASE: open: " and what is missing.`; };
 const again = why => `This phase is not finished yet: ${why}\nGo on with exactly that: repair or build what is missing, have the last change reviewed and tested, and look at every point of the phase again. If something cannot be done here at all, say what and why, and what the owner would have to do. End with the line "PHASE: complete" or "PHASE: open: " and what is missing.`;
+const ofPlan = f => f === FILE || /^docs\/.*\.md$/.test(f);
 const badPlan = why => `The plan cannot be used yet: ${why}\n${FILES}`;
 const LAST = { title: 'The whole product, with fresh eyes', goal: 'Somebody who did not build it uses the whole product, finds what is wrong or missing, and it is repaired.', checks: ['It starts from a clean copy the way the README says', 'Each kind of user can do their work from beginning to end', 'Every line of "ready for real customers" is done, or named as not done with its reason', 'All tests pass'], last: true };
 
@@ -123,7 +145,7 @@ export class Journeys {
   spent(j) { return [j.plan, ...(j.plans || []), ...(j.phases || []).flatMap(p => [p.chatId, ...(p.old || [])])].reduce((n, id) => n + (this.store.data.chats.find(c => c.id === id)?.used?.cost || 0), 0); }
   view(projectId) {
     const j = this.of(projectId); if (!j) return null; const p = this.now(j), c = this.chat(p ? p.chatId : j.plan), s = c ? this.runner.status(c.id) : 'idle';
-    return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
+    return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
       /* it goes on without the owner, but nobody works right now */
       rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
       phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
@@ -135,10 +157,13 @@ export class Journeys {
     if (old && old.state !== 'done') throw new UserError('This project has a product plan already. End it first.'); if (!text) throw new UserError('Write what the product should be, or how it should go on.'); if (text.length > 30000) throw new UserError('This text is too long. Put it into a file of the project and name the file here.');
     if (!this.store.agents(p).length) throw new UserError('A whole product needs a team. Add agents to this project first.');
     if (alone && [3, 4].some(n => !this.store.agents(p).some(a => stageOf(a.name) === n))) throw new UserError('To do it all without you, the team needs a reviewer and a tester. Add them to this project first.');
+    this.able(model); if (mode === 'plan') mode = 'default';   /* "Plan only" may write no file, not even the plan */
     most = this.dollars(most); const c = await this.desk.create(projectId, planText(text, !!alone), mode, model || ''); c.title = 'Plan a whole product';
     const j = { id: randomUUID(), projectId, text, alone: !!alone, auto: !!alone, most, mode: mode || 'default', model: model || '', state: 'planning', plan: c.id, phases: [], at: Date.now() };
     this.store.data.journeys = this.all.filter(x => x.projectId !== projectId); this.all.push(j); this.save(j); return this.view(projectId);
   }
+  /* Codex does everything alone, so no step would ever have a review. The usual model may also change while a plan runs. */
+  able(model) { if (this.runner.connections.who(model || this.store.data.usual || '') === 'codex') throw new UserError('A whole product needs a team with a reviewer, and Codex works alone. Choose another model.'); }
   /* the plan as one short name: the owner agrees to what the page showed */
   mark(j) { return createHash('sha256').update(JSON.stringify(j.phases)).digest('hex').slice(0, 16); }
   /* the limit after "allow more": the same amount again */
@@ -153,9 +178,11 @@ export class Journeys {
   agree(id, { auto, most, seen } = {}) { return this.alone(this.one(id), j => { if (seen && j.state === 'agree' && seen !== this.mark(j)) throw new UserError('The plan has changed since you read it. Look at it again.'); if (auto !== undefined) j.auto = !!auto; if (most !== undefined) j.most = this.dollars(most); return this.take(j); }); }
   async take(j) {
     if (j.state !== 'agree') throw new UserError('This plan is not ready to agree to.'); const c = this.chat(j.plan); if (!c?.work?.dir) throw new UserError('The task with the plan is gone. Make a new plan.');
-    this.desk.settled(c.id); const { tree, files: all, read } = await this.files(c), plan = phasesOf(await read(FILE)), other = all.map(f => f.file).filter(f => f !== FILE && !/^docs\/.*\.md$/.test(f) || steers([f]).length); if (this.over(j)) return; if (JSON.stringify(plan.phases) !== JSON.stringify(j.phases)) throw new UserError('The plan has changed since you read it. Look at it again.'); if (other.length) throw new UserError(`The plan also changed other files (${names(other)}). Open its task, look at them, and add it there first.`);
+    this.desk.settled(c.id); const { tree, files: all, read } = await this.files(c), plan = phasesOf(await read(FILE)), other = all.map(f => f.file).filter(f => !ofPlan(f) || steering(f)); if (this.over(j)) return; if (JSON.stringify(plan.phases) !== JSON.stringify(j.phases)) throw new UserError('The plan has changed since you read it. Look at it again.'); if (other.length) throw new UserError(`The plan also changed other files (${names(other)}). Open its task, look at them, and add it there first.`);
     if (all.length) this.fits(await this.desk.add(c.id, tree)); if (this.over(j)) return; Object.assign(j, { name: plan.name || this.store.project(j.projectId).name, about: plan.about, phases: [...plan.phases, { ...LAST }], state: 'running' }); delete j.why; delete j.note; this.save(j);
   }
+  /* whether the list of phases was in what the owner added from the task of the plan itself: then its copy has nothing new any more */
+  async gave(c) { for (const u of this.desk.parts(c)) if ((await this.desk.copies.between(c.work.dir, u.before, u.after)).includes(FILE)) return true; return false; }
   /* ended, or its project was removed: nothing more is added, started or written down */
   over(j) { return j.state === 'off' || !this.all.includes(j); }
   fits(r) { if (r.moved) throw new UserError('The files changed since you looked at them. Look at them again.'); if (r.conflicts?.length) throw new UserError(`These files were changed in the project meanwhile: ${r.conflicts.slice(0, 5).join(', ')}. Open the task and bring in the changes first.`); }
@@ -166,7 +193,7 @@ export class Journeys {
       const p = this.now(j), c = this.chat(p ? p.chatId : j.plan), why = j.why; if (j.state === 'done') throw new UserError('This product is finished.'); delete j.paused;
       if (c && this.runner.status(c.id) !== 'idle') return this.save(j);
       if (why === 'money') { const to = this.next(j); j.step ||= j.most; j.most = to; }
-      else if (why === 'add' || why === 'look') { /* the page sends back which files it showed: a yes is only for these */ const want = String(seen || ''); if (!want || want !== j.seen) throw new UserError('The files changed since you looked at them. Look at them again.'); delete j.why; delete j.note; delete j.seen; this.fits(await this.desk.add(c.id, want)); if (this.over(j)) return; }
+      else if (['add', 'look', 'script'].includes(why)) { /* the page sends back which files it showed: a yes is only for these */ const want = String(seen || ''); if (!want || want !== j.seen) throw new UserError('The files changed since you looked at them. Look at them again.'); delete j.why; delete j.note; delete j.seen; this.fits(await this.desk.add(c.id, want)); if (this.over(j)) return; }
       else if (why === 'more') j.moreOk = true;
       else if (why === 'undone') for (const x of j.phases) delete x.undone;
       else if (why === 'circle' && c) { delete c.circle; await this.resume(c); }
@@ -186,15 +213,19 @@ export class Journeys {
     if (!item?.who || stageOf(item.who) !== 3 || !['running', 'done'].includes(item.status)) return; const j = this.all.find(j => this.now(j)?.chatId === chatId), p = j && this.now(j), dir = this.chat(chatId)?.work?.dir; if (!dir) return;
     const key = `${chatId}:${item.id}`, tree = () => this.desk.copies.checked(dir).then(s => s.tree), m = this.marks.get(key);
     if (item.status === 'running') { if (!m) this.marks.set(key, { chatId, from: tree().catch(() => null) }); return; }
-    if (!m || m.end) return; m.end = Promise.all([m.from, tree()]).then(async ([from, to]) => { if (!from || (await this.desk.copies.between(dir, from, to)).some(f => code(f) && !test(f))) return; p.reviewed = { tree: from }; this.store.save(); }).catch(e => console.error('The state after a review could not be kept:', e.message));
+    if (!m || m.end) return; m.end = Promise.all([m.from, tree()]).then(async ([from, to]) => { if (!from) return; const moved = await this.differs(dir, from, to); if (moved.length) p.unsteady = moved.slice(0, 50); else { p.reviewed = { tree: from }; delete p.unsteady; } this.store.save(); }).catch(e => console.error('The state after a review could not be kept:', e.message));
   }
   /* every review that has ended is written down */
   async noted(chatId) { for (const [k, m] of this.marks) if (m.chatId === chatId && m.end) { await m.end; this.marks.delete(k); } }
-  async later(c, p, tree) { try { return p.reviewed ? (await this.desk.copies.between(c.work.dir, p.reviewed.tree, tree)).filter(f => code(f) && !test(f)) : null; } catch { return null; } }
+  async later(c, p, tree) { try { return p.reviewed ? await this.differs(c.work.dir, p.reviewed.tree, tree) : null; } catch { return null; } }
+  /* the files with code that are different in two looks */
+  async differs(dir, a, b) { const all = (await this.desk.copies.between(dir, a, b)).filter(f => code(f) && !test(f)), left = all.filter(f => LEFT.test(f)), had = left.length ? await this.desk.copies.before(dir, left) : []; return all.filter(f => !left.includes(f) || had.includes(f)); }
   /* The owner took a finished step out of the project again. */
   undone(chatId) { const j = this.all.find(j => j.state === 'running' && j.phases.some(p => p.done && p.chatId === chatId)); if (!j) return; j.phases.find(p => p.chatId === chatId).undone = true; this.save(j); this.poke(j.projectId); }
   /* The tasks and everything that was added stay. */
-  end(id) { const j = this.one(id); j.state = 'off'; this.save(j); }
+  end(id) { const j = this.one(id), c = this.chat(this.now(j)?.chatId || (j.state === 'planning' ? j.plan : null)); j.state = 'off'; this.save(j); this.unstart(c); }
+  /* a step that still waits in line has done nothing yet, and would begin later all the same */
+  unstart(c) { if (c?.work?.state === 'queued' && this.desk.cancel(c.id)) this.desk.line?.drop(c); }
 
   /* one thing at a time for each journey */
   async alone(j, job) { const was = this.locks.get(j.id) || Promise.resolve(), run = was.then(() => job(j)); this.locks.set(j.id, run.catch(() => {})); try { return await run; } finally { this.poke(j.projectId); } }
@@ -218,13 +249,20 @@ export class Journeys {
   /* why a task does not go on by itself, or '' when it is finished. null: it still moves */
   stands(c) {
     if (!c) return 'gone'; if (this.runner.status(c.id) !== 'idle' || ['queued', 'copying'].includes(c.work.state) || this.desk.fetching.has(c.id)) return null; if (c.work.state === 'failed') return 'failed';
-    if (c.goOnAt) return null; if (c.circle) return 'circle'; if (c.interrupted) return c.interrupted === true ? 'closed' : c.interrupted; if (c.line?.length && !c.lineHeld) return null; return '';
+    if (c.goOnAt) return null; if (c.interrupted === 'budget') return 'budget';   /* it was stopped by BotMates too, but not for going in circles */
+    if (c.circle) return 'circle'; if (c.interrupted) return c.interrupted === true ? 'closed' : c.interrupted; if (c.line?.length && !c.lineHeld) return null; return '';
   }
   async look(j) {
     if (this.desk.closing || !this.all.includes(j)) return;
     if (['planning', 'agree'].includes(j.state)) {
       const c = this.chat(j.plan), why = this.stands(c); if (why === null) return; if (why) return this.wait(j, why, c?.work?.error);
-      let plan; try { plan = phasesIn(c.work.dir || ''); } catch (e) { if (!(e instanceof UserError)) throw e; j.state = 'planning'; return this.push(j, j, c, badPlan(e.message), e.message); }
+      let plan; try {
+        const { files, read } = await this.files(c), all = files.map(f => f.file); if (this.over(j) || this.stands(c) !== '') return;
+        /* an earlier plan may have left its list in the project. It is no answer to this request, or all of it would be built once more */
+        if (!all.includes(FILE) && !await this.gave(c)) throw new UserError(`${FILE} is still the one from before this request. Look what is done already and what this request needs, then write it anew, also with "request": "${j.id.slice(0, 8)}" in it.`);
+        plan = phasesOf(await read(FILE)); const stray = j.alone && !all.some(steering) ? all.filter(f => !ofPlan(f)) : [];   /* with one that steers agents it is the owner who looks */
+        if (stray.length) throw new UserError(`These files do not belong to a plan: ${names(stray)}. Put them back as they were, or remove them when they are new.`);
+      } catch (e) { if (!(e instanceof UserError)) throw e; j.state = 'planning'; return this.push(j, j, c, badPlan(e.message), e.message); }
       const was = JSON.stringify([j.state, j.name, j.phases]); Object.assign(j, plan, { state: 'agree' }); delete j.why; delete j.note; delete j.tries; if (JSON.stringify([j.state, j.name, j.phases]) !== was) this.save(j);
       if (!j.alone) return; try { await this.take(j); } catch (e) { if (!(e instanceof UserError)) throw e; return this.wait(j, 'error', e.message); }
     }
@@ -235,19 +273,20 @@ export class Journeys {
         if (j.paused) return this.wait(j, 'paused'); if (j.most && this.spent(j) >= j.most) return this.wait(j, 'money');
         /* steps the owner has not read: only who said "do it all" has agreed to them already */
         if (p.added && !j.alone && !j.moreOk) return this.wait(j, 'more', names(j.phases.filter(x => x.added).map(x => x.title)));
-        const n = j.phases.indexOf(p), c = await this.desk.create(j.projectId, phaseText(j, n), j.mode, j.model); c.title = `${n + 1}. ${p.title}`; c.phase = true; p.chatId = c.id; delete j.why; delete j.note; return this.save(j);
+        this.able(j.model); const n = j.phases.indexOf(p), c = await this.desk.create(j.projectId, phaseText(j, n), j.mode, j.model); if (this.over(j)) return this.unstart(c); c.title = `${n + 1}. ${p.title}`; c.phase = true; p.chatId = c.id; delete j.why; delete j.note; return this.save(j);
       }
       const c = this.chat(p.chatId), why = this.stands(c); if (why === null) { if (j.why) { delete j.why; delete j.note; this.save(j); } return; }
-      if (c?.work.state === 'added' && !c.work.files) { this.finish(j, p); continue; }
-      if (why) return this.wait(j, why, c?.work?.error);
+      /* Added by the owner on the task itself: then it is done, whatever the team said. But not what was added while the work was cut off: that part is only a part, and the step goes on. */
+      const at = c?.work.state === 'added' && !c.work.files ? c.work.undo?.after || 'gone' : ''; if (why && at && p.half !== at) { p.half = at; this.store.save(true); }
+      if (why) return this.wait(j, why, c?.work?.error); if (at && p.half !== at) { this.finish(j, p); continue; }
       /* what is checked is what is added: the copy is named before the checks and compared when it is added */
       const project = this.store.project(j.projectId), { tree, files, read, packages } = await this.files(c), team = this.store.agents(project).map(a => a.name); let left = missing(await this.runner.items(c), team, files);
-      if (!left && team.some(a => stageOf(a) === 3) && files.some(f => code(f.file) && !test(f.file))) { await this.noted(c.id); const more = await this.later(c, p, tree); if (!more) left = 'Nobody has reviewed the last change.'; else if (more.length) left = `These files were changed after the review: ${names(more)}.`; }
+      if (!left && team.some(a => stageOf(a) === 3) && files.some(f => code(f.file) && !test(f.file))) { await this.noted(c.id); const more = await this.later(c, p, tree); if ((!more || more.length) && p.unsteady) left = `These files changed while the review ran, so it does not count: ${names(p.unsteady)}. Does a test run leave them behind? Then let Git ignore them. Let the review run again while nobody changes a file.`; else if (!more) left = 'Nobody has reviewed the last change.'; else if (more.length) left = `These files were changed after the review: ${names(more)}.`; }
       if (this.over(j) || this.stands(c) !== '') return;
       if (left) return this.push(j, p, c, again(left), left);
       if (!files.length) { this.finish(j, p); continue; }
-      const odd = [...steers(files), ...await hooks(files, read, project.path, packages)], bare = files.some(f => code(f.file)) && [3, 4].some(n => !team.some(a => stageOf(a) === n));   /* without a reviewer or a tester nobody has looked: then it is the owner */
-      if (odd.length || bare || !j.auto) { if (j.seen !== tree) { j.seen = tree; this.store.save(true); } return this.wait(j, odd.length ? 'look' : 'add', names(odd)); }
+      const own = await ownRuns(files, read, project.path, packages), odd = [...new Set([...steers(files), ...own.changed])], bare = files.some(f => code(f.file)) && [3, 4].some(n => !team.some(a => stageOf(a) === n));   /* without a reviewer or a tester nobody has looked: then it is the owner */
+      if (odd.length || own.runs.length || bare || !j.auto) { if (j.seen !== tree) { j.seen = tree; this.store.save(true); } return this.wait(j, odd.length ? 'look' : own.runs.length ? 'script' : 'add', names([...odd, ...own.runs])); }
       const r = await this.desk.add(c.id, tree); if (this.over(j)) return; if (r.moved) return this.poke(j.projectId); if (r.conflicts?.length) return this.wait(j, 'clash', names(r.conflicts));
     }
   }

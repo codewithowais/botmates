@@ -358,6 +358,8 @@ export class Copies {
   }
   /* the names of the files in which two looks (tree) are different */
   async between(dir, a, b) { return a === b ? [] : (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', a, b])).out.split('\0').filter(Boolean); }
+  /* which of these files the task had at its start */
+  async before(dir, files) { return (await git(dir, dir, ['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', BASE, '--', ...files])).out.split('\0').filter(Boolean); }
   async since(dir, to) {
     const rows = (await git(dir, dir, ['diff', '--numstat', '--no-renames', '-z', BASE, to])).out.split('\0').filter(Boolean);
     return rows.map(r => { const [add, del, ...f] = r.split('\t'); return { file: f.join('\t'), add: Number(add) || 0, del: Number(del) || 0, binary: add === '-' }; });

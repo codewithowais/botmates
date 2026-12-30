@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hooks, missing, phasesIn, phaseText, planText, steers } from '../server/journey.js';
+import { hooks, missing, phasesIn, phaseText, planText, scriptsIn, steers } from '../server/journey.js';
+import { toItems } from '../server/messages.js';
 import { office, temp } from './browser/office.mjs';
 
 const TEAM = ['product', 'architect', 'frontend', 'reviewer', 'qa'], until = async (what, f, ms = 60000) => { const end = Date.now() + ms; for (;;) { const r = await f(); if (r) return r; if (Date.now() > end) throw new Error(`not seen: ${what}`); await new Promise(r => setTimeout(r, 15)); } };
@@ -17,6 +18,8 @@ function crew(does) {
     async function* run() { for await (const m of prompt) {
       again(); const text = String(m.message.content), id = crypto.randomUUID().slice(0, 8); heard.push(text); yield { type: 'system', subtype: 'init', session_id: own }; const d = does(text, options.cwd, heard.length) || {}; if (d.ask) { const r = await options.canUseTool(...d.ask, { signal: new AbortController().signal, suggestions: [], toolUseID: `${id}-ask`, matchedAskRule: { source: 'userSettings', toolName: d.ask[0] } }); answers.push(r); } if (d.hold) { await stopped; yield { type: 'result', subtype: 'success' }; continue; }
       for (const who of [d.build && 'frontend', d.review && 'reviewer', d.test && 'qa'].filter(Boolean)) { const a = `${id}-${who}`; yield says([{ type: 'tool_use', id: a, name: 'Agent', input: { subagent_type: who, description: who, prompt: 'Do it' } }]); yield { type: 'system', subtype: 'task_started', task_id: `${a}k`, tool_use_id: a }; if (who === 'reviewer' && d.during) { await new Promise(r => setTimeout(r, 500)); d.during(); } yield { type: 'system', subtype: 'task_notification', task_id: `${a}k`, tool_use_id: a, status: 'completed', summary: who === 'qa' ? `Fine.\nPASS\nTESTED: ${d.test}` : who === 'reviewer' ? d.verdict ?? 'APPROVED' : 'Fine.' }; }
+      /* several at once: [[who, what they do, what they report], ...] in groups that follow each other */
+      for (const g of d.groups || []) { const n = crypto.randomUUID().slice(0, 8); for (const [i, [who]] of g.entries()) { yield says([{ type: 'tool_use', id: `${n}${i}`, name: 'Agent', input: { subagent_type: who, description: who, prompt: 'x' } }]); yield { type: 'system', subtype: 'task_started', task_id: `${n}${i}k`, tool_use_id: `${n}${i}` }; } await new Promise(r => setTimeout(r, 500)); for (const [i, [who, act, report]] of g.entries()) { act?.(); yield { type: 'system', subtype: 'task_notification', task_id: `${n}${i}k`, tool_use_id: `${n}${i}`, status: 'completed', summary: report || (who === 'qa' ? 'PASS\nTESTED: yes' : who === 'reviewer' ? 'APPROVED' : 'Fine.') }; await new Promise(r => setTimeout(r, 400)); } }
       if (d.late) { await new Promise(r => setTimeout(r, 400)); d.late(); }
       yield says([{ type: 'text', text: d.say || 'Done.' }]); yield { type: 'result', subtype: 'success' };
     } }
@@ -26,7 +29,7 @@ function crew(does) {
 const put = (dir, f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); }, plans = t => /^Plan a whole product/.test(t), phase = t => Number(t.match(/^This is phase (\d+)/m)?.[1] || 0), GOOD = { build: true, review: true, test: 'yes', say: 'It works.\nPHASE: complete' };
 async function place(does, more = {}) {
   const team = crew(does), o = await office({ journeyPause: 30, ...more, runnerOptions: { query: team.query } }), post = async (url, b) => { if (url === 'journey/go' && !('seen' in b)) b = { ...b, seen: j().seen }; const r = await fetch(`http://localhost:${o.server.address().port}/api/${url}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: `http://localhost:${o.server.address().port}`, 'x-botmates': '1', 'x-botmates-key': o.key }, body: JSON.stringify(b) }), a = await r.json(); if (!r.ok) throw new Error(a.error || r.status); return a; };
-  await post('projects', { path: o.shop }); const p = o.known(), j = () => o.desk.journeys.view(p.id), wait = (what, f) => until(`${what}`, () => f(j())).catch(e => { throw new Error(`${e.message}; it is ${JSON.stringify(j())}`); });
+  more.shop?.(o); await post('projects', { path: o.shop }); const p = o.known(), j = () => o.desk.journeys.view(p.id), wait = (what, f) => until(`${what}`, () => f(j())).catch(e => { throw new Error(`${e.message}; it is ${JSON.stringify(j())}`); });
   return { ...o, team, post, p, j, wait, begin: (more = {}) => post('journey/start', { projectId: p.id, text: 'Bookings for clinics', ...more }) };
 }
 
@@ -150,7 +153,7 @@ test('what a command changes after the review is reviewed again; tests and words
 
 test('a review counts only for files that stood still, a yes only for files that were shown, and without a reviewer the owner looks', async () => {
   let n = 0, o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('One')); n++; put(dir, `src/a${n}.js`, `${n}`); return { ...GOOD, during: n === 1 ? () => put(dir, 'src/a1.js', 'other') : null }; }); try {
-    await o.begin(); const { id } = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id }); await o.wait('the owner', j => j.why === 'add'); assert.equal(o.team.heard.length, 3); assert.match(o.team.heard[2], /reviewed the last change|changed after the review/);
+    await o.begin(); const { id } = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id }); await o.wait('the owner', j => j.why === 'add'); assert.equal(o.team.heard.length, 3); assert.match(o.team.heard[2], /changed while the review ran, so it does not count: src\/a1\.js/);
     for (const seen of ['', 'other']) await assert.rejects(o.post('journey/go', { id, seen }), /changed since you looked/); assert.equal(o.has('src/a1.js'), false); await o.post('journey/go', { id }); await o.wait('phase 1', j => j.phases[0].done);
   } finally { await o.close(); }
   o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('One')); put(dir, 'src/a.js', 'x'); return { build: true, test: 'yes', say: 'PHASE: complete' }; }); try {
@@ -195,4 +198,76 @@ test('what counts as finished, and which files always wait for the owner', async
   } finally { fs.rmSync(b, { recursive: true, force: true }); }
   assert.deepEqual(steers(['.claude/agents/a.md', 'src/a.js', 'app/CLAUDE.md', '.github/workflows/x.yml', 'docs/claude.txt'].map(file => ({ file }))), ['.claude/agents/a.md', 'app/CLAUDE.md', '.github/workflows/x.yml']);
   assert.ok(fs.existsSync(planText('x').match(/Read (\S+whole-product\.md)/)[1])); assert.match(phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), /PHASE: complete/);
+});
+
+const DONE = 'PHASE: complete', building = (dir, f) => ['frontend', () => put(dir, f, crypto.randomUUID())];
+test('the no of one reviewer is not covered by the yes of another who looked at the same time', async () => {
+  const o = await place((t, dir) => plans(t) ? void put(dir, 'docs/product/phases.json', PLAN('One')) : { groups: [[building(dir, 'src/a.js')], [['reviewer', null, 'Anyone can read all patients.\nCHANGES NEEDED'], ['reviewer', null, 'The styles are fine.\nAPPROVED'], ['qa']]], say: DONE });
+  try { await o.begin({ alone: true }); const j = await o.wait('the stop', j => (j.why || j.phases[0]?.done) && j); assert.equal(j.why, 'open'); assert.match(j.note, /reviewer still says/); assert.equal(o.has('src/a.js'), false); } finally { await o.close(); }
+  const did = (who, result, agentId) => ({ kind: 'tool', name: 'Agent', who, status: 'done', result, agentId }), ask = { kind: 'user', text: 'x' }, end = { kind: 'text', text: DONE }, qa = did('qa', 'PASS\nTESTED: yes', 'q'), no = did('reviewer', 'CHANGES NEEDED', 'r1'), yes = id => did('reviewer', 'APPROVED', id), built = did('frontend', 'x', 'f');
+  assert.match(missing([ask, built, no, yes('r2'), qa, end], TEAM), /still says/); assert.equal(missing([ask, built, no, yes('r1'), qa, end], TEAM), '', 'the same one looked again'); assert.equal(missing([ask, built, no, built, yes('r2'), qa, end], TEAM), '', 'built again, and looked at again');
+  /* the same after a restart, from the saved chat: who was woken by a message has worked and looked */
+  const use = (id, name, input) => ({ type: 'assistant', uuid: id, message: { content: [{ type: 'tool_use', id, name, input }] } }), got = (id, content) => ({ type: 'user', uuid: `${id}r`, message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } }), over = (id, result) => ({ type: 'user', uuid: `${id}n`, message: { content: `<task-notification><tool-use-id>${id}</tool-use-id><status>completed</status><result>${result}</result></task-notification>` } });
+  const items = toItems([{ type: 'user', uuid: 'u', message: { content: 'Build' } }, use('a', 'Agent', { subagent_type: 'frontend' }), got('a', 'ok\nagentId: f1'), use('b', 'Agent', { subagent_type: 'reviewer' }), got('b', 'CHANGES NEEDED\nagentId: r1'), use('c', 'SendMessage', { to: 'f1' }), got('c', '{"success":true,"resumedAgentId":"f1"}'), over('c', 'Repaired'), use('d', 'SendMessage', { to: 'r1' }), got('d', '{"success":true,"resumedAgentId":"r1"}'), over('d', 'APPROVED'), use('e', 'Agent', { subagent_type: 'qa' }), got('e', 'PASS\nTESTED: yes\nagentId: q1'), { type: 'assistant', uuid: 'z', message: { content: [{ type: 'text', text: DONE }] } }]);
+  assert.deepEqual(items.filter(i => i.who).map(i => [i.who, i.result]), [['frontend', 'ok'], ['reviewer', 'CHANGES NEEDED'], ['frontend', 'Repaired'], ['reviewer', 'APPROVED'], ['qa', 'PASS\nTESTED: yes']]); assert.equal(missing(items, TEAM), '');
+});
+
+test('the list of an earlier plan is no answer to a new request', async () => {
+  let second = false; const o = await place((t, dir) => { if (plans(t)) return second ? { say: 'Who are the customers?' } : void put(dir, 'docs/product/phases.json', PLAN('One')); const id = t.match(/"request": "(\w+)"/)?.[1]; if (id) return void put(dir, 'docs/product/phases.json', JSON.stringify({ ...JSON.parse(PLAN('Payments')), request: id })); put(dir, `src/p${phase(t)}.js`, t.slice(0, 20)); return GOOD; });
+  try {
+    await o.begin({ alone: true }); await o.wait('the end', j => j.state === 'done'); second = true; o.team.heard.length = 0; await o.begin({ text: 'Now payments' }); const j = await o.wait('the new plan', j => j.state === 'agree' && j); assert.deepEqual(j.phases.map(p => p.title), ['Payments']); assert.match(o.team.heard[1], /still the one from before this request/); assert.ok(!o.team.heard.some(t => phase(t)));
+    /* added by the owner on its own task: its copy has nothing new, and it is still the plan */
+    await o.desk.add(j.chatId); await new Promise(r => setTimeout(r, 400)); assert.equal(o.j().state, 'agree'); await o.post('journey/agree', { id: j.id }); assert.equal(o.j().state, 'running');
+  } finally { await o.close(); }
+});
+
+test('what changes while the review runs is named; what a test run leaves behind, and tests, change nothing', async () => {
+  const run = async (f, more) => { const o = await place((t, dir) => plans(t) ? void put(dir, 'docs/product/phases.json', PLAN('One')) : { groups: [[building(dir, 'src/a.go')], [['qa', () => { for (const x of f) put(dir, x, crypto.randomUUID()); }], ['reviewer']]], say: DONE }, more); try { await o.begin({ alone: true }); return await o.wait('the end of the step', j => (j.why || j.phases[0]?.done) && j); } finally { await o.close(); } };
+  const j = await run(['src/b.go', 'src/coverage/rules.json', 'coverage/tool.js']); assert.equal(j.why, 'open'); assert.match(j.note, /changed while the review ran.*coverage\/tool\.js, src\/b\.go, src\/coverage\/rules\.json/);
+  const ok = await run(['data/dev.sqlite', 'data/dev.sqlite-wal', 'coverage/lcov.info', 'coverage/lcov-report/sorter.js', 'test-results/.last-run.json', 'playwright-report/index.html', 'src/a_test.go', 'test_login.py', 'src/__snapshots__/a.snap']); assert.equal(ok.phases[0].done, true, JSON.stringify(ok));
+  const own = await run(['data/shop.db'], { shop: o => put(o.shop, 'data/shop.db', 'x') }); assert.equal(own.why, 'open', 'a database of the project itself is a change'); assert.match(own.note, /data\/shop\.db/);
+});
+
+test('a verdict is free in its form and strict in its meaning', () => {
+  const did = (who, result) => ({ kind: 'tool', name: 'Agent', who, status: 'done', result }), check = (review, qa = 'PASS\nTESTED: yes') => missing([{ kind: 'user', text: 'x' }, did('frontend', ''), did('reviewer', review), did('qa', qa), { kind: 'text', text: DONE }], TEAM);
+  for (const t of ['PASS 14/14 checks', 'PASS\n\nPASS: 14\nFAIL: 0', 'PASS\nFAIL without the fix, as expected', 'PASS\nBefore: FAIL', '\u2705 PASS', 'Pass.', 'Result: pass']) assert.equal(check('APPROVED', `${t}\nTESTED: yes`), '', t);
+  for (const t of ['APPROVED\n\nCHANGES NEEDED: none', '\u2705 APPROVED', 'Verdict \u2014 APPROVED', 'Verdict: approved', 'Approved', '**Approved.**']) assert.equal(check(t), '', t);
+  for (const t of ['PASS 13/14 checks', 'PASS 3/14', 'PASS 14/14/a.js', 'Types \u2014 PASS', 'PASS: 0', '    pass', '\u274C PASS']) assert.match(check('APPROVED', `${t}\nTESTED: yes`), /qa has no verdict/, t);
+  for (const t of ['PASS\nFAIL: 2', 'PASS\nFAIL: 0 of 3 work', 'PASS\nFAIL before the fix and after it', 'PASS\nFAIL tests/a.test.js', 'PASS\nSign-in: FAIL']) assert.match(check('APPROVED', `${t}\nTESTED: yes`), /qa still says/, t);
+  for (const t of ['NOT APPROVED', 'Verdict: NOT APPROVED', 'APPROVED: no', 'not approved', 'Styles: approved']) assert.match(check(t), /reviewer has no verdict/, t); for (const t of ['APPROVED\nCHANGES NEEDED: no test for the sign-in', 'Changes needed.']) assert.match(check(t), /reviewer still says/, t);
+  const long = toItems([{ type: 'assistant', uuid: 'a', message: { content: [{ type: 'tool_use', id: 'a', name: 'Agent', input: { subagent_type: 'reviewer' } }] } }, { type: 'user', uuid: 'b', message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: `${'One finding.\n'.repeat(2000)}CHANGES NEEDED` }] } }])[0].result; assert.ok(long.length <= 12010); assert.match(check(long), /reviewer still says/, 'a long report keeps its end');
+});
+
+test('who only writes the papers after the review does not undo it', () => {
+  const did = (who, result) => ({ kind: 'tool', name: 'Agent', who, status: 'done', result }), all = who => missing([{ kind: 'user', text: 'x' }, did('frontend', ''), did('reviewer', 'APPROVED'), did('qa', 'PASS\nTESTED: yes'), did(who, ''), { kind: 'text', text: DONE }], TEAM);
+  assert.equal(all('tech-writer'), ''); assert.match(all('software-engineer'), /reviewed/); assert.match(all('query-writer'), /reviewed/);
+});
+
+test('a limit in dollars is called a limit, Codex and "Plan only" do not begin what cannot end, and a step in line does not begin after the end', async () => {
+  const o = await place((t, dir) => plans(t) ? void put(dir, 'docs/product/phases.json', PLAN('One')) : { hold: true }); try {
+    await assert.rejects(o.begin({ model: 'codex' }), /Codex works alone/); o.store.data.usual = 'codex'; await assert.rejects(o.begin(), /Codex works alone/); delete o.store.data.usual;
+    await o.begin({ mode: 'plan' }); assert.equal(o.store.data.journeys[0].mode, 'default'); const { id, chatId } = await o.wait('the plan', j => j.state === 'agree' && j); assert.equal(o.store.chat(chatId).mode, 'default');
+    await o.post('journey/agree', { id }); const c = o.store.chat((await o.wait('work', j => j.works && j)).chatId); c.interrupted = 'budget'; o.runner.stop(c.id, 'This task reached its limit.').finally(() => { c.interrupted = 'budget'; }); await o.wait('the limit', j => j.why === 'budget'); assert.equal(c.circle, true, 'it was BotMates that stopped it');
+    const at = o.desk.atOnce; o.desk.atOnce = 0; await o.post('task/remove', { id: c.id }); await o.wait('the gap', j => j.why === 'gone'); await o.post('journey/go', { id }); const line = (await o.wait('the line', j => j.rest === 'line' && j)).chatId, n = o.team.heard.length; await o.post('journey/end', { id }); o.desk.atOnce = at; o.desk.next(); await new Promise(r => setTimeout(r, 500)); assert.equal(o.team.heard.length, n); assert.equal(o.store.chat(line).work.state, 'removed');
+  } finally { await o.close(); }
+});
+
+test('a part that the owner adds from a stopped step does not finish the step', async () => {
+  let hold = true; const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('One')); if (hold) { put(dir, 'src/half.js', 'x'); return { hold: true }; } put(dir, 'src/rest.js', 'x'); return GOOD; }); try {
+    await o.begin(); const { id } = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id }); const { chatId } = await o.wait('work', j => j.works && j); await new Promise(r => setTimeout(r, 300)); await o.post('stop', { chatId }); await o.wait('the stop', j => j.why === 'stopped');
+    await o.post('task/add', { id: chatId }); await new Promise(r => setTimeout(r, 600)); assert.ok(o.has('src/half.js')); assert.equal(o.j().phases[0].done, false); assert.equal(o.j().why, 'stopped'); hold = false; await o.post('journey/go', { id }); await o.wait('the rest', j => j.why === 'add'); await o.post('task/add', { id: chatId }); await o.wait('the end of it', j => j.phases[0].done); assert.ok(o.has('src/rest.js'));
+  } finally { await o.close(); }
+});
+
+test('a script that npm starts by itself has a reason of its own, and is said before the start', async () => {
+  const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('One')); put(dir, 'src/a.js', 'x'); return GOOD; }, { shop: o => put(o.shop, 'package.json', '{"scripts":{"prepare":"husky","test":"x"}}') }); try {
+    assert.equal(scriptsIn(o.shop), 'package.json (prepare)'); await o.begin({ alone: true }); const j = await o.wait('the owner', j => j.phases.length && j.why && j); assert.equal(j.why, 'script'); assert.equal(j.note, 'package.json (prepare)'); assert.equal(o.has('src/a.js'), false); await assert.rejects(o.post('journey/go', { id: j.id, seen: '' }), /changed since you looked/); await o.post('journey/go', { id: j.id }); await o.wait('phase 1', j => j.phases[0].done); assert.ok(o.has('src/a.js'));
+  } finally { await o.close(); }
+  const dir = temp(); try { put(dir, 'apps/web/package.json', '{"scripts":{"postinstall":"x"}}'); put(dir, 'node_modules/a/package.json', '{"scripts":{"postinstall":"x"}}'); put(dir, 'b/package.json', '{ broken'); assert.equal(scriptsIn(dir), 'apps/web/package.json (postinstall), b/package.json (cannot be read)'); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('what the planner left lying is taken out again by the team, without the owner', async () => {
+  const o = await place((t, dir) => { if (plans(t)) { put(dir, 'coverage/lcov.info', 'x'); return void put(dir, 'docs/product/phases.json', PLAN('One')); } if (/do not belong to a plan: coverage\/lcov\.info/.test(t)) return void fs.rmSync(path.join(dir, 'coverage'), { recursive: true }); put(dir, 'src/a.js', 'x'); return GOOD; });
+  try { await o.begin({ alone: true }); await o.wait('phase 1', j => j.phases[0]?.done); assert.equal(o.has('coverage'), false); } finally { await o.close(); }
+  let n = 0; const x = await place((t, dir) => { n++; put(dir, 'src/a.js', 'x'); put(dir, 'docs/product/phases.json', PLAN('One')); }); try { await x.begin({ alone: true }); const j = await x.wait('the owner', j => j.why && j); assert.equal(j.why, 'open'); assert.equal(n, 3, 'not for ever'); } finally { await x.close(); }
 });

@@ -132,6 +132,9 @@ export function cleanUserText(text) {
 
 const resultText = c => typeof c === 'string' ? c : (c || []).map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n');
 
+/* A message that woke an agent is work of that agent, as it is while it runs (Runner.helper). Without this a repair and the second look at it would be gone after a restart. */
+const woken = (t, b, items) => { const id = t?.name === 'SendMessage' && resultText(b.content).match(/"resumedAgentId"\s*:\s*"([^"]+)"/)?.[1], of = id && items.findLast(i => i !== t && i.who && i.agentId === id); if (of) Object.assign(t, { who: of.who, agentId: id, job: 'Continue with a new message', status: 'running' }); };
+
 export const SHORTENED = 'Claude shortened its memory of this chat here. What stands above can still be read.';
 export function toItems(messages, helper = false) {
   const items = [], tools = new Map();
@@ -143,7 +146,7 @@ export function toItems(messages, helper = false) {
     if (m.type === 'user') {
       const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content || [];
       for (const b of blocks) {
-        if (b.type === 'tool_result') finishTool(tools.get(b.tool_use_id), b);
+        if (b.type === 'tool_result') { const t = tools.get(b.tool_use_id); woken(t, b, items); finishTool(t, b); }
         else if (b.type === 'text' && /<task-notification>/.test(b.text)) noticed(b.text, tools);
         else if (b.type === 'text') { const text = cleanUserText(b.text); if (text) items.push({ kind: 'user', id: `${m.uuid}:${items.length}`, text }); }
         else if (b.type === 'image') items.push({ kind: 'user', id: `${m.uuid}:${items.length}`, text: '[picture]' });
@@ -173,8 +176,11 @@ export function endOf(messages) {
 /* A saved notice that an agent working in the background has finished */
 function noticed(text, tools) {
   const get = tag => text.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1], t = tools.get(get('tool-use-id'));
-  if (t?.who) { t.status = get('status') === 'completed' ? 'done' : 'failed'; t.result = cut(realReport(get('result')) || realReport(get('summary')) || t.result, 12000); }
+  if (t?.who) { t.status = get('status') === 'completed' ? 'done' : 'failed'; t.result = fit(realReport(get('result')) || realReport(get('summary')) || t.result); }
 }
+
+/* A long report keeps its end too: there stands what it comes to. Cut at the end of a line on both sides, so that no key in it is cut in half. */
+export const fit = (s, n = 12000, end = 3000) => { s = String(s ?? ''); if (s.length <= n) return s; const a = s.slice(0, n - end), b = s.slice(-end), i = b.indexOf('\n'), k = a.lastIndexOf('\n'); return i < 0 || k < 1 ? cut(s, n) : `${a.slice(0, k)}\n\u2026\n${b.slice(i + 1)}`; };
 
 export const toolItem = b => ({ kind: 'tool', id: b.id, name: b.name, summary: describeTool(b.name, b.input), detail: toolDetail(b.name, b.input), status: 'running',
   /* work given to another agent */
@@ -195,6 +201,6 @@ export function finishTool(item, block) {
   /* An agent sent off in the background is still working. A later notice says when it finishes. */
   if (item.who && LAUNCHED.test(text)) return item;
   item.status = block.is_error ? 'failed' : 'done';
-  item.result = item.who ? cut(realReport(report(text.replace(/\n?agentId: [\s\S]*$/, '')).trim()), 12000) || item.result || '' : cut(text, 4000);
+  item.result = item.who ? fit(realReport(report(text.replace(/\n?agentId: [\s\S]*$/, '')).trim())) || item.result || '' : cut(text, 4000);
   return item;
 }
