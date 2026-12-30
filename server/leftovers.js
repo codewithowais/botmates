@@ -54,12 +54,14 @@ export async function chosen(all, { dirs, skip = [], before = Infinity, since = 
   for (const p of [...sure, ...loose]) { p.exe = exe.get(p.pid) || ''; p.browser = BROWSER.test(p.exe); }
   return [...[...sure].filter(p => p.browser || (dirs.length && inside(at.get(p.pid), [...dirs, ...temp]))), ...loose.filter(p => p.browser && (inside(at.get(p.pid), dirs) || inside(profileOf(p.args), dirs)))];
 }
+/* Linux gives a new file the time of its last tick, up to 10 ms ago, so a folder made right after the start can look older than it. No agent can have run in that moment. */
+const TICK = 20;
 /* A profile may be deleted only when it is a real folder of this user in the system's place for temporary files or in the task's copy, reached through no link, born after this start of the chat (since), and has the inside of a profile (filled).
    An agent can name any folder to a browser, so the browser's word alone is not enough. Gives where it is, and the folder held fast. */
 export function mayGo(profile, dirs, since, temp = TEMPS(), filled = true) {
   if (!path.isAbsolute(profile) || path.normalize(profile) !== profile.replace(/\/$/, '')) return null; const roots = [...new Set([...dirs, ...temp])].map(d => [path.resolve(d), real(d)]).filter(([, r]) => r);
   for (const [d, r] of roots) for (const root of [d, r]) { const rel = path.relative(root, profile); if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue; const at = path.join(r, rel); if (real(at) !== at) continue;
-    const held = pin(at); if (held?.up !== path.dirname(at) || !(fs.lstatSync(at).birthtimeMs >= since)) return null; return !filled || identity(path.join(at, 'Default')) && ['Local State', 'DevToolsActivePort'].some(n => fs.lstatSync(path.join(at, n), { throwIfNoEntry: false })?.isFile()) ? { at, held } : null; }
+    const held = pin(at); if (held?.up !== path.dirname(at) || !(fs.lstatSync(at).birthtimeMs >= since - TICK)) return null; return !filled || identity(path.join(at, 'Default')) && ['Local State', 'DevToolsActivePort'].some(n => fs.lstatSync(path.join(at, n), { throwIfNoEntry: false })?.isFile()) ? { at, held } : null; }
   return null;
 }
 /* A helper of a browser sometimes stays when its browser was ended, and holds the profile. It may be ended when nobody holds it, it names this very profile, it began after this start of the chat, and it runs from the same program as the browser that was ended.
