@@ -519,7 +519,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
-  await runner.connections.across();
+  await runner.connections.across(); setTimeout(() => { try { runner.pictures.tidy(); } catch (e) { console.error(e); } }, 1000).unref();
   /* The first start of a new version proves that all of it can be read, before it says "open": else the helper of the update brings the old one back. */
   if (process.env.BOTMATES_PACKED && !mark.proven) await kit();
   server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });

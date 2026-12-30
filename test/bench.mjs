@@ -5,6 +5,8 @@
      npm run bench -- heavy --keep          leaves the office open, and prints its link: for profiles */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync, fork, spawn } from 'node:child_process';
+import { startBrowser } from './browser/chrome.mjs';
+import { clearAfter } from '../server/platform.js';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -76,7 +78,7 @@ function chromium() {
 }
 async function browser(base) {
   const file = chromium(); if (!file) return null;
-  const p = spawn(file, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${base}/chrome`, '--no-first-run', '--window-size=1280,860', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const p = startBrowser(file, `${base}/chrome`, ['--headless', '--no-first-run', '--window-size=1280,860', 'about:blank']);
   const url = await new Promise((ok, no) => { let s = ''; p.stderr.on('data', d => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); p.on('exit', () => no(new Error(`Chromium did not start: ${s.slice(-400)}`))); });
   const ws = new WebSocket(url), open = new Map(); let n = 0; await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; }); ws.onmessage = e => { const m = JSON.parse(e.data), w = open.get(m.id); if (!w) return; open.delete(m.id); if (m.error) w.no(new Error(m.error.message)); else w.ok(m.result); };
   const call = (method, params = {}, sessionId) => new Promise((ok, no) => { open.set(++n, { ok, no }); ws.send(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) })); });
@@ -91,7 +93,7 @@ async function browser(base) {
 
 /* ---------- measuring ---------- */
 async function measure(size, port) {
-  const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'botmates-bench-')), out = {}, stops = []; let clear = true;
+  const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'botmates-bench-')), out = {}, stops = [], cleared = opt('keep') ? () => {} : clearAfter(base); let clear = true;
   try {
     let t = performance.now(); build(base, SIZES[size]); console.error(`${size}: office made in ${Math.round(performance.now() - t)} ms`);
     const tool = (process.env.PATH || '').split(path.delimiter).find(d => fs.existsSync(path.join(d, 'git'))) || '/usr/bin', env = { PATH: `${tool}:/usr/bin:/bin:/usr/sbin:/sbin`, ...(process.platform === 'win32' ? process.env : {}), TMPDIR: os.tmpdir(), HOME: `${base}/home`, SHELL: `${base}/home/shell`, CLAUDE_CONFIG_DIR: `${base}/claude`, BOTMATES_DATA: `${base}/data`, BOTMATES_COPIES: `${base}/copies`, PORT: String(port) }, url = `http://127.0.0.1:${port}`;
@@ -127,7 +129,7 @@ async function measure(size, port) {
     out['A letter while 3 tasks write: middle, ms'] = mid(typed); out['A letter while 3 tasks write: slowest 5%, ms'] = at95(typed); out['Page while 3 tasks write, % of a core'] = (p1 - p0) / w * 100; out['Server while 3 tasks write, % of a core'] = (q1.cpu - q0.cpu) / w * 100;
     if (opt('shot')) fs.writeFileSync(`${opt('shot')}-${size}.png`, Buffer.from((await b.page('Page.captureScreenshot')).data, 'base64'));
     return out;
-  } finally { for (const s of stops.reverse()) await s(); if (clear) fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+  } finally { for (const s of stops.reverse()) await s(); if (clear) { fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); cleared(); } }
 }
 async function main() {
   const t = performance.now(), port = Number(process.env.PORT) || 4960, all = {}, sizes = Object.keys(SIZES).filter(s => !Object.keys(SIZES).some(x => args.includes(x)) || args.includes(s)), old = opt('against') ? JSON.parse(fs.readFileSync(opt('against'), 'utf8')) : null, show = v => v === undefined ? '' : v >= 100 ? String(Math.round(v)) : v.toFixed(v < 10 ? 2 : 1);

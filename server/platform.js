@@ -82,10 +82,21 @@ export const CLAUDE = [path.join('@anthropic-ai', 'claude-code', 'bin', 'claude.
 
 /* A program that BotMates started must not live on when BotMates is gone all of a sudden, after a crash or a forced end. A tiny shell waits on a pipe that only BotMates holds: when that closes, it ends the program.
    It looks again until nobody is left: a program that is starting another one in that very moment would leave it behind.
-   group: with everything the program has started. When the program ends by itself, the shell goes too. */
-export function guard(child, group = false) {
-  if (WIN || !child.pid) return child; const w = spawn('/bin/sh', ['-c', `read -r _; for i in 1 2 3 4 5 6; do kill -KILL "$1" || exit; sleep 0.2; done`, 'botmates-guard', group ? `-${child.pid}` : String(child.pid)], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+   group: with everything the program has started. grace: seconds in which it may end by itself first. When the program ends by itself, the shell goes too. */
+export function guard(child, group = false, grace = 0) {
+  if (WIN || !child.pid) return child; const w = spawn('/bin/sh', ['-c', `read -r _; i=0; while [ $i -lt ${grace * 5} ]; do kill -0 "$1" || exit; sleep 0.2; i=$((i+1)); done; for i in 1 2 3 4 5 6; do kill -KILL "$1" || exit; sleep 0.2; done`, 'botmates-guard', group ? `-${child.pid}` : String(child.pid)], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
   w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); child.once('close', () => w.kill('SIGKILL')); return child;
+}
+/* A folder that must be gone when BotMates is, such as the profile of a browser with its history and cookies. Another tiny shell deletes it when BotMates ends before it could. It tries for a few seconds: a browser that is just ending may still write.
+   Give the folder's real path. Call what comes back once the folder is deleted. Windows has no such shell; there ownerless() finds the folder at the next start. */
+export function clearAfter(folder) {
+  if (WIN) return () => {}; const w = spawn('/bin/sh', ['-c', `read -r _; for i in 1 2 3 4 5 6 7 8; do rm -rf -- "$1" || find "$1" -type d -exec chmod u+rwx {} \\;; sleep 0.5; done`, 'botmates-clear', folder], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+  w.on('error', () => {}); w.stdin.on('error', () => {}); w.unref(); w.stdin.unref?.(); return () => w.kill('SIGKILL');
+}
+/* Folders of ours carry the number of the program that made them: name-<number>-xxxxxx. Only those whose maker does not live any more are given; when the number is in use again, the folder waits for a later start. */
+export function ownerless(dir, name) {
+  const lives = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } }; let all; try { all = fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return all.filter(e => { const m = e.isDirectory() && e.name.startsWith(`${name}-`) && /^(\d+)-\w{6}$/.exec(e.name.slice(name.length + 1)); return m && !lives(Number(m[1])); }).map(e => path.join(dir, e.name));
 }
 /* The same without a gap. A guard that is started second comes too late when BotMates ends in that very moment (on Linux that is easy to hit). So one shell starts the guard and then becomes the program itself, under the same number.
    The program is asked first and has three seconds to end what it started itself. A line on the fourth pipe says that it ended and nothing is left to do. */

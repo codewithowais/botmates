@@ -10,11 +10,16 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { Pictures, keep, pathOf, sizeOf } from '../server/pictures.js';
-import { stepsOf } from '../server/hands.js';
+import { Pictures, keep, pathOf, pictureServer, sizeOf } from '../server/pictures.js';
+import { describeTool } from '../server/messages.js';
+import { PICTURES, stepsOf } from '../server/hands.js';
+import { openBrowser } from './browser/chrome.mjs';
 import { findBrowser, flags, gate, others, snap } from '../server/camera.js';
 import { copyFolder } from '../server/platform.js';
 import { Runner } from '../server/runner.js';
+import { kit } from '../server/kit.js';
+import { clearAfter, ownerless } from '../server/platform.js';
+import { makePlace } from '../server/owndata.js';
 import { Store } from '../server/store.js';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(8)]);
@@ -115,7 +120,7 @@ test('without a browser or a page the reason is said', async () => {
 
 /* A browser that answers as it is told: say(method, params) gives the answer, or sends whatever it likes. */
 const acted = act => () => { const c = new EventEmitter(), out = new PassThrough(), inn = new PassThrough(); Object.assign(c, { pid: 1, exitCode: null, stdio: [null, null, null, out, inn], killed2: 0, kill() { c.killed2++; if (c.exitCode === null) { c.exitCode = 1; setImmediate(() => { inn.end(); c.emit('close'); }); } } }); acted.last = c;
-  let rest = ''; out.on('data', d => { rest += d; const all = rest.split('\0'); rest = all.pop(); for (const t of all) { const m = JSON.parse(t), send = o => inn.write((typeof o === 'string' ? o : JSON.stringify(o)) + '\0'), url = `http://localhost:${acted.port}/`; act(m, send, c);
+  let rest = ''; out.on('data', d => { rest += d; const all = rest.split('\0'); rest = all.pop(); for (const t of all) { const m = JSON.parse(t), send = o => inn.write((typeof o === 'string' ? o : JSON.stringify(o)) + '\0'), url = `http://localhost:${acted.port}/`; act(m, send, c); if (m.method === 'Browser.close') { c.kill(); continue; }
     if (m.method === 'Page.navigate') send({ sessionId: 's', method: 'Page.loadEventFired', params: {} });
     send({ id: m.id, result: { targetId: 't', sessionId: 's', frameTree: { frame: { id: 'f', url, securityOrigin: url.slice(0, -1) } }, data: PNG.toString('base64') } }); } }); return c; };
 test('nothing that a page or a browser says can end the server, only this picture', async () => {
@@ -179,4 +184,76 @@ test('a real browser: the page is used like a person uses it, and what cannot be
   /* no other program and no file is opened, by a script, a key or in a frame either. A made-up kind of address: nothing on this computer answers to it, and without the lock the page would just stay */
   const to = (js, steps) => start((q, a) => { a.setHeader('Content-Type', 'text/html'); a.end(`<a id="a" href="bmtest:x">x</a><button onclick="${js}">Go</button>`); }, { steps: stepsOf(steps) }), press = [say('click', 'Go')];
   await Promise.all([to("location.href='bmtest:x'", press), to("document.getElementById('a').click()", press), to("document.getElementById('a').focus()", [...press, say('press', '', 'Enter')])].map(p => assert.rejects(p, /outside this app/)));
+});
+
+/* ---------- several pictures in one call ---------- */
+test('a picture step takes the size of the call unless it names its own, and there is a limit', () => {
+  assert.deepEqual(stepsOf([{ do: 'picture' }], { width: 390, height: 700, dark: true }), [{ do: 'picture', on: '', text: '', ok: true, widths: [390], height: 700, from: 0, dark: true }]);
+  assert.deepEqual(stepsOf([{ do: 'picture', widths: [1280, 390, 390], height: 900, from: 50, dark: false }], { dark: true })[0], { do: 'picture', on: '', text: '', ok: true, widths: [1280, 390], height: 900, from: 50, dark: false });
+  for (const bad of [{ widths: [] }, { widths: 390 }, { widths: [100] }, { widths: ['390'] }, { widths: [null] }, { widths: [5000] }, { height: 4000 }, { from: -1 }, { widths: Array.from({ length: PICTURES + 1 }, (_, i) => 400 + i) }]) assert.throws(() => stepsOf([{ do: 'read' }, { do: 'picture', ...bad }]), /Step 2: /, JSON.stringify(bad));
+  assert.equal(stepsOf(Array(4).fill({ do: 'picture', widths: [1280, 768, 390] })).length, 4); assert.throws(() => stepsOf(Array(5).fill({ do: 'picture', widths: [1280, 768, 390] })), /up to 12 pictures/);
+  assert.equal(describeTool('mcp__app__picture', { path: '/a' }), 'Take a picture of /a'); assert.equal(describeTool('mcp__app__picture', { steps: [{ do: 'click', on: 'x' }] }), 'Take a picture of the start page'); assert.equal(describeTool('mcp__app__picture', { steps: [{ do: 'picture', widths: [1280, 390] }, { do: 'picture' }] }), 'Take 3 pictures of the app');
+});
+test('the tool names every picture of a call, and an old call is answered as before', async () => {
+  await kit(); const p = place(), said = async (shot, args) => { const pics = new Pictures(room(p), { browser: () => 'b', shoot: async () => shot }), r = await pictureServer(pics, () => job(p)).instance._registeredTools.picture.handler(args, {}); return r.content[0].text; };
+  try {
+    fs.writeFileSync(path.join(p.dir, 'index.html'), 'x');
+    assert.match(await said(SHOT, { width: 390, dark: true }), /^Saved: .*start-390-[0-9a-f]{8}\.png\n390 x 800, dark$/);
+    const one = (at, width, more) => ({ png: PNG, status: 200, at, width, height: 800, dark: false, from: 0, ...more }), did = { lines: ['1. picture - done'], failed: false, words: 'Hello' }, t = await said({ ...SHOT, did, pictures: [one('/students?key=secret', 1280), one('/fees', 390, { status: 500, dark: true })] }, { steps: [{ do: 'picture' }] });
+    assert.match(t, /^Saved: .*[\\/]students-1280-[0-9a-f]{8}\.png\n\/students\?key=secret, 1280 x 800\nSaved: .*[\\/]fees-390-[0-9a-f]{8}\.png\n\/fees, 390 x 800, dark, answered with 500/); assert.match(t, /Hello$/); assert.deepEqual(fs.readdirSync(room(p)), []);
+  } finally { away(p.root); }
+});
+test('between two pictures it is asked again whose program answers, and then none is kept', async () => {
+  const p = place(); let asked = 0, off = 3; const pics = new Pictures(room(p), { browser: () => 'b', whose: async () => ({ host: '127.0.0.1', key: ++asked < off ? 'a' : 'b' }), shoot: async o => { await o.still(); await o.still(); return SHOT; } });
+  try { await assert.rejects(pics.take(job(p), { port: 4100, steps: [{ do: 'picture', widths: [1280, 390] }] }), /another program/); assert.equal(asked, 3); assert.deepEqual(fs.readdirSync(p.proof), []); off = 99; asked = 0; await pics.take(job(p), { port: 4100 }); assert.equal(asked, 4); } finally { away(p.root); }
+});
+test('a real browser: one call signs in once and takes all pages and sizes, the same as single calls do', async t => {
+  if (!browser) return t.skip('no browser'); let ins = 0; const size = r => [r.png.readUInt32BE(16), r.png.readUInt32BE(20)];
+  const page = (q, a) => { if (q.url === '/in') { ins++; a.writeHead(302, { 'Set-Cookie': 'who=ada; Path=/', Location: '/' }); return a.end(); } a.setHeader('Content-Type', 'text/html'); if (q.url === '/slow') return; a.end(/who=ada/.test(q.headers.cookie || '') ? `<meta name=viewport content="width=device-width"><style>body{background:#fff}@media(max-width:600px){body{background:#cde}}@media(prefers-color-scheme:dark){body{background:#123}}p{height:3000px}</style><h1>${q.url}</h1><b id=w></b><button onclick="w.textContent=innerWidth">Wide?</button><p>x</p>` : '<form method=post action=/in><button>Sign in</button></form>'); };
+  const go = (steps, more = {}) => start(page, { width: 1280, steps: stepsOf(steps, { width: 1280, height: 500, ...more }), ...more }), sign = { do: 'click', on: 'Sign in' }; let r;
+  try { r = await go([sign, { do: 'open', text: '/a' }, { do: 'picture', widths: [1280, 390] }, { do: 'click', on: 'Wide?' }, { do: 'read' }, { do: 'open', text: '/b?x=1' }, { do: 'picture', widths: [390], dark: true, height: 700 }, { do: 'picture', from: 400 }]); } catch (e) { if (/ended before/.test(e.message)) return t.skip(e.message); throw e; }
+  assert.equal(ins, 1); assert.equal(r.did.failed, false, r.did.lines.join('\n')); assert.deepEqual(r.pictures.map(x => [x.at, ...size(x)]), [['/a', 1280, 500], ['/a', 390, 500], ['/b?x=1', 390, 700], ['/b?x=1', 1280, 500]]);
+  assert.match(r.did.lines[4], /1280/); /* what is pressed after a picture of a phone is pressed in the size of the call */ assert.match(r.did.lines[2], /picture of \/a, 1280, 390 wide - done/);
+  const [wide, phone, dark, stuck] = await Promise.all([go([sign, { do: 'open', text: '/a' }]), go([sign, { do: 'open', text: '/a' }], { width: 390 }), go([sign, { do: 'open', text: '/b?x=1' }], { width: 390, height: 700, dark: true }), go([sign, { do: 'picture' }, { do: 'click', on: 'Nowhere' }, { do: 'picture' }])]);
+  for (const [one, many] of [[wide, 0], [phone, 1], [dark, 2]]) assert.ok(one.pictures.length === 1 && one.png.equals(r.pictures[many].png), `picture ${many + 1} differs from its single call`);
+  assert.equal(stuck.did.failed, true); assert.equal(stuck.pictures.length, 2);   /* the second shows where it stopped */
+  await assert.rejects(go([sign, { do: 'picture' }, { do: 'open', text: '/slow' }], { patience: 6000 }), /in time\. It was at step 3 \(open\), and the pictures before it were not kept/);
+});
+
+/* ---------- no browser and no profile stays behind ---------- */
+const WINDOWS = process.platform === 'win32', lives = pid => { try { process.kill(pid, 0); return true; } catch { return false; } }, within = async (f, ms = 15000) => { for (const end = Date.now() + ms; !f() && Date.now() < end;) await new Promise(r => setTimeout(r, 50)); return f(); };
+/* a program that has ended for certain, so its number belongs to nobody */
+const ended = async () => { const c = spawn(process.execPath, ['-e', '0'], { stdio: 'ignore' }); await new Promise(r => c.once('close', r)); return c.pid; };
+test('what a killed BotMates left of a picture goes at the next start, and never what another one is using', async () => {
+  const p = place(), r = room(p), dead = await ended(), other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }), secret = path.join(p.root, 'secret'); fs.mkdirSync(r); fs.mkdirSync(secret); fs.writeFileSync(path.join(secret, 'a'), '');
+  const make = (n, old) => { fs.mkdirSync(path.join(r, n, 'browser', 'Default'), { recursive: true }); fs.writeFileSync(path.join(r, n, 'browser', 'Default', 'Cookies'), 'x'); if (old) fs.utimesSync(path.join(r, n), 1, 1); };
+  try {
+    make(`shot-${dead}-aB3dE6`); make(`shot-${other.pid}-aB3dE6`); make(`shot-${other.pid}-aB3dE7`, true); make('shot-oldOne', true); make('shot-newOne'); make('something else', true); let link = `shot-${dead}-linked`; try { fs.symlinkSync(secret, path.join(r, link), 'junction'); } catch { link = ''; }
+    new Pictures(r).tidy(); assert.deepEqual(fs.readdirSync(r).sort(), [`shot-${other.pid}-aB3dE6`, `shot-${other.pid}-aB3dE7`, 'shot-newOne', 'something else', ...(link ? [link] : [])].sort()); assert.deepEqual(fs.readdirSync(secret), ['a']);
+    assert.deepEqual(ownerless(path.join(p.root, 'not there'), 'shot'), []);
+  } finally { other.kill('SIGKILL'); away(p.root); }
+});
+test('a folder that must not outlive BotMates is deleted when that is killed, and only that one', { skip: WINDOWS && 'Windows does it at the next start' }, async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bm-gone-'))), mine = path.join(root, "it's mine $(touch x)"), near = path.join(root, "it's mine"), out = path.join(root, 'out'); for (const d of [path.join(mine, 'locked', 'deep'), near, out]) fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(out, 'a'), ''); fs.symlinkSync(out, path.join(mine, 'link')); fs.writeFileSync(path.join(mine, 'locked', 'deep', 'a'), ''); fs.chmodSync(path.join(mine, 'locked'), 0o500);
+  const p = spawn(process.execPath, ['--input-type=module', '-e', `import { clearAfter } from ${JSON.stringify(new URL('../server/platform.js', import.meta.url).href)}; clearAfter(process.argv[1]); console.log('on'); setInterval(() => {}, 1000);`, mine], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    await new Promise(r => p.stdout.once('data', r)); assert.ok(fs.existsSync(mine)); p.kill('SIGKILL'); assert.ok(await within(() => !fs.existsSync(mine))); assert.deepEqual(fs.readdirSync(root).sort(), ["it's mine", 'out']); assert.deepEqual(fs.readdirSync(out), ['a']);
+    /* a tried app has its temporary files, and with them the profile of a browser it opens, in such a folder */
+    const own = makePlace(path.join(root, 'try')); fs.writeFileSync(path.join(own.tmp, 'Cookies'), 'x'); own.clean(); assert.equal(fs.existsSync(own.tmp), false);
+  } finally { p.kill('SIGKILL'); away(root); }
+});
+test('a browser and its profile go with the program that started it, also when that is killed', async t => {
+  if (!browser) return t.skip('no browser'); let b; try { b = await openBrowser(browser); } catch (e) { return t.skip(`no browser can start here: ${e.message.slice(0, 200)}`); }
+  assert.ok(fs.existsSync(b.home)); await b.close(); assert.equal(lives(b.pid), false); assert.equal(fs.existsSync(b.home), false);
+  /* one that crashed: closing neither waits for ever nor leaves its folder */
+  b = await openBrowser(browser); process.kill(b.pid, 'SIGKILL'); await b.close(); assert.equal(fs.existsSync(b.home), false);
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bm-kill-'))), at = f => JSON.stringify(new URL(f, import.meta.url).href), app = await serve(() => {});   /* a page that never comes: the camera is in the middle of its work */
+  const camera = guarded => `import { spawn } from 'node:child_process'; import { snap } from ${at('../server/camera.js')}; import { clearAfter, guard } from ${at('../server/platform.js')}; clearAfter(process.argv[1]); snap({ browser: ${JSON.stringify(browser)}, home: process.argv[1], port: ${app.port}, url: 'http://localhost:${app.port}/', width: 390, height: 500, run: (...a) => { const c = spawn(...a); ${guarded ? 'guard(c, false, 3);' : ''} setTimeout(() => console.log(c.pid + ' ' + process.argv[1]), 1500); return c; } }).catch(() => {});`;
+  try {
+    for (const [name, code] of [['the camera', camera(true)], ['the camera without its guard', camera(false)], ['the checks in a browser', `import { openBrowser } from ${at('./browser/chrome.mjs')}; const b = await openBrowser(${JSON.stringify(browser)}); console.log(b.pid + ' ' + b.home); setInterval(() => {}, 1000);`]]) {
+      const home = fs.mkdtempSync(path.join(root, 'home-')), p = spawn(process.execPath, ['--input-type=module', '-e', code, home], { stdio: ['ignore', 'pipe', 'inherit'] }), [, id, folder] = /^(\d+) (.+)/.exec(String(await new Promise((ok, no) => { p.stdout.once('data', ok); p.once('exit', () => no(new Error(`${name} ended too early`))); }))), pid = Number(id);
+      assert.ok(pid > 1 && lives(pid), name); assert.ok(fs.readdirSync(folder).length, name); p.kill('SIGKILL'); const over = await within(() => !lives(pid)); if (!over) process.kill(pid, 'SIGKILL'); assert.ok(over, `${name} left its browser running`);
+      if (!WINDOWS) assert.ok(await within(() => !fs.existsSync(folder)), `${name} left its profile`); else if (folder !== home) { await (await openBrowser(browser)).close(); assert.equal(fs.existsSync(folder), false, 'the next run deletes it'); }
+    }
+  } finally { app.end(); try { away(root); } catch { /* a closing browser may still write there */ } }
 });
