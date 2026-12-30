@@ -42,9 +42,9 @@ export function scriptsIn(dir) {
     if (deep) for (const e of all) if (e.isDirectory() && !/^\.|^node_modules$/.test(e.name) && left-- > 0) go(path.posix.join(at, e.name), deep - 1); };
   go('', 2); return names(out);
 }
-const code = f => !/^docs\/|\.md$|phases\.json$/i.test(f), test = f => /(^|\/)(tests?|__tests__|__snapshots__|e2e|specs?)\/|\.(test|spec)\.\w+$|_test\.(go|py|rb|dart|exs|cc|cpp|[jt]sx?)$|(^|\/)test_[\w-]+\.py$|\.snap$/i.test(f);
+const code = f => !/^docs\/|\.md$|phases\.json$/i.test(f), test = f => /(^|\/)(tests?|__tests__|e2e|specs?)\/|(^|\/)__snapshots__\/.+\.(snap|ambr|png|txt|html|json)$|\.(test|spec)\.\w+$|_test\.(go|py|rb|dart|exs|cc|cpp|[jt]sx?)$|(^|\/)test_[\w-]+\.py$|\.snap$/i.test(f);
 /* What a test run only leaves behind: reports in their usual place, and a database. Not program text in there, and not in src/coverage, which may be a part of the product. The caller also asks that the project does not have the file yet: in doubt it is a change. */
-const LEFT = /^(?:(?:apps|packages)\/[^/]+\/)?(?:coverage\/(?:lcov-report\/.+|[^/]+\.(?:info|json|xml|html))|test-results\/.+\.(?:json|xml|html|txt|md|png|webm|zip)|playwright-report\/(?:index\.html|(?:data|trace)\/.+))$|\.(?:db|sqlite3?)(?:-(?:wal|shm|journal))?$/i;
+const LEFT = /^(?:(?:apps|packages)\/[^/]+\/)?(?:coverage\/(?:lcov-report\/(?:.+\.(?:html|css|png|svg|json|xml|info|txt|md|zip|webm|dat)|prettify\.js|sorter\.js|block-navigation\.js)|[^/]+\.(?:info|json|xml|html))|test-results\/.+\.(?:json|xml|html|txt|md|png|webm|zip)|playwright-report\/(?:index\.html|(?:data|trace)\/.+\.(?:html|css|png|svg|json|xml|info|txt|md|zip|webm|dat)))$|\.(?:db|sqlite3?)(?:-(?:wal|shm|journal))?$/i;
 /* a long list is never cut without a word */
 const names = list => { const few = list.slice(0, 8).map(f => line(f, 60)); return few.join(', ') + (list.length > few.length ? `, +${list.length - few.length}` : ''); };
 export const steers = files => files.map(f => String(f?.file ?? f).replaceAll('\\', '/')).filter(steering);
@@ -67,10 +67,10 @@ export function phasesOf(text, file = FILE) {
 const MARK = '[\\s>*_`#\\p{Extended_Pictographic}\\u2713\\uFE0F-]*', NAMED = `^(${MARK})(?:([\\w -]{1,40}?)[*_\`]*(?:\\s*:|\\s+[\\u2013\\u2014-]\\s)${MARK})?`;
 const VERDICT = new RegExp(`${NAMED}(CHANGES NEEDED|FAIL|APPROVED|PASS)\\b(.*)$`, 'u'), ALONE_IN_LINE = new RegExp(`${NAMED}(changes needed|fail|approved|pass)[\\s*_\`.!]*$`, 'iu'), SAYS = /verdict|result|decision|conclusion|status|overall|review|^qa/i, NO = /^(CH|FAIL)/;
 /* The form is free, the meaning is not. A count of nothing ("FAIL: 0") and the proof that a test fails without the change are no verdict; "PASS 14/14" is one, "PASS 13/14" and "PASS tests/a.test.js" are not. */
-const OLD = /^\W*(without|before) (the|this) (fix|change|repair)\b(?!.*\b(after|still|also|and|but|too|with)\b)/i, NONE = /^[\s*_`:=(]*(0|none|nothing)[\s*_`.)]*$/i;
+const OLD = /^\W*(without|before) (the|this) (fix|change|repair)\W*(as expected)?\W*$/i, NONE = /^[\s*_`:=(]*(0|none|nothing)[\s*_`.)]*$/i;
 function says(l, who) {
   const own = n => SAYS.test(n) || n.trim() === who, a = ALONE_IN_LINE.exec(l), m = VERDICT.exec(l) || a && (a[2] ? own(a[2]) : /^[A-Z]/.test(a[3])) && a; if (!m) return ''; const [, mark, name, word, rest = ''] = m, w = word.toUpperCase();
-  if (NONE.test(rest)) return ''; if (NO.test(w)) return OLD.test(rest) || name && OLD.test(name.replace(/^\s*(without|before)\s*$/i, '$1 the change')) ? '' : w;
+  if (NONE.test(rest)) return ''; if (NO.test(w)) return w === 'FAIL' && (OLD.test(rest) || name && OLD.test(name.replace(/^\s*(without|before)\s*$/i, '$1 the change'))) ? '' : w;
   return name && !own(name) || /[\u274C\u26A0\u{1F534}\u{1F6D1}]/u.test(mark) || /^[\s*_`:=\u2013\u2014-]*(no|not|not yet)[\s*_`.]*$/i.test(rest) || /^\s+[\w@.-]*[/.]\w/.test(rest) && !/^\s+(\d+)\s*\/\s*\1(?!\.?\w|\/)/.test(rest) ? '' : w;
 }
 const verdict = i => String(i.result || '').split(/\r?\n/).map(l => says(l, i.who)).findLast(Boolean) || '';
@@ -89,7 +89,7 @@ export function missing(all, team = [], files = []) {
   const looks = items.map((i, k) => ({ i, k, w: i.who && [3, 4].includes(stageOf(i.who)) && i.status === 'done' ? verdict(i) : '' })).filter(x => x.w), solved = a => looks.some(b => b.k > a.k && !NO.test(b.w) && b.i.who === a.i.who && (a.i.agentId && a.i.agentId === b.i.agentId || items.slice(a.k + 1, b.k).some(builds)));
   const no = [...new Set(looks.filter(a => NO.test(a.w) && !solved(a)).map(a => a.i.who))]; if (no.length) return `The last report of ${no.join(' and ')} still says that it is not right. Have it repaired and looked at again, or let the same agent look again (SendMessage).`;
   /* a report without a verdict is not a yes: the last one of everybody who looked at the last change must have it */
-  const ends = new Map(); for (const n of [3, 4]) for (const i of after(n)) ends.set(i.who, verdict(i)); const mute = [...ends].filter(([, w]) => !w).map(([who]) => who);
+  const ends = new Map(); for (const n of [3, 4]) for (const i of after(n)) ends.set(i.agentId || i, [i.who, verdict(i)]); const mute = [...new Set([...ends.values()].filter(([, w]) => !w).map(([who]) => who))];
   return mute.length ? `The last report of ${mute.join(' and ')} has no verdict. A reviewer ends with a line APPROVED or CHANGES NEEDED, a tester with a line PASS or FAIL.` : '';
 }
 
