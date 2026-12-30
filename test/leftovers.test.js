@@ -77,6 +77,13 @@ test('a helper that outlives its browser is ended only when it is certainly one 
   assert.deepEqual(await go(one), [9]); assert.deepEqual(await go({ ...one, ppid: 8 }), [], 'somebody holds it'); assert.deepEqual(await go({ ...one, began: 3000 }), [], 'older than the chat'); assert.deepEqual(await go({ ...one, exe: '/usr/bin/node' }), [], 'another program'); assert.deepEqual(await go({ ...one, args: one.args.replace(at, at + '2') }), [], 'another profile');
   assert.deepEqual(await go(one, { ...one, pid: 10, args: `x --user-data-dir=${at} --headless` }), [], 'a browser is on the folder');
 });
+test('a folder that is made right after the start is younger than it, also where the clock of the files is a little behind', { skip }, async () => {
+  const p = place(), temp = path.join(p.root, 'temp'); fs.mkdirSync(temp); let lost = 0, behind = 0; const old = path.join(temp, 'old'); fs.mkdirSync(old); await rest(60);
+  try {
+    for (let i = 0; i < 300; i++) { const since = Date.now(), d = path.join(temp, `p${i}`); fs.mkdirSync(d); behind = Math.max(behind, since - fs.lstatSync(d).birthtimeMs); if (!mayGo(d, [], since, [temp], false)) lost++; if (i % 10 === 0) await rest(3); }
+    assert.equal(lost, 0, `${lost} of 300 count as older; the clock of the files is up to ${behind.toFixed(1)} ms behind`); assert.equal(mayGo(old, [], Date.now(), [temp], false), null, 'what was there before stays');
+  } finally { p.away(); }
+});
 test('a profile that an agent only names is not deleted', { skip: skip || (!findBrowser() && 'no browser') }, async t => {
   const p = place(), theirs = path.join(p.root, 'theirs'), named = path.join(p.root, 'named'), pids = [], fake = path.join(p.root, 'chromium'); for (const d of [theirs, named]) { fs.mkdirSync(path.join(d, 'Default'), { recursive: true }); fs.writeFileSync(path.join(d, 'Local State'), '{}'); } fs.symlinkSync(process.execPath, fake); await rest(50);
   const a = new Leftovers(p.room).begin(p.dir), young = path.join(p.root, 'young'); fs.mkdirSync(path.join(young, 'Default'), { recursive: true }); fs.writeFileSync(path.join(young, 'Local State'), '{}');
@@ -116,7 +123,7 @@ test('a real browser that an agent started with a command and left behind goes w
     if (!(await up(one) && await up(two) && await up(foreign))) return t.skip('no browser can start here');
     /* one helper is frozen, so it certainly outlives its browser and holds the profile */
     const helper = process.platform === 'darwin' && parseInt(execFileSync('/bin/ps', ['-axww', '-o', 'pid=,command='], { maxBuffer: 64 << 20 }).toString().split('\n').find(l => l.includes('--type=') && l.includes(one)), 10); if (helper) { pids.push(helper); process.kill(helper, 'SIGSTOP'); }
-    await a.end(await ended()); assert.ok(await within(() => !lives(n) && !lives(m))); assert.equal(fs.existsSync(one), false); assert.equal(fs.existsSync(two), false);
+    await a.end(await ended()); assert.ok(await within(() => !lives(n) && !lives(m))); assert.equal(fs.existsSync(one), false, `the first profile stays: ${fs.existsSync(one) && fs.readdirSync(one).join(' ').slice(0, 300)}`); assert.equal(fs.existsSync(two), false);
     assert.ok(lives(f), 'the browser of somebody else'); assert.ok(fs.existsSync(path.join(foreign, 'DevToolsActivePort'))); assert.ok(lives(looks), 'a program with a similar name');
   } finally { pids.forEach(stop); await rest(500); p.away(); }
 });
