@@ -34,7 +34,7 @@ A phase is what a team can build, review and test in one go: one clear result th
 - One codebase and one database until a number says otherwise. A second service, a queue server or a cache needs a reason in the plan. A queue in the database is enough for most products, and a change and its job are saved together.
 - What the project uses already wins. Otherwise choose what is well known, kept up to date and runs on the owner's computer with one command.
 - Name every package of the whole plan in the first phase and install them there, so the owner is asked once.
-- Server and screens in folders of their own, with one file for what they share, so two can build at the same time. Delays of retries and schedules are settings.
+- A folder for each module (orders, customers, invoices), and few shared files, so several can build at the same time. Delays of retries and schedules are settings.
 - Agents may work in a sandbox where a database server such as Postgres cannot start. Say in the plan how it is started, as a command for the owner, and let every test make and drop a database of its own.
 
 ## What "ready for real customers" means

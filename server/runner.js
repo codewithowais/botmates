@@ -12,11 +12,11 @@ import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, re
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
-import { cutOff, tooEarly } from './progress.js';
+import { begins, builds, cutOff } from './progress.js';
 import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
-import { managerPrompt, rulesFor, rulesBeside, CARDS, COMPUTER } from './standards.js';
+import { BUILDERS, managerPrompt, rulesFor, rulesBeside, CARDS, COMPUTER } from './standards.js';
 import { codeRules, screenRules, screenPlan, mayRead, ownFolders, skillIn, unseen } from './skills.js';
 import { fence } from './fence.js';
 import { taskNote, isLooking } from './tasks.js';
@@ -45,9 +45,9 @@ export const askClaudeCode = ({ prompt, options }) => {
 const IDLE_CLOSE_MS = 8 * 60 * 1000, FLOW = 40;
 /* Hard stops, so that work can never go round for ever. All of them count from the owner's last message.
    agents: how often agents may be started or sent back; phase: the same for a step of a whole product, which is many parts of work with a review each. same: how often one agent may repeat the very same step without changing a file.
-   repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. */
+   repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. builders: how many build at the same time in one task (server/standards.js). */
 export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, then send your message again.';
-const LIMITS = { agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500 };
+const LIMITS = { builders: BUILDERS, agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500 };
 /* With several projects a name alone does not say which one is meant */
 const inProject = (says, spot) => !spot || !says ? says : says.every(([, names]) => names.length) ? says.map(([what, names]) => [what, names.map(n => `${spot.key}/${n}`)]) : null;
 const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', isEdit = n => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n);
@@ -111,10 +111,10 @@ export class Runner {
     return live ? live.work : this.savedWork(chat, await this.items(chat));
   }
   async savedWork(chat, items) {
-    const work = new Map(), runs = new Map(items.filter(i => i.who && i.agentId).map(i => [i.agentId, i.who]));
+    const work = new Map(), runs = new Map(items.filter(i => i.who && i.agentId).map(i => [i.agentId, i.who])), parts = new Map(items.filter(i => i.agentId && i.part).map(i => [i.agentId, i.part]));
     const all = [chat.sessionId, ...(chat.before || []).map(b => b.sessionId)].filter(Boolean); if (all.length) await Promise.all([...runs].map(async ([id, who]) => {
       const relays = (chat.relays || []).filter(r => r.agentId === id);
-      const got = toItems((await Promise.all(all.map(s => this.readHelper(s, id).catch(() => [])))).find(m => m.length) || [], true).map(i => i.kind === 'user' ? { ...i, kind: 'task' } : i).filter(i => i.kind !== 'task' || !relays.some(r => i.text.includes(r.text)));
+      const got = toItems((await Promise.all(all.map(s => this.readHelper(s, id).catch(() => [])))).find(m => m.length) || [], true).map(i => i.kind === 'user' ? { ...i, kind: 'task' } : parts.get(id) ? { ...i, part: parts.get(id) } : i).filter(i => i.kind !== 'task' || !relays.some(r => i.text.includes(r.text)));
       work.set(who, [...(work.get(who) || []), ...got, ...relays.map(r => ({ kind: 'user', id: r.id, text: r.text, at: r.at }))].sort((a, b) => a.at - b.at));
     }));
     return work;
@@ -129,7 +129,7 @@ export class Runner {
     this.addWork(l, run.who, { kind: 'user', id: r.id, text, at: r.at });
     return [...l.pending.values()].some(p => p.view.question && !p.view.helper) ? { queued: true } : {};
   }
-  addWork(l, who, item) { item.at ||= Date.now(); if (!l.work.has(who)) l.work.set(who, []); l.work.get(who).push(item); this.emit({ type: 'item', chatId: l.chat.id, agent: who, item }); }
+  addWork(l, who, item, of) { item.at ||= Date.now(); if (of) { item.by = of.agentId; if (of.part) item.part = of.part; } if (!l.work.has(who)) l.work.set(who, []); l.work.get(who).push(item); this.emit({ type: 'item', chatId: l.chat.id, agent: who, item }); }
 
   /* The chat may have been continued in Claude Code since. Then the process here is out of date: start again from the saved chat. */
   async sync(chat) {
@@ -268,8 +268,8 @@ export class Runner {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, /* a task's copy is a folder for once: notes that Claude Code keeps for a folder would never be read again */ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...(chat.work ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {}), ...childEnv(), ...way.env },
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
-          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Agent|Task', hooks: [async i => this.rests(l, i)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
-          PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l)] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
+          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Agent|Task', hooks: [async i => this.rests(l, i)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.lets(l, i)] }],
+          PreToolUse: [{ hooks: [async i => { l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l), async i => this.holds(l, i, dir)] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
@@ -314,10 +314,26 @@ export class Runner {
     if (l.chat.agent || i.agent_id || !i.tool_input?.run_in_background || l.stopping) return {};
     return [...l.tools.values()].some(t => t.status === 'running' && !t.who) ? {} : { continue: false, stopReason: 'The agent is at work.' };
   }
+  /* Several agents build in one folder, each its own module. A file that one of them has written belongs to it until that piece of work ends, however it ends: the others would write over it without seeing it.
+     Only an agent that is known to be at work holds a file, so nothing is locked for ever. What a command writes cannot be seen here. */
+  holds(l, i, dir) {
+    const file = placeOf(path.resolve(i.cwd || dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || ''))), at = (l.wrote ||= new Map()).get(file), run = id => l.items.findLast(x => x.who && x.agentId === id && x.status === 'running'), mine = i.agent_id && run(i.agent_id);
+    if (i.agent_id && !mine) return {};   /* a helper of a helper: nobody can say whose file it is */
+    if (at && at.run !== mine && at.run.status === 'running') { const who = `${at.run.who}${at.run.part ? ` (${at.run.part})` : ''}`; return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${who} is at work and has written this file, so you would write over each other. Do not change it in another way either, such as with a command. ${mine ? `Go on with your own files, and write into your report what must change in this one and why: whoever joins the parts does it.` : `Send ${who} what must change, or wait until its report is there.`}` } }; }
+    if (mine && at?.run !== mine) l.wrote.set(file, { run: mine, id: i.tool_use_id }); return {};
+  }
+  /* the first try failed, so nothing was written */
+  lets(l, i) { for (const [f, w] of l.wrote || []) if (w.id === i.tool_use_id) l.wrote.delete(f); return {}; }
+  /* More builders at once than this computer and the owner's plan carry. The first ones go on, and the others get their turn. */
+  crowded(l, i) {
+    const k = l.items.findIndex(x => x.id === i.tool_use_id), kind = String(i.tool_input?.subagent_type || ''); if (i.agent_id || !isAgentCall(i.tool_name) || !kind || !builds({ who: kind })) return '';
+    return (k < 0 ? l.items : l.items.slice(0, k)).filter(x => x.who && x.status === 'running' && builds(x)).length < this.limits.builders ? '' : `${this.limits.builders} builders are at work, and that is the most at once here. This one was not started. Start it when one of them has finished.`;
+  }
   /* Stops work that goes round in circles. First the agent is told; if it carries on, the chat is stopped. */
-  limit(l, { tool_name: name, tool_input: input, agent_id: who = '' }) {
+  limit(l, { tool_name: name, tool_input: input, agent_id: who = '', tool_use_id: id }) {
     const c = l.count, max = this.limits; let why = '';
     const broke = this.budget?.refuse(l); if (broke) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${broke}` } };
+    const full = this.crowded(l, { tool_name: name, tool_input: input, agent_id: who, tool_use_id: id }); if (full) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${full}` } };
     if (isAgentCall(name) && !who) { if (c.agents >= (l.chat.phase ? Math.max(max.phase, max.agents) : max.agents)) why = `Agents were already started ${c.agents} times for this request. Start no more.`; else c.agents++; }
     else if (name !== 'mcp__computer__look') {
       const key = `${who} ${name} ${JSON.stringify(input)}`, n = c.steps.get(key) || { same: 0, all: 0 }; n.same++; n.all++; c.steps.set(key, n);
@@ -433,7 +449,7 @@ export class Runner {
           item.text = b.text; if (m.message.model && m.message.model !== '<synthetic>') item.model = m.message.model;
           if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
-        } else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); if (t.who && tooEarly(l.items, t.who)) t.early = true; this.add(l, t); this.skilled(l, chat.agent || '', b);
+        } else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); if (t.who) begins(l.items, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
           if (b.name === 'SendMessage') { const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }
         }
@@ -477,19 +493,19 @@ export class Runner {
   /* A message from inside an agent's own work */
   inside(l, m) {
     /* an agent woken by a new message still reports under its first task */
-    const who = l.tools.get(m.parent_tool_use_id)?.who || this.nameOf(l, m.agent_id), content = m.message?.content; if (!who || !Array.isArray(content)) return;
+    const who = l.tools.get(m.parent_tool_use_id)?.who || this.nameOf(l, m.agent_id), content = m.message?.content, of = l.items.findLast(i => i.who && i.agentId && i.agentId === m.agent_id) || l.tools.get(m.parent_tool_use_id); if (!who || !Array.isArray(content)) return;
     for (const b of content) {
-      if (m.type === 'assistant' && b.type === 'text' && b.text.trim()) this.addWork(l, who, { kind: 'text', id: randomUUID(), text: b.text });
-      else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { const given = l.items.findLast(i => i.who && i.agentId && i.agentId === m.agent_id) || l.tools.get(m.parent_tool_use_id); if (given?.who && b.input?.message) given.result = fit(b.input.message); const same = handback(l.work.get(who) || [], b.input?.message || ''); if (same) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: same }); else if (b.input?.message) this.addWork(l, who, { kind: 'text', id: b.id, text: b.input.message }); }
-      else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.inner.set(b.id, t); this.addWork(l, who, t); this.skilled(l, who, b); }
+      if (m.type === 'assistant' && b.type === 'text' && b.text.trim()) this.addWork(l, who, { kind: 'text', id: randomUUID(), text: b.text }, of);
+      else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { const given = of; if (given?.who && b.input?.message) given.result = fit(b.input.message); const same = handback((l.work.get(who) || []).filter(i => i.by === given?.agentId), b.input?.message || ''); if (same) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: same }); else if (b.input?.message) this.addWork(l, who, { kind: 'text', id: b.id, text: b.input.message }, of); }
+      else if (b.type === 'tool_use') { const t = toolItem(b); if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.inner.set(b.id, t); this.addWork(l, who, t, of); this.skilled(l, who, b); }
       else if (b.type === 'tool_result') { const t = finishTool(l.inner.get(b.tool_use_id), b); if (t) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: t }); }
     }
   }
   helper(l, m) {
     const t = l.tools.get(m.tool_use_id) || l.helpers.get(m.task_id);
     if (!t) return;
-    const known = this.nameOf(l, m.task_id);
-    if (m.subtype === 'task_started') { l.helpers.set(m.task_id, t); if (!t.who && t.name === 'SendMessage') { t.who = known || m.subagent_type || 'helper'; t.job = 'Continue with a new message'; t.status = 'running'; delete t.result; if (tooEarly(l.items, t.who)) t.early = true; } if (t.who) t.agentId = m.task_id; }
+    const was = l.items.findLast(i => i !== t && i.who && i.agentId === m.task_id), known = was?.who || this.nameOf(l, m.task_id);
+    if (m.subtype === 'task_started') { l.helpers.set(m.task_id, t); if (!t.who && t.name === 'SendMessage') { t.who = known || m.subagent_type || 'helper'; t.job = 'Continue with a new message'; t.status = 'running'; delete t.result; begins(l.items, t, was); } if (t.who) t.agentId = m.task_id; }
     if (!t.who) return;
     if (m.subtype === 'task_progress') { if (t.status === 'running') t.now = m.summary || t.now; }
     if (m.subtype === 'task_notification') { if (t.status === 'running') { t.status = m.status === 'completed' ? 'done' : 'failed'; t.result ||= realReport(m.summary); } delete t.now; }
@@ -509,7 +525,7 @@ export class Runner {
       const report = at >= 0 && !l.items.slice(at + 1).some(i => i.kind === 'text' && i.text.length > 250) ? { who: l.items[at].who, text: l.items[at].result } : null;
       /* "the plan above" is in the chat; the board shows only the question, so the text comes with it */
       const from = l.items.findLastIndex(i => i.kind === 'user'), said = question && !agentID ? l.items.slice(from + 1).findLast(i => i.kind === 'text')?.text || '' : '';
-      const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null,
+      const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null, part: agentID && l.helpers.get(agentID)?.part || '',
         detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0,
         /* what it is about in fixed words (web/asks.js), or null when that is not certain. The hook before each step says where the agent's shell stands. */
         plain: question ? null : inProject(plainAsk(name, input, { dir, cwd }), spot)?.map(([what, names]) => [what, names.map(visible)]) || null, kinds: question ? null : kindsOf(name, input, { dir, cwd }), unboxed: unboxed(name, input) };

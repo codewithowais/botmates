@@ -1,7 +1,7 @@
 /* Turns Claude Code messages into the simple items the screen shows:
    {kind:'user'|'text'|'tool'|'notice', id, ...} */
 import { skillIn } from './skills.js';
-import { tooEarly } from './progress.js';
+import { begins } from './progress.js';
 const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + '…' : s; };
 
@@ -134,7 +134,9 @@ export function cleanUserText(text) {
 const resultText = c => typeof c === 'string' ? c : (c || []).map(b => b.type === 'text' ? b.text : `[${b.type}]`).join('\n');
 
 /* A message that woke an agent is work of that agent, as it is while it runs (Runner.helper). Without this a repair and the second look at it would be gone after a restart. */
-const woken = (t, b, items) => { const id = t?.name === 'SendMessage' && resultText(b.content).match(/"resumedAgentId"\s*:\s*"([^"]+)"/)?.[1], of = id && items.findLast(i => i !== t && i.who && i.agentId === id); if (of) Object.assign(t, { who: of.who, agentId: id, job: 'Continue with a new message', status: 'running' }); };
+const woken = (t, b, items) => { const id = t?.name === 'SendMessage' && resultText(b.content).match(/"resumedAgentId"\s*:\s*"([^"]+)"/)?.[1], of = id && items.findLast(i => i !== t && i.who && i.agentId === id); if (of) Object.assign(t, { who: of.who, agentId: id, job: 'Continue with a new message', status: 'running' }); if (of) begins(recent(items), t, of); };
+/* what ran before a message of the owner may have been cut off, and nothing in a saved chat says so */
+const recent = items => items.slice(items.findLastIndex(i => i.kind === 'user') + 1);
 
 export const SHORTENED = 'Claude shortened its memory of this chat here. What stands above can still be read.';
 export function toItems(messages, helper = false) {
@@ -157,7 +159,7 @@ export function toItems(messages, helper = false) {
         if (b.type === 'text' && (signedOut(b.text) || m.message.model === '<synthetic>' && b.text.trim() === 'No response requested.')) continue;   /* written by the program after a stop, not by an agent */
         if (b.type === 'text' && b.text.trim()) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.text, ...(m.message.model === '<synthetic>' ? { program: true } : m.message.model ? { model: m.message.model } : {}) });
         else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { if (b.input?.message && !handback(items, b.input.message)) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.input.message }); }
-        else if (b.type === 'tool_use') { const t = toolItem(b); /* what ran before a message of the owner may have been cut off, and nothing here says so */ if (t.who && tooEarly(items.slice(items.findLastIndex(i => i.kind === 'user') + 1), t.who)) t.early = true; tools.set(b.id, t); items.push(t); }
+        else if (b.type === 'tool_use') { const t = toolItem(b); if (t.who) begins(recent(items), t); tools.set(b.id, t); items.push(t); }
       }
     }
     for (const i of items.slice(from)) i.at = at;

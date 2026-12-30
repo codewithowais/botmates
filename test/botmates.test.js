@@ -178,6 +178,31 @@ test('a saved chat learns from the notice how background work ended', () => {
   assert.deepEqual([i.agentId, i.status, i.result], ['abc1', 'done', 'PASS']);
 });
 
+test('builders at the same time cannot write over each other, and never more than the most begin', async () => {
+  const { store, project, dir } = setup(), seen = {}, r = new Runner(store, () => {}, { query: fake(seen), limits: { builders: 3 } }), chat = store.newChat(project.id, null); await r.send(chat, 'go'); await until(() => r.requests(chat.id).length); const l = r.live.get(chat.id), h = seen.options.hooks;
+  const fire = async (event, i) => { for (const m of h[event]) if (!m.matcher || new RegExp(`^(${m.matcher})$`).test(i.tool_name)) for (const f of m.hooks) { const o = (await f({ hook_event_name: event, cwd: project.path, ...i })).hookSpecificOutput; if (o?.permissionDecision === 'deny') return o.permissionDecisionReason; } return ''; };
+  const call = (id, who, job) => r.handle(l, { type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { subagent_type: who, description: job, run_in_background: true } }] } }), go = (id, who, job, agent = `${id}k`) => { call(id, who, job); r.handle(l, { type: 'system', subtype: 'task_started', task_id: agent, tool_use_id: id }); }, over = (id, status = 'completed', agent = `${id}k`) => r.handle(l, { type: 'system', subtype: 'task_notification', task_id: agent, tool_use_id: id, status, summary: 'x' });
+  let n = 0; const write = (agent_id, f, tool_name = 'Edit') => fire('PreToolUse', { agent_id, tool_name, tool_use_id: `w${++n}`, tool_input: { file_path: path.join(project.path, f), old_string: `${n}` } });
+  go('a', 'frontend', 'Orders: screens'); go('b', 'frontend', 'Stock: screens');
+  assert.equal(await write('ak', 'src/orders.js'), ''); const no = await write('bk', 'src/orders.js', 'Write'); assert.match(no, /frontend \(Orders\) is at work and has written this file/); assert.match(no, /into your report/); assert.match(await write(undefined, 'src/../src/orders.js'), /Send frontend \(Orders\)/, 'the manager too');
+  assert.equal(await write('ak', 'src/orders.js'), '', 'its own file'); assert.equal(await write('bk', 'src/stock.js'), ''); assert.equal(await write('nobody', 'src/orders.js'), '', 'who is not known is not stopped');
+  /* a try that failed wrote nothing */
+  assert.equal(await write('ak', 'src/new.js'), ''); await fire('PostToolUseFailure', { agent_id: 'ak', tool_name: 'Edit', tool_use_id: `w${n}`, tool_input: {} }); assert.equal(await write('bk', 'src/new.js'), '');
+  /* it ended, in whatever way: the file is free, also when the same agent works again on something else */
+  over('a', 'failed'); assert.equal(await write('bk', 'src/orders.js'), ''); r.handle(l, { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'c', name: 'SendMessage', input: { to: 'ak', message: 'again' } }] } }); r.handle(l, { type: 'system', subtype: 'task_started', task_id: 'ak', tool_use_id: 'c' }); assert.equal(l.tools.get('c').part, 'Orders'); assert.deepEqual(l.tools.get('c').beside, ['b']);
+  assert.match(await write('ak', 'src/orders.js'), /frontend \(Stock\)/); over('b'); assert.equal(await write('ak', 'src/orders.js'), '');
+  /* one works now. Two more may begin, and a reviewer always; the next builder waits */
+  const starts = async (id, who) => { call(id, who, `${id}: x`); return fire('PreToolUse', { tool_name: 'Agent', tool_use_id: id, tool_input: { subagent_type: who, prompt: id } }); };
+  assert.equal(await starts('d', 'backend'), ''); assert.equal(await starts('e', 'frontend'), ''); assert.match(await starts('f', 'frontend'), /3 builders are at work.*was not started/); assert.equal(await starts('g', 'reviewer'), ''); assert.equal(l.tools.get('g').early, true); over('c', 'completed', 'ak'); r.handle(l, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'f', is_error: true, content: 'no' }] } }); assert.equal(await starts('h', 'frontend'), '');
+  /* what several of one name write in one chat keeps its module, and each report stands once */
+  go('i', 'qa', 'Orders: test'); go('j', 'qa', 'Stock: test'); const says = (id, b) => r.handle(l, { type: 'assistant', parent_tool_use_id: id, agent_id: `${id}k`, message: { content: [b] } }); says('i', { type: 'text', text: 'Fine' }); says('j', { type: 'text', text: 'Also' }); says('i', { type: 'tool_use', id: 'x', name: 'SubagentHandback', input: { message: 'Fine. PASS' } }); assert.deepEqual(l.work.get('qa').filter(i => i.kind === 'text').map(i => [i.part, i.text]), [['Orders', 'Fine. PASS'], ['Stock', 'Also']]);
+  /* the board gets everybody who is at work, each with the module */
+  const { Desk } = await import('../server/desk.js'), { Copies } = await import('../server/tasks.js'), desk = new Desk({ store, runner: r, dataDir: dir, changed: () => {}, copies: new Copies(path.join(dir, 'data')), awake: false }), crew = desk.view(chat).crew; assert.deepEqual(crew.filter(x => x.who === 'qa').map(x => [x.part, x.text]), [['Orders', 'Hand in its report'], ['Stock', 'Stock: test']]);
+  /* a stop frees every file */
+  go('m', 'frontend', 'Mail: screen'); go('o', 'frontend', 'Log: screen'); assert.equal(await write('mk', 'src/mail.js'), ''); assert.match(await write(undefined, 'src/mail.js'), /Mail/); await r.stop(chat.id); assert.equal(await write(undefined, 'src/mail.js'), '');
+  r.close(chat.id);
+});
+
 test('an agent woken after a restart is shown as working, with its reply', () => {
   const { store, project } = setup(), r = new Runner(store, () => {}), chat = store.newChat(project.id, null);
   const l = { chat, items: [{ kind: 'tool', id: 'old', who: 'qa', agentId: 'k', status: 'done' }], tools: new Map(), inner: new Map(), work: new Map(), pending: new Map(), helpers: new Map(), working: true, streaming: null };

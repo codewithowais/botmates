@@ -3,7 +3,7 @@ import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { fence, HINT } from '../server/fence.js';
 import { taskNote } from '../server/tasks.js'; import { toItems } from '../server/messages.js';
-import { managerPrompt, rulesFor } from '../server/standards.js'; import { progress } from '../server/progress.js'; import { gaps, proud, makeUp, says, tells, lane, dots } from '../web/board.js';
+import { managerPrompt, rulesFor } from '../server/standards.js'; import { partOf, progress } from '../server/progress.js'; import { gaps, proud, makeUp, says, tells, lane, dots, together1 } from '../web/board.js';
 
 const a = (who, status = 'done', job = '') => ({ kind: 'tool', who, status, job }), ask = text => ({ kind: 'user', text }), task = (items, more = {}) => ({ state: 'ready', files: 2, steps: progress(items), ...more }), TEAM = ['product', 'architect', 'engineer', 'security-reviewer', 'reviewer', 'qa-engineer'].map(name => ({ name }));
 /* a page small enough to look at the board without a browser */
@@ -49,17 +49,30 @@ test('two at work are both named', () => {
 });
 test('two builders at once, or a review beside a builder: everybody at work is named, at the right desk', () => {
   const work = (items, who) => task([ask('build it'), ...items], { state: 'working', now: { who, text: 'x' } }), name = n => n, b = a('backend-engineer', 'running'), f = a('frontend-engineer', 'running');
-  let t = work([b, f], 'frontend-engineer'); assert.equal(says(t, name), 'At work together: backend-engineer and frontend-engineer'); assert.equal(tells(t, name), 'backend-engineer and frontend-engineer work at the same time, each on a part'); assert.equal(draw(t)[2].small, '2 at work'); assert.match(draw(t)[2].title, /^backend-engineer, frontend-engineer: open/);
+  let t = work([b, f], 'frontend-engineer'); assert.equal(says(t, name), 'At work together: backend-engineer and frontend-engineer'); assert.equal(tells(t, name), '2 agents work at the same time, each on a part'); assert.equal(draw(t)[2].small, '2 at work'); assert.match(draw(t)[2].title, /^backend-engineer, frontend-engineer: open/);
   /* the one who began last is finished, the first is not */
   t = work([b, a('frontend-engineer')], 'backend-engineer'); assert.deepEqual([t.steps[2].state, t.steps[2].who, t.steps[2].all], ['running', 'backend-engineer', undefined]); assert.equal(says(t, name), 'Build: backend-engineer');
   t = work([a('backend-engineer'), f, { ...a('reviewer', 'running'), early: true }], 'reviewer'); assert.equal(says(t, name), 'At work together: frontend-engineer and reviewer'); assert.deepEqual(draw(t).slice(2, 5).map(d => d.state), ['running', 'running', 'todo']); assert.equal(dots(el, t).kids[2].className, 'now');
   /* the desk is that of the one who is told, not the last one in the row */
   t = work([a('reviewer', 'done'), f, a('reviewer')], 'frontend-engineer'); assert.equal(says(t, name), 'Build: frontend-engineer'); assert.equal(tells(t, name), 'frontend-engineer builds it');
 });
+test('several of one role are told apart by their module, and one that was cut off is not hidden by the others', () => {
+  const f = (part, status = 'running', agentId = part) => ({ ...a('frontend-engineer', status), part, agentId }), work = (items, crew) => task([ask('build it'), ...items], { state: 'working', now: { who: 'frontend-engineer', part: items.at(-1).part }, crew }), name = n => n;
+  assert.deepEqual(['Orders: the screens', 'Orders screens', 'Stock', undefined, `${'x'.repeat(50)}: y`].map(partOf), ['Orders', '', '', '', '']);
+  let t = work([f('Orders'), f('Stock'), f('Money')]); assert.equal(says(t, name), 'At work together: frontend-engineer: Orders, frontend-engineer: Stock and frontend-engineer: Money'); assert.equal(draw(t)[2].small, '3 at work'); assert.match(draw(t)[2].title, /Orders, frontend-engineer: Stock, /);
+  assert.equal(says(work([f('Orders'), f('Stock'), f('Money'), f('Mail')]), name), '4 agents are at work together'); assert.equal(says(work([f('Orders', 'done'), f('Stock')]), name), 'Build: frontend-engineer: Stock');
+  /* a line for each, and only the words that changed are written again */
+  const list = { replaceChildren(...k) { this.children = k; this.made = (this.made || 0) + 1; } }, small = (tag, p, ...k) => { const n = { ...p, textContent: k.filter(x => typeof x === 'string').join(''), children: k.filter(x => typeof x === 'object') }; Object.defineProperties(n, { firstChild: { get: () => n.children[0] }, lastChild: { get: () => n.children.at(-1) } }); return n; }, rows = texts => together1({ el: small, seal: () => ({}), label: name }, list, { ...t, crew: texts.map((text, i) => ({ id: i, who: 'frontend-engineer', part: ['Orders', 'Stock'][i], text })) }, () => {}), read = () => list.children.map(li => li.firstChild.lastChild.children.map(n => n.textContent).join(' | '));
+  rows(['a', 'b']); assert.deepEqual(read(), ['frontend-engineer: Orders | a', 'frontend-engineer: Stock | b']); rows(['a', 'c']); assert.deepEqual([read()[1], list.made, list.hidden], ['frontend-engineer: Stock | c', 1, false]); rows(['a']); assert.equal(list.hidden, true);
+  /* cut off, then done again by another one */
+  const state = items => progress([ask('x'), ...items])[2].state; assert.equal(state([f('Orders', 'failed'), f('Stock', 'done')]), 'failed'); assert.equal(state([f('Orders', 'failed'), f('Stock', 'done'), f('Orders', 'done', 'new')]), 'done');
+  const q = (part, result) => ({ ...a('qa-engineer'), part, agentId: part, result }); assert.equal(progress([ask('x'), a('engineer'), q('Orders', 'TESTED: no'), q('Stock', 'TESTED: yes')])[4].tried, 'none');
+});
 test('a review that began while somebody still built says nothing about the last change, also when the chat is read again', () => {
   const use = (id, who) => ({ type: 'assistant', uuid: id, message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { subagent_type: who, run_in_background: true } }] } }), sent = id => ({ type: 'user', uuid: `${id}s`, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'Async agent launched. agentId: x' }] } }), over = id => ({ type: 'user', uuid: `${id}o`, message: { content: `<task-notification><tool-use-id>${id}</tool-use-id><status>completed</status><result>APPROVED</result></task-notification>` } }), go = { type: 'user', uuid: 'u', message: { content: 'Build it' } };
   const early = toItems([go, use('1', 'backend-engineer'), sent('1'), over('1'), use('2', 'frontend-engineer'), sent('2'), use('3', 'reviewer'), sent('3'), use('4', 'qa-engineer'), sent('4'), over('3'), over('2'), over('4')]); assert.deepEqual(early.filter(i => i.early).map(i => i.who), ['reviewer', 'qa-engineer']); assert.equal(gaps(task(early)), 'Last change not reviewed and not tested');
   const last = toItems([go, use('1', 'frontend-engineer'), sent('1'), use('2', 'reviewer'), sent('2'), over('1'), over('2'), use('3', 'reviewer'), sent('3'), over('3'), use('4', 'qa-engineer'), over('4')]); assert.equal(gaps(task(last)), '');
+  /* who writes the papers changes no code: a review beside it counts */ assert.equal(toItems([go, use('1', 'tech-writer'), sent('1'), use('2', 'reviewer'), sent('2')]).some(i => i.early), false);
   /* a builder who was cut off never reports: that does not spoil every later review */
   assert.equal(toItems([go, use('1', 'frontend-engineer'), sent('1'), { ...go, uuid: 'v' }, use('2', 'reviewer'), sent('2'), over('2')]).some(i => i.early), false);
 });

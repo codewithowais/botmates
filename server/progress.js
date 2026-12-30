@@ -11,8 +11,16 @@ export function settled(items, busy = false) {
 }
 /* Claude Code's own helpers that only read */
 const LOOKERS = /^(Explore|Plan|claude-code-guide)$/;
-/* A review or a test may begin on a finished part while another is still being built. Then it says nothing about the last change, and that is written down when it begins: later nobody can see it. */
-export const tooEarly = (items, who) => [3, 4].includes(stageOf(who)) && items.some(i => i.who && i.status === 'running' && stageOf(i.who) === 2 && !LOOKERS.test(i.who));
+/* A review or a test may begin on a finished part while another is still being built. Then it says nothing about the last change, and that is written down when it begins: later nobody can see it.
+   beside: who of the same name was at work then. Several with one name each have a module, so the yes of one is not the yes of the other. was: the piece of work this one goes on with. */
+export function begins(items, t, was) {
+  const on = items.filter(i => i !== t && i.who && i.status === 'running'), part = was ? was.part : partOf(t.job); if (part) t.part = part;
+  if ([3, 4].includes(stageOf(t.who)) && on.some(builds)) t.early = true; const same = on.filter(i => i.who === t.who).map(i => i.id); if (same.length) t.beside = same; return t;
+}
+/* "Orders: the screens" is about the module Orders */
+export const partOf = job => /^\s*([^:\n]{1,40}?)\s*:\s/.exec(String(job || ''))?.[1] || '';
+/* who only reads, and who writes the papers */
+export const HELPERS = /^(Explore|Plan|claude-code-guide)$|(^|-)((tech|technical|docs?)-writer|documentation(-\w+)?)$/, builds = i => stageOf(i.who) === 2 && !HELPERS.test(i.who);
 /* QA says in the last line of its report whether it really tried the thing: the work of a tester who was stopped by a refused command is done, but nothing was tested. An older report has no such line; there only plain words count.
    'none': nothing was tested. 'part': some of it was not. */
 export function triedOf(text) {
@@ -29,8 +37,10 @@ export function progress(all, busy = false) {
     /* a team without a reviewer gives the review to somebody else who did not build it */
     const own = stageOf(i.who), at = own === 0 && steps[4] ? 5 : own < 2 && steps[2] && /^(re-?|independent |code )?review/i.test(i.job || '') ? 3 : own, s = steps[at] ||= { who: i.who, n: 0 };
     /* several may be at the same desk, each with a part: it is at work as long as one of them is */
-    const on = (runs[at] ||= []).filter(x => x.status === 'running'); runs[at].push(i); if (i.status === 'running') on.push(i); const now = on.at(-1) || i, all = [...new Set(on.map(x => x.who))];
-    s.who = now.who; s.n++; s.state = now.status; delete s.all; if (all.length > 1) s.all = all; delete s.old; delete s.tried; if (i.early) s.old = true; if (at === 4 && i.status === 'done' && triedOf(i.result)) s.tried = triedOf(i.result);
+    const on = (runs[at] ||= []).filter(x => x.status === 'running'); runs[at].push(i); if (i.status === 'running') on.push(i); const now = on.at(-1) || i, all = on.map(({ who, part = '' }) => ({ who, part }));
+    /* one module that was cut off or not tested, and not done again, is not made good by the others */
+    const left = runs[at].filter((x, k) => x === i || x.part && x.agentId && !runs[at].slice(k + 1).some(y => y.agentId === x.agentId || !y.part || y.part === x.part));
+    s.who = now.who; s.n++; s.state = now.status === 'done' && left.some(x => x.status === 'failed') ? 'failed' : now.status; delete s.part; if (now.part) s.part = now.part; delete s.all; if (all.length > 1) s.all = all; delete s.old; delete s.tried; if (i.early) s.old = true; const less = at === 4 && left.filter(x => x.status === 'done').map(x => triedOf(x.result)).find(Boolean); if (less) s.tried = less;
     /* what was reviewed or tested before somebody built again says nothing about the last change */
     if (at === 2 && !LOOKERS.test(i.who)) for (const n of [3, 4, 5]) if (steps[n]) steps[n].old = true;
   }

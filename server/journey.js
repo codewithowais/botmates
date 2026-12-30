@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
 import { SHELF } from './skills.js';
-import { settled, stageOf, triedOf } from './progress.js';
+import { builds as builder, settled, stageOf, triedOf } from './progress.js';
 import { mustTrust } from './access.js';
 
 const MOST = 12, MORE = 3, TRIES = 2, FILE = 'docs/product/phases.json';
@@ -74,22 +74,27 @@ function says(l, who) {
   return name && !own(name) || /[\u274C\u26A0\u{1F534}\u{1F6D1}]/u.test(mark) || /^[\s*_`:=\u2013\u2014-]*(no|not|not yet)[\s*_`.]*$/i.test(rest) || /^\s+[\w@.-]*[/.]\w/.test(rest) && !/^\s+(\d+)\s*\/\s*\1(?!\.?\w|\/)/.test(rest) ? '' : w;
 }
 const verdict = i => String(i.result || '').split(/\r?\n/).map(l => says(l, i.who)).findLast(Boolean) || '';
-/* who only reads, and who writes the papers: every step ends with a page of them. Code that a writer changes is still seen, because the files are compared with what the reviewer saw. */
-const HELPERS = /^(Explore|Plan|claude-code-guide)$|(^|-)((tech|technical|docs?)-writer|documentation(-\w+)?)$/;
+/* Of two at once with one name, neither speaks for the other: only the same agent does, or a later one for the same module or for everything. */
+const named = i => i.part ? `${i.who} (${i.part})` : i.who, same = (a, b) => !!a.agentId && a.agentId === b.agentId;
+const beside = (items, a, b) => a.who === b.who && items.some(x => (x === b || same(x, b)) && x.beside?.includes(a.id)) || items.some(x => (x === a || same(x, a)) && x.beside?.includes(b.id));
+const covers = (items, b, a) => { if (b.who !== a.who) return false; if (same(a, b)) return true; if (beside(items, a, b)) return false; const says = p => `${b.part || ''} ${b.job || ''}`.toLowerCase().includes(p.toLowerCase()), others = items.filter(x => x.part && x.part !== a.part && beside(items, a, x)).map(x => x.part); return !a.part || !others.length || says(a.part) || !others.some(says); };
 export function missing(all, team = [], files = []) {
   const items = settled(all), asked = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), has = n => team.some(a => stageOf(a) === n);
   /* only what was said since the last message counts, and "complete" with an exception is not complete */
   const said = items.slice(asked + 1).filter(i => i.kind === 'text' && !i.who).flatMap(i => [...String(i.text || '').matchAll(/^[\s>*_`#-]*PHASE[*_`]*\s*:[\s*_`]*(complete|open)\b(.*)$/gim)]).at(-1);
   if (!said) return 'The last line does not say whether the phase is complete.'; const more = said[2].replace(/^[\s*_`:.,\u2013-]+|[\s*_`]+$/g, '');
   if (said[1].toLowerCase() === 'open' || more) return line(more, 600) || 'The team says that the phase is not complete.';
-  const builds = i => i.who ? stageOf(i.who) === 2 && !HELPERS.test(i.who) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || '')), built = items.findLastIndex(builds), after = n => items.slice(built + 1).filter(i => i.who && !i.early && stageOf(i.who) === n && i.status === 'done');
+  const builds = i => i.who ? /* code that a writer of papers changes is still seen, because the files are compared with what the reviewer saw */ builder(i) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || '')), built = items.findLastIndex(builds), after = n => items.slice(built + 1).filter(i => i.who && !i.early && stageOf(i.who) === n && i.status === 'done');
+  /* everybody who looked at the last change, without those whose look was done again. One who was cut off has not looked, also when the other half is fine. */
+  const looked = items.slice(built + 1).filter(i => i.who && !i.early && [3, 4].includes(stageOf(i.who)) && (i.status === 'done' || i.status === 'failed' && i.agentId)), open = looked.filter((a, k) => !looked.slice(k + 1).some(b => covers(items, b, a)));
   if ((built >= 0 || files.some(f => code(String(f?.file ?? f)))) && has(3) && !after(3).length) return 'Nobody has reviewed the last change.';
-  if (has(4)) { const test = after(4).at(-1); if (!test) return 'Nobody has tested the last change.'; const tried = triedOf(test.result); if (tried) return tried === 'none' ? 'The test could not be done.' : 'Only a part of it was tested.'; }
+  if (has(4)) { const test = after(4).at(-1); if (!test) return 'Nobody has tested the last change.'; const tried = triedOf(test.result) || open.filter(i => i.who === test.who).map(i => triedOf(i.result)).find(Boolean); if (tried) return tried === 'none' ? 'The test could not be done.' : 'Only a part of it was tested.'; }
+  const cut = open.filter(i => i.status === 'failed').map(named); if (cut.length) return `${cut.join(' and ')} was stopped before the report. Have that part looked at again.`;
   /* A no stays until the very same agent says yes, or until somebody built again and the role looked at that. Two of one role may look at different parts at once: the yes of one says nothing about the no of the other. */
-  const looks = items.map((i, k) => ({ i, k, w: i.who && [3, 4].includes(stageOf(i.who)) && i.status === 'done' ? verdict(i) : '' })).filter(x => x.w), solved = a => looks.some(b => b.k > a.k && !NO.test(b.w) && b.i.who === a.i.who && (a.i.agentId && a.i.agentId === b.i.agentId || items.slice(a.k + 1, b.k).some(builds)));
-  const no = [...new Set(looks.filter(a => NO.test(a.w) && !solved(a)).map(a => a.i.who))]; if (no.length) return `The last report of ${no.join(' and ')} still says that it is not right. Have it repaired and looked at again, or let the same agent look again (SendMessage).`;
+  const looks = items.map((i, k) => ({ i, k, w: i.who && [3, 4].includes(stageOf(i.who)) && i.status === 'done' ? verdict(i) : '' })).filter(x => x.w), solved = a => looks.some(b => b.k > a.k && !NO.test(b.w) && b.i.who === a.i.who && (a.i.agentId && a.i.agentId === b.i.agentId || covers(items, b.i, a.i) && items.slice(a.k + 1, b.k).some(builds)));
+  const no = [...new Set(looks.filter(a => NO.test(a.w) && !solved(a)).map(a => named(a.i)))]; if (no.length) return `The last report of ${no.join(' and ')} still says that it is not right. Have it repaired and looked at again, or let the same agent look again (SendMessage).`;
   /* a report without a verdict is not a yes: the last one of everybody who looked at the last change must have it */
-  const ends = new Map(); for (const n of [3, 4]) for (const i of after(n)) ends.set(i.agentId || i, [i.who, verdict(i)]); const mute = [...new Set([...ends.values()].filter(([, w]) => !w).map(([who]) => who))];
+  const ends = new Map(); for (const n of [3, 4]) for (const i of after(n)) ends.set(i.agentId || i, [named(i), verdict(i)]); const mute = [...new Set([...ends.values()].filter(([, w]) => !w).map(([who]) => who))];
   return mute.length ? `The last report of ${mute.join(' and ')} has no verdict. A reviewer ends with a line APPROVED or CHANGES NEEDED, a tester with a line PASS or FAIL.` : '';
 }
 
@@ -122,7 +127,7 @@ Look at the whole product with fresh eyes, as if somebody else had made it. Star
 Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title).join('; ') || 'none'}. Leave the way open for them.
 `}
 How to work:
-- Take the full way: design, build in parts, review, tests, product check. Two parts are built at the same time where the design allows it.
+- Take the full way: design, build in parts, review, tests, product check. Modules are built at the same time where the design has several.
 - Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Who said no looks again at the repair.
 - BotMates checks that a review and a test followed the last change of code, even one line. They count only when they began after the last builder had finished and the files stood still while they ran: so tests are written before them, and what a test run leaves behind is ignored by Git.
 - Everything from before must still work: QA runs all tests once, on the final code. Data from before must survive.
@@ -130,7 +135,7 @@ How to work:
 - At the end write into docs/product/PROGRESS.md, in short: what works now, how it was checked (commands and results), what was decided, what is weak or not checked.
 The very last line of your answer to the owner is exactly "PHASE: complete" when every point above was seen working, or "PHASE: open: " and what is missing.`; };
 /* when only the look at the last change is missing, only that is asked for: everything else was seen already */
-const SMALL = /^(Nobody has (reviewed|tested) the last change|These files were changed after the review|These files changed while the review ran|The last report of .* has no verdict)/;
+const SMALL = /^(Nobody has (reviewed|tested) the last change|These files were changed after the review|These files changed while the review ran|The last report of .* has no verdict|.* was stopped before the report)/;
 export const again = why => `This phase is not finished yet: ${why}\n${SMALL.test(why) ? 'Now that nobody builds, have what changed last, and what it touches, reviewed and tested, both at the same time and while the files stand still, and repair what they find. What was seen working before does not have to be tried again.' : 'Go on with exactly that: repair or build what is missing, have the last change reviewed and tested, and look at every point of the phase again.'} If something cannot be done here at all, say what and why, and what the owner would have to do. End with the line "PHASE: complete" or "PHASE: open: " and what is missing.`;
 const ofPlan = f => f === FILE || /^docs\/.*\.md$/.test(f);
 const badPlan = why => `The plan cannot be used yet: ${why}\n${FILES}`;
