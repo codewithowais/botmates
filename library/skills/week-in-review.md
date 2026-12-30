@@ -15,4 +15,4 @@ Write for someone who does not read code:
 3. What was started and is not finished.
 4. What needs attention: failing tests, risky changes, work with no tests.
 
-One line for each point, most important first. Leave out pure tidying up. If the period has no changes, say only that. Every statement must come from a change you looked at.
+One line for each point, most important first. Leave out pure tidying up. If there are no changes, say only that. With hundreds of changes read the list first, and open only those you name.

@@ -9,11 +9,10 @@ description: "Tests a feature with unusual, hostile and interrupted use to find 
 ---
 Use the running feature like a hurried, confused or unlucky person.
 
-Try: nothing, one, very many; very long text; other scripts, emoji and right-to-left text; quotes, tags and formulas as text; zero, negative and huge numbers; the end of a month, another time zone; double click, back, reload, two tabs; slow or lost internet; no permission; the same thing twice.
+Try: nothing, one, very many; very long text; other scripts, emoji and right-to-left text; quotes, tags and formulas as text; zero, negative and huge numbers; the end of a month, another time zone; double click, back, reload, two tabs; two people changing the same thing at once; a right taken away or a sign-in that ends while the page is open; slow or lost internet.
 
 - Use test data only. Never test against live customers, live payments or other people's systems.
-- For each bug: exact steps, expected, what happened, proof (picture or output), and how bad it is for a user.
-- Run each bug a second time before you report it.
+- For each bug: exact steps, expected, what happened, proof (picture or output), and how bad it is for a user. See it a second time before you report it.
 - Say what you tried that worked, and what you did not try.
 
 Do not fix anything unless you are asked to.
