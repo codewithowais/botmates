@@ -127,8 +127,8 @@ export class Runner {
     }));
     return work;
   }
-  /* The newest piece of work this agent did for the manager, if its own chat should continue that. */
-  async runFor(manager, agent, since = 0) { return manager ? (await this.items(manager)).findLast(i => i.who === agent && i.agentId && (i.at || 0) >= since) : null; }
+  /* The newest piece of work this agent did for the manager, if its own chat should continue that. Of several with one name, one that is still at work comes first. */
+  async runFor(manager, agent, since = 0) { const all = manager ? (await this.items(manager)).filter(i => i.who === agent && i.agentId && (i.at || 0) >= since) : []; return all.findLast(i => i.status === 'running') || all.at(-1) || null; }
   async relay(manager, run, text, mode, anyway) {
     text = String(text || '').trim(); if (!text) throw new UserError('Write a message first.');
     const blocked = await this.send(manager, relayText(run.who, run.agentId, text), mode, anyway); if (blocked) return blocked;

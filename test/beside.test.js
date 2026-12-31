@@ -130,6 +130,11 @@ test('an agent that is called in another spelling is still the one of the team, 
   assert.deepEqual(['backend-engineer', 'Backend-Engineer', 'QA_Engineer', 'qa-engineer', 'CTO', 'cto'].map(titled), ['Backend Engineer', 'Backend-Engineer', 'QA_Engineer', 'QA Engineer', 'CTO', 'CTO']);
 });
 
+test('what the owner writes to one of several of the same name reaches the one that is still at work', async () => {
+  const t = await team(), to = async () => (await t.r.runFor(t.chat, 'frontend-engineer')).agentId; t.go('a', 'frontend-engineer', '[Orders] screens'); t.go('b', 'frontend-engineer', '[Stock] screens'); assert.equal(await to(), 'bk');
+  t.over('b'); assert.equal(await to(), 'ak', 'the other one has finished'); t.over('a'); assert.equal(await to(), 'bk', 'nobody at work: the newest, as before'); t.r.close(t.chat.id);
+});
+
 test('Windows: Git Bash and PowerShell each write a path in their own way', async () => {
   for (const [a, b] of [['/c/Users/x', 'c:/Users/x'], ['/D', 'D:/'], ['/code/x', '/code/x'], ['src/c/x', 'src/c/x'], ['C:/x', 'C:/x']]) assert.equal(drive(a, true), b); assert.equal(drive('/c/Users/x', false), '/c/Users/x', 'elsewhere it is a folder like any other');
   const at = (c, scripts) => { const w = writes(c, '/x', scripts, true); return [...w.sure.map(f => f.path), ...w.maybe || []].map(f => path.relative('/x', f)); };
