@@ -81,11 +81,11 @@ test('a phase that is not reviewed, not tested or not complete goes on, and afte
 });
 
 test('what only the owner can start makes the plan wait at once, for the plan and for a step, and "Go on" continues the same task without using up a try', async () => {
-  const WAIT = 'I cannot start it.\nPHASE: waits: the database of the project, `npm run db`'; let up = false; const o = await place((t, dir) => { if (!up) return { say: WAIT }; if (plans(t) || /runs now/.test(t) && !phase(t) && !fs.existsSync(path.join(dir, 'docs/product/phases.json'))) { put(dir, 'docs/product/phases.json', PLAN('Ground')); return { build: true }; } put(dir, 'src/a.js', ''); return GOOD; }, { shop: o => { const f = path.join(o.shop, 'package.json'); let s = {}; try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* none yet */ } fs.writeFileSync(f, JSON.stringify({ ...s, scripts: { ...s.scripts, db: 'true' } })); } });
+  const WAIT = 'I cannot start it.\nPHASE: waits: the database of the project, `npm run db`'; let up = false; const o = await place((t, dir) => { if (!up) return { say: WAIT }; if (plans(t) || /runs now/.test(t) && !phase(t) && !fs.existsSync(path.join(dir, 'docs/product/phases.json'))) { put(dir, 'docs/product/phases.json', PLAN('Ground')); return { build: true }; } put(dir, 'src/a.js', ''); return GOOD; }, { shop: o => { const f = path.join(o.shop, 'package.json'); let s = {}; try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* none yet */ } fs.writeFileSync(f, JSON.stringify({ ...s, scripts: { ...s.scripts, db: 'node db.mjs' } })); put(o.shop, 'db.mjs', ''); } });
   try {
-    await o.begin({ alone: true }); const held = await o.wait('the owner', j => j.why === 'waits' && j); assert.equal(held.note, 'the database of the project'); assert.equal(held.command, 'npm run db'); assert.equal(held.folder, o.store.project(o.p.id).path, 'a script of the project runs in the project'); assert.deepEqual([held.starts, held.since, held.copy], [[{ name: 'db', text: 'true' }], 'same', false]);
+    await o.begin({ alone: true }); const held = await o.wait('the owner', j => j.why === 'waits' && j); assert.equal(held.note, 'the database of the project'); assert.equal(held.command, 'npm run db'); assert.equal(held.folder, o.store.project(o.p.id).path, 'a script of the project runs in the project'); assert.deepEqual([held.starts, held.since, held.copy], [[{ name: 'db', text: 'node db.mjs' }], 'same', false]);
     /* the page shows what is there now, not what was there when the team stopped */
-    const pack = path.join(o.shop, 'package.json'), before = fs.readFileSync(pack, 'utf8'); fs.writeFileSync(pack, before.replace('"db":"true"', '"db":"node other.js"')); assert.deepEqual([o.j().starts[0].text, o.j().since], ['node other.js', 'changed']); fs.writeFileSync(pack, before); await quiet(o); assert.equal(o.team.heard.length, 1, 'no round for nothing');
+    const pack = path.join(o.shop, 'package.json'), before = fs.readFileSync(pack, 'utf8'); fs.writeFileSync(pack, before.replace('"db":"node db.mjs"', '"db":"node other.js"')); assert.deepEqual([o.j().starts[0].text, o.j().since], ['node other.js', 'changed']); fs.writeFileSync(pack, before); await quiet(o); assert.equal(o.team.heard.length, 1, 'no round for nothing');
     /* pressed too early, more often than there are tries */
     for (let n = 2; n < 6; n++) { await o.post('journey/go', { id: held.id }); await until('the answer', () => o.team.heard.length === n); await o.wait('the owner again', j => j.why === 'waits'); await quiet(o); assert.match(o.team.heard.at(-1), /runs now: `npm run db`/); } assert.equal(o.desk.journeys.one(held.id).tries, undefined);
     const chat = o.j().chatId; up = true; const was = o.team.heard.length; await o.post('journey/go', { id: held.id }); await o.wait('the end', j => j.state === 'done'); assert.match(o.team.heard[was], /runs now/); assert.equal(o.desk.journeys.one(held.id).plan, chat, 'the same task'); assert.equal(o.j().command, undefined);
@@ -116,6 +116,28 @@ test('what the command starts is shown as it is now, and whether it changed sinc
   /* in the copy of the team */
   pack(first, copy); for (const f of ['scripts/ready.js', 'scripts/db.mjs', 'seed.js']) put(copy, f, '1'); assert.deepEqual([since('npm run db', copy), of('npm run db', copy).copy], ['same', true]); put(copy, 'seed.js', '2'); assert.equal(since('npm run db', copy), 'changed'); put(copy, 'run.sh', 'x'); assert.equal(since('./run.sh', copy), 'changed', 'only the team has it');
   pack({ db: `a\u202eb\nc${'x'.repeat(700)}` }); const { text } = of().starts[0]; assert.ok(text.startsWith('a\\u{202e}b\\u{a}cx')); assert.match(text, / \u2026 \(\+\d+\)$/, 'what is left out is named');
+});
+
+test('"same" is said only when every part is understood', () => {
+  const dir = temp(), pack = (scripts, more) => put(dir, 'package.json', JSON.stringify({ scripts, ...more })), since = (command = 'npm run db') => startsOf(command, dir, began, dir).since; let began;
+  const now = (db, more, command) => { pack({ db, x: 'node a.js' }, more); began = scriptsNow(dir); return since(command); }; put(dir, 'a.js', '1'); put(dir, 'sub/index.js', '1');
+  for (const c of ['npm run db', 'npm  run db', 'npm run-script db', 'pnpm run db', 'yarn run db', 'bun run db']) assert.equal(now('node a.js', {}, c), 'same', c); for (const b of ['node a', 'node a.js --port 5432', 'node a.js && npm run x', 'npm run x']) assert.equal(now(b), 'same', b);
+  /* the command: anything beside one plain script */
+  for (const c of ['npm run db; x', 'npm run db && x', 'npm run db | x', 'npm run db & x', 'X=1 npm run db', 'npm run db $(x)', 'npm run db $X', 'npm run db -- x', 'npm run db x', 'sudo npm run db', 'npm --silent run db', 'npm rum db', 'npm urn db', 'npm t', 'npx db', 'run-s db', 'run-p db', 'corepack yarn run db', 'pnpm db', 'npm run db > x', 'npm run "db"', 'npm run -db']) assert.equal(now('node a.js', {}, c), 'unknown', c);
+  /* the same for each script behind it */
+  for (const b of ['node a.js; x', 'node a.js & x', 'node a.js | x', 'node a.js || x', 'X=1 node a.js', 'node $X', 'node a.js `x`', 'node a.js %X%', 'node -r ./a.js a.js', 'node -e 1', 'node gone.js', 'node sub', 'node a.js\nx', 'docker compose up', 'npx x', 'npm --silent run x', 'npm rum x', 'run-s x', 'run-p x', 'corepack yarn run x', 'npm run gone', 'npm run x && make', 'node ../a.js', 'node a.js /x', '']) assert.equal(now(b), 'unknown', b);
+  for (const f of ['.npmrc', '.yarnrc.yml', 'bunfig.toml']) { put(dir, f, ''); assert.equal(now('node a.js'), 'unknown', f); fs.rmSync(path.join(dir, f)); } assert.equal(now('node a.js', { packageManager: 'yarn@4.0.0' }), 'unknown');
+  /* a change that is seen is said all the same */
+  now('node a.js | x'); put(dir, 'a.js', '2'); assert.equal(since(), 'changed'); assert.equal(since('npm run db; x'), 'changed'); assert.equal(since('npm  run  db -- y'), 'changed');
+});
+
+test('a word of an agent that leads out of the folder is noted by its text, and no file is touched', () => {
+  const dir = temp(), out = ['\\\\host\\share', '//host/share', '\\/host/share', '/\\host\\share', 'Q:\\host', 'q:host', '/host/x', '../host', 'a/../../host', path.join(path.dirname(dir), 'host')], line = `node a.js ${out.join(' ')} "\\\\host\\quoted" --x=//host/flag`; put(dir, 'a.js', '1');
+  if (process.platform !== 'win32') { fs.symlinkSync('/host/share', path.join(dir, 'link')); }
+  put(dir, 'package.json', JSON.stringify({ scripts: { db: `${line} link/host` } })); const real = {}, touched = [], inside = f => { const s = String(f); return !/host/.test(s.slice(dir.length)) && (s === dir || s.startsWith(dir + path.sep)); };
+  for (const k of ['lstatSync', 'statSync', 'readFileSync', 'realpathSync', 'existsSync', 'openSync', 'readlinkSync', 'accessSync', 'readdirSync']) { real[k] = fs[k]; fs[k] = Object.assign((f, ...a) => { if (!inside(f)) { touched.push(`${k} ${f}`); throw new Error('touched'); } return real[k](f, ...a); }, real[k]); }
+  let got, began; try { began = scriptsNow(dir); got = [startsOf('npm run db', dir, began, dir), startsOf(line, dir, began, dir), startsOf(line, dir, began, path.join(dir, 'other'))]; } finally { Object.assign(fs, real); }
+  assert.deepEqual(touched, []); for (const w of [...out, '\\\\host\\quoted', '//host/flag']) assert.equal(began.files[w], null, w); assert.equal(Object.keys(began.files).filter(f => began.files[f]).join(), 'a.js'); for (const g of got) { assert.notEqual(g.since, 'same'); assert.ok(g.files.includes('//host/share')); assert.match(g.files.at(-1), /^\u2026 \(\+\d+\)$/, 'the rest is counted'); }
 });
 
 test('the line that waits: one command that can be shown whole, and only what was said last counts', () => {

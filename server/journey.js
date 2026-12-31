@@ -49,27 +49,33 @@ const LEFT = /^(?:(?:apps|packages)\/[^/]+\/)?(?:coverage\/(?:lcov-report\/(?:.+
 /* a long list is never cut without a word */
 const names = list => { const few = list.slice(0, 8).map(f => line(f, 60)); return few.join(', ') + (list.length > few.length ? `, +${list.length - few.length}` : ''); };
 /* What a command starts, as text for the owner: the package scripts it runs (with pre and post) and the files they name, read now. A file of a team is only data. Another folder in it (cd, --prefix): then nobody can say here which script it is. */
-const AWAY = /(^|[\s;&|(])(cd|pushd)\s|\s(--prefix|-C|--dir|--cwd|-w|--workspace|-F|--filter)\b/, RUNS = /(?:^|[\s;&|('"])(?:npm (?:run(?:-script)? |(?=(?:start|test|stop|restart)\b))|(?:pnpm|yarn|bun) (?:run )?)([\w:.-]+)/g, ENDS = ['', '.js', '.mjs', '.cjs', '.ts', '/index.js'];
+const AWAY = /(^|[\s;&|(])(cd|pushd)\s|\s(--prefix|-C|--dir|--cwd|-w|--workspace|-F|--filter)\b/, RUNS = /(?:^|[\s;&|('"])(?:npm\s+(?:run(?:-script)?\s+|(?=(?:start|test|stop|restart)\b))|(?:pnpm|yarn|bun)\s+(?:run\s+)?)([\w:.-]+)/g, ENDS = ['', '.js', '.mjs', '.cjs', '.ts', '/index.js'];
 const sum = s => createHash('sha256').update(s).digest('hex').slice(0, 16), seen = (t, n = 600) => { const s = String(t).replace(/\p{C}|[^\S ]/gu, c => `\\u{${c.codePointAt(0).toString(16)}}`); return s.length > n ? `${s.slice(0, n)} \u2026 (+${s.length - n})` : s; };
 const scriptsOf = dir => { const t = plain(path.join(dir, 'package.json')); if (t === null) return {}; try { const s = JSON.parse(t.replace(/^\uFEFF/, '')).scripts || {}; return Object.fromEntries(Object.entries(s).filter(([, v]) => typeof v === 'string')); } catch { return null; } };
-/* the files a line names, and what is in them: null when that cannot be compared (a link, too large, outside of the folder) */
+/* The files a line names, and what is in them: null when that cannot be compared (a link, too large, outside of the folder). An agent wrote these words, and on Windows only looking at \\host\share signs in to that computer. So the text alone says first whether a word stays in the folder, and no link on the way is followed. */
 function filesIn(text, dir) {
-  const out = {}; for (const w of text.split(/[\s"'`;&|()<>=,]+/)) for (const end of w && !w.startsWith('-') ? ENDS : []) {
-    const f = path.resolve(dir, w + end), rel = path.relative(dir, f).replaceAll('\\', '/'); let s; try { s = fs.lstatSync(f); } catch { continue; } if (s.isDirectory()) continue; const name = rel.startsWith('..') || path.isAbsolute(rel) ? f : rel;
-    try { out[name] = name === rel && s.isFile() && s.size < 2e6 && path.relative(fs.realpathSync(dir), fs.realpathSync(f)) === path.normalize(rel) ? sum(fs.readFileSync(f)) : null; } catch { out[name] = null; } break;
+  const out = {}; for (const w of text.split(/[\s"'`;&|()<>=,]+/)) { if (!w || w.startsWith('-')) continue;
+    const rel = f => path.relative(dir, path.resolve(dir, f)).replaceAll('\\', '/'), r = rel(w); if (/^[\\/]{2}/.test(w) || /^[a-z]:/i.test(w) && (process.platform !== 'win32' || path.isAbsolute(r)) || path.isAbsolute(r) || /^\.\.(\/|$)/.test(r)) { out[w] = null; continue; }
+    for (const end of ENDS) { const name = rel(w + end); let s, at = dir; try { for (const p of name.split('/')) { s = fs.lstatSync(at = path.join(at, p)); if (s.isSymbolicLink()) break; } } catch { continue; } if (s.isDirectory()) continue;
+      try { out[name] = s.isFile() && s.size < 2e6 && !end.startsWith('/') ? sum(fs.readFileSync(at)) : null; } catch { out[name] = null; } break; }
   } return out;
 }
+/* Settings in the folder that let npm, pnpm, yarn or bun start something else than the script says. */
+const steered = dir => ['.npmrc', '.yarnrc', '.yarnrc.yml', 'bunfig.toml', 'pnpm-workspace.yaml', '.pnpmfile.cjs'].some(f => fs.existsSync(path.join(dir, f))) || /"packageManager"/.test(plain(path.join(dir, 'package.json')) || '');
+/* One plain call of a script, and one plain start of a file. "same" is said only when all of it is this; whatever else stands there may start anything. */
+const PLAIN = /^(?:npm +(?:run|run-script) +|npm +(?=(?:start|test|stop|restart)$)|(?:pnpm|yarn|bun) +run +)([\w:.][\w:.-]*)$/, FILED = /^(?:node|bash|sh|python3?) +([\w@.\/][\w@.\/+-]*)(?: +[\w@+=:,.\/ -]*)?$/;
+const clear = (text, all, dir) => text.split('&&').every(t => { t = t.trim(); const run = PLAIN.exec(t), f = FILED.exec(t); return run ? Object.hasOwn(all, run[1]) : !!f && Object.values(filesIn(f[1], dir)).some(Boolean); });
 /* how the scripts were before any agent began: kept with the plan, because the copies go away */
 export function scriptsNow(dir) { const s = scriptsOf(dir); return s && { scripts: Object.fromEntries(Object.entries(s).map(([n, t]) => [n, sum(t)])), files: Object.assign({}, ...Object.values(s).map(t => filesIn(t, dir))) }; }
-/* since: 'changed', 'same', or 'unknown' when it cannot be told */
+/* since: 'changed' when a change is seen, 'same' only when every part is understood and compared, otherwise 'unknown' */
 export function startsOf(command, dir, began, project = dir) {
   const all = scriptsOf(dir), starts = [], names = new Set(), files = {}, own = filesIn(command, dir), was = began?.scripts || {}; let away = !all, changed = false;
-  const from = text => { if (AWAY.test(text)) { away = true; return; } for (const [, n] of text.matchAll(RUNS)) for (const k of [`pre${n}`, n, `post${n}`]) if (all && Object.hasOwn(all, k) && !names.has(k) && names.size < 20) { names.add(k); starts.push({ name: seen(k, 80), text: seen(all[k]) }); Object.assign(files, filesIn(all[k], dir)); if (began && was[k] !== sum(all[k])) changed = true; from(all[k]); } };
-  from(command); let blind = away || !began || names.size >= 20 || !starts.length;
+  const from = text => { if (AWAY.test(text)) { away = true; return; } for (const [, n] of text.matchAll(RUNS)) for (const k of [`pre${n}`, n, `post${n}`]) if (all && Object.hasOwn(all, k) && !names.has(k) && names.size < 20) { names.add(k); starts.push({ name: seen(k, 80), text: seen(all[k]) }); Object.assign(files, filesIn(all[k], dir)); if (began && was[k] !== sum(all[k])) changed = true; if (!clear(all[k], all, dir)) away = true; from(all[k]); } };
+  from(command); const plainly = PLAIN.exec(command); let blind = away || !began || names.size >= 20 || !plainly || !Object.hasOwn(all, plainly[1]) || steered(dir);
   for (const [f, h] of Object.entries(files)) if (h === null) blind = true; else if (began && (!Object.hasOwn(began.files, f) || began.files[f] !== h)) { if (began.files[f] === null) blind = true; else changed = true; }
   /* a file that the command names itself was not noted at the start. In a copy it can be compared with the project */
   for (const [f, h] of Object.entries(own)) if (!Object.hasOwn(files, f)) { files[f] = h; if (h && Object.hasOwn(began?.files || {}, f)) changed ||= began.files[f] !== null && began.files[f] !== h; else { blind = true; if (dir !== project && h && filesIn(f, project)[f] !== h) changed = true; } }
-  return { starts, files: Object.keys(files).slice(0, 12).map(f => seen(f, 300)), copy: dir !== project, since: changed ? 'changed' : blind ? 'unknown' : 'same' };
+  return { starts, files: [...Object.keys(files).slice(0, 12).map(f => seen(f, 300)), ...(Object.keys(files).length > 12 ? [`\u2026 (+${Object.keys(files).length - 12})`] : [])], copy: dir !== project, since: changed ? 'changed' : blind ? 'unknown' : 'same' };
 }
 export const steers = files => files.map(f => String(f?.file ?? f).replaceAll('\\', '/')).filter(steering);
 
