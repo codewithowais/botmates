@@ -106,22 +106,24 @@ function byScript(text) {
   }
   return { sure: [...sure].slice(0, 200), maybe: WRITES.test(code) ? [...new Set(all('(?<![\\w@./()+-])[\\w@./()+-]{1,300}(?![\\w@./()+-])', code).map(m => m[0]).filter(f => /[\w)]\.\w{1,8}$/.test(f)))].slice(0, 200) : [] };
 }
-export function writes(command, cwd, scripts = new Map()) {
+export function writes(command, cwd, scripts = new Map(), win = WIN) {
   const sure = [], maybe = new Set();
   for (const { at, w } of parts(command, cwd)) {
-    const add = (f, more = {}) => { if (!f || dark(f) || /^(~|\/dev\/)/.test(f)) return; const c = /[*?[]/.test(f) && !fs.existsSync(path.resolve(at, f)) ? covers(f, at) : { path: path.resolve(at, f) }; if (c) sure.push({ ...c, all: false, ...more }); }, a = w.slice(1), names = a.filter(x => !x.startsWith('-')), flag = r => a.some(x => r.test(x)), tool = w[0] || '';
+    const add = (f, more = {}) => { f = drive(f || '', win); if (!f || dark(f) || /^(~|\/dev\/)/.test(f)) return; const c = /[*?[]/.test(f) && !fs.existsSync(path.resolve(at, f)) ? covers(f, at) : { path: path.resolve(at, f) }; if (c) sure.push({ ...c, all: false, ...more }); }, a = w.slice(1), names = a.filter(x => !x.startsWith('-')), flag = r => a.some(x => r.test(x)), tool = w[0] || '';
     for (const f of w.to || []) { add(f, { made: true }); if (w.doc && /\.(py|[cm]?js)$/.test(f)) { scripts.delete(path.basename(f)); scripts.set(path.basename(f), w.doc.slice(0, MOST.script)); if (scripts.size > 20) scripts.delete(scripts.keys().next().value); } }
     if (tool === 'tee') for (const f of names) add(f, { made: true });
     else if (tool === 'sed' && flag(/^(-[a-zA-Z]*i|--in-place)/) || tool === 'perl' && flag(/^-[a-zA-Z0-9]*i/)) {
       const files = []; let told = false; for (let k = 0; k < a.length; k++) { const x = a[k]; if (/^-/.test(x)) { if (tool === 'sed' && x === '-i' && a[k + 1] === '') k++; if (tool === 'sed' ? /^(-[a-zA-Z]*[ef]|--expression|--file)$/.test(x) : /^-[a-zA-Z0-9]*e$/.test(x)) { told = true; k++; } } else files.push(x); }
       for (const f of told ? files : files.slice(1)) add(f); }
-    else if ((tool === 'cp' || tool === 'mv') && names.length > 1 && !flag(/^(-t|--target-directory)/)) { const to = names.at(-1), from = names.slice(0, -1); if (!dark(to)) { const into = to.endsWith('/') || isFolder(path.resolve(at, to)); for (const f of from) add(into ? path.join(to, path.basename(f)) : to, { made: true }); } if (tool === 'mv') for (const f of from) add(f, { under: true }); }
+    else if ((tool === 'cp' || tool === 'mv') && names.length > 1 && !flag(/^(-t|--target-directory)/)) { const to = drive(names.at(-1), win), from = names.slice(0, -1); if (!dark(to)) { const into = to.endsWith('/') || isFolder(path.resolve(at, to)); for (const f of from) add(into ? path.join(to, path.basename(f)) : to, { made: true }); } if (tool === 'mv') for (const f of from) add(f, { under: true }); }
     else if (tool === 'rm' || tool === 'unlink') for (const f of names) add(f, { under: true });
     else if (/^(python[\d.]*|node)$/.test(tool)) {
-      const k = a.findIndex(x => /^-\w*[ce]$|^--eval$/.test(x)), file = names.find(x => scripts.has(path.basename(x))); let code = k >= 0 ? a[k + 1] : w.doc && !file ? w.doc : scripts.get(path.basename(file || '')); if (!code) continue; code = code.slice(0, MOST.script); const modules = new Set(all('\\bfrom (\\w{1,60}) import\\b', code).map(m => `${m[1]}.py`)), by = byScript([...[...modules].filter(m => scripts.has(m)).map(m => scripts.get(m)), code].join('\n').slice(0, 2 * MOST.script)); for (const f of by.sure) add(f, { made: true }); for (const f of by.maybe) if (!f.startsWith('~')) maybe.add(path.resolve(at, f)); }
+      const k = a.findIndex(x => /^-\w*[ce]$|^--eval$/.test(x)), file = names.find(x => scripts.has(path.basename(x))); let code = k >= 0 ? a[k + 1] : w.doc && !file ? w.doc : scripts.get(path.basename(file || '')); if (!code) continue; code = code.slice(0, MOST.script); const modules = new Set(all('\\bfrom (\\w{1,60}) import\\b', code).map(m => `${m[1]}.py`)), by = byScript([...[...modules].filter(m => scripts.has(m)).map(m => scripts.get(m)), code].join('\n').slice(0, 2 * MOST.script)); for (const f of by.sure) add(f, { made: true }); for (const f of by.maybe) if (!f.startsWith('~')) maybe.add(path.resolve(at, drive(f, win))); }
   }
   return { sure, maybe: [...maybe] };
 }
+/* Nothing but waiting: "sleep 5", also with a word after it */
+export function onlyWaits(command) { const all = parts(command, path.sep).map(p => p.w); return all.some(w => /^(sleep|start-sleep)$/i.test(w[0])) && all.every(w => !w.to && /^(sleep|start-sleep|echo|printf|true|:|date|for|done)$/i.test(w[0])); }
 /* What a file looks like from outside: cheap, also for fifty of them */
 const isFolder = f => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
 export const seen = f => { try { const s = fs.statSync(f); return `${s.mtimeMs} ${s.size} ${s.ino}`; } catch { return 'gone'; } };

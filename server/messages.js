@@ -165,7 +165,7 @@ export function toItems(messages, helper = false) {
     for (const i of items.slice(from)) i.at = at;
   }
   /* A saved chat is not running, so nothing in it is still in progress. */
-  for (const t of tools.values()) { if (t.status === 'done' && t.who && t.agentId && !t.result) t.unsure = true; if (t.status === 'running') { t.status = 'done'; if (t.who && t.agentId) t.unsure = true; } }   /* sent off, and nothing says how it ended: Runner.items looks in its own chat */
+  for (const t of tools.values()) { if (t.waits) { delete t.waits; if (!VERDICT.test(t.result) && !items.slice(items.indexOf(t) + 1).some(i => i.agentId === t.agentId)) t.unsure = 'waits'; } if (t.status === 'done' && t.who && t.agentId && !t.result) t.unsure = true; if (t.status === 'running') { t.status = 'done'; if (t.who && t.agentId) t.unsure = true; } }   /* sent off, and nothing says how it ended: Runner.items looks in its own chat */
   return items;
 }
 
@@ -176,10 +176,21 @@ export function endOf(messages) {
   const at = messages.lastIndexOf(last); if (last.message.content.some(b => b.type === 'tool_use') || messages.slice(at + 1).some(m => m.type === 'user')) return null;
   return last.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n') || null;
 }
+/* The end of this text says how a look ended */
+export const VERDICT = /^[\s>*_`#-]*(APPROVED|CHANGES NEEDED|PASS|FAIL|TESTED[*_`]*\s*:)/m;
+/* A command that runs until somebody ends it: a server, or one that only watches. Who leaves it running does not wait for it. */
+export const serves = c => /\bPORT=|--port\b|--watch\b|\btail -\w*f|\b(npm|pnpm|yarn|bun) (run )?(dev|start|serve|preview)\b|\b(vite|next|astro|nuxt)( dev| start| preview)?\s*($|[;&|>])|\b(nodemon|http-server|http\.server)\b|\bnode\b[^;&|]*\bserver\b/m.test(String(c || ''));
+/* Commands in the background that an agent has not heard of again, from its own saved chat */
+export function unended(messages) {
+  const on = new Map(); for (const m of messages) for (const b of Array.isArray(m.message?.content) ? m.message.content : [{ type: 'text', text: String(m.message?.content || '') }]) { if (b.type === 'tool_use' && b.input?.run_in_background && b.input.command && !serves(b.input.command)) on.set(b.id, b); if (m.type === 'user' && b.type === 'text') for (const [, id] of b.text.matchAll(/<tool-use-id>([^<]*)</g)) on.delete(id); }
+  return on.size > 0;
+}
+/* An agent that was woken by its own command says something once more. What it said before stays: there may be the verdict. */
+export const both = (a, b) => !a || !b || b.includes(a) ? fit(b || a || '') : fit(`${a}\n\n${b}`);
 /* A saved notice that an agent working in the background has finished */
 function noticed(text, tools, items) {
   const get = tag => text.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1], t = tools.get(get('tool-use-id'));
-  if (t?.who) { const on = t.status === 'running'; t.status = get('status') === 'completed' ? 'done' : 'failed'; t.result = fit(realReport(get('result')) || realReport(get('summary')) || t.result); if (on) ended(items, t); }
+  if (t?.who) { const on = t.status === 'running'; t.status = get('status') === 'completed' ? 'done' : 'failed'; t.result = both(on ? '' : t.result, realReport(get('result')) || realReport(get('summary')) || t.result); delete t.waits; if (/ is waiting on its own background work$/.test(get('summary') || '')) t.waits = true; if (on) ended(items, t); }
 }
 
 /* A long report keeps its end too: there stands what it comes to. Cut at the end of a line on both sides, so that no key in it is cut in half. */

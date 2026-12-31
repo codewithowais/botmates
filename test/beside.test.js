@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Runner } from '../server/runner.js';
-import { drive, installs, sameNumber, takesBack, writes } from '../server/beside.js';
+import { toItems, serves, unended } from '../server/messages.js';
+import { drive, installs, onlyWaits, sameNumber, takesBack, writes } from '../server/beside.js';
 import { builds, progress, stageOf } from '../server/progress.js';
 import { kindOf, rolesRules } from '../server/standards.js';
 import { ROLES } from '../server/library.js';
@@ -103,6 +104,9 @@ test('who builds and who looks is known by the name, for all ready roles, own on
 
 test('Windows: Git Bash and PowerShell each write a path in their own way', async () => {
   for (const [a, b] of [['/c/Users/x', 'c:/Users/x'], ['/D', 'D:/'], ['/code/x', '/code/x'], ['src/c/x', 'src/c/x'], ['C:/x', 'C:/x']]) assert.equal(drive(a, true), b); assert.equal(drive('/c/Users/x', false), '/c/Users/x', 'elsewhere it is a folder like any other');
+  const at = (c, scripts) => { const w = writes(c, '/x', scripts, true); return [...w.sure.map(f => f.path), ...w.maybe || []].map(f => path.relative('/x', f)); };
+  for (const c of ['echo x > /c/p/a.js', 'cp b.js /c/p/a.js', 'mv /c/p/a.js b.js', 'rm /c/p/a.js', 'npm test | tee /c/p/a.js', "sed -i s/a/b/ /c/p/a.js", "python3 -c \"open('/c/p/a.js','w').write('x')\"", "python3 - <<'E'\nimport sys\nfor f in ['/c/p/a.js', '/c/p/b.js']:\n    open(f, 'w').write('x')\nE"]) assert.ok(at(c).includes(path.relative('/x', path.resolve('/x', 'c:/p/a.js'))), `${c}: ${at(c)}`);
+  if (process.platform !== 'win32') { const d = temp(); fs.mkdirSync(path.join(d, 'c:/p'), { recursive: true }); assert.deepEqual(writes('cp b.js /c/p', d, new Map(), true).sure.map(f => path.relative(d, f.path)), ['c:/p/b.js'], 'into a folder that is there'); }
   const t = await team(); t.go('a', 'backend-engineer', '[Orders] server'); t.go('b', 'tech-writer', 'Manual'); t.write('docs/a.md', ''); await t.edit('b', 'docs/a.md');
   assert.match((await t.begin('a', 'git checkout -- .\\docs\\a.md', {}, 'PowerShell')).no, /tech-writer/); assert.equal((await t.begin('a', 'git checkout -- .\\src\\a.js', {}, 'PowerShell')).no, '');
   if (process.platform === 'win32') assert.match(await t.run('a', `cd / && cd ${t.app.replace(/^(\w):/, (m, d) => `/${d.toLowerCase()}`).replaceAll('\\', '/')} && git stash`), /tech-writer/);
@@ -150,4 +154,59 @@ test('no text keeps BotMates waiting: long and odd commands are read in a moment
   /* each reader with the beginnings that lead into it */
   for (const b of before) for (const t of long) for (const f of [...(/^(git|bash|timeout|npm|$)/.test(b) ? [takesBack] : []), ...(b === 'npm i ' ? [installs] : []), ...(/^(git|npm|for|timeout)/.test(b) ? [] : [writes])]) time(`${f.name} ${JSON.stringify(b + t.slice(0, 20))}`, () => f(b + t, os.tmpdir(), f === writes ? new Map([['edit.py', many('open(p, "w")\n')]]) : undefined)); for (const t of long) time(`sameNumber ${JSON.stringify(t.slice(0, 20))}`, () => sameNumber(`0001_${t}`, `0001_${t}b`));
   assert.deepEqual(slow, []);
+});
+
+/* The order in which Claude Code 2.1.358 really tells it when an agent ends its turn while its own command still runs: first who is alive, then the notice "completed", then who will be woken. */
+async function waiting(who = 'backend-engineer', command = 'npm run prove', words = 'It runs.') {
+  const t = await team(), over = [], sys = (subtype, more) => t.r.handle(t.l, { type: 'system', subtype, ...more }), A = { task_id: 'ak' }, B = { task_id: 'b1', task_type: 'local_bash', parent_task_id: 'ak' }, alive = (tasks, soon) => sys('background_tasks_changed', { tasks, ...(soon ? { waiting_task_ids: soon } : {}) });
+  t.r.over = (c, why) => over.push(why); t.r.pictures.stop = () => {}; const end = () => t.r.handle(t.l, { type: 'result', subtype: 'success' }), turn = () => sys('init', { session_id: 's' });
+  alive([A]); t.go('a', who, 'Orders: server'); await t.edit('a', 'one.js');
+  t.r.handle(t.l, { type: 'assistant', parent_tool_use_id: 'a', message: { content: [{ type: 'tool_use', id: 'in1', name: 'Bash', input: { command, run_in_background: true } }] } });
+  alive([A, B]); sys('task_started', { ...B, tool_use_id: 'in1', owned_by_subagent: true }); end();
+  const notice = (summary, status = 'completed') => sys('task_notification', { task_id: 'ak', tool_use_id: 'a', status, summary }); notice(words); alive([B], ['ak']);
+  return { ...t, over: over, item: t.l.items.find(i => i.id === 'a'), sys, alive, notice, end, turn, A, B, state: () => t.r.status(t.chat.id), wakes() { alive([], ['ak']); alive([A]); sys('task_started', { task_id: 'ak', tool_use_id: 'a' }); } };
+}
+
+test('an agent that waits for its own command is not finished: its files are held and the chat goes on until it has reported', async () => {
+  const t = await waiting(); t.turn(); t.end();
+  assert.deepEqual([t.item.status, t.item.now, t.state(), t.over], ['running', 'Waits for its own command', 'working', []]);
+  t.go('b', 'frontend-engineer', 'Orders: screens'); assert.match(await t.edit('b', 'one.js'), /is at work/); t.r.close(t.chat.id);
+  const u = await waiting(); u.wakes(); assert.deepEqual([u.item.status, u.item.now], ['running', undefined]); u.notice('READY.'); u.alive([]);
+  assert.deepEqual([u.item.status, u.item.result, u.over], ['done', 'It runs.\n\nREADY.', []], 'both are its report'); u.turn(); u.end(); assert.deepEqual([u.state(), u.over], ['idle', ['']]); u.r.close(u.chat.id);
+  /* a notice without a new beginning ends it too */
+  const v = await waiting(); v.alive([]); v.notice('stopped', 'failed'); assert.equal(v.item.status, 'failed'); v.r.close(v.chat.id);
+});
+
+test('who has reported does not wait: a server that is left running, a look with its verdict, a report handed over', async () => {
+  for (const [who, command, words] of [['backend-engineer', 'cd x && PORT=4781 node index.js', 'Built.'], ['backend-engineer', 'npm run dev', 'Built.'], ['security-reviewer', 'npm run prove', 'I read it.\n**CHANGES NEEDED** (1 to 3)'], ['qa-engineer', 'npm test', 'PASS\nTESTED: yes']]) { const t = await waiting(who, command, words); assert.equal(t.item.status, 'done', `${who} ${command}`); t.turn(); t.end(); assert.equal(t.state(), 'idle'); t.r.close(t.chat.id); }
+  /* woken all the same, it is at work again, and what it said stays */
+  const t = await waiting('security-reviewer', 'npm run prove', 'CHANGES NEEDED: one'); t.turn(); t.end(); assert.equal(t.state(), 'idle'); t.wakes(); assert.deepEqual([t.item.status, t.state()], ['running', 'working']); t.notice('Nothing new.'); assert.match(t.item.result, /^CHANGES NEEDED: one\n\nNothing new\.$/); t.r.close(t.chat.id);
+  for (const c of ['npm run dev', 'npx vite --port 4000', 'node server/index.js', 'tail -f x']) assert.ok(serves(c), c); for (const c of ['npm run prove > p.txt', 'vite build', 'npx vitest run', 'npm test', 'node scripts/load-data.ts --keep']) assert.ok(!serves(c), c);
+});
+
+test('nobody waits for ever: a command that woke nobody, one without an end, a message, a stop', async () => {
+  const t = await waiting(); t.turn(); t.end(); t.r.overdue(t.l); t.r.limits = { ...t.r.limits, wake: -1 }; t.r.overdue(t.l); assert.equal(t.item.status, 'running', 'its command is alive');
+  t.alive([], ['ak']); t.r.overdue(t.l); assert.equal(t.item.status, 'running', 'it will be woken'); t.alive([]); t.r.overdue(t.l); assert.deepEqual([t.item.status, t.item.result, t.state(), t.over], ['done', 'It runs.', 'idle', ['']]); t.r.close(t.chat.id);
+  const u = await waiting(); u.turn(); u.r.limits = { ...u.r.limits, wait: -1 }; u.r.overdue(u.l); assert.equal(u.item.status, 'done'); assert.match(u.l.items.at(-1).text, /has waited .* minutes for a command of its own/); assert.deepEqual([u.state(), u.over], ['working', []], 'the manager still speaks'); u.r.close(u.chat.id);
+  const v = await waiting(); v.wake('m', 'a'); assert.deepEqual([v.item.status, v.l.items.at(-1).status, v.l.items.at(-1).who], ['done', 'running', 'backend-engineer']); v.r.close(v.chat.id);
+  const w = await waiting(); w.go('q', 'qa-engineer', 'Tests'); assert.deepEqual([w.item.status, w.l.items.at(-1).early], ['done', undefined], 'who sends QA takes the work for ready'); w.r.close(w.chat.id);
+  const x = await waiting(); await x.r.stop(x.chat.id); assert.deepEqual([x.item.status, x.state()], ['failed', 'idle']); x.r.limits = { ...x.r.limits, wait: -1 }; x.r.overdue(x.l); assert.equal(x.item.status, 'failed', 'a stop stays a stop');
+});
+
+test('read again after a restart, an agent that was waiting is only done when its command had ended', async () => {
+  const note = (summary, result) => ({ type: 'user', uuid: summary, message: { content: `<task-notification>\n<task-id>ak</task-id>\n<tool-use-id>a</tool-use-id>\n<status>completed</status>\n<summary>Agent "x" ${summary}</summary>\n<result>${result}</result>\n</task-notification>` } });
+  const start = [{ type: 'assistant', uuid: '1', message: { content: [{ type: 'tool_use', id: 'a', name: 'Agent', input: { subagent_type: 'backend-engineer', description: 'x', run_in_background: true } }] } }, { type: 'user', uuid: '2', message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: 'Async agent launched successfully.\nagentId: ak' }] } }], W = 'is waiting on its own background work';
+  const own = more => [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'in1', name: 'Bash', input: { command: 'npm run prove', run_in_background: true } }] } }, ...more, { type: 'assistant', message: { content: [{ type: 'text', text: 'It runs.' }] } }], ended = own([{ type: 'user', message: { content: '<task-notification>\n<tool-use-id>in1</tool-use-id>\n</task-notification>' } }]);
+  assert.ok(unended(own([]))); assert.ok(!unended(ended));
+  const read = async (saved, helper) => { const dir = temp(), r = new Runner(new Store(path.join(dir, 'data')), () => {}, { readSession: async () => saved, readHelper: async () => helper }); return (await r.told('s')).find(i => i.who); };
+  assert.equal((await read([...start, note(W, 'It runs.')], own([]))).status, 'failed'); assert.equal((await read([...start, note(W, 'It runs.')], ended)).status, 'done');
+  const both = await read([...start, note(W, 'It runs.'), note('finished', 'READY.')], own([])); assert.deepEqual([both.status, both.result], ['done', 'It runs.\n\nREADY.']);
+  assert.equal((await read([...start, note(W, 'APPROVED')], own([]))).status, 'done', 'its verdict was given'); assert.ok(toItems([...start, note(W, 'x')]).every(i => !i.waits));
+});
+
+test('the manager does not wait with a command while its agents work', async () => {
+  const t = await team(); assert.equal(await t.run('', 'sleep 5'), '', 'nobody is at work'); t.go('a', 'backend-engineer', 'x');
+  for (const c of ['sleep 5', 'sleep 5 && echo ok', 'sleep 60; true', 'sleep 2m; sleep 3']) { assert.ok(onlyWaits(c), c); assert.match(await t.run('', c), /End your turn now: you are told when they finish/, c); assert.equal(await t.run('a', c), '', 'an agent may wait for its server'); }
+  for (const c of ['sleep 5 && cat out.txt', 'echo sleep 5', 'sleep 1; curl localhost:3000', 'npm test', 'sleep 1; echo x > a.txt']) assert.equal(onlyWaits(c), false, c);
+  t.over('a'); assert.equal(await t.run('', 'sleep 5'), ''); t.r.close(t.chat.id);
 });

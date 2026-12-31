@@ -8,12 +8,12 @@ import path from 'node:path';
 import { wholeSession } from './whole.js';
 import { kit, sdk } from './kit.js';
 import { keepNotice, withNotices } from './notices.js';
-import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
+import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, unended, both, serves, VERDICT, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
-import { begins, builds, cutOff, LOOKERS } from './progress.js';
-import { installs, sameNumber, seen, takesBack, writes } from './beside.js';
+import { begins, builds, cutOff, ended, LOOKERS, stageOf } from './progress.js';
+import { installs, onlyWaits, sameNumber, seen, takesBack, writes } from './beside.js';
 import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
@@ -47,9 +47,10 @@ export const askClaudeCode = ({ prompt, options }) => {
 const IDLE_CLOSE_MS = 8 * 60 * 1000, FLOW = 40;
 /* Hard stops, so that work can never go round for ever. All of them count from the owner's last message.
    agents: how often agents may be started or sent back; phase: the same for a step of a whole product, which is many parts of work with a review each. same: how often one agent may repeat the very same step without changing a file.
-   repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. builders: how many build at the same time in one task (server/standards.js). */
+   repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. builders: how many build at the same time in one task (server/standards.js).
+   wait: minutes an agent may wait for a command of its own. wake: seconds after the end of that command in which Claude Code must have woken it. */
 export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, then send your message again.';
-const LIMITS = { builders: BUILDERS, agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500 };
+const LIMITS = { builders: BUILDERS, agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500, wait: 60, wake: 30 };
 /* With several projects a name alone does not say which one is meant */
 const inProject = (says, spot) => !spot || !says ? says : says.every(([, names]) => names.length) ? says.map(([what, names]) => [what, names.map(n => `${spot.key}/${n}`)]) : null;
 const nameOf = i => `${i.who}${i.part ? ` (${i.part})` : ''}`;
@@ -107,7 +108,7 @@ export class Runner {
   async told(from) {
     const items = toItems(await this.readSession(from));
     /* A stopped review must not look like a finished one after a restart. */
-    await Promise.all(items.filter(i => i.unsure).map(async i => { delete i.unsure; const end = endOf(await this.readHelper(from, i.agentId).catch(() => [])); if (end === null) i.status = 'failed'; else if (end) i.result = fit(end); }));
+    await Promise.all(items.filter(i => i.unsure).map(async i => { const waits = i.unsure === 'waits'; delete i.unsure; const own = await this.readHelper(from, i.agentId).catch(() => []), end = waits && unended(own) ? null : endOf(own); if (end === null) i.status = 'failed'; else if (end) i.result = fit(end); }));
     return items;
   }
   /* What each agent did for this manager chat: agent name -> items */
@@ -341,6 +342,7 @@ export class Runner {
   /* Commands that cost somebody else's work are refused while somebody else is at work, and it is noted how the files of the others and those that it names look before the command (server/beside.js).
      Who works alone is noted too, for somebody may join him, but nothing is refused then. */
   mayRun(l, i, dir) {
+    if (!i.agent_id && l.items.some(x => x.who && x.agentId && x.status === 'running') && onlyWaits(i.tool_input?.command)) return this.no('your agents are at work, and waiting with a command only costs. End your turn now: you are told when they finish.');
     const more = this.others(l, i.agent_id), mine = this.runOf(l, i.agent_id); if (!more || !more.length && !mine) return {}; const cwd = i.cwd || dir, command = i.tool_name === 'PowerShell' ? String(i.tool_input?.command || '').replace(/\\/g, '/') : i.tool_input?.command, names = [...new Set(more.map(nameOf))].join(', '), tops = (l.chat.work?.copies?.map(k => k.dir) || [dir]).map(d => placeOf(d)), under = (f, d) => f === d || f.startsWith(d + path.sep), no = this.no;
     const held = [...l.wrote || []].filter(([, x]) => x.run.agentId !== i.agent_id && x.run.status === 'running');
     if (more.length) for (const { path: p, all, fits } of takesBack(command, cwd)) { const at = placeOf(p); if (all ? tops.some(top => under(at, top) || under(top, at)) : held.some(([f]) => fits ? fits(f) : under(f, at))) return no(`${names} ${more.length > 1 ? 'are' : 'is'} at work in the same files, and this would take back their changes too. To see how it was before, use a copy in a new temporary folder (mktemp -d "\${TMPDIR:-/tmp}/bm.XXXXXX"). To take back something of your own, name only your files.`); }
@@ -406,6 +408,7 @@ export class Runner {
   watch(l) {
     clearInterval(l.watch);
     l.watch = setInterval(() => {
+      this.overdue(l);
       if (!l.working || l.pending.size || l.stopping || l.told || Date.now() - l.seen < this.limits.quiet * 60000) return;
       l.told = true; this.add(l, { kind: 'notice', id: randomUUID(), text: `Nothing has happened for ${this.limits.quiet} minutes. A long command may still be running. Wait, or press Stop and send your message again.` });
     }, Math.min(30000, this.limits.quiet * 60000 / 4)); l.watch.unref?.();
@@ -481,6 +484,8 @@ export class Runner {
     if (m.type === 'system' && m.subtype === 'init') l.version = m.claude_code_version;
     if (m.session_id && m.type === 'system' && m.subtype === 'init' && chat.sessionId !== m.session_id) { chat.sessionId = m.session_id; delete chat.copyOf; this.store.save(); }
     if (m.type === 'system' && /^task_(started|progress|notification)$/.test(m.subtype)) return this.helper(l, m);
+    if (m.type === 'system' && m.subtype === 'init' && l.working) l.turn = true;   /* a notice has woken the manager, and it thinks before it speaks */
+    if (m.type === 'system' && m.subtype === 'background_tasks_changed') { l.alive = (m.tasks || []).filter(t => !t.ambient); l.soon = m.waiting_task_ids || []; return; }
     if (m.type === 'rate_limit_event') return void this.limited?.(m.rate_limit_info);
     if (m.type === 'system' && m.subtype === 'api_retry') return this.retry(l, m);
     if (m.type === 'system' && m.subtype === 'compact_boundary') { if (l.items.findLast(i => i.kind === 'text' || i.kind === 'notice')?.text !== SHORTENED) this.add(l, { kind: 'notice', id: `${m.uuid}:n`, text: SHORTENED }); return; }   /* later it comes from the saved chat itself */
@@ -506,7 +511,7 @@ export class Runner {
           item.text = b.text; if (m.message.model && m.message.model !== '<synthetic>') item.model = m.message.model;
           if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
-        } else if (b.type === 'tool_use') { const t = toolItem(b); if (STARTS.test(b.name)) l.ran = true; if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); if (t.who) begins(l.items, t); this.add(l, t); this.skilled(l, chat.agent || '', b);
+        } else if (b.type === 'tool_use') { const t = toolItem(b); if (STARTS.test(b.name)) l.ran = true; if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); if (t.who) { /* who has a look begun takes the builders for ready */ if ([3, 4].includes(stageOf(t.who))) for (const x of l.items) if (x.waits && builds(x)) this.rested(l, x); begins(l.items, t); } this.add(l, t); this.skilled(l, chat.agent || '', b);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
           if (b.name === 'SendMessage') { const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }
         }
@@ -517,7 +522,7 @@ export class Runner {
     } else if (m.type === 'result') {
       countUse(this.store, chat, { ...m, service: l.kind, guess: l.bill?.sum || 0, resumed: l.resumed, ...(l.priced ? {} : { total_cost_usd: 0 }) });
       const ended = l.failed ? 'error' : l.stopping ? !l.why || l.why === 'You stopped this.' ? 'stopped' : 'circle' : m.is_error ? 'error' : '';
-      this.pour(l); l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
+      l.turn = false; this.pour(l); l.retrying = null; l.streaming = null; l.working = this.team(chat.id).length > 0 && !l.stopping;   /* agents may still be working in the background */
       for (const t of l.tools.values()) if (t.status === 'running' && (l.stopping || m.is_error && !t.who)) { t.status = 'failed'; this.emit({ type: 'item', chatId: chat.id, item: t }); }
       if (l.stopping) this.say(l, l.why || 'You stopped this.');
       else if (m.is_error) this.say(l, this.connections.who(chat.model) !== 'claude' ? this.connections.explain(chat.model, m.result || (m.errors || []).join('\n'), m.api_error_status) || `${this.serviceName(chat.model)} did not finish this.` : /\/login|invalid api key|authentication/i.test(m.result || '') ? SIGNED_OUT : m.result || (m.errors || []).join('\n') || `This did not finish (${m.subtype}).`);
@@ -525,10 +530,10 @@ export class Runner {
       if (!chat.agent && !l.working && (l.failed || m.is_error && !l.stopping)) chat.interrupted ||= 'error';   /* not finished, so it may not look finished */
       l.stopping = l.failed = false;
       this.changed(l); if (full) this.full?.(chat, m.result || (m.errors || []).join(' ')); if (!l.working) { this.pictures.stop(chat.id); this.over?.(chat, ended); if (m.is_error && ended === 'error' && !full && away(m.result || (m.errors || []).join(' '), m.api_error_status)) this.lost?.(chat); }
-      this.measure(l); clearTimeout(l.idle);
-      if (!l.working) { l.idle = setTimeout(() => this.close(chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); l.rested = Date.now(); this.spare(); }
+      this.measure(l); this.calm(l);
     }
   }
+  calm(l) { clearTimeout(l.idle); if (l.working) return; l.idle = setTimeout(() => this.close(l.chat.id), IDLE_CLOSE_MS); l.idle.unref?.(); l.rested = Date.now(); this.spare(); }
   /* How full the memory of this chat is. Claude Code knows it from its last answer, so asking costs nothing. Codex does not tell. */
   async measure(l) {
     try { const u = await l.query.getContextUsage?.({ detail: 'summary' }); if (!(u?.maxTokens > 0) || this.live.get(l.chat.id) !== l) return; const parts = {}; for (const c of u.categories || []) if (c.kind === 'used' && c.id) parts[c.id] = (parts[c.id] || 0) + c.tokens;
@@ -558,17 +563,38 @@ export class Runner {
       else if (b.type === 'tool_result') { const t = finishTool(l.inner.get(b.tool_use_id), b); if (t) this.emit({ type: 'item', chatId: l.chat.id, agent: who, item: t }); }
     }
   }
+  /* An agent that ends its turn while a command of its own still runs is reported as "completed" too, and once more when that command has woken it. Nothing in the notice itself says so, but Claude Code tells before it which tasks are alive and whose they are.
+     A server that is left running is no reason to wait, and neither is one after the report was handed over or the look has its verdict. If it is woken all the same, it is at work again (helper). */
+  awaits(l, t, handed) { return !handed && !([3, 4].includes(stageOf(t.who)) && VERDICT.test(t.result || '')) && (l.alive || []).some(x => x.parent_task_id === t.agentId && x.task_id !== t.agentId && !serves(l.kids?.get(x.task_id))); }
+  /* It waits no longer: its last words are its report. When nobody else works and the manager has ended its turn, the chat rests. */
+  rested(l, t) {
+    t.status = 'done'; delete t.waits; delete t.now; this.emit({ type: 'item', chatId: l.chat.id, item: t });
+    if (l.working && !l.turn && !l.stopping && !this.team(l.chat.id).length) { l.working = false; this.pictures.stop(l.chat.id); this.over?.(l.chat, ''); this.calm(l); } this.changed(l);
+  }
+  /* A way out for those who wait and are never woken: their command is gone and nobody woke them, or it runs without an end. */
+  overdue(l) {
+    for (const t of l.items) if (t.waits && t.status === 'running') {
+      const on = l.soon?.includes(t.agentId) || l.alive?.some(x => x.task_id === t.agentId || x.parent_task_id === t.agentId); t.gone = on ? 0 : t.gone || Date.now(); const long = Date.now() - t.waits > this.limits.wait * 60000;
+      if (long) this.say(l, `${nameOf(t)} has waited ${this.limits.wait} minutes for a command of its own. BotMates waits no longer: its last words count as its report.`); if (long || t.gone && Date.now() - t.gone > this.limits.wake * 1000) this.rested(l, t);
+    }
+  }
   helper(l, m) {
+    if (m.subtype === 'task_started' && m.parent_task_id) (l.kids ||= new Map()).set(m.task_id, l.inner.get(m.tool_use_id)?.detail || '');
     const t = l.tools.get(m.tool_use_id) || l.helpers.get(m.task_id);
     if (!t) return;
     const was = l.items.findLast(i => i !== t && i.who && i.agentId === m.task_id), known = was?.who || this.nameOf(l, m.task_id);
-    if (m.subtype === 'task_started') { l.helpers.set(m.task_id, t); if (!t.who && t.name === 'SendMessage') { t.who = known || m.subagent_type || 'helper'; t.job = 'Continue with a new message'; t.status = 'running'; delete t.result; begins(l.items, t, was); } if (t.who) t.agentId = m.task_id; }
+    if (m.subtype === 'task_started') { l.helpers.set(m.task_id, t); for (const x of l.items) if (x.waits && x !== t && x.agentId === m.task_id) this.rested(l, x);   /* it goes on with a message */
+      /* its own command has woken it */
+      if (t.who && t.agentId === m.task_id && (t.waits || t.status === 'done')) { delete t.waits; delete t.now; t.status = 'running'; t.before = t.result; delete t.result; t.woken = this.tick(l); if (!l.working) { clearTimeout(l.idle); l.working = true; l.since = Date.now(); } } if (!t.who && t.name === 'SendMessage') { t.who = known || m.subagent_type || 'helper'; t.job = 'Continue with a new message'; t.status = 'running'; delete t.result; begins(l.items, t, was); } if (t.who) t.agentId = m.task_id; }
     if (!t.who) return;
     if (m.subtype === 'task_progress') { if (t.status === 'running') t.now = m.summary || t.now; }
-    if (m.subtype === 'task_notification') { if (t.status === 'running') { t.status = m.status === 'completed' ? 'done' : 'failed'; t.result ||= realReport(m.summary); } delete t.now; }
+    if (m.subtype === 'task_notification') { delete t.now; if (t.waits) { t.before = t.result; delete t.result; delete t.waits; } if (t.status === 'running') {
+      const handed = !!t.result; t.result = both(t.before, t.result || realReport(m.summary)); delete t.before;
+      if (m.status === 'completed' && this.awaits(l, t, handed)) { t.waits = Date.now(); t.now = 'Waits for its own command'; }
+      else { t.status = m.status === 'completed' ? 'done' : 'failed'; if (t.woken && [...l.wrote?.values() || []].some(x => x.run === t && x.last > t.woken)) ended(l.items, t); } } }
     this.emit({ type: 'item', chatId: l.chat.id, item: t }); this.changed(l);
   }
-  busy(l) { clearTimeout(l.idle); if (!l.working) { l.working = true; l.since = Date.now(); this.changed(l); } }
+  busy(l) { l.turn = true; clearTimeout(l.idle); if (!l.working) { l.working = true; l.since = Date.now(); this.changed(l); } }
 
   /* Asks the person. The promise stays open until they answer. */
   ask(l, name, input, { signal, suggestions = [], title, decisionReason, agentID, toolUseID, matchedAskRule } = {}) {

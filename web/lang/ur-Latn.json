@@ -2044,6 +2044,8 @@
       "Codex has no connection to its service. Check the internet, then send your message again.": "Codex ka apni service se connection nahi. Internet check karein, phir message dobara bhejein.",
       "Codex stopped in the middle of this. What was done so far is saved. Send a message and it goes on.": "Codex is ke beech mein ruk gaya. Ab tak ka kaam save hai. Message bhejein to yeh aage barhega.",
       "Codex stopped: {why}": "Codex ruk gaya: {why}",
+      "Waits for its own command": "Apni command ke khatam hone ka intezar",
+      "{who} has waited {n} minutes for a command of its own. BotMates waits no longer: its last words count as its report.": "{who} ne apni command ka {n} minute intezar kiya. BotMates ab mazeed intezar nahi karta: us ki aakhri baat hi us ki report samjhi jayegi.",
       "Nothing has happened for {n} minutes. A long command may still be running. Wait, or press Stop and send your message again.": "{n} minute se kuch nahi hua. Shayad koi lambi command chal rahi hai. Intezar karein, ya Rokein daba kar message dobara bhejein.",
       "Claude Code stopped: {why}": "Claude Code ruk gaya: {why}",
       "Claude Code stopped in the middle of this. What was done so far is saved. Press Continue, or send a message, and it connects again.": "Claude Code is ke beech mein ruk gaya. Ab tak ka kaam save hai. Aage barhein dabayein ya message bhejein, aur yeh dobara jur jayega.",

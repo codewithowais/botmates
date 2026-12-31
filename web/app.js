@@ -618,7 +618,7 @@ function drawHead() {
 }
 /* At the end of the chat: who is at work, on what, and for how long. */
 const since = new Map();
-function nowWords() { const run = chat.items.findLast(i => i.status === 'running'), last = chat.items.at(-1); return run ? run.who ? `${label(run.who)}: ${run.now || run.job || 'working'}` : run.summary : last?.kind === 'text' ? tr('Writing') : tr('Thinking'); }
+function nowWords() { const run = chat.items.findLast(i => i.status === 'running'), last = chat.items.at(-1); return run ? run.who ? `${label(run.who)}: ${tr(run.now) || run.job || 'working'}` : run.summary : last?.kind === 'text' ? tr('Writing') : tr('Thinking'); }
 function drawNow() {
   const box = $('now'), on = !!chat?.id && chatStatus() === 'working'; if (!on) { box.hidden = true; if (box.firstChild) act(box.firstChild, 'idle'); if (chat?.id) since.delete(chat.id); return; }
   if (!since.has(chat.id)) since.set(chat.id, Date.now()); const stick = box.hidden && atEnd();
@@ -704,11 +704,11 @@ function draw(item) {
     if (chat?.id && item.text.length > 40) { const loud = el('button', { type: 'button', className: 'icon', title: 'Read aloud', ariaLabel: 'Read aloud', onclick: () => read(item.text, loud, toast) }, icon('sound')); n.append(el('div', { className: 'after' }, el('button', { type: 'button', className: 'icon', title: 'Copy this answer', ariaLabel: 'Copy this answer', onclick: guard(async e => { const b = e.currentTarget; await navigator.clipboard.writeText(item.text); done1(b); toast('Copied.'); }) }, icon('copy')), loud)); }
   }
   else if (item.who) {
-    const words = el('small', { dir: 'auto' }, item.status === 'running' && item.now || item.job), who = seal(item.who, item.status, item.now || item.job);
+    const words = el('small', { dir: 'auto' }, item.status === 'running' && tr(item.now) || item.job), who = seal(item.who, item.status, item.now || item.job);
     n = el('details', { className: 'given ' + item.status }, el('summary', {}, who, el('span', {}, el('b', {}, label(item.who)), words, item.status === 'done' && item.result && el('small', { className: 'said', dir: 'auto' }, firstWords(item.result))), el('span', { className: 'state' }, el('span', {}, { running: 'Working…', done: 'Done', failed: 'Did not finish' }[item.status]), project()?.agents.some(a => a.name === item.who) && el('button', { type: 'button', className: 'quiet', onclick: guard(e => { e.preventDefault(); return openAgent(item.who); }) }, 'Open chat'))));
     n.addEventListener('toggle', () => { if (!n.open || n.children.length > 1) return; if (item.result) { n.append(say(el('div', { className: 'reply', dir: 'auto' }), item.result), ...(item.status === 'done' && chat?.id && project()?.agents.some(a => a.name === item.who) ? [el('button', { type: 'button', className: 'quiet missed', onclick: () => lessons.missed({ projectId: chat.projectId, chatId: chat.id, agent: item.who }) }, 'Something was missed')] : [])); } else n.append(el('h4', {}, 'What it was asked to do'), el('pre', { textContent: item.detail })); });
     /* a new step of the same work changes one line, not the whole card */
-    n.patch = x => { if (x.status !== 'running' || item.status !== 'running' || x.who !== item.who) return false; item = x; words.textContent = x.now || x.job; act(who, 'running', x.now || x.job); return true; };
+    n.patch = x => { if (x.status !== 'running' || item.status !== 'running' || x.who !== item.who) return false; item = x; words.textContent = tr(x.now) || x.job; act(who, 'running', x.now || x.job); return true; };
   }
   else if (item.kind === 'notice') { n = el('p', { className: 'notice' }, item.text); const at = chat?.items.indexOf(item) ?? -1; if (/^Claude Code is signed out/.test(item.text) && !(at >= 0 && chat.items.slice(at + 1).some(i => i.kind === 'user'))) n.append(el('br'), el('button', { type: 'button', className: 'main', onclick: guard(async () => { await post('/api/claude/login', {}); toast('Sign in in the window that opened, then send your message again.'); }) }, 'Sign in')); }
   else {
