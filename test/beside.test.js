@@ -133,3 +133,13 @@ test('whose file it is, is only said when it is certain: several commands at the
   /* odd text neither throws nor takes long */
   const from = Date.now(); for (const c of ['', '>', '> ', '<<', 'cat <<E', 'sed -i', 'sed -i ""', 'cp a', 'mv', 'python3 -c', 'node -e', "python3 - <<'E'\n" + "open(f, 'w') sub('a', ".repeat(5000) + '\nE', "python3 - <<'E'\n" + 'a/b.c('.repeat(20000) + "open(x, 'w')\nE"]) writes(c, t.app); assert.ok(Date.now() - from < 2000, `${Date.now() - from} ms`);
 });
+
+test('no text keeps BotMates waiting: long and odd commands are read in a moment', () => {
+  const many = s => s.repeat(Math.ceil(2e5 / s.length)).slice(0, 2e5), long = [...['QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0NTY3ODk', 'p ', 'env ', 'A=1 ', 'for p in ', '"', "'", '"a" ', "'a' ", '`', '\\', '\\"', '(', ')', '()', '$(', '$( ', '[', '[a]', ']', '{ ', ' ', '\t', '\n', ';', '&', '|', '<', '> ', '<<A ', '<<A\n', '*', 'a*', '**/', '?', 'a.', './', '../', 'a/', '#', '1', ',', '-', '- ', '-k ', ':(top)', 'cd a;', 'cd aaaa\n', 'git stash;', 'open(', "open(p, 'w') ", "open(p, 'w')\n", 'def f(', 'def f(p)\n', 'f = ', "f = 'a' ", "p = 'a'\n", "f('a.js', ", 'f(p, \n', 'Path(', 'x=(', 'x=>', 'a.b(', 'é', 'a1_', 'from edit import sub\n'].map(many), Array.from({ length: 2e4 }, (_, i) => `<<E${i}`).join(' ') + '\nx', Array.from({ length: 1e4 }, (_, i) => `open(v${i}, 'w')`).join('\n'), `<<E\n${many('\t')}`, `<<E\n${many('\t\t\t\t\t\t\t\t\n')}`],
+    before = ['', 'for ', 'timeout ', 'git checkout -- ', "git checkout -- '", 'git stash push ', 'bash -c "', "bash -c '", 'npm i ', 'sed -i ', 'perl -pi -e ', 'rm ', 'cp ', 'tee ', '> ', "python3 - <<'E'\n", "python3 - <<'E'\nopen(p, 'w')\n", "python3 - <<'E'\ndef f(p):\n  open(p, 'w')\n", "node -e '"], slow = [];
+  /* processor time, so it says the same on a busy computer */
+  const time = (what, f) => { const from = process.cpuUsage(); f(); const { user, system } = process.cpuUsage(from), ms = Math.round((user + system) / 1000); if (ms > 200) slow.push(`${what}: ${ms} ms`); };
+  /* each reader with the beginnings that lead into it */
+  for (const b of before) for (const t of long) for (const f of [...(/^(git|bash|timeout|npm|$)/.test(b) ? [takesBack] : []), ...(b === 'npm i ' ? [installs] : []), ...(/^(git|npm|for|timeout)/.test(b) ? [] : [writes])]) time(`${f.name} ${JSON.stringify(b + t.slice(0, 20))}`, () => f(b + t, os.tmpdir(), f === writes ? new Map([['edit.py', many('open(p, "w")\n')]]) : undefined)); for (const t of long) time(`sameNumber ${JSON.stringify(t.slice(0, 20))}`, () => sameNumber(`0001_${t}`, `0001_${t}b`));
+  assert.deepEqual(slow, []);
+});
