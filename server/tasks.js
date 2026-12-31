@@ -410,6 +410,15 @@ export class Copies {
     return (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', BASE, p.commit])).out.split('\0').filter(Boolean);
   }
 
+  /* Is what went into the project still there? parts: what was added, the oldest first. A file that somebody wrote on since counts as there. One that is again as it was before the task does not:
+     the owner may have set the project back, and then the copy has the only one. */
+  holds(project, dir, parts) {
+    return this.lock(project.id, async () => {
+      const p = await snapshot(dir, project.path); p.done(); const seen = new Set();
+      for (const { before, after } of [...parts].reverse()) { const now = new Set(await this.between(dir, before, p.commit)); for (const f of await this.between(dir, before, after)) if (!seen.has(f)) { if (!now.has(f)) return false; seen.add(f); } } return true;
+    });
+  }
+
   /* What stands in a copy right now, looked at once: its name (tree), what is different from the start, and how to read a file of exactly this state (null: not there). For anything but an ordinary file, a link for example, it is '': the name of a goal is not what stands in the file. */
   async checked(dir) {
     const now = await snapshot(dir, dir); now.done();

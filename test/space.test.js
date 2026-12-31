@@ -34,6 +34,16 @@ test('making room takes only copies whose work is in the project, and only old p
   await assert.rejects(o.r.send(a, 'more.txt=1', 'default'), /removed to make room/); await assert.rejects(desk.undo(a.id), /no copy/); assert.equal((await space.view()).done.some(x => x.id === a.id), false);
   await desk.remove(a.id); for (const t of [b, c, d]) o.r.close(t.id);
 });
+test('a copy stays when the project was set back to a time before the task, because then the work is nowhere else', async () => {
+  const o = office(), { desk, space, P, project } = o, task = async text => { const t = await desk.create(project.id, text); await soon(() => desk.view(t).state === 'ready'); await desk.add(t.id); return t; };
+  const gone = await task('new1.txt=aa'), back = await task('a.txt=two'), later = await task('new2.txt=bb'), twice = await task('new3.txt=cc'); assert.equal((await space.view()).done.length, 4);
+  fs.rmSync(path.join(P, 'new1.txt')); fs.writeFileSync(path.join(P, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(P, 'new2.txt'), 'the owner wrote on');
+  /* added a second time with something else: what counts is what went in last */
+  await o.r.send(twice, 'new3.txt=dd', 'default'); await soon(() => o.r.status(twice.id) === 'idle' && desk.view(twice).files > 0); await desk.add(twice.id);
+  assert.deepEqual((await space.view()).done.map(x => x.id).sort(), [later.id, twice.id].sort()); const all = [gone, back, later, twice]; assert.equal((await space.free({ tasks: all.map(t => t.id) })).n, 2); assert.deepEqual(all.map(t => fs.existsSync(t.work.dir)), [true, true, false, false]);
+  /* and from there it can be brought back */
+  assert.equal(fs.readFileSync(path.join(gone.work.dir, 'new1.txt'), 'utf8'), 'aa'); assert.equal(fs.readFileSync(path.join(back.work.dir, 'a.txt'), 'utf8'), 'two'); for (const t of all) o.r.close(t.id);
+});
 test('links are weighed but never followed, and several names count once', { skip: process.platform === 'win32' && 'needs links' }, async () => {
   const d = temp(), big = temp(); fs.writeFileSync(path.join(big, 'x'), Buffer.alloc(3e6, 1)); fs.symlinkSync(big, path.join(d, 'away')); fs.writeFileSync(path.join(d, 'y'), Buffer.alloc(1e6, 1)); fs.linkSync(path.join(d, 'y'), path.join(d, 'z')); const { size } = await weigh(d); assert.ok(size >= 1e6 && size < 1.3e6, String(size));
 });

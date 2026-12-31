@@ -299,11 +299,13 @@ export class Desk {
   }
   /* The work is in the project and nobody needs the copy: its folder can go to make room. The chat, the report and the pictures stay. */
   canSpare(c) { const w = c.work; return w?.state === 'added' && !!w.dir && !w.light && !w.copies && !w.files && this.runner.status(c.id) === 'idle' && !this.fetching.has(c.id) && !(w.pr?.number && !['merged', 'closed'].includes(w.pr.state)) && !this.line?.short(c) && !this.previews?.view(c.id) && fs.existsSync(w.dir); }
+  /* the note says "added", but the project itself is asked */
+  async inProject(c) { try { return await this.copies.holds(this.store.project(c.projectId), c.work.dir, this.parts(c)); } catch { return false; } }
   spareCopy(id) {
     return this.alone(id, async () => {
       const c = this.store.chat(id); if (!this.canSpare(c)) return false;
       /* asked directly: when Git cannot say what is in the copy, it stays */
-      let left; try { left = await this.copies.changes(c.work.dir); } catch { return false; } if (left.length || !this.canSpare(c)) return false;
+      let left; try { left = await this.copies.changes(c.work.dir); } catch { return false; } if (left.length || !await this.inProject(c) || !this.canSpare(c)) return false;
       this.runner.close(id); this.copies.remove(id); for (const k of ['undo', 'points', 'back', 'parts']) delete c.work[k]; c.work.light = true; this.store.save(true); this.changed(c.projectId); return true;
     });
   }
