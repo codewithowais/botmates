@@ -3,6 +3,7 @@
      npm run bench -- heavy                 only one size
      npm run bench -- --save before.json    keep the numbers;  --against before.json  shows them beside the new ones
      npm run bench -- heavy --keep          leaves the office open, and prints its link: for profiles */
+import { outside } from './room.mjs';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync, fork, spawn } from 'node:child_process';
 import { startBrowser } from './browser/chrome.mjs';
@@ -93,7 +94,7 @@ async function browser(base) {
 
 /* ---------- measuring ---------- */
 async function measure(size, port) {
-  const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'botmates-bench-')), out = {}, stops = [], cleared = opt('keep') ? () => {} : clearAfter(base); let clear = true;
+  const base = fs.mkdtempSync(path.join(fs.realpathSync(opt('keep') ? outside : os.tmpdir()), 'botmates-bench-')), out = {}, stops = [], cleared = opt('keep') ? () => {} : clearAfter(base); let clear = true;
   try {
     let t = performance.now(); build(base, SIZES[size]); console.error(`${size}: office made in ${Math.round(performance.now() - t)} ms`);
     const tool = (process.env.PATH || '').split(path.delimiter).find(d => fs.existsSync(path.join(d, 'git'))) || '/usr/bin', env = { PATH: `${tool}:/usr/bin:/bin:/usr/sbin:/sbin`, ...(process.platform === 'win32' ? process.env : {}), TMPDIR: os.tmpdir(), HOME: `${base}/home`, SHELL: `${base}/home/shell`, CLAUDE_CONFIG_DIR: `${base}/claude`, BOTMATES_DATA: `${base}/data`, BOTMATES_COPIES: `${base}/copies`, PORT: String(port) }, url = `http://127.0.0.1:${port}`;

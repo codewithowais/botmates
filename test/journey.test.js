@@ -1,6 +1,6 @@
 /* A whole product in phases (server/journey.js): with the real server, the real copies of the project and a stand-in team. */
-import { partOf } from '../server/looks.js';
 import './tidy.mjs';
+import { partOf } from '../server/looks.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

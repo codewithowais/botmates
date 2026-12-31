@@ -4,9 +4,9 @@
    The pictures land in the folder it names at the end (BOTMATES_PICTURES chooses another one). No Claude, no account and no internet are used. */
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);   /* "node --test" also looks into this folder */
-const { openBrowser, until } = await import('./chrome.mjs'), { office, QUESTION, CHOICE, LINKED } = await import('./office.mjs'), { ROLES } = await import('../../server/library.js');
+const { outside } = await import('../room.mjs'), { openBrowser, until } = await import('./chrome.mjs'), { office, QUESTION, CHOICE, LINKED } = await import('./office.mjs'), { ROLES } = await import('../../server/library.js');
 
-const pictures = process.env.BOTMATES_PICTURES || fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-pictures-')), MAC = process.platform === 'darwin', WIN = process.platform === 'win32', begun = Date.now(); fs.mkdirSync(pictures, { recursive: true });
+const pictures = process.env.BOTMATES_PICTURES || fs.mkdtempSync(path.join(outside, 'botmates-pictures-')), MAC = process.platform === 'darwin', WIN = process.platform === 'win32', begun = Date.now(); fs.mkdirSync(pictures, { recursive: true });
 const o = await office({ pace: 250 }), browser = await openBrowser(), p = browser.page, failed = []; let shots = 0, at = '';
 console.log(`${browser.version} on ${process.platform}`);
 const bad = (what, why) => { failed.push(what); console.log(`   FAIL ${what}: ${why}`); if (process.env.GITHUB_ACTIONS) console.log(`::error title=${process.platform} ${what.replace(/[:,\n]/g, ' ')}::${String(why).replace(/%/g, '%25').replace(/\r?\n/g, '%0A').slice(0, 2000)}`); };
