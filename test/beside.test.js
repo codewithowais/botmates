@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Runner } from '../server/runner.js';
-import { installs, sameNumber, takesBack } from '../server/beside.js';
+import { drive, installs, sameNumber, takesBack } from '../server/beside.js';
 import { builds, progress, stageOf } from '../server/progress.js';
 import { kindOf, rolesRules } from '../server/standards.js';
 import { ROLES } from '../server/library.js';
@@ -27,7 +27,7 @@ async function team() {
     wake(id, of) { r.handle(l, { type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'SendMessage', input: { to: `${of}k`, message: 'more' } }] } }); r.handle(l, { type: 'system', subtype: 'task_started', task_id: `${of}k`, tool_use_id: id }); },
     over(id, status = 'completed', agent = id) { r.handle(l, { type: 'system', subtype: 'task_notification', task_id: `${agent}k`, tool_use_id: id, status, summary: 'x' }); },
     async edit(id, f, tool = 'Edit') { const i = { agent_id: id && `${id}k`, tool_name: tool, tool_use_id: `e${++n}`, tool_input: { [tool === 'NotebookEdit' ? 'notebook_path' : 'file_path']: f, x: n } }, no = await fire('PreToolUse', i); if (!no || no[0] === '[') { write(f, `${id} ${n}`); await fire('PostToolUse', i); } return no; },
-    begin: (id, command, more = {}) => { const i = { agent_id: id && `${id}k`, tool_name: 'Bash', tool_use_id: `c${++n}`, tool_input: { command, ...more } }; return fire('PreToolUse', i).then(no => ({ no, i })); }, end: (i, event = 'PostToolUse') => fire(event, i),
+    begin: (id, command, more = {}, tool = 'Bash') => { const i = { agent_id: id && `${id}k`, tool_name: tool, tool_use_id: `c${++n}`, tool_input: { command, ...more } }; return fire('PreToolUse', i).then(no => ({ no, i })); }, end: (i, event = 'PostToolUse') => fire(event, i),
     async run(id, command, does = () => {}) { const { no, i } = await this.begin(id, command); if (no && no[0] !== '[') return no; does(); return await fire('PostToolUse', i) || no; } };
 }
 
@@ -55,7 +55,7 @@ test('a command that would take back the work of the others is refused, only whi
   for (const c of ['git stash', 'npm test; git stash -u && npm test && git stash pop', 'git stash push -m "my work"', 'git stash save x', 'git stash 2>&1 | tail -1', 'git checkout .', 'git checkout -- .', 'git restore .', 'git reset --hard', 'git clean -fd', 'cd src && git checkout -- ..', 'git -C . stash', 'git checkout HEAD -- docs', 'git restore docs/a.md', 'git checkout -f main', 'X=1 git stash',
     /* patterns */ "git checkout -- '*.md'", 'git checkout -- docs/*', "git restore 'docs/**'", "git restore ':(glob)**/*.md'", 'git checkout -- "d?cs/a.*"', "git checkout '[d]ocs/a.md'", 'git checkout -- :/', 'git stash push docs/a.md', 'git clean -fd docs',
     /* branches */ 'git switch -f main', 'git switch --force main', 'git switch --discard-changes main',
-    /* brackets, wrappers, words of the shell, one shell in another */ '(cd /elsewhere && ls) && git stash', '(cd docs; git checkout .)', 'cd "$X" && ls; (git status)\ncd /; cd ' + t.app + ' && git stash', '/usr/bin/git stash', 'command git stash', 'env -i X=1 git stash', 'nohup git stash &', 'time -p git stash', 'timeout 20 git stash', 'if npm test; then git stash; fi', 'for i in 1 2; do git checkout .; done', 'npm test || { git reset --hard; }', 'bash -c "npm test && git stash"', "sh -lc 'git checkout -- docs'", 'cat > x <<EOF\nhello\nEOF\ngit stash']) assert.match(await t.run('a', c), /tech-writer is at work in the same files.*mktemp -d/, c);
+    /* brackets, wrappers, words of the shell, one shell in another */ '(cd /elsewhere && ls) && git stash', '(cd docs; git checkout .)', 'cd "$X" && ls; (git status)\ncd /; cd \'' + t.app + '\' && git stash', '/usr/bin/git stash', 'command git stash', 'env -i X=1 git stash', 'nohup git stash &', 'time -p git stash', 'timeout 20 git stash', 'if npm test; then git stash; fi', 'for i in 1 2; do git checkout .; done', 'npm test || { git reset --hard; }', 'bash -c "npm test && git stash"', "sh -lc 'git checkout -- docs'", 'cat > x <<EOF\nhello\nEOF\ngit stash']) assert.match(await t.run('a', c), /tech-writer is at work in the same files.*mktemp -d/, c);
   assert.match(await t.run(undefined, 'git stash'), /are at work/, 'the manager too'); assert.equal(await t.run('nobody', 'git stash'), '', 'who is not known is not stopped');
   for (const c of ['git status', 'git stash list', 'git diff', 'git checkout -- src/a.js', 'git restore src/a.js', 'git restore --staged .', 'git reset', 'git clean -n', 'git log -- .', 'echo "git stash"', 'git commit -m "no git stash"', 'cd "$(mktemp -d)" && git stash', `cp -R . ${os.tmpdir()}/copy && cd ${os.tmpdir()}/copy && git checkout .`, 'git -C /elsewhere stash', 'grep -rn "git checkout ." docs',
     /* it only talks about it */ 'echo git stash', "printf '%s' 'x; git stash'", 'git commit -m "undo\ngit stash\ngit checkout ."', 'git commit -m "$(cat <<\'EOF\'\ngit stash\nEOF\n)"', "cat > notes.md <<'EOF'\ngit stash\ngit checkout .\nEOF", 'tee n <<-END\n\tgit reset --hard\n\tEND\nls', 'ls # git stash', 'command -v git stash',
@@ -99,4 +99,12 @@ test('who builds and who looks is known by the name, for all ready roles, own on
   /* what it is for: work after the review makes the review old, whoever did it */
   const done = who => ({ kind: 'tool', id: who, who, job: 'x', status: 'done', result: 'APPROVED' }), old = who => progress([done('backend-engineer'), done('reviewer'), done(who)])[3].old; assert.ok(old('refactor-engineer')); assert.ok(old('product-engineer')); assert.ok(!old('web-product'));
   assert.deepEqual(takesBack('', '/x'), []);
+});
+
+test('Windows: Git Bash and PowerShell each write a path in their own way', async () => {
+  for (const [a, b] of [['/c/Users/x', 'c:/Users/x'], ['/D', 'D:/'], ['/code/x', '/code/x'], ['src/c/x', 'src/c/x'], ['C:/x', 'C:/x']]) assert.equal(drive(a, true), b); assert.equal(drive('/c/Users/x', false), '/c/Users/x', 'elsewhere it is a folder like any other');
+  const t = await team(); t.go('a', 'backend-engineer', '[Orders] server'); t.go('b', 'tech-writer', 'Manual'); t.write('docs/a.md', ''); await t.edit('b', 'docs/a.md');
+  assert.match((await t.begin('a', 'git checkout -- .\\docs\\a.md', {}, 'PowerShell')).no, /tech-writer/); assert.equal((await t.begin('a', 'git checkout -- .\\src\\a.js', {}, 'PowerShell')).no, '');
+  if (process.platform === 'win32') assert.match(await t.run('a', `cd / && cd ${t.app.replace(/^(\w):/, (m, d) => `/${d.toLowerCase()}`).replaceAll('\\', '/')} && git stash`), /tech-writer/);
+  t.r.close(t.chat.id);
 });

@@ -4,7 +4,7 @@
    This is a guard against accidents, in the forms that agents really write. It is no border for security: who wants around it gets around it. What cannot be placed for certain is let through, because a false no costs a team more than a rare miss. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { placeOf } from './platform.js';
+import { placeOf, WIN } from './platform.js';
 
 /* A line as the shell takes it apart: lists of words, and '(' and ')' where a shell of its own begins and ends. Quoted text is one word, so what only talks about a command is none; redirections, comments and the text of a heredoc are left out. */
 function split(text) {
@@ -35,13 +35,15 @@ function bare(w) {
   }
 }
 const dark = w => /[$`]/.test(w);
+/* Git Bash on Windows writes C:\ as /c/ */
+export const drive = (p, win = WIN) => win ? p.replace(/^\/([a-z])(?:\/|$)/i, '$1:/') : p;
 /* The simple commands in a line, each with the folder it runs in. After a "cd" to a place that only the shell knows nothing is said until the brackets around it end. */
 export function parts(command, cwd, deep = 0) {
   const out = [], around = []; let at = cwd;
   for (const s of split(String(command || ''))) {
     if (s === '(') { around.push(at); continue; } if (s === ')') { if (around.length) at = around.pop(); continue; }
     const w = bare(s); if (!w.length) continue;
-    if (w[0] === 'cd' || w[0] === 'pushd') { const to = w.slice(1).find(x => !/^-[LPe@]+$/.test(x)); at = !to || dark(to) || /^[~-]/.test(to) || !at && !path.isAbsolute(to) ? null : path.resolve(at || cwd, to); continue; }
+    if (w[0] === 'cd' || w[0] === 'pushd') { const to = drive(w.slice(1).find(x => !/^-[LPe@]+$/.test(x)) || ''); at = !to || dark(to) || /^[~-]/.test(to) || !at && !path.isAbsolute(to) ? null : path.resolve(at || cwd, to); continue; }
     if (!at) continue; const said = /^(ba|z|da)?sh$/.test(w[0]) && !deep ? w.findIndex((x, i) => i && /^-\w*c$/.test(x)) : -1; if (said > 0) out.push(...parts(w[said + 1], at, 1)); else out.push({ at, w });
   }
   return out;
@@ -50,7 +52,7 @@ export function parts(command, cwd, deep = 0) {
 function covers(spec, at) {
   const [, magic = '', short = ''] = /^:(?:\(([\w,:]*)\)|([/!^]+))/.exec(spec) || []; if (/exclude/.test(magic) || /[!^]/.test(short)) return null; const top = /\btop\b/.test(magic) || short.includes('/'), glob = /\bglob\b/.test(magic), literal = /\bliteral\b/.test(magic);
   let from = at; if (top) for (let d = at; ; d = path.dirname(d)) { if (fs.existsSync(path.join(d, '.git'))) { from = d; break; } if (path.dirname(d) === d) break; }
-  const s = spec.replace(/^:(\([\w,:]*\)|\/)/, ''); if (/^(\.?\/?|\*+|\*\*\/\*)$/.test(s)) return { path: from, all: true }; const first = literal ? -1 : s.search(/[*?[]/); if (first < 0) return { path: path.resolve(from, s) };
+  const s = spec.replace(/^:(\([\w,:]*\)|\/)/, ''); if (/^(\.?\/?|\*+|\*\*\/\*)$/.test(s)) return { path: from, all: true }; const first = literal ? -1 : s.search(/[*?[]/); if (first < 0) return { path: path.resolve(from, drive(s)) };
   const cut = s.lastIndexOf('/', first) + 1, folder = placeOf(path.resolve(from, s.slice(0, cut))), rest = s.slice(cut).normalize('NFC').replace(/\*\*\/|\*+|\?|\[[^\]/]+\]|[^*?[]+|\[/g, x => x === '**/' && glob ? '(?:.*/)?' : x[0] === '*' ? glob && x === '*' ? '[^/]*' : '.*' : x === '?' ? '[^/]' : x[0] === '[' && x.length > 1 ? x.replace(/^\[!/, '[^').replace(/\\/g, '\\\\') : x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   if (rest.split('*').length > 6) return null;   /* nobody means that, and to compare it could take for ever */
   let r; try { r = new RegExp(`^${rest}(/.*)?$`, 'i'); } catch { return null; } return { path: folder, fits: f => f.startsWith(folder + path.sep) && r.test(f.slice(folder.length + 1).split(path.sep).join('/')) };
@@ -59,7 +61,7 @@ function covers(spec, at) {
 export function takesBack(command, cwd) {
   const out = [];
   for (let { at, w } of parts(command, cwd)) {
-    if (w[0] !== 'git') continue; let i = 1; for (; w[i]?.startsWith('-'); i++) { if (w[i] === '-C') { if (!w[i + 1] || dark(w[i + 1])) break; at = path.resolve(at, w[++i]); } else if (w[i] === '-c') i++; else if (/^--(git-dir|work-tree)/.test(w[i])) break; } if (w[i]?.startsWith('-')) continue;
+    if (w[0] !== 'git') continue; let i = 1; for (; w[i]?.startsWith('-'); i++) { if (w[i] === '-C') { if (!w[i + 1] || dark(w[i + 1])) break; at = path.resolve(at, drive(w[++i])); } else if (w[i] === '-c') i++; else if (/^--(git-dir|work-tree)/.test(w[i])) break; } if (w[i]?.startsWith('-')) continue;
     const [verb, ...a] = w.slice(i), cut = a.indexOf('--'), before = cut < 0 ? a : a.slice(0, cut), has = r => before.some(x => r.test(x)), names = before.filter(x => !x.startsWith('-')), said = (cut < 0 ? names : a.slice(cut + 1)).filter(x => !dark(x)), all = { path: at, all: true }, force = /^(-[a-zA-Z]*f[a-zA-Z]*|--force)$/, each = l => l.map(x => covers(x, at)).filter(Boolean);
     /* "pop" and "apply" bring something back, and Git itself refuses them where a file has changed */
     if (verb === 'stash') { if (a[0] && !/^(-.*|push|save)$/.test(a[0])) continue; const m = before.findIndex(x => /^(-\w*m|--message)$/.test(x)), own = cut >= 0 ? a.slice(cut + 1) : a[0] === 'push' ? before.slice(1).filter((x, k) => !x.startsWith('-') && k + 1 !== m + 1) : []; if (!own.length) out.push(all); else out.push(...each(own.filter(x => !dark(x)))); }

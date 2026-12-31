@@ -8,6 +8,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
+        shard: [1, 2]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults: { run: { shell: bash } }
@@ -16,4 +17,4 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/report.js --test-reporter-destination=stdout "test/*.test.js"
+      - run: node --test --test-shard=${{ matrix.shard }}/2 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/report.js --test-reporter-destination=stdout "test/*.test.js"
