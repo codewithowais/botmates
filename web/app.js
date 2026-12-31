@@ -628,7 +628,7 @@ function drawNow() {
 }
 setInterval(() => { if (chat?.id && !document.hidden && !$('now').hidden) drawNow(); }, 1000);
 /* ---------- team progress ---------- */
-const ORDER = [/^product/, /architect|cto|^ux/, /engineer|developer|frontend|backend|database|designer|writer/, /review|audit/, /(^|-)(qa|test|testing|tester)(-|$)/, /^\/check$/];
+const ORDER = [/^product/, /architect|(^|-)cto(-|$)|^ux/, /engineer|developer|frontend|backend|database|designer|writer/, /review|audit/, /(^|-)(qa|test|testing|tester)(-|$)/, /^\/check$/];
 const managerId = () => project()?.agents.find(a => !a.name)?.chat?.id;
 /* An agent's own chat also shows what it does for the manager. */
 function chatStatus() {

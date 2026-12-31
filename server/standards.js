@@ -5,12 +5,14 @@ export const BUILDERS = os.totalmem() < 12e9 ? 2 : 4;
 /* How to divide really large work. Only who has such work reads it: every other task would pay for it. */
 export const DIVIDED = path.join(path.dirname(fileURLToPath(import.meta.url)), '../library/skills/whole-product/several-builders.md');
 /* How every team works, in every project. Given to agents when they start, so older agent files follow it too. */
+/* What an agent is for, by its name alone, for the ready roles and for names that owners give. In linked projects the name of the project may stand in front ("web-product"). A word counts as a word: a refactor-engineer is no CTO, and who builds the preview does not review. */
+export const REVIEWS = /(?<!p)review|audit/, PLANS = /^product(?!ion)(?!.*(engineer|developer|designer|builder))|(^|-)product(-(manager|owner))?$/, DESIGNS = /architect|(^|-)cto(-|$)/;
 export function kindOf(name = '') {
-  if (/review|audit/.test(name)) return 'reviewer';
+  if (REVIEWS.test(name)) return 'reviewer';
   if (/(^|-)(qa|test|tester|testing)(-|$)/.test(name)) return 'qa';
-  if (/^product|product-manager|product-owner/.test(name)) return 'product';
-  if (/architect|cto/.test(name)) return 'architect';
-  if (/engineer|developer|designer|frontend|backend|database|devops|mobile|writer/.test(name)) return 'builder';
+  if (PLANS.test(name)) return 'product';
+  if (DESIGNS.test(name)) return 'architect';
+  if (/engineer|developer|designer|frontend|backend|database|devops|mobile|writer|programmer|coder|full-?stack|(^|-)(dev|sre)(-|$)/.test(name)) return 'builder';
   return null;
 }
 

@@ -9,7 +9,7 @@ The architect divides the work into modules by what people do, from the data to 
 ## The work
 
 1. The shared files, by their one builder, with no name in brackets. Only when they bring new rights, or what keeps customers apart, they are reviewed on their own, while the modules are already being built. What the review finds goes at once to every builder it concerns.
-2. All modules in one message, the same agent as often as needed. Each description begins with the module in brackets: "[Orders] the screens". Each builder changes only the files of its module and reports what must change elsewhere. BotMates refuses a file that another agent at work has written, but cannot see what commands write.
+2. All modules in one message, the same agent as often as needed. Each description begins with the module in brackets: "[Orders] the screens". Each builder changes only the files of its module and reports what must change elsewhere. BotMates refuses a file that another agent at work has written, and only notices it when a command writes over one.
 3. One builder joins the parts, does what the reports ask for in shared files, and tries every screen with the real server.
 4. One review and one test of the whole, at the same time, with descriptions that begin with "[all]". No review of single modules. Then one round of repairs, each finding to the builder whose file it is, and the same reviewer and tester look again, with a message that begins with "[all]".
 

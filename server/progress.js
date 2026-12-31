@@ -1,7 +1,8 @@
 import { headOf, samePart } from './looks.js';
+import { DESIGNS, PLANS, REVIEWS } from './standards.js';
 /* Where a request is in the team's process, from the manager chat's own items. */
 export const STAGES = ['Plan', 'Design', 'Build', 'Review', 'Test', 'Final check'];
-export const stageOf = n => /^product/.test(n) ? 0 : /architect|cto|^ux/.test(n) ? 1 : /review|audit/.test(n) ? 3 : /(^|-)(qa|test|testing|tester)(-|$)/.test(n) ? 4 : 2;
+export const stageOf = n => PLANS.test(n) ? 0 : DESIGNS.test(n) || /^ux|(^|-)ux(-|$)/.test(n) ? 1 : REVIEWS.test(n) ? 3 : /(^|-)(qa|test|testing|tester)(-|$)/.test(n) ? 4 : 2;
 /* A question that was only answered changes nothing, so what was built, reviewed and tested still holds. A command may change files: after it nothing old is claimed. */
 const LOOKS = /^(Read|Grep|Glob|LS|WebFetch|WebSearch|ToolSearch|TaskList|TaskGet|AskUserQuestion|Skill)$/, asks = i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text);
 export function settled(items, busy = false) {
@@ -11,7 +12,7 @@ export function settled(items, busy = false) {
   close(true); return out;
 }
 /* Claude Code's own helpers that only read */
-const LOOKERS = /^(Explore|Plan|claude-code-guide)$/;
+export const LOOKERS = /^(Explore|Plan|claude-code-guide)$/;
 /* A review or a test may begin on a finished part while another is still being built. Then it says nothing about the last change, and that is written down when it begins: later nobody can see it.
    beside: who of the same name was at work then. Several with one name each have a module, so the yes of one is not the yes of the other. was: the piece of work this one goes on with. */
 export function begins(items, t, was) {
