@@ -3,11 +3,12 @@ import './tidy.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { listener } from '../server/listens.js';
-import { Leftovers, NAME, chosen, helpersOf, mayGo, profileOf, steered } from '../server/leftovers.js';
+import { Leftovers, NAME, asleep, chosen, helpersOf, mayGo, profileOf, socketOf, steered } from '../server/leftovers.js';
 import { findBrowser } from '../server/camera.js';
 import { discard, eraseRest, pin } from '../server/platform.js';
 import { Runner } from '../server/runner.js';
@@ -42,6 +43,22 @@ test('a profile is deleted only among temporary files or in the copy, and throug
     const go = (d, from = since) => mayGo(d, [p.dir], from, [temp])?.at || '';
     assert.equal(go(ok), ok); assert.equal(go(own), own); assert.equal(go(ok, Date.now() + 5000), '', 'older than the chat'); assert.equal(go(ok, NaN), ''); for (const d of [half, real, temp, p.dir, p.root, path.join(temp, 'plain'), path.join(temp, 'link'), path.join(temp, 'up', 'Chrome'), `${temp}/../out/Chrome`, path.join(temp, 'gone'), '', 'p1', '/', os.homedir()]) assert.equal(go(d), '', d);
   } finally { p.away(); }
+});
+test('the folder with the socket of a browser is deleted only when it is certainly the one, and only when nobody listens there', { skip }, async () => {
+  const p = place(), temp = os.tmpdir(), since = Date.now(), made = [], listening = []; let n = 100;
+  const socket = async (name = 'com.google.Chrome.', at = temp) => { const d = fs.mkdtempSync(path.join(at, name)), s = net.createServer(), number = String(++n); made.push(d); await new Promise((ok, no) => { s.on('error', no); s.listen(path.join(d, 'SingletonSocket'), ok); }); fs.symlinkSync(number, path.join(d, 'SingletonCookie')); listening.push(s); return { d, s, number }; };
+  /* as a browser that was ended by a signal leaves it: the file is there, and nobody listens */
+  const dead = async (...a) => { const x = await socket(...a), f = path.join(x.d, 'SingletonSocket'); fs.linkSync(f, `${f}2`); await new Promise(r => x.s.close(r)); fs.renameSync(`${f}2`, f); return x; };
+  const profile = (to, number) => { const d = fs.mkdtempSync(path.join(p.root, 'profile-')); fs.symlinkSync(to, path.join(d, 'SingletonSocket')); if (number) fs.symlinkSync(number, path.join(d, 'SingletonCookie')); return d; }, file = d => path.join(d, 'SingletonSocket');
+  try {
+    const a = await dead(), of = (x, number = x.number) => socketOf(profile(file(x.d), number), since); assert.equal(of(a).at, file(a.d)); assert.equal(await asleep(file(a.d)), true); assert.equal(discard(of(a).held, p.root), true); assert.equal(fs.existsSync(a.d), false); for (const name of ['org.chromium.Chromium.', '.org.chromium.Chromium.', 'com.google.Chrome.beta.', 'com.microsoft.edgemac.']) assert.ok(of(await dead(name)), name);
+    /* somebody listens: the owner's own browser, that an agent named in its profile */
+    const b = await socket(); assert.ok(of(b)); assert.equal(await asleep(file(b.d)), false); assert.equal(await asleep(path.join(p.root, 'nothing')), false); assert.equal(await asleep(`/${'x'.repeat(300)}`), false);
+    const c = await dead(); assert.equal(of(c, '5'), null, 'another number'); assert.equal(of(c, ''), null); assert.equal(socketOf(profile(file(c.d), c.number), Date.now() + 5000), null, 'older than the chat'); assert.equal(socketOf('', since), null); assert.equal(socketOf(path.join(p.root, 'gone'), since), null);
+    fs.symlinkSync(c.d, path.join(temp, 'com.google.Chrome.aaaaaa')); made.push(path.join(temp, 'com.google.Chrome.aaaaaa')); assert.equal(socketOf(profile(file(path.join(temp, 'com.google.Chrome.aaaaaa')), c.number), since), null, 'a link'); assert.equal(socketOf(profile(`${temp}/x/../${path.basename(c.d)}/SingletonSocket`, c.number), since), null); assert.equal(socketOf(profile(c.d, c.number), since), null);
+    fs.writeFileSync(path.join(c.d, 'dear'), ''); assert.equal(of(c), null, 'something else lies in it'); fs.unlinkSync(path.join(c.d, 'dear')); assert.ok(of(c)); fs.unlinkSync(file(c.d)); fs.writeFileSync(file(c.d), ''); assert.equal(of(c), null, 'no socket');
+    for (const name of ['my-folder-', 'com.example.', 'Chrome.']) assert.equal(of(await dead(name)), null, name); const deep = path.join(temp, 'u'); fs.mkdirSync(deep); made.push(deep); assert.equal(of(await dead('com.google.Chrome.', deep)), null, 'not directly among the temporary files');
+  } finally { for (const s of listening) s.close(); for (const d of made) fs.rmSync(d, { recursive: true, force: true }); p.away(); }
 });
 test('only the folder that was checked is deleted, whatever takes its place at the last moment', async () => {
   const p = place(), room = path.join(p.root, 'room'), temp = path.join(p.root, 'temp'), f = path.join(temp, 'profile'), out = path.join(p.root, 'out'), was = path.join(p.root, 'was'), J = JSON.stringify; for (const d of [room, temp, path.join(out, 'profile')]) fs.mkdirSync(d, { recursive: true });
@@ -89,9 +106,11 @@ test('a profile that an agent only names is not deleted', { skip: skip || (!find
   const a = new Leftovers(p.room).begin(p.dir), young = path.join(p.root, 'young'); fs.mkdirSync(path.join(young, 'Default'), { recursive: true }); fs.writeFileSync(path.join(young, 'Local State'), '{}');
   try {
     /* a real browser on a folder that was there before the chat, and something that is called like one on a new folder */
-    const one = await leave(p.dir, a.env, findBrowser(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${theirs}`, '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank']), two = await leave(p.dir, a.env, fake, ['-e', 'setInterval(()=>{},1000)', '--', '--headless', `--user-data-dir=${young}`]); pids.push(one, two);
+    const one = await leave(p.dir, { ...a.env, MAC_CHROMIUM_TMPDIR: os.tmpdir() }, findBrowser(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${theirs}`, '--no-first-run', '--use-mock-keychain', '--password-store=basic', 'about:blank']), two = await leave(p.dir, a.env, fake, ['-e', 'setInterval(()=>{},1000)', '--', '--headless', `--user-data-dir=${young}`]); pids.push(one, two);
     if (!await within(() => fs.existsSync(path.join(theirs, 'DevToolsActivePort')), 20000)) return t.skip('no browser can start here');
-    await a.end(await ended()); assert.ok(await within(() => !lives(one) && !lives(two))); for (const d of [theirs, young, named]) assert.ok(fs.existsSync(path.join(d, 'Local State')), d);
+    /* its folder with the socket is new and lies among all the others, as when a program does not hand on where BotMates wants it */
+    const beside = path.dirname(fs.readlinkSync(path.join(theirs, 'SingletonSocket'))); assert.equal(fs.realpathSync(path.dirname(beside)), fs.realpathSync(os.tmpdir())); assert.ok(fs.existsSync(beside));
+    await a.end(await ended()); assert.equal(fs.existsSync(beside), false); assert.ok(await within(() => !lives(one) && !lives(two))); for (const d of [theirs, young, named]) assert.ok(fs.existsSync(path.join(d, 'Local State')), d);
   } finally { pids.forEach(stop); await rest(500); p.away(); }
 });
 test('a server that an agent left is ended with its task; one of somebody else in the same folder, and one of the next start, are not', { skip }, async () => {
@@ -106,6 +125,19 @@ test('a server that an agent left is ended with its task; one of somebody else i
 test('a server that does not listen to the first word is ended too', { skip }, async () => {
   const p = place(), a = new Leftovers(p.room).begin(p.dir), pid = await leave(p.dir, a.env, process.execPath, ['-e', "process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"]); try { await rest(500); await a.end(await ended()); assert.ok(await within(() => !lives(pid))); } finally { stop(pid); p.away(); }
 });
+test('what a browser put among the temporary files goes also when the agent ended the browser itself, but not while a program still uses it', { skip: !MAC && 'only a Mac has a name for this place that nobody else uses' }, async () => {
+  const p = place(), left = new Leftovers(p.room), a = left.begin(p.dir), at = a.env.MAC_CHROMIUM_TMPDIR, notes = () => fs.readdirSync(p.room).length; let s; const pids = []; try {
+    assert.equal(Object.keys(a.env)[0], NAME, 'server/listens.js reads the first one'); assert.equal(path.dirname(at), os.tmpdir()); fs.mkdirSync(path.join(at, 'com.google.Chrome.aaaaaa')); fs.writeFileSync(path.join(at, '.com.google.Chrome.bbbbbb'), 'half of a download'); await a.end(); assert.equal(fs.existsSync(at), false); assert.equal(notes(), 0);
+    /* a chat without a copy: the app that the owner asked for goes on. One has a file open, one listens on a socket. */
+    const b = left.begin(), c = left.begin(), f = path.join(b.env.MAC_CHROMIUM_TMPDIR, 'open'), d = path.join(c.env.MAC_CHROMIUM_TMPDIR, 'com.a.b.aaaaaa'); fs.writeFileSync(f, ''); pids.push(await leave(p.dir, b.env, process.execPath, ['-e', `require('fs').openSync(${JSON.stringify(f)});setInterval(()=>{},1000)`])); await rest(400); fs.mkdirSync(d); s = net.createServer(); await new Promise(r => s.listen(path.join(d, 'SingletonSocket'), r));
+    await b.end(await ended()); await c.end(await ended()); assert.ok(fs.existsSync(f) && fs.existsSync(d)); assert.equal(notes(), 2);
+    /* the next BotMates looks again */
+    const other = await ended(); for (const n of fs.readdirSync(p.room)) { const g = path.join(p.room, n); fs.writeFileSync(g, JSON.stringify({ ...JSON.parse(fs.readFileSync(g)), by: other })); } await new Leftovers(p.room).tidy(); assert.ok(fs.existsSync(f) && fs.existsSync(d)); assert.equal(notes(), 2);
+    pids.forEach(stop); await new Promise(r => s.close(r)); await rest(200); await new Leftovers(p.room).tidy(); assert.equal(fs.existsSync(path.dirname(f)) || fs.existsSync(path.dirname(d)), false); assert.equal(notes(), 0);
+    /* a note is not believed blindly */
+    const g = path.join(p.room, `${'1'.repeat(32)}.json`), dear = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-')); fs.writeFileSync(path.join(dear, 'x'), ''); fs.writeFileSync(g, JSON.stringify({ by: other, dirs: [], since: 1, temp: { at: dear, id: '1 1' } })); await new Leftovers(p.room).tidy(); assert.ok(fs.existsSync(dear)); assert.equal(notes(), 0);
+  } finally { s?.close(); pids.forEach(stop); p.away(); }
+});
 test('after a BotMates that was killed the next one does it, and it never touches the tasks of one that is running', { skip }, async () => {
   const p = place(), other = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' }), left = new Leftovers(p.room), pids = []; try {
     const make = async by => { const m = left.begin(p.dir), f = path.join(p.room, `${m.env[NAME]}.json`); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), by })); const pid = await leave(p.dir, m.env, process.execPath, SERVE); pids.push(pid); return pid; };
@@ -114,16 +146,19 @@ test('after a BotMates that was killed the next one does it, and it never touche
   } finally { other.kill('SIGKILL'); pids.forEach(stop); p.away(); }
 });
 test('a real browser that an agent started with a command and left behind goes with its profile; others survive', { skip: skip || (!findBrowser() && 'no browser') }, async t => {
-  const p = place(), a = new Leftovers(p.room).begin(p.dir), away = path.join(p.root, 'copies', 'task10'), browser = findBrowser(), pids = []; fs.mkdirSync(away);
+  const p = place(), a = new Leftovers(p.room).begin(p.dir), away = path.join(p.root, 'copies', 'task10'), browser = findBrowser(), pids = [], of = d => path.dirname(fs.readlinkSync(path.join(d, 'SingletonSocket'))); fs.mkdirSync(away);
   const chrome = async (cwd, env, home, more = []) => { fs.mkdirSync(home); const pid = await leave(cwd, env, browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${home}`, '--no-first-run', '--use-mock-keychain', '--password-store=basic', ...more, 'about:blank']); pids.push(pid); return pid; }, up = home => within(() => fs.existsSync(path.join(home, 'DevToolsActivePort')), 20000);
   try {
     const one = path.join(p.root, 'profile one'), two = path.join(p.dir, '.profile'), foreign = path.join(p.root, 'foreign'), n = await chrome(p.dir, a.env, one), m = await chrome(p.dir, a.env, two), f = await chrome(away, {}, foreign);
     /* a program that only looks like one, in the task's folder, held by nobody, and without the word */
     const fake = path.join(p.root, 'Google Chrome for notes'); fs.symlinkSync(process.execPath, fake); const looks = await leave(p.dir, {}, fake, ['-e', 'setInterval(()=>{},1000)', '--', '--headless=new']); pids.push(looks);
     if (!(await up(one) && await up(two) && await up(foreign))) return t.skip('no browser can start here');
+    const beside = [one, two].map(of); for (const d of beside) assert.ok(fs.existsSync(d), d); if (MAC) assert.equal(path.dirname(beside[0]), a.env.MAC_CHROMIUM_TMPDIR);
     /* one helper is frozen, so it certainly outlives its browser and holds the profile */
     const helper = process.platform === 'darwin' && parseInt(execFileSync('/bin/ps', ['-axww', '-o', 'pid=,command='], { maxBuffer: 64 << 20 }).toString().split('\n').find(l => l.includes('--type=') && l.includes(one)), 10); if (helper) { pids.push(helper); process.kill(helper, 'SIGSTOP'); }
     await a.end(await ended()); assert.ok(await within(() => !lives(n) && !lives(m))); assert.equal(fs.existsSync(one), false, `the first profile stays: ${fs.existsSync(one) && fs.readdirSync(one).join(' ').slice(0, 300)}`); assert.equal(fs.existsSync(two), false);
+    /* the folders with their sockets too, which lie outside the profiles */
+    for (const d of beside) assert.equal(fs.existsSync(d), false, d); assert.ok(fs.existsSync(of(foreign)), 'the one of somebody else'); if (MAC) assert.equal(fs.existsSync(a.env.MAC_CHROMIUM_TMPDIR), false);
     assert.ok(lives(f), 'the browser of somebody else'); assert.ok(fs.existsSync(path.join(foreign, 'DevToolsActivePort'))); assert.ok(lives(looks), 'a program with a similar name');
   } finally { pids.forEach(stop); await rest(500); p.away(); }
 });
