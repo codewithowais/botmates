@@ -7,7 +7,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { findProgram, guard, MAC, WIN } from './platform.js';
+import { clearAfter, discard, findProgram, guard, pin } from './platform.js';
 import { act, calmed, picturesIn, waitsIn } from './hands.js';
 
 const there = f => { try { return fs.statSync(f).isFile(); } catch { return false; } };
@@ -63,15 +63,24 @@ export function lock(home, port) { const d = path.join(home, 'Default'); fs.mkdi
 export const flags = (proxy, home) => ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${home}`, `--proxy-server=http://127.0.0.1:${proxy}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic',
   '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-breakpad', '--use-mock-keychain', '--password-store=basic', '--hide-scrollbars', '--mute-audio', 'about:blank'];
 
+/* A browser that is ended by force leaves what it put among the system's temporary files: on a Mac and on Linux the folder with its socket (com.google.Chrome.xxxxxx), everywhere a download it was in the middle of. So these files get a place inside its home, and go with it.
+   A Mac's Chrome asks for that place by a name of its own and does not look at TMPDIR. The path of a socket has an end: 253 letters on a Mac, 107 on Linux, and the browser adds up to 50. Where the home lies too deep, there is a short folder of its own, which clean() deletes. */
+export function tempFor(home, { env = process.env, platform = process.platform, room = os.tmpdir() } = {}) {
+  const most = { darwin: 253, linux: 107 }[platform] - 50, inside = path.join(home, 't'), deep = Buffer.byteLength(inside) > most, at = deep ? fs.mkdtempSync(path.join(room, 'bm-')) : inside; let clean = () => {};
+  if (deep) { const held = pin(at), cleared = clearAfter(at); clean = () => { if (discard(held)) cleared(); }; } else fs.mkdirSync(at, { recursive: true, mode: 0o700 });
+  const names = { darwin: ['MAC_CHROMIUM_TMPDIR', 'TMPDIR'], win32: ['TEMP', 'TMP'] }[platform] || ['TMPDIR'];   /* Windows does not care about big and small letters in a name, but a copy of its settings does */
+  return { at, clean, env: { ...Object.fromEntries(Object.entries(env).filter(([k]) => !names.includes(platform === 'win32' ? k.toUpperCase() : k))), ...Object.fromEntries(names.map(n => [n, at])) } };
+}
+
 /* url: the page, on http://localhost:port. host: the one address where its server listens. first: an address of the same app that has to be opened before. home: an empty folder for the browser, where no agent can write. still(): throws when another program answers on the port now; asked between two pictures too.
    Opening the browser and signing in take the seconds, not the picture. So the steps can take several in this one browser, and nothing has to stay open between two calls. Gives back the pictures, or throws the reason in plain words. */
 export async function snap({ browser, home, port, host, url, first = '', width, height, dark = false, from = 0, steps = [], signal, still = () => {}, patience = 30000 + 2000 * picturesIn(steps) + 1000 * waitsIn(steps) + 250 * steps.length, settle = 700, run = (...a) => guard(spawn(...a), false, 3) }) {   /* it ends by itself when its pipes close; the guard is for one that hangs */
   const ours = u => ['http:', 'ws:'].includes(u.protocol) && ['localhost', '127.0.0.1'].includes(u.hostname) && Number(u.port || 80) === port, mine = u => { try { return new URL(u).protocol === 'http:' && ours(new URL(u)); } catch { return false; } };
   if (!mine(url) || (first && !mine(first))) throw new Error('That is not a page of this app.');
-  const door = await gate(port, host); let child, b, late, cut = () => {}, doing = ''; const pictures = [];
+  const door = await gate(port, host); let child, b, late, temp, cut = () => {}, doing = ''; const pictures = [];
   try {
     if (signal?.aborted) throw new Error('The work was stopped.');
-    lock(home, port); child = run(browser, flags(door.port, home), { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true }); child.on('error', () => {});   /* it could not be started */
+    lock(home, port); temp = tempFor(home); child = run(browser, flags(door.port, home), { env: temp.env, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true }); child.on('error', () => {});   /* it could not be started */
     b = talk(child); const slow = new Promise((ok, no) => { late = setTimeout(() => no(new Error('The page did not finish loading in time.')), patience); cut = () => no(new Error('The work was stopped.')); signal?.addEventListener('abort', cut); });
     const job = async () => {
       const { targetId } = await b.ask('Target.createTarget', { url: 'about:blank' }), { sessionId } = await b.ask('Target.attachToTarget', { targetId, flatten: true }), ask = (m, p) => b.ask(m, p, sessionId);
@@ -121,8 +130,9 @@ export async function snap({ browser, home, port, host, url, first = '', width, 
     if (doing && !signal?.aborted) e.message += ` It was at step ${doing}${pictures.length ? ', and the pictures before it were not kept' : ''}.`; throw e;   /* so that the next call can leave that step out */
   } finally {
     clearTimeout(late); signal?.removeEventListener('abort', cut); door.end();
-    /* It is asked to end, so that it also takes back what it put among the system's temporary files. One that does not listen is ended. */
+    /* It is asked to end first. One that does not listen is ended. */
     if (child?.pid && child.exitCode === null && child.signalCode == null) { const over = new Promise(r => child.once('close', r)), out = new Promise(r => child.once('exit', r)); await Promise.race([out, b.ask('Browser.close').then(() => rest(1000), () => {}), rest(1500)]); child.kill('SIGKILL'); await Promise.race([over, rest(3000)]); }
     for (const x of child?.stdio || []) x?.destroy();   /* a helper of the browser that ends later must not keep our side open */
+    temp?.clean();
   }
 }

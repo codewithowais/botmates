@@ -14,7 +14,7 @@ import { Pictures, browsers, keep, pathOf, pictureServer, sizeOf } from '../serv
 import { describeTool } from '../server/messages.js';
 import { PICTURES, stepsOf, waitsIn } from '../server/hands.js';
 import { openBrowser } from './browser/chrome.mjs';
-import { findBrowser, flags, gate, others, snap } from '../server/camera.js';
+import { findBrowser, flags, gate, others, snap, tempFor } from '../server/camera.js';
 import { copyFolder } from '../server/platform.js';
 import { Runner } from '../server/runner.js';
 import { kit } from '../server/kit.js';
@@ -284,6 +284,22 @@ test('a folder that must not outlive BotMates is deleted when that is killed, an
     const own = makePlace(path.join(root, 'try')); fs.writeFileSync(path.join(own.tmp, 'Cookies'), 'x'); own.clean(); assert.equal(fs.existsSync(own.tmp), false);
   } finally { p.kill('SIGKILL'); away(root); }
 });
+test('a browser gets a place of its own for its temporary files on every system', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-t-')), room = path.join(root, 'temp'), env = { PATH: 'p', Temp: 'old', TMPDIR: 'old', MAC_CHROMIUM_TMPDIR: 'old' }, home = path.join(root, 'home'), t = path.join(home, 't'); fs.mkdirSync(room);
+  try {
+    assert.deepEqual(tempFor(home, { env, platform: 'darwin', room }).env, { PATH: 'p', Temp: 'old', MAC_CHROMIUM_TMPDIR: t, TMPDIR: t }); assert.deepEqual(tempFor(home, { env, platform: 'win32', room }).env, { PATH: 'p', TMPDIR: 'old', MAC_CHROMIUM_TMPDIR: 'old', TEMP: t, TMP: t }); assert.ok(fs.statSync(t).isDirectory()); assert.deepEqual(fs.readdirSync(room), []);
+    /* too deep for the path of a socket: a short one, which goes too */
+    for (const [platform, name, long] of [['linux', 'TMPDIR', 60], ['darwin', 'MAC_CHROMIUM_TMPDIR', 200]]) { const deep = path.join(root, 'd'.repeat(long)), x = tempFor(deep, { env, platform, room }); assert.equal(x.env[name], x.at); assert.equal(path.dirname(x.at), room); assert.ok(fs.statSync(x.at).isDirectory()); assert.equal(fs.existsSync(path.join(deep, 't')), false); fs.writeFileSync(path.join(x.at, 'a'), ''); x.clean(); assert.deepEqual(fs.readdirSync(room), [], platform); }
+  } finally { away(root); }
+});
+test('no browser leaves anything among the temporary files, however it ends', async t => {
+  const ok = (q, a) => a.end('<h1>Hi</h1>'), all = () => fs.readdirSync(os.tmpdir()).sort(), kill = (...a) => { const c = spawn(...a); setTimeout(() => c.kill('SIGKILL'), 1500); return c; }, never = () => {}; if (browser) try { await start(ok); } catch (e) { return t.skip(`no browser can start here: ${e.message}`); } else return t.skip('no browser');
+  const before = all(), same = what => assert.deepEqual(all(), before, what); for (let i = 0; i < 3; i++) await start(ok); same('three pictures');
+  const cut = new AbortController(); setTimeout(() => cut.abort(), 1500); await assert.rejects(start(never, { signal: cut.signal }), /stopped/); same('one that was stopped');
+  await assert.rejects(start(never, { run: kill }), /ended before/); same('one whose browser was killed');
+  /* a home that lies very deep */
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-deep-')), home = path.join(root, 'd'.repeat(180)); fs.mkdirSync(home); if (!WINDOWS) { await start(ok, { home }); await assert.rejects(start(never, { home, run: kill }), /ended before/); } away(root); same('a deep home');
+});
 test('a browser and its profile go with the program that started it, also when that is killed', async t => {
   if (!browser) return t.skip('no browser'); let b; try { b = await openBrowser(browser); } catch (e) { return t.skip(`no browser can start here: ${e.message.slice(0, 200)}`); }
   assert.ok(fs.existsSync(b.home)); await b.close(); assert.equal(lives(b.pid), false); assert.equal(fs.existsSync(b.home), false);
@@ -293,9 +309,9 @@ test('a browser and its profile go with the program that started it, also when t
   const camera = guarded => `import { spawn } from 'node:child_process'; import { snap } from ${at('../server/camera.js')}; import { clearAfter, guard } from ${at('../server/platform.js')}; clearAfter(process.argv[1]); snap({ browser: ${JSON.stringify(browser)}, home: process.argv[1], port: ${app.port}, url: 'http://localhost:${app.port}/', width: 390, height: 500, run: (...a) => { const c = spawn(...a); ${guarded ? 'guard(c, false, 3);' : ''} setTimeout(() => console.log(c.pid + ' ' + process.argv[1]), 1500); return c; } }).catch(() => {});`;
   try {
     for (const [name, code] of [['the camera', camera(true)], ['the camera without its guard', camera(false)], ['the checks in a browser', `import { openBrowser } from ${at('./browser/chrome.mjs')}; const b = await openBrowser(${JSON.stringify(browser)}); console.log(b.pid + ' ' + b.home); setInterval(() => {}, 1000);`]]) {
-      const home = fs.mkdtempSync(path.join(root, 'home-')), p = spawn(process.execPath, ['--input-type=module', '-e', code, home], { stdio: ['ignore', 'pipe', 'inherit'] }), [, id, folder] = /^(\d+) (.+)/.exec(String(await new Promise((ok, no) => { p.stdout.once('data', ok); p.once('exit', () => no(new Error(`${name} ended too early`))); }))), pid = Number(id);
+      const beside = () => fs.readdirSync(os.tmpdir()).sort(), were = beside(), home = fs.mkdtempSync(path.join(root, 'home-')), p = spawn(process.execPath, ['--input-type=module', '-e', code, home], { stdio: ['ignore', 'pipe', 'inherit'] }), [, id, folder] = /^(\d+) (.+)/.exec(String(await new Promise((ok, no) => { p.stdout.once('data', ok); p.once('exit', () => no(new Error(`${name} ended too early`))); }))), pid = Number(id);
       assert.ok(pid > 1 && lives(pid), name); assert.ok(fs.readdirSync(folder).length, name); p.kill('SIGKILL'); const over = await within(() => !lives(pid)); if (!over) process.kill(pid, 'SIGKILL'); assert.ok(over, `${name} left its browser running`);
-      if (!WINDOWS) assert.ok(await within(() => !fs.existsSync(folder)), `${name} left its profile`); else if (folder !== home) { await (await openBrowser(browser)).close(); assert.equal(fs.existsSync(folder), false, 'the next run deletes it'); }
+      if (!WINDOWS) { assert.ok(await within(() => !fs.existsSync(folder)), `${name} left its profile`); if (folder === home) assert.deepEqual(beside(), were, `${name} left something among the temporary files`); } else if (folder !== home) { await (await openBrowser(browser)).close(); assert.equal(fs.existsSync(folder), false, 'the next run deletes it'); }
     }
   } finally { app.end(); try { away(root); } catch { /* a closing browser may still write there */ } }
 });
