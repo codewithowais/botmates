@@ -13,7 +13,7 @@ import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
 import { begins, builds, cutOff, LOOKERS } from './progress.js';
-import { installs, sameNumber, seen, takesBack } from './beside.js';
+import { installs, sameNumber, seen, takesBack, writes } from './beside.js';
 import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
@@ -322,32 +322,43 @@ export class Runner {
     return [...l.tools.values()].some(t => t.status === 'running' && !t.who) ? {} : { continue: false, stopReason: 'The agent is at work.' };
   }
   /* Several agents build in one folder, each its own module. A file that one of them has written belongs to it until that piece of work ends, however it ends: the others would write over it without seeing it.
-     Only an agent that is known to be at work holds a file, so nothing is locked for ever. What a command writes is only noticed afterwards (commandOver). */
+     Only an agent that is known to be at work holds a file, so nothing is locked for ever. A file that a command plainly writes is treated the same (mayRun); the rest of what commands do is noticed afterwards (commandOver). */
   holds(l, i, dir) {
-    const f = this.fileOf(i, dir), at = l.wrote?.get(f), mine = this.runOf(l, i.agent_id), no = why => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why}` } }); if (i.agent_id && !mine /* a helper of a helper: nobody can say whose file it is */) return {};
+    const f = this.fileOf(i, dir), at = l.wrote?.get(f), mine = this.runOf(l, i.agent_id), no = this.no; if (i.agent_id && !mine /* a helper of a helper: nobody can say whose file it is */) return {};
     if (at && at.run.agentId === i.agent_id) at.last = this.tick(l);
-    else if (at?.run.status === 'running') { const who = nameOf(at.run); return no(`${who} is at work and has written this file, so you would write over each other. Do not change it in another way either, such as with a command. ${mine ? 'Go on with your own files, and try once more when all else is done. If it is refused then too, write into your report what must change in this one and why: whoever joins the parts does it.' : `Send ${who} what must change, or wait until its report is there.`}`); }
+    else if (at?.run.status === 'running') return no(this.heldWords(at.run, 'this file', mine));
     /* two looked at the same list of migrations and took the same next number. Said once: where two may share one, the second try goes through. */
-    if (mine && i.tool_name === 'Write' && !fs.existsSync(f) && !l.numbers?.has(f)) for (const [g, x] of l.wrote || []) if (x.run.agentId !== i.agent_id && sameNumber(f, g) && fs.existsSync(g)) { (l.numbers ||= new Set()).add(f); return no(`${nameOf(x.run)} has written ${path.basename(g)} meanwhile, so this number is taken. Look at the folder again and take the next free one.`); }
+    if (mine && i.tool_name === 'Write') { const why = this.numberTaken(l, i.agent_id, f); if (why) return no(why); }
     return {};
   }
+  no(why) { return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why}` } }; }
+  heldWords(run, file, mine) { const who = nameOf(run); return `${who} is at work and has written ${file}, so you would write over each other. Do not change it in another way either, such as with a command. ${mine ? 'Go on with your own files, and try once more when all else is done. If it is refused then too, write into your report what must change in this one and why: whoever joins the parts does it.' : `Send ${who} what must change, or wait until its report is there.`}`; }
+  numberTaken(l, id, f) { if (!fs.existsSync(f) && !l.numbers?.has(f)) for (const [g, x] of l.wrote || []) if (x.run.agentId !== id && sameNumber(f, g) && fs.existsSync(g)) { (l.numbers ||= new Set()).add(f); return `${nameOf(x.run)} has written ${path.basename(g)} meanwhile, so this number is taken. Look at the folder again and take the next free one.`; } return ''; }
   tick(l) { return l.tick = (l.tick || 0) + 1; }   /* what came before what, also within one millisecond */
   runOf(l, id) { return id && l.items.findLast(x => x.who && x.agentId === id && x.status === 'running'); }
   /* Who else is at work here: null when it is not known who asks. Who only looks around is not disturbed. */
   others(l, id) { return id && !this.runOf(l, id) ? null : l.items.filter(x => x.who && x.agentId && x.agentId !== id && x.status === 'running' && !LOOKERS.test(x.who)); }
-  /* Commands that cost somebody else's work are refused while somebody else is at work, and it is noted how the files of the others look before the command (server/beside.js). */
+  /* Commands that cost somebody else's work are refused while somebody else is at work, and it is noted how the files of the others and those that it names look before the command (server/beside.js).
+     Who works alone is noted too, for somebody may join him, but nothing is refused then. */
   mayRun(l, i, dir) {
-    const more = this.others(l, i.agent_id); if (!more?.length) return {}; const cwd = i.cwd || dir, command = i.tool_name === 'PowerShell' ? String(i.tool_input?.command || '').replace(/\\/g, '/') : i.tool_input?.command, names = [...new Set(more.map(nameOf))].join(', '), tops = (l.chat.work?.copies?.map(k => k.dir) || [dir]).map(d => placeOf(d)), under = (f, d) => f === d || f.startsWith(d + path.sep), no = why => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why}` } });
+    const more = this.others(l, i.agent_id), mine = this.runOf(l, i.agent_id); if (!more || !more.length && !mine) return {}; const cwd = i.cwd || dir, command = i.tool_name === 'PowerShell' ? String(i.tool_input?.command || '').replace(/\\/g, '/') : i.tool_input?.command, names = [...new Set(more.map(nameOf))].join(', '), tops = (l.chat.work?.copies?.map(k => k.dir) || [dir]).map(d => placeOf(d)), under = (f, d) => f === d || f.startsWith(d + path.sep), no = this.no;
     const held = [...l.wrote || []].filter(([, x]) => x.run.agentId !== i.agent_id && x.run.status === 'running');
-    for (const { path: p, all, fits } of takesBack(command, cwd)) { const at = placeOf(p); if (all ? tops.some(top => under(at, top) || under(top, at)) : held.some(([f]) => fits ? fits(f) : under(f, at))) return no(`${names} ${more.length > 1 ? 'are' : 'is'} at work in the same files, and this would take back their changes too. To see how it was before, use a copy in a new temporary folder (mktemp -d "\${TMPDIR:-/tmp}/bm.XXXXXX"). To take back something of your own, name only your files.`); }
+    if (more.length) for (const { path: p, all, fits } of takesBack(command, cwd)) { const at = placeOf(p); if (all ? tops.some(top => under(at, top) || under(top, at)) : held.some(([f]) => fits ? fits(f) : under(f, at))) return no(`${names} ${more.length > 1 ? 'are' : 'is'} at work in the same files, and this would take back their changes too. To see how it was before, use a copy in a new temporary folder (mktemp -d "\${TMPDIR:-/tmp}/bm.XXXXXX"). To take back something of your own, name only your files.`); }
+    const scripts = (l.scripts ||= new Map()).get(i.agent_id) || new Map(), does = writes(command, cwd, scripts); l.scripts.set(i.agent_id, scripts); for (const s of does.sure) s.at = placeOf(s.path); const sure = does.sure.filter(s => tops.some(top => under(s.at, top)));
+    for (const s of sure) { const x = held.find(([f]) => f === s.at || s.fits?.(f) || s.under && under(f, s.at)); if (x) return no(`${this.heldWords(x[1].run, x[1].as, mine)} Nothing of this command was done.`); }
+    if (mine) for (const s of sure) if (s.made && !s.fits) { const why = this.numberTaken(l, i.agent_id, s.at); if (why) return no(`${why} Nothing of this command was done.`); }
     const runs = l.commands ||= new Map(), place = installs(command, cwd), on = ([id, c]) => (l.inner.get(id)?.status || 'running') === 'running', busy = place && [...runs].find(x => x[1].place === place && x[1].by !== i.agent_id && on(x) && more.some(m => m.agentId === x[1].by));
     if (busy) return no(`${nameOf(more.find(m => m.agentId === busy[1].by))} is installing packages here at this moment, and two at once lose what one of them writes down. Do something else first, and try again in a minute.`);
-    if (!i.tool_input?.run_in_background) runs.set(i.tool_use_id, { by: i.agent_id, from: this.tick(l), place, held: held.map(([f]) => [f, seen(f)]) }); return {};
+    if (!i.tool_input?.run_in_background) runs.set(i.tool_use_id, { by: i.agent_id, from: this.tick(l), place, held: held.map(([f]) => [f, seen(f)]), sure: new Set(sure.filter(s => !s.fits).map(s => s.at)), named: new Map([...sure.filter(s => !s.fits).map(s => s.path), ...does.maybe].map(p => [placeOf(p), p]).filter(([f]) => tops.some(top => under(f, top))).map(([f, p]) => [f, [seen(f), path.relative(dir, p)]])) }); return {};
   }
   /* A formatter, a generator or an installer wrote over files that others have in work. It cannot be made undone here, but both learn of it at once. In doubt nothing is said: when the other one was writing itself, or ran a command of its own meanwhile. */
   commandOver(l, i) {
-    const c = l.commands?.get(i.tool_use_id); if (!c) return {}; l.commands.delete(i.tool_use_id); (l.ended ||= new Map()).set(c.by, this.tick(l));
-    const hit = c.held.filter(([f, was]) => { const x = l.wrote.get(f); return x?.run.status === 'running' && !(x.last >= c.from) && seen(f) !== was && !(l.ended.get(x.run.agentId) >= c.from) && ![...l.commands].some(([id, o]) => o.by === x.run.agentId && (l.inner.get(id)?.status || 'running') === 'running'); })
+    const c = l.commands?.get(i.tool_use_id); if (!c) return {}; l.commands.delete(i.tool_use_id); c.to = this.tick(l);
+    /* all other commands that ran at the same time, also in part */
+    const on = [...l.commands].filter(([id]) => (l.inner.get(id)?.status || 'running') === 'running').map(e => e[1]), first = Math.min(c.from, ...on.map(o => o.from)), past = l.past = [...(l.past || []).filter(o => o.to >= first), c], beside = [...on, ...past.filter(o => o.to >= c.from)].filter(o => o.by !== c.by), run = this.runOf(l, c.by);
+    /* A file that it named and that is another one now is held for its agent from here on. In doubt it is nobody's: when a script only names it and another command may have written it as well. */
+    if (run) for (const [f, [was, as]] of c.named) { const x = l.wrote?.get(f), now = seen(f); if (now === was || now === 'gone' || x?.run.status === 'running' && x.run !== run || !c.sure.has(f) && beside.some(o => o.named.has(f))) continue; (l.wrote ||= new Map()).set(f, { run, last: c.to, as }); }
+    const hit = c.held.filter(([f, was]) => { const x = l.wrote.get(f); return x?.run.status === 'running' && !(x.last >= c.from) && seen(f) !== was && !beside.some(o => o.by === x.run.agentId && (!c.named.has(f) || o.named.has(f))); })
       .map(([f]) => [l.wrote.get(f).as, l.wrote.get(f).run]); if (!hit.length) return {};
     const me = this.runOf(l, i.agent_id), list = all => `${all.slice(0, 8).join(', ')}${all.length > 8 ? ` and ${all.length - 8} more` : ''}`;
     for (const run of new Set(hit.map(h => h[1]))) (l.tell ||= new Map()).set(run.agentId, [...(l.tell.get(run.agentId) || []), `a command of ${me ? nameOf(me) : 'the manager'} has changed files that you wrote: ${list(hit.filter(h => h[1] === run).map(h => h[0]))}. Read them again before you go on, and repair what is missing.`]);

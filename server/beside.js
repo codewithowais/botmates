@@ -1,16 +1,19 @@
 /* Several agents work in one folder at the same time. What the file tools write is held for its writer (Runner.holds). A command can do more, and three things in it cost somebody else's work without a word:
    Git takes the changes of everybody back, two installers at once lose a package that one of them wrote down, and a formatter or generator writes over the files of the others.
    The first two are refused while somebody else is at work, the third is noticed and told to both.
+   And agents write most of their files by command (cat > file, sed -i, a few lines of Python), so such a file is held for its writer as well (writes).
    This is a guard against accidents, in the forms that agents really write. It is no border for security: who wants around it gets around it. What cannot be placed for certain is let through, because a false no costs a team more than a rare miss. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { placeOf, WIN } from './platform.js';
 
-/* A line as the shell takes it apart: lists of words, and '(' and ')' where a shell of its own begins and ends. Quoted text is one word, so what only talks about a command is none; redirections, comments and the text of a heredoc are left out. */
+/* The hooks wait for what is found here, and with them the whole of BotMates, so nobody's text may take long. Real commands are far below these numbers; what is beyond them is not read, and so let through. */
+const MOST = { commands: 2000, words: 5000, docs: 200, place: 4096, pattern: 500, script: 1e5, line: 2000, calls: 500 };
+/* A line as the shell takes it apart: lists of words, and '(' and ')' where a shell of its own begins and ends. Quoted text is one word, so what only talks about a command is none; comments are left out. Where the output goes to stands in "to", the text of a heredoc in "doc". */
 function split(text) {
   const out = []; let words = [], word = null, drop = false; const docs = [];
-  const put = () => { if (word !== null && !drop) words.push(word); if (word !== null) drop = false; word = null; }, over = () => { put(); drop = false; if (words.length) out.push(words); words = []; };
-  for (let i = 0; i < text.length; i++) {
+  const put = () => { if (word !== null && !drop) { if (words.length < MOST.words) words.push(word); } else if (word && drop === '>' && !(words.to?.length >= MOST.docs)) (words.to ||= []).push(word); if (word !== null) drop = false; word = null; }, over = () => { put(); drop = false; if (words.length || words.to) out.push(words); words = []; };
+  for (let i = 0; i < text.length && out.length < MOST.commands; i++) {
     const c = text[i], next = text[i + 1];
     if (c === '\\') { if (next !== '\n') word = (word ?? '') + (next ?? ''); i++; }
     else if (c === "'") { const end = text.indexOf("'", i + 1); word = (word ?? '') + text.slice(i + 1, end < 0 ? undefined : end); if (end < 0) break; i = end; }
@@ -19,19 +22,19 @@ function split(text) {
     else if (c === '$' && next === '(') { let deep = 1; for (i += 2; i < text.length && deep; i++) deep += text[i] === '(' ? 1 : text[i] === ')' ? -1 : 0; i--; word = `${word ?? ''}$()`; }
     else if (c === '#' && word === null) { while (i + 1 < text.length && text[i + 1] !== '\n') i++; }
     else if (c === '<' || c === '>' || c === '&' && next === '>') {
-      if (/^\d+$/.test(word ?? '')) word = null; put(); const doc = /^<<(-?)[ \t]*(["']?)([\w.-]+)\2/.exec(text.slice(i)); if (doc) { docs.push(doc[3]); i += doc[0].length - 1; continue; }
-      while (/[<>&|]/.test(text[i + 1] || '')) i++; drop = true; }
+      if (/^\d+$/.test(word ?? '')) word = null; put(); const doc = /^<<(-?)[ \t]*(["']?)([\w.-]+)\2/.exec(text.slice(i)); if (doc) { if (docs.length < MOST.docs) docs.push([doc[3], words]); i += doc[0].length - 1; continue; }
+      const from = i; while (/[<>&|]/.test(text[i + 1] || '')) i++; drop = /^&?>+\|?$/.test(text.slice(from, i + 1)) ? '>' : true; }
     else if (c === '(' || c === ')') { over(); out.push(c); }
-    else if (c === '\n') { over(); for (let d; (d = docs.shift());) { const end = new RegExp(`^[\\t ]*${d.replace(/[.-]/g, '\\$&')}[ \\t]*$`, 'm').exec(text.slice(i + 1)); i = end ? i + end.index + end[0].length : text.length; } }
+    else if (c === '\n') { over(); for (let d, of; ([d, of] = docs.shift() || []).length;) { const end = new RegExp(`^[\\t ]*${d.replace(/[.-]/g, '\\$&')}[ \\t]*$`, 'm').exec(text.slice(i + 1)); of.doc = text.slice(i + 1, end ? i + 1 + end.index : undefined); i = end ? i + end.index + end[0].length : text.length; } }
     else if (/[;&|]/.test(c)) over(); else if (/\s/.test(c)) put(); else word = (word ?? '') + c;
   }
   over(); return out;
 }
 /* The command itself: without settings, words of the shell, and programs that only start another one */
 function bare(w) {
-  w = [...w]; for (;;) {
+  const { to, doc } = w; w = [...w]; for (;;) {
     if (/^(\w+=.*|then|do|else|elif|if|while|until|!|\{|nohup|exec|time|sudo|env|command|nice|timeout)$/s.test(path.basename(w[0] || ''))) { const by = path.basename(w.shift()); if (by === 'command' && /^-[vV]/.test(w[0] || '')) return []; const own = { nice: /^-n$/, timeout: /^-[sk]$/, env: /^-u$/, sudo: /^-u$/ }[by]; while (own && w[0]?.startsWith('-') || by === 'time' && w[0] === '-p') { const f = w.shift(); if (own?.test(f)) w.shift(); } if (by === 'timeout') w.shift(); }
-    else return w.length ? [path.basename(w[0]).replace(/\.(exe|cmd)$/i, ''), ...w.slice(1)] : w;
+    else return Object.assign(w.length ? [path.basename(w[0]).replace(/\.(exe|cmd)$/i, ''), ...w.slice(1)] : w, { to, doc });
   }
 }
 const dark = w => /[$`]/.test(w);
@@ -42,14 +45,16 @@ export function parts(command, cwd, deep = 0) {
   const out = [], around = []; let at = cwd;
   for (const s of split(String(command || ''))) {
     if (s === '(') { around.push(at); continue; } if (s === ')') { if (around.length) at = around.pop(); continue; }
-    const w = bare(s); if (!w.length) continue;
-    if (w[0] === 'cd' || w[0] === 'pushd') { const to = drive(w.slice(1).find(x => !/^-[LPe@]+$/.test(x)) || ''); at = !to || dark(to) || /^[~-]/.test(to) || !at && !path.isAbsolute(to) ? null : path.resolve(at || cwd, to); continue; }
+    const w = bare(s); if (!w.length && !w.to) continue;
+    if (w[0] === 'cd' || w[0] === 'pushd') { const to = drive(w.slice(1).find(x => !/^-[LPe@]+$/.test(x)) || ''); at = !to || dark(to) || /^[~-]/.test(to) || !at && !path.isAbsolute(to) ? null : path.resolve(at || cwd, to); if (at?.length > MOST.place) at = null; continue; }
+    if (w[0] === 'popd') { at = null; continue; }
     if (!at) continue; const said = /^(ba|z|da)?sh$/.test(w[0]) && !deep ? w.findIndex((x, i) => i && /^-\w*c$/.test(x)) : -1; if (said > 0) out.push(...parts(w[said + 1], at, 1)); else out.push({ at, w });
   }
   return out;
 }
 /* What a pathspec of Git covers: { all } for everything in this folder, { path } for a file or folder, { fits } for a pattern. A "*" goes over folders too, except after ":(glob)". */
 function covers(spec, at) {
+  if (spec.length > MOST.pattern && /[*?[]/.test(spec)) return null;
   const [, magic = '', short = ''] = /^:(?:\(([\w,:]*)\)|([/!^]+))/.exec(spec) || []; if (/exclude/.test(magic) || /[!^]/.test(short)) return null; const top = /\btop\b/.test(magic) || short.includes('/'), glob = /\bglob\b/.test(magic), literal = /\bliteral\b/.test(magic);
   let from = at; if (top) for (let d = at; ; d = path.dirname(d)) { if (fs.existsSync(path.join(d, '.git'))) { from = d; break; } if (path.dirname(d) === d) break; }
   const s = spec.replace(/^:(\([\w,:]*\)|\/)/, ''); if (/^(\.?\/?|\*+|\*\*\/\*)$/.test(s)) return { path: from, all: true }; const first = literal ? -1 : s.search(/[*?[]/); if (first < 0) return { path: path.resolve(from, drive(s)) };
@@ -79,7 +84,46 @@ export function installs(command, cwd) {
   for (const { at, w } of parts(command, cwd)) { const does = Object.hasOwn(INSTALLS, w[0]) && INSTALLS[w[0]], rest = w.slice(1).filter(x => !x.startsWith('-')); if (does && (rest[0] ? does.test(rest[0]) : w[0] === 'yarn' && w.length === 1) && !w.some(x => /^(-g|--global|--dry-run|--package-lock-only)$/.test(x))) return placeOf(at); }
   return '';
 }
+/* The files that a command writes, as far as its own words say it. "sure" is what it plainly writes or takes away; "maybe" is what a script names that writes something, one cannot say what.
+   Agents put a script into a temporary folder and run it later, so "scripts" remembers for one agent what it wrote there. */
+const LITERAL = `\\w{0,2}(['"\`])((?:(?!\\1)[^\\n$\\\\]){1,300})\\1`, NAME = '([A-Za-z_]\\w{0,60})\\b', WRITES = /['"][wax]b?\+?['"]|\.write_(text|bytes)\(|\b(write|append)File(Sync)?\(/;
+/* every pattern here begins at the edge of a word and has an end, so its time grows with the text and not faster */
+const all = (r, t) => { const out = []; for (const m of t.matchAll(new RegExp(r, 'g'))) if (out.push(m) >= MOST.calls) break; return out; };
+function byScript(text) {
+  const code = text.split('\n').filter(l => l.length <= MOST.line).join('\n'), sure = new Set(), vars = new Set(), put = (v, lit) => { if (lit !== undefined) sure.add(lit); else if (v) vars.add(v); };
+  if (/\bchdir\(/.test(code)) return { sure: [], maybe: [] };   /* it works somewhere else */
+  for (const m of all(`\\bopen\\( ?(?:${LITERAL}|${NAME}) ?, ?(?:mode=)?['"][wax]`, code)) put(m[3], m[2]);
+  for (const m of all(`\\bPath\\( ?(?:${LITERAL}|${NAME}) ?\\)\\.write_`, code)) put(m[3], m[2]);
+  for (const m of all(`\\b${NAME}\\.write_(?:text|bytes)\\(`, code)) put(m[1]);
+  for (const m of all(`\\b(?:write|append)File(?:Sync)?\\( ?(?:${LITERAL}|${NAME}) ?,`, code)) put(m[3], m[2]);
+  /* p = 'a.js'. A name that also gets another value is not certain. */
+  const given = v => { const l = all(`(?<![\\w.])${v} ?=(?!=) ?([^\\n;]{0,320})`, code).map(m => new RegExp(`^(?:(?:pathlib\\.)?Path\\( ?)?${LITERAL} ?\\)? ?(?:$|,|#|//)`).exec(m[1])?.[2]); return l.every(Boolean) && !new RegExp(`\\bfor ?\\(?(?:[\\w,()]+ ){0,6}[\\w,(]*\\b${v}\\b`).test(code) ? l : []; };
+  for (const v of [...vars].slice(0, 20)) {
+    /* a function of the script that writes what it is given first: sub('a.js', old, new) */
+    const does = new Set(all(`\\b(?:def|function) ${NAME}\\( ?${v}\\b|\\b${NAME} ?= ?(?:async ?)?\\(? ?${v}\\b[^=\\n]{0,200}=>`, code).map(m => m[1] || m[2]));
+    for (const f of [...does].slice(0, 5)) for (const m of all(`(?<!def |function )\\b${f}\\( ?(?:${LITERAL}|${NAME} ?,)`, code)) for (const g of m[2] ? [m[2]] : given(m[3])) sure.add(g);
+    if (!does.size) for (const g of given(v)) sure.add(g);
+  }
+  return { sure: [...sure].slice(0, 200), maybe: WRITES.test(code) ? [...new Set(all('(?<![\\w@./()+-])[\\w@./()+-]{1,300}(?![\\w@./()+-])', code).map(m => m[0]).filter(f => /[\w)]\.\w{1,8}$/.test(f)))].slice(0, 200) : [] };
+}
+export function writes(command, cwd, scripts = new Map()) {
+  const sure = [], maybe = new Set();
+  for (const { at, w } of parts(command, cwd)) {
+    const add = (f, more = {}) => { if (!f || dark(f) || /^(~|\/dev\/)/.test(f)) return; const c = /[*?[]/.test(f) && !fs.existsSync(path.resolve(at, f)) ? covers(f, at) : { path: path.resolve(at, f) }; if (c) sure.push({ ...c, all: false, ...more }); }, a = w.slice(1), names = a.filter(x => !x.startsWith('-')), flag = r => a.some(x => r.test(x)), tool = w[0] || '';
+    for (const f of w.to || []) { add(f, { made: true }); if (w.doc && /\.(py|[cm]?js)$/.test(f)) { scripts.delete(path.basename(f)); scripts.set(path.basename(f), w.doc.slice(0, MOST.script)); if (scripts.size > 20) scripts.delete(scripts.keys().next().value); } }
+    if (tool === 'tee') for (const f of names) add(f, { made: true });
+    else if (tool === 'sed' && flag(/^(-[a-zA-Z]*i|--in-place)/) || tool === 'perl' && flag(/^-[a-zA-Z0-9]*i/)) {
+      const files = []; let told = false; for (let k = 0; k < a.length; k++) { const x = a[k]; if (/^-/.test(x)) { if (tool === 'sed' && x === '-i' && a[k + 1] === '') k++; if (tool === 'sed' ? /^(-[a-zA-Z]*[ef]|--expression|--file)$/.test(x) : /^-[a-zA-Z0-9]*e$/.test(x)) { told = true; k++; } } else files.push(x); }
+      for (const f of told ? files : files.slice(1)) add(f); }
+    else if ((tool === 'cp' || tool === 'mv') && names.length > 1 && !flag(/^(-t|--target-directory)/)) { const to = names.at(-1), from = names.slice(0, -1); if (!dark(to)) { const into = to.endsWith('/') || isFolder(path.resolve(at, to)); for (const f of from) add(into ? path.join(to, path.basename(f)) : to, { made: true }); } if (tool === 'mv') for (const f of from) add(f, { under: true }); }
+    else if (tool === 'rm' || tool === 'unlink') for (const f of names) add(f, { under: true });
+    else if (/^(python[\d.]*|node)$/.test(tool)) {
+      const k = a.findIndex(x => /^-\w*[ce]$|^--eval$/.test(x)), file = names.find(x => scripts.has(path.basename(x))); let code = k >= 0 ? a[k + 1] : w.doc && !file ? w.doc : scripts.get(path.basename(file || '')); if (!code) continue; code = code.slice(0, MOST.script); const modules = new Set(all('\\bfrom (\\w{1,60}) import\\b', code).map(m => `${m[1]}.py`)), by = byScript([...[...modules].filter(m => scripts.has(m)).map(m => scripts.get(m)), code].join('\n').slice(0, 2 * MOST.script)); for (const f of by.sure) add(f, { made: true }); for (const f of by.maybe) if (!f.startsWith('~')) maybe.add(path.resolve(at, f)); }
+  }
+  return { sure, maybe: [...maybe] };
+}
 /* What a file looks like from outside: cheap, also for fifty of them */
+const isFolder = f => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
 export const seen = f => { try { const s = fs.statSync(f); return `${s.mtimeMs} ${s.size} ${s.ino}`; } catch { return 'gone'; } };
 /* "0007_orders.sql" and "0007_stock.sql": two took the same next number. The two halves of one step (.up, .down) belong together, and a date is no number that two share by chance. */
 export function sameNumber(a, b) { const of = f => /^(\d{2,6})[_-]+(.+)$/.exec(path.basename(f)), x = of(a), y = of(b), stem = s => s.replace(/([._-](up|down))?(\.\w+)?$/i, ''); return !!x && !!y && path.dirname(a) === path.dirname(b) && Number(x[1]) === Number(y[1]) && stem(x[2]) !== stem(y[2]); }
