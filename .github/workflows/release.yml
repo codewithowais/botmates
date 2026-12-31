@@ -23,7 +23,9 @@ jobs:
         run: |
           V=$(node -p "require('./desktop/node.json').version"); H=$(node -p "require('./desktop/node.json').${{ matrix.arch }}"); mkdir node-dl; cd node-dl
           curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors -o n.tgz "https://nodejs.org/dist/$V/node-$V-darwin-${{ matrix.arch }}.tar.gz"; echo "$H  n.tgz" | shasum -a 256 -c -; tar -xzf n.tgz --strip-components 1
+      # signed with the owner's certificate when there is one, see npm run mac-certificate
       - run: node native/build.js --pack ${{ matrix.arch }} node-dl/bin/node dist
+        env: { BOTMATES_MAC_CERTIFICATE: "${{ secrets.BOTMATES_MAC_CERTIFICATE }}" }
       - name: Open it once
         run: |
           codesign --verify --deep --strict dist/BotMates.app; mkdir shots

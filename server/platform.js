@@ -61,9 +61,13 @@ export function placeOf(file, fold = WIN || MAC) {
   const f = path.join(at, ...rest); return fold ? f.normalize('NFC').toLowerCase() : f;
 }
 /* An address of another computer, \\server\share. Windows signs in there as the owner as soon as anybody looks whether the file exists, so a path that an agent wrote is judged by its text first. */
-export const elsewhere = (p, win = WIN) => win && /^[\\/]{2}/.test(p);
-/* placeOf for a path that an agent named: another computer is not asked, unless the project itself lies there */
-export const placeNamed = (file, home = '', win = WIN) => elsewhere(file, win) && !(home && path.resolve(file).toLowerCase().startsWith(path.resolve(home).toLowerCase() + path.sep)) ? file.toLowerCase() : placeOf(file);
+export const elsewhere = (p, win = WIN) => win && /^[\\/]{2}/.test(own(p));
+/* \\?\C:\x and \\.\C:\x are only other words for C:\x on this computer */
+const own = p => p.replace(/^[\\/]{2}[?.][\\/](?=[a-z]:)/i, '');
+/* Such an address, unless it lies in one of these folders, which are ours although they are on another computer */
+export function foreign(file, homes = [], win = WIN) { if (!elsewhere(file, win)) return false; const p = win ? path.win32 : path, low = f => p.resolve(f).toLowerCase(), f = low(file); return !homes.some(h => h && (f === low(h) || f.startsWith(low(h).replace(/[\\/]$/, '') + p.sep))); }
+/* placeOf for a path that an agent named: another computer is not asked. That answer is only text, so it may refuse something but never allow it. */
+export const placeNamed = (file, homes = [], win = WIN) => foreign(file, homes, win) ? path.win32.resolve(file).toLowerCase() : placeOf(win ? own(file) : file);
 /* A small helper that keeps the computer awake until it is stopped, or until this server is gone. */
 export function keepAwake(pid = process.pid) {
   const [cmd, args] = MAC ? ['/usr/bin/caffeinate', ['-i', '-w', String(pid)]]

@@ -1,6 +1,6 @@
 /* Runs chats through the Claude Agent SDK, using the Claude Code already installed and signed in on this computer. */
 import { mustTrust } from './access.js';
-import { CLAUDE, findProgram, spawnGuarded, placeNamed, placeOf } from './platform.js';
+import { CLAUDE, findProgram, spawnGuarded, foreign, placeNamed, placeOf } from './platform.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -325,7 +325,7 @@ export class Runner {
   /* Several agents build in one folder, each its own module. A file that one of them has written belongs to it until that piece of work ends, however it ends: the others would write over it without seeing it.
      Only an agent that is known to be at work holds a file, so nothing is locked for ever. A file that a command plainly writes is treated the same (mayRun); the rest of what commands do is noticed afterwards (commandOver). */
   holds(l, i, dir) {
-    const f = this.fileOf(i, dir), at = l.wrote?.get(f), mine = this.runOf(l, i.agent_id), no = this.no; if (i.agent_id && !mine /* a helper of a helper: nobody can say whose file it is */) return {};
+    if (this.faraway(i, dir)) return {}; const f = this.fileOf(i, dir), at = l.wrote?.get(f), mine = this.runOf(l, i.agent_id), no = this.no; if (i.agent_id && !mine /* a helper of a helper: nobody can say whose file it is */) return {};
     if (at && at.run.agentId === i.agent_id) at.last = this.tick(l);
     else if (at?.run.status === 'running') return no(this.heldWords(at.run, 'this file', mine));
     /* two looked at the same list of migrations and took the same next number. Said once: where two may share one, the second try goes through. */
@@ -367,9 +367,11 @@ export class Runner {
     return { hookSpecificOutput: { hookEventName: i.hook_event_name, additionalContext: `BotMates: while this command ran, files changed that others have in work: ${list(hit.map(([f, run]) => `${f} (${nameOf(run)})`))}. They have been told. Put nothing back yourself, run such a command only on your own files, and ${me ? 'name these files in your report' : 'look at them when the reports are there'}.` } };
   }
   warned(l, i) { const t = i.agent_id && l.tell?.get(i.agent_id); if (!t) return {}; l.tell.delete(i.agent_id); return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `BotMates: ${t.join(' And ')}` } }; }
-  fileOf(i, dir) { return placeNamed(path.resolve(i.cwd || dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || '')), dir); }
+  fileOf(i, dir) { return placeNamed(path.resolve(i.cwd || dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || '')), [dir]); }
+  /* a file on another computer is nobody's work here, and is not looked at */
+  faraway(i, dir) { return foreign(path.resolve(i.cwd || dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || '')), [dir]); }
   /* Only what is really written counts, not what was tried or refused. Two at the same moment: Claude Code itself refuses to write over a file that changed since it was read. */
-  wrote(l, i, dir) { const run = this.runOf(l, i.agent_id); if (run) (l.wrote ||= new Map()).set(this.fileOf(i, dir), { run, last: this.tick(l), as: path.relative(dir, path.resolve(i.cwd || dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || ''))).split(path.sep).join('/') }); return {}; }
+  wrote(l, i, dir) { const run = this.runOf(l, i.agent_id); if (run && !this.faraway(i, dir)) (l.wrote ||= new Map()).set(this.fileOf(i, dir), { run, last: this.tick(l), as: path.relative(dir, path.resolve(i.cwd || dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || ''))).split(path.sep).join('/') }); return {}; }
   /* More builders at once than this computer and the owner's plan carry. The first ones go on, and the others get their turn. An agent that is woken with a message builds again too, and one without a kind can do everything, so it counts. */
   crowded(l, { tool_name: name, tool_input: input, agent_id: who, tool_use_id: id }) {
     if (who || !isAgentCall(name)) return ''; const begun = (l.count.builders ||= new Map()), on = x => x.status === 'running', to = name === 'SendMessage' ? String(input?.to || '') : '', last = f => l.items.findLast(x => x.who && x.id !== id && f(x));
@@ -417,7 +419,7 @@ export class Runner {
   /* A task may not change the project itself, or the copy of another task. */
   outside(l, i, project, dir) {
     if (!l.chat.work) return {};
-    const f = placeNamed(path.resolve(dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || '')), dir), under = d => { const p = placeOf(d); return f === p || f.startsWith(p + path.sep); }, many = l.chat.work.copies;
+    const f = placeNamed(path.resolve(dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || '')), [dir, project.path, ...this.store.data.projects.map(p => p.path)]), under = d => { const p = placeOf(d); return f === p || f.startsWith(p + path.sep); }, many = l.chat.work.copies;
     if (many && !many.some(k => under(k.dir)) && !under(this.proofDir(project)) && (under(this.linked.copies.root) || this.store.data.projects.some(p => !p.personal && under(p.path)))) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: this task works in its own copies. Use the same file inside one of them instead: ${many.map(k => `${k.key} is ${k.dir}`).join(', ') || 'ask for a copy with mcp__projects__open first'}.` } }; if (many) return {};
     if (under(dir) || !(under(project.path) || under(path.dirname(path.dirname(dir))))) return {};
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: this task works in its own copy. Use the same file inside ${dir} instead.` } };

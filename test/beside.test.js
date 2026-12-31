@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
+import { mayRead } from '../server/skills.js';
 import { Runner } from '../server/runner.js';
-import { placeNamed } from '../server/platform.js';
+import { elsewhere, foreign, placeNamed } from '../server/platform.js';
 import { toItems, serves, unended } from '../server/messages.js';
 import { drive, installs, onlyWaits, sameNumber, takesBack, writes } from '../server/beside.js';
 import { builds, progress, stageOf } from '../server/progress.js';
@@ -118,9 +119,19 @@ test('Windows: a path to another computer in a command is judged by its text and
   const asked = [], real = {}; for (const f of ['existsSync', 'statSync', 'readlinkSync']) { real[f] = fs[f]; fs[f] = (p, ...a) => { asked.push(String(p)); return real[f](p, ...a); }; } const native = fs.realpathSync.native; fs.realpathSync.native = (p, ...a) => { asked.push(String(p)); return native(p, ...a); };
   try {
     for (const h of ['//evil/s', '\\\\evil\\s']) for (const c of [`git checkout '${h}/a.js'`, `git checkout -- '${h}/*'`, `git restore ':(top)${h}/a*'`, `git restore ':/${h}/a*'`, `cd '${h}' && git checkout x`, `cd '${h}' && git restore ':(top)a*'`, `git -C '${h}' checkout x`, `W='${h}'; cd $W && git checkout x`, `W='${h}'; git checkout $W/x`, `bash -c "git checkout '${h.replaceAll('\\', '/')}/x'"`, `cp a.js '${h}/'`, `cp a.js '${h}'`, `echo x > '${h}/*.js'`, `rm '${h}/a*'`, `python3 -c "open('${h}/a*.js','w').write('x')"`]) for (const f of [takesBack(c, '/x', true), writes(c, '/x', new Map(), true).sure]) assert.ok(!f.some(x => /evil/.test(x.path)), c);
-    assert.deepEqual(asked.filter(p => /evil/.test(p)), []); assert.match(placeNamed('//evil/s/a.md', '/x', true), /evil/); assert.deepEqual(asked.filter(p => /evil/.test(p)), []);
+    assert.deepEqual(asked.filter(p => /evil/.test(p)), []); assert.match(placeNamed('//evil/s/a.md', ['/x'], true), /evil/); assert.deepEqual(asked.filter(p => /evil/.test(p)), []);
   } finally { Object.assign(fs, real); fs.realpathSync.native = native; }
+  /* other words for a place on this computer are no other computer, and ".." leads out of a folder that is ours */
+  for (const [f, homes, is] of [['\\\\?\\C:\\p\\a.js', [], false], ['//./c:/p/a.js', [], false], ['\\\\?\\UNC\\evil\\s\\a', [], true], ['\\\\nas\\team\\p\\a.js', ['\\\\nas\\team\\p'], false], ['\\\\NAS\\team\\p', ['\\\\nas\\team\\p'], false], ['\\\\nas\\team\\p\\..\\b.js', ['\\\\nas\\team\\p'], true], ['\\\\nas\\team\\pp\\b.js', ['\\\\nas\\team\\p'], true]]) assert.equal(foreign(f, homes, true), is, f);
+  assert.equal(foreign('//here/a.js', [], false), false); assert.equal(elsewhere('C:\\p', true), false); assert.equal(placeNamed('\\\\nas\\s\\p\\..\\..\\..\\b.md', [], true), '\\\\nas\\s\\b.md');
   assert.equal(takesBack("git checkout -- '//here/a.js'", '/x', false).length, 1, 'elsewhere it is a folder like any other');
+});
+
+test('Windows: the file tools do not look at another computer either', { skip: process.platform !== 'win32' && 'only there it is another computer' }, async () => {
+  const t = await team(); t.go('a', 'backend-engineer', '[Orders] server'); t.go('b', 'backend-engineer', '[Stock] server'); t.write('db/001_a.sql', ''); await t.edit('a', 'db/001_a.sql');
+  const asked = [], real = {}, native = fs.realpathSync.native; for (const f of ['existsSync', 'statSync', 'readlinkSync']) { real[f] = fs[f]; fs[f] = (p, ...a) => { asked.push(String(p)); return real[f](p, ...a); }; } fs.realpathSync.native = (p, ...a) => { asked.push(String(p)); return native(p, ...a); };
+  try { for (const f of ['\\\\evil.invalid\\s\\001_b.sql', '//evil.invalid/s/x.md']) { await t.edit('b', f, 'Write'); assert.deepEqual(await mayRead([])({ tool_name: 'Read', tool_input: { file_path: f } }), {}); } } finally { Object.assign(fs, real); fs.realpathSync.native = native; }
+  assert.deepEqual(asked.filter(p => /^[\\/]{2}evil/i.test(p)), []); t.r.close(t.chat.id);
 });
 
 test('a file that a command wrote belongs to its agent, like one that a file tool wrote', async () => {

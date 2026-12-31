@@ -3,6 +3,7 @@
 - **An agent that waits for its own long test is still at work.** BotMates took it for finished, went on too early, and no longer kept others away from its files. Now the page says "Waits for its own command", and the work goes on when the test is over.
 - **Files that agents write with commands are kept for them too.** Agents write most files that way, and until now only files written with the editing tools were kept. Another agent that wants to write over one is told whose it is. Files that a command writes without naming them are not seen.
 - **"GitHub answered with 403" no longer stops an update.** GitHub answers only 60 questions an hour from one internet address. When they are used up, BotMates now reads the public download page instead.
+- **Mac: ready to keep its permissions.** macOS asked for Downloads, screen and microphone again after every update, because each version was sealed anew. Releases can now carry the same certificate every time. It takes effect with the first version that is signed with it, and macOS then asks one last time.
 - **The manager no longer sleeps to wait.** Each time it read its whole chat again for nothing.
 
 ### New in 0.33.2

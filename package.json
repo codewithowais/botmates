@@ -33,7 +33,8 @@
     "bench": "node test/bench.mjs",
     "app": "node native/build.js",
     "site": "node site/build.js",
-    "release-key": "node desktop/release-key.mjs"
+    "release-key": "node desktop/release-key.mjs",
+    "mac-certificate": "node desktop/mac-certificate.mjs"
   },
   "engines": {
     "node": ">=22"
