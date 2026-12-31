@@ -27,15 +27,20 @@ export class Limits {
 }
 
 /* The work goes on until the Claude plan is used up, and then waits for the next window by itself. So the owner hears in time: at half, and then at every tenth. */
-const HALF = 50, STEP = 10, OF = { five_hour: 'for this session', seven_day: 'for this week', seven_day_opus: 'for Opus this week', seven_day_sonnet: 'for Sonnet this week' };
+const HALF = 50, STEP = 10, WORDS = {
+  five_hour: n => `${n}% of your Claude plan for this session is used. The work goes on until it is used up, and then waits by itself for the next one.`,
+  seven_day: n => `${n}% of your Claude plan for this week is used. The work goes on until it is used up, and then waits by itself for the next one.`,
+  seven_day_opus: n => `${n}% of your Claude plan for Opus this week is used. The work goes on until it is used up, and then waits by itself for the next one.`,
+  seven_day_sonnet: n => `${n}% of your Claude plan for Sonnet this week is used. The work goes on until it is used up, and then waits by itself for the next one.`,
+};
 export class PlanWatch {
   constructor({ store, limits, busy, say, every = 5 * 60000 }) { Object.assign(this, { store, limits, busy, say }); this.clock = setInterval(() => this.look().catch(() => {}), every); this.clock.unref?.(); }
   close() { clearInterval(this.clock); }
   async look() {
     if (!this.busy()) return; const { windows } = await this.limits.get() || {}, told = this.store.data.planTold ||= {}, out = [];
     for (const w of windows || []) {
-      if (!OF[w.id]) continue; const used = 100 - w.left, step = Math.floor(used / STEP) * STEP, was = used < (told[w.id] || 0) - STEP / 2 ? told[w.id] = 0 : told[w.id] || 0;   /* a new window has begun */
-      if (step >= HALF && step < 100 && step > was) { told[w.id] = step; out.push(`${step}% of your Claude plan ${OF[w.id]} is used. The work goes on until it is used up, and then waits by itself for the next one.`); }
+      if (!WORDS[w.id]) continue; const used = 100 - w.left, step = Math.floor(used / STEP) * STEP, was = used < (told[w.id] || 0) - STEP / 2 ? told[w.id] = 0 : told[w.id] || 0;   /* a new window has begun */
+      if (step >= HALF && step < 100 && step > was) { told[w.id] = step; out.push(WORDS[w.id](step)); }
     }
     if (out.length) this.store.save(); for (const text of out) this.say(text);
   }
