@@ -1,3 +1,10 @@
+### New in 0.33.2
+
+- **A plan says what only you can start.** The sandbox does not let agents start some databases. With "Do it all" the team then tried again for nothing. Now the plan waits, uses up no try, and its page shows the folder, the command to copy and what that command starts. Press "It runs, go on" and the same step continues. BotMates never runs the command itself, and it warns you when what it starts was changed after the plan began.
+- **Tests are not repeated without need.** In a real project the team ran everything again after changing one colour, which took 8 minutes. All tests run once at the end, and after a small repair only what it touches.
+- **Long checks** are split or run side by side, so that none is cut off after ten minutes.
+- **Each agent keeps its logs in a folder of its own,** and none reads an old result of another one.
+
 ### New in 0.33.1
 
 - **Agents who work side by side do not undo each other.** While others are at work, no agent can take back everybody's changes with Git, and two cannot install packages in one folder at the same moment: in our test one of two packages was lost each time. When a command of one agent writes over a file that another has in work, both hear of it at once, and two new migrations no longer get the same number.
