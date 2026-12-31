@@ -175,9 +175,9 @@ Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title
 `}
 How to work:
 - First see whether the database, or whatever else the tests need, answers. If the sandbox stops it, now or later, end at once with the line ${WAITS}: the owner starts it, and you go on.
-- Take the full way: design, build, one review and one test of the whole at the same time, product check.
+- Take the full way: design, build, one review and one test of the whole at the same time, product check. When server and screens both changed, two testers start together: "[all: server]" (data, rights, long checks) and "[all: screens]" (in the browser). After repairs both look again, each at its half.
 - Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Nobody changes a file while the last review and the last test run: they count only for what they saw. Tests are written before them, and what a test run leaves behind is ignored by Git.
-- Everything from before must still work: QA runs all its tests once, at the end, and after a later repair only what that touches. Data from before must survive.
+- Everything from before must still work: QA runs all its tests and long checks once, at the end, and after a later repair only what that touches. Data from before must survive.
 - ${j.alone ? ALONE : 'Decide small things yourself and write them down. Ask the owner only when nobody else can decide and the work cannot go on without it.'}
 - At the end write into docs/product/PROGRESS.md, in short: what works now, how it was checked, what was decided, what is weak or not checked. Write it yourself: an agent that builds anything after the last review and test makes both of them out of date.
 The very last line of your answer to the owner is exactly "PHASE: complete" when every point above was seen working, or "PHASE: open: " and what is missing.`; };
