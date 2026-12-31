@@ -336,3 +336,12 @@ test('a long question to Haiku is counted at its higher price', async () => {
   const { priceOf } = await import('../server/budget.js'), about = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ${b}`);
   about(priceOf('claude-haiku-5-5', { input_tokens: 1e5 }), .01); about(priceOf('claude-haiku-5-5', { input_tokens: 2, cache_creation_input_tokens: 126046, cache_creation: { ephemeral_1h_input_tokens: 126046 }, cache_read_input_tokens: 3369, output_tokens: 100 }), .12646545); about(priceOf('claude-sonnet-5-6', { input_tokens: 1e6 }), 2);
 });
+
+test('macOS takes an app that has just ended for one that is open, and starts nothing: then the helper asks again', { skip: process.platform !== 'darwin' && 'only on a Mac' }, async () => {
+  const { spawnSync } = await import('node:child_process'), { HELPER } = await import('../server/swap.js'), dir = temp(), at = n => path.join(dir, n), sign = (...a) => spawnSync('/usr/bin/codesign', a, { encoding: 'utf8' });
+  const app = (n, v) => { const a = at(`${n}/BotMates.app`); fs.mkdirSync(path.join(a, 'Contents/MacOS'), { recursive: true }); fs.copyFileSync('/usr/bin/true', path.join(a, 'Contents/MacOS/BotMates')); fs.writeFileSync(path.join(a, 'Contents/Info.plist'), `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>BotMates</string><key>CFBundleIdentifier</key><string>t.x</string><key>CFBundleVersion</key><string>${v}</string></dict></plist>`); sign('--force', '--sign', '-', a); return a; };
+  const old = app('here', 1), fresh = app('fresh', 2), proof = /^CDHash=(.+)$/m.exec(sign('-dvvv', fresh).stderr)[1]; fs.writeFileSync(at('go'), '');
+  /* "open" does nothing the first time, as it happened on a real Mac */
+  const text = HELPER.replace('else open ', 'else opens '); assert.notEqual(text, HELPER); const r = spawnSync('/bin/sh', ['-c', `opens() { echo x >> "${at('asked')}"; [ "$(wc -l < "${at('asked')}")" -gt 1 ] && echo '2 open' > "${at('mark')}"; }\n${text}`, 'helper', 'mac', old, fresh, proof, at('was.app'), at('mark'), '2', '', '', at('go')], { encoding: 'utf8', timeout: 45000, env: { PATH: process.env.PATH, HOME: os.homedir() } });
+  assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, /asking again/); assert.match(r.stdout, /version 2 is open/); assert.equal(fs.readFileSync(at('asked'), 'utf8').split('x').length - 1, 2); assert.match(fs.readFileSync(path.join(old, 'Contents/Info.plist'), 'utf8'), /<string>2</);
+});

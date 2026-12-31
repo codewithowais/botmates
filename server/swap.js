@@ -70,13 +70,15 @@ say "version $version is in place"; start; n=0 gone=0 begun= failed=
 while :; do
   case "$(cat "$mark" 2>/dev/null)" in "$version open") say "version $version is open"; rm -rf "$old"; exit 0;; "$version failed") failed=1; break;; "$version begun") begun=1;; esac
   n=$((n+1)); if [ -n "$(mine)" ]; then gone=0; else gone=$((gone+1)); fi
+  # macOS sometimes takes the BotMates that has just ended for an open one, and then "open" starts nothing
+  if [ "$kind" = mac ] && [ -z "$begun" ] && [ $((gone % 10)) = 6 ]; then say "nothing has started, asking again"; start; fi
   if [ $gone -gt 60 ] || { [ -z "$begun" ] && [ $n -gt 240 ]; }; then break; fi
   sleep 0.5
 done
 say "version $version did not start, so the old one comes back"
 for s in TERM TERM KILL; do for p in $(mine); do kill -$s "$p"; done; n=0; while [ -n "$(mine)" ] && [ $n -lt 12 ]; do n=$((n+1)); sleep 0.25; done; done
 swap back || { say "the old version is at $old"; exit 1; }
-new=; if [ -n "$failed" ] || [ -z "$begun" ]; then start; fi; exit 1
+new=; if [ -n "$failed" ] || [ -z "$begun" ]; then start; if [ "$kind" = mac ]; then sleep 3; [ -n "$(mine)" ] || start; fi; fi; exit 1
 `;
 /* Windows ends this server's children together with it, but not theirs, and PowerShell does not run without a console. So one hidden PowerShell starts the helper in a second one. */
 export const LAUNCH_WIN = `
