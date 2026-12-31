@@ -1,3 +1,10 @@
+### New in 0.33.1
+
+- **Agents who work side by side do not undo each other.** While others are at work, no agent can take back everybody's changes with Git, and two cannot install packages in one folder at the same moment: in our test one of two packages was lost each time. When a command of one agent writes over a file that another has in work, both hear of it at once, and two new migrations no longer get the same number.
+- **Nothing stays of the browsers.** Until now a hidden Chrome that was ended by force left a small folder and unfinished downloads among the temporary files of your computer. Now they go too, also when BotMates itself was ended all of a sudden. The same holds for apps that you try. On Windows and Linux this covers the browser for pictures and the one of an app you try, but not everything of a browser that an agent starts with a command of its own.
+- **A picture of your screen,** taken for computer use, does not stay behind when BotMates is ended in that moment.
+- **Roles are read right from their names,** also those you gave yourself: a "refactor-engineer" counted as an architect.
+
 ### New in 0.33
 
 - **Server and screens are built at the same time.** They used to go one after the other. When a change needs both, the architect first settles how they talk to each other, then two engineers build side by side and join their work with the real server. In our last three comparisons with version 0.32, the same requests took 56 minutes together in place of 63 and cost $11.78 in place of $13.35. Two of the three were faster, one was slower, so yours will differ.
