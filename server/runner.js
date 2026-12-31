@@ -418,12 +418,16 @@ export class Runner {
   }
   /* Tells the owner once when nothing has happened for a long time. */
   watch(l) {
-    clearInterval(l.watch);
-    l.watch = setInterval(() => {
-      this.overdue(l);
-      if (!l.working || l.pending.size || l.stopping || l.told || Date.now() - l.seen < this.limits.quiet * 60000) return;
-      l.told = true; this.add(l, { kind: 'notice', id: randomUUID(), text: `Nothing has happened for ${this.limits.quiet} minutes. A long command may still be running. Wait, or press Stop and send your message again.` });
-    }, Math.min(30000, this.limits.quiet * 60000 / 4)); l.watch.unref?.();
+    const every = Math.min(30000, this.limits.quiet * 60000 / 4); clearInterval(l.watch); l.looked = Date.now();
+    l.watch = setInterval(() => this.look(l, every), every); l.watch.unref?.();
+  }
+  look(l, every) {
+    /* A look that comes much too late: the computer slept. In that time nobody worked and nobody waited, so every clock here is set on by it. */
+    const now = Date.now(), slept = now - l.looked - every; l.looked = now;
+    if (slept > 60000) { const on = t => t && Math.min(now, t + slept); l.seen = on(l.seen); for (const t of l.items) if (t.waits && t.status === 'running') { t.waits = on(t.waits); t.gone = on(t.gone); } }
+    this.overdue(l);
+    if (!l.working || l.pending.size || l.stopping || l.told || now - l.seen < this.limits.quiet * 60000) return;
+    l.told = true; this.add(l, { kind: 'notice', id: randomUUID(), text: `Nothing has happened for ${this.limits.quiet} minutes. A long command may still be running. Wait, or press Stop and send your message again.` });
   }
 
   /* A task may not change the project itself, or the copy of another task. */

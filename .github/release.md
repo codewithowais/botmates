@@ -1,3 +1,9 @@
+### New in 0.36
+
+- **BotMates tells you how much of your Claude plan is used:** at 50%, and then at every 10%, for the session and for the week. The work goes on until the plan is used up, then it waits and goes on by itself.
+- **The limit of a whole product can be changed while it is being built.** Leave it empty, and only your Claude plan is the limit.
+- **A computer that slept is no silence.** After a sleep BotMates said that nothing had happened for 15 minutes and offered Stop. It could also take the last words of an agent that was still waiting for its own command as the report. Now the time asleep does not count.
+
 ### New in 0.35
 
 - **Database, server and screens are built at the same time.** Until now the agent for the server could wait until the agent for the database had finished, also with its long checks. In one phase of a real product that was 27 minutes. Now the architect fixes what goes between the parts first, and then all three begin together.

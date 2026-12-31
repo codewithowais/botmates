@@ -27,7 +27,7 @@ import { WIN, MAC, goTo, openTerminal, quote, reveal, script, scriptName, steps,
 import { Desk } from './desk.js';
 import { Market } from './market.js';
 import { Dashboard, Shelf, Studio, templates } from './home.js';
-import { Limits } from './limits.js';
+import { Limits, PlanWatch } from './limits.js';
 import { CheckIn } from './checkin.js';
 import { versionNow, updateCommand } from './update.js';
 import { Updates } from './updater.js';
@@ -115,6 +115,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const workflows = new Workflows(store, (w, text) => desk.create(w.projectId, text, w.mode), () => send({ type: 'workflows' }));
   const market = new Market(marketOptions), board = new Dashboard(store, () => send({ type: 'pins' }), id => { const c = store.data.chats.find(c => c.id === id); return !!c && ['queued', 'copying', 'working', 'waiting'].includes(desk.view(c).state); }), shelf = new Shelf(store, runner), studio = new Studio(store, dataDir);
   const limits = askLimits || new Limits({ query: runner.query, options: () => ({ env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }) });
+  const works = () => store.data.chats.filter(c => runner.status(c.id) === 'working');
+  new PlanWatch({ store, limits, busy: () => works().length > 0, say: text => { const all = works().filter(c => c.work && !c.agent), c = all[0]; for (const x of all) desk.tell(x, text); if (all.length) store.save(); send({ type: 'limits' }); send({ type: 'nudge', title: 'Your Claude plan', text, ...(c ? { chatId: c.id, projectId: c.projectId } : {}) }); } });
   cards = () => board.look(); runner.heard = (chat, text) => { if (chat.agent) return; const why = board.heard(chat, text), l = runner.live.get(chat.id); if (why && l) runner.say(l, why); shelf.heard(chat, text); }; runner.limited = () => { limits.stale(); send({ type: 'limits' }); };
   const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => { send({ type: 'tasks', projectId: c.projectId }); journeys?.poke(c.projectId); }, go: c => api['POST /api/continue']({ chatId: c.id }), room: () => desk.busy() < desk.atOnce }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true); runner.lost = c => resume.lost(c);
   /* messages that wait behind the work of a chat */
@@ -322,6 +324,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/journey/scripts': q => ({ scripts: scriptsIn(store.project(q.get('project')).path) }),
     'POST /api/journey/start': b => { runner.connections.resolve(b.model); return journeys.start(b); },
     'POST /api/journey/agree': async b => { await journeys.agree(b.id, { auto: b.auto === true, most: b.most, seen: b.seen }); return {}; },
+    'POST /api/journey/limit': b => { journeys.limit(b.id, b.most); return {}; },
     'POST /api/journey/go': async b => { await journeys.go(b.id, b.seen); return {}; },
     'POST /api/journey/pause': b => { journeys.pause(b.id); return {}; },
     'POST /api/journey/end': b => { journeys.end(b.id); return {}; },

@@ -154,7 +154,7 @@ test('without "go on by itself" each step waits, a pause and a limit hold the ne
     /* added on the task itself, not on the card */
     await o.desk.add(o.j().phases[0].chatId); await o.wait('the pause', j => j.why === 'paused' && j.phases[0].done); assert.equal(o.j().phases[1].chatId, null);
     const j = o.store.data.journeys[0]; j.auto = true; await o.post('journey/go', { id }); const held = await o.wait('the look', j => j.why === 'look' && j); assert.match(held.note, /settings\.json/); assert.equal(o.has('.claude/settings.json'), false);
-    j.most = 5; o.store.chat(j.plan).used = { cost: 6, input: 1, output: 1 }; await o.post('journey/go', { id }); await o.wait('the limit', j => j.why === 'money'); assert.ok(o.has('.claude/settings.json')); await o.post('journey/go', { id }); await o.wait('phase 3', j => j.phases[2].done); assert.ok(o.j().most > 6);
+    j.most = 5; o.store.chat(j.plan).used = { cost: 6, input: 1, output: 1 }; await o.post('journey/go', { id }); await o.wait('the limit', j => j.why === 'money'); assert.ok(o.has('.claude/settings.json')); /* a limit that is still too low changes nothing, a higher one lets it go on */ await o.post('journey/limit', { id, most: 5.5 }); assert.equal(o.j().why, 'money'); await o.post('journey/limit', { id, most: 7 }); await o.wait('phase 3', j => j.phases[2].done); assert.equal(o.j().most, 7);
     await o.post('journey/end', { id }); assert.equal(o.j(), null); assert.ok(o.has('src/p3.js'));
   } finally { await o.close(); }
 });

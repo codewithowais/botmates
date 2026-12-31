@@ -295,6 +295,15 @@ test('a long silence is reported once', async () => {
   await r.send(c, 'go'); const l = r.live.get(c.id), told = () => l.items.filter(i => /Nothing has happened/.test(i.text || '')).length;
   l.watch.ref(); await until(told); await new Promise(f => setTimeout(f, 60)); assert.equal(told(), 1); clearInterval(l.watch); r.close(c.id);
 });
+test('the hours in which the computer slept are no silence, and nobody has waited in them', async t => {
+  const { store, project } = setup(), r = new Runner(store, () => {}, { query: ({ prompt }) => Object.assign((async function* () { for await (const _ of prompt) { yield { type: 'system', subtype: 'init', session_id: 's' }; await new Promise(() => {}); } })(), { setPermissionMode: async () => {}, close() {}, interrupt: async () => {} }) }), c = store.newChat(project.id, null);
+  await r.send(c, 'go'); const l = r.live.get(c.id), told = () => l.items.filter(i => /Nothing has happened/.test(i.text || '')).length; clearInterval(l.watch); await until(() => l.items.length);
+  let now = Date.now(), ended = 0; t.mock.method(Date, 'now', () => now); r.rested = () => { ended++; }; const T = 30000, look = late => { now += T + (late || 0); r.look(l, T); }; l.seen = now; l.looked = now;
+  l.items.push({ id: 'k', kind: 'tool', status: 'running', agentId: 'a1', waits: now }); l.soon = ['a1'];
+  look(); look(3 * 3600000); assert.equal(told(), 0, 'a sleep of three hours'); assert.equal(ended, 0, 'the agent still waits for its command');
+  for (let i = 0; i < 40; i++) look(i % 2 ? 0 : 120000); assert.equal(told(), 1, 'twenty minutes awake, in pieces, are a silence'); assert.equal(ended, 0);
+  for (let i = 0; i < 90; i++) look(); assert.ok(ended > 0, 'an hour awake is an hour'); r.close(c.id);
+});
 test('the page always belongs to the running server, and a new chat cannot hide running work', async () => {
   const seen = {}, { dir, project: { path: folder } } = setup(), { server, store, runner } = createApp({ dataDir: path.join(dir, 'd'), sessions: async () => [], runnerOptions: { query: fake(seen) } }), p = store.addProject(folder), c = store.newChat(p.id, null);
   await new Promise(r => server.listen(0, '127.0.0.1', r)); const u = `http://localhost:${server.address().port}`, post = (url, b) => fetch(u + url, { method: 'POST', headers: { Origin: u, 'x-botmates': '1' }, body: JSON.stringify(b) });

@@ -292,3 +292,11 @@ test('a schedule can run every hour or only by hand, and keeps its history', asy
   ok = false; await s.run(hand); assert.deepEqual([hand.runs[0].by, hand.runs[0].error], ['owner', 'folder is gone']); for (let i = 0; i < 30; i++) await s.run(hand); assert.equal(hand.runs.length, 20);
 });
 
+test('the owner hears of the Claude plan at half and at every tenth after it, once each, and only while somebody works', async () => {
+  const { PlanWatch } = await import('../server/limits.js'), said = [], store = { data: {}, save() {} }; let left = [80, 90], busy = true, asked = 0;
+  const w = new PlanWatch({ store, busy: () => busy, say: t => said.push(t), limits: { get: async () => { asked++; return { windows: [{ id: 'five_hour', left: left[0] }, { id: 'seven_day', left: left[1] }] }; } } }), look = async (a, b = 90) => { left = [a, b]; said.length = 0; await w.look(); return said.map(t => /^(\d+)% .* for (this \w+) is used/.exec(t).slice(1).join(' ')).join(', '); };
+  assert.equal(await look(51), ''); assert.equal(await look(50), '50 this session'); assert.equal(await look(45), ''); assert.equal(await look(40), '60 this session'); assert.equal(await look(41), '', 'one point back is no new window'); assert.equal(await look(40), '');
+  assert.equal(await look(12, 48), '80 this session, 50 this week', 'only the highest step'); assert.equal(await look(0, 48), '', 'at the end the work itself says that it waits');
+  assert.equal(await look(97, 48), '', 'a new session'); assert.equal(await look(49, 48), '50 this session'); busy = false; const n = asked; assert.equal(await look(5), ''); assert.equal(asked, n);
+  busy = true; w.limits = { get: async () => ({}) }; await w.look(); w.limits = { get: async () => ({ available: false }) }; await w.look(); w.close();
+});

@@ -242,6 +242,8 @@ export class Journeys {
   /* ended, or its project was removed: nothing more is added, started or written down */
   over(j) { return j.state === 'off' || !this.all.includes(j); }
   fits(r) { if (r.moved) throw new UserError('The files changed since you looked at them. Look at them again.'); if (r.conflicts?.length) throw new UserError(`These files were changed in the project meanwhile: ${r.conflicts.slice(0, 5).join(', ')}. Open the task and bring in the changes first.`); }
+  /* also while a step is being built: it counts from the next look on */
+  limit(id, most) { const j = this.one(id); if (!['running', 'planning'].includes(j.state)) throw new UserError('Nothing is being built right now.'); j.most = this.dollars(most); delete j.step; this.save(j); if (j.why === 'money' && (!j.most || this.spent(j) < j.most)) { delete j.why; this.save(j); this.poke(j.projectId); } }
   pause(id) { const j = this.one(id); if (j.state !== 'running') throw new UserError('Nothing is being built right now.'); j.paused = true; this.save(j); }
   /* The owner says: go on. What that means depends on why it waits. */
   go(id, seen) {
