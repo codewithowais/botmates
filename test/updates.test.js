@@ -30,7 +30,8 @@ const REL = 'https://github.com/codewithowais/botmates/releases/download/', sha 
 async function fakeRelease(t, o = {}) {
   const f = { tag: 'v99.0.0', name: 'BotMates-linux-x86_64.AppImage', data: Buffer.alloc(300000, 5), asked: [], ...o };
   const server = (await import('node:http')).createServer((q, r) => {
-    const u = new URL(decodeURIComponent(q.url.slice(1))), end = (code, body, h = {}) => { r.writeHead(code, h); r.end(body); }; f.asked.push(u.href);
+    const u = new URL(decodeURIComponent(q.url.slice(1))), end = (code, body, h = {}) => { r.writeHead(code, { 'content-length': Buffer.byteLength(body), ...h }); r.end(body); }; f.asked.push(u.href);
+    if (u.hostname === 'api.github.com' && f.full) return end(f.full, '{}'); if (u.pathname.endsWith('/releases/latest') && u.hostname === 'github.com') return f.closed ? end(500, '') : end(302, '', { location: f.page || `https://github.com/codewithowais/botmates/releases/tag/${f.tag}` });
     if (u.hostname === 'api.github.com') return end(200, JSON.stringify({ tag_name: f.tag, published_at: '2026-12-27T15:36:00Z', body: 'Better\n\n**Choose your file**\n| x |', assets: [{ name: f.name, size: f.size ?? f.data.length }, ...(f.small ? [{ name: f.small, size: f.little.length }] : [])] }));
     if (u.hostname === 'github.com') return end(302, '', { location: f.to || `https://release-assets.githubusercontent.com/${u.pathname.split('/').pop()}?u=1` });
     if (u.pathname.endsWith('.sig')) return f.sig ? end(200, f.sig) : end(404, ''); if (u.pathname.endsWith('SUMS.txt')) return end(200, f.sums ?? `${sha(f.data)}  ${f.name}\n${f.small ? `${sha(f.little)}  ${f.small}\n` : ''}`); if (f.small && u.pathname.endsWith(f.small)) return end(200, f.damaged || f.little);
@@ -68,6 +69,15 @@ test('with the same Node only the small file is downloaded, and the whole one wh
   assert.match(name, /^BotMates-update-mac-apple-silicon-[0-9a-f]{32}\.txz$/); assert.match(smallName({ kind: 'windows', file: 'BotMates-windows-x64.exe' }, sha('x')), /^BotMates-update-windows-x64-[0-9a-f]{32}\.exe$/); assert.equal(smallName({ kind: 'appimage', file: 'BotMates-linux-x86_64.AppImage' }, sha('x')), '');
   assert.deepEqual(await go({}), [5000, 'ready', '.txz']); assert.deepEqual(await go({ unfit: true }), [5000, 'ready', '.txz,.dmg']); assert.deepEqual(await go({ damaged: Buffer.alloc(5000, 8) }), [5000, 'ready', '.dmg']);
   assert.deepEqual(await go({ small: smallName(place, sha('node 2')) }), [300000, 'ready', '.dmg']);   /* made with another Node */
+});
+test('when GitHub answers no more questions this hour, its public pages say which version is new', async t => {
+  for (const full of [403, 429]) { const f = await fakeRelease(t, { full }), v = await f.go(); assert.equal(v.problem, ''); assert.equal(v.state, 'ready'); assert.equal(v.newest.version, '99.0.0'); assert.equal(v.newest.size, 300000); assert.deepEqual(fs.readFileSync(f.u.got.fresh), f.data); }
+  /* what is new stays known, and the checksum counts as always */
+  const k = await fakeRelease(t); await k.u.check(); k.full = 403; assert.equal((await k.go()).newest.notes, 'Better');
+  const d = await fakeRelease(t, { full: 403, sent: Buffer.alloc(300000, 6) }); assert.match((await d.go()).problem, /damaged/); d.clean();
+  const same = await fakeRelease(t, { full: 403 }); same.tag = `v${same.u.version}`; assert.equal((await same.u.check()).said, 'same'); assert.equal(same.asked.length, 2, 'no file is asked for when nothing is new');
+  /* no way at all: it says why, and the daily look tries again the same day */
+  for (const o of [{ closed: true }, { page: 'https://evil.test/v99.0.0' }, { page: 'https://github.com/codewithowais/botmates/releases/tag/v99.0.0/../../x' }, { page: 'https://github.com/codewithowais/botmates/releases' }]) { const f = await fakeRelease(t, { full: 403, ...o }); await assert.rejects(f.u.check(), /questions an hour/); assert.equal(f.u.view().checkedAt, 0); assert.equal(f.u.view().newest, null); }
 });
 test('the day this version came out is known after a check, and never that of another one', async t => {
   const f = await fakeRelease(t); await f.u.check(); assert.equal(f.u.view().released, 0); f.tag = `v${f.u.version}`; await f.u.check(); const v = f.u.view(); assert.equal(v.released, Date.parse('2026-12-27T15:36:00Z')); assert.ok(Date.now() - v.checkedAt < 60000); f.u.data.released.version = '0.0.1'; assert.equal(f.u.view().released, 0);

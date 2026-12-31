@@ -2087,6 +2087,7 @@
       "The download is damaged or was changed on its way. Nothing was installed.": "Download kharab hai ya raste mein badal gaya. Kuch install nahi hua.",
       "GitHub gave an address that cannot be read. Nothing was installed.": "GitHub ne aisa address diya jo parha nahi ja sakta. Kuch install nahi hua.",
       "The download leads to {host}, which is not where BotMates is published. Nothing was installed.": "Download {host} par le jata hai, jahan BotMates publish nahi hota. Kuch install nahi hua.",
+      "GitHub answers only so many questions an hour from one internet address, and they are used up. Try again in an hour, or use the download page.": "GitHub ek internet address ko ghante mein ginti ke jawab deta hai, aur woh poore ho gaye. Ek ghante baad dobara koshish karein, ya download page istemal karein.",
       "GitHub answered with {n}. Try again later.": "GitHub ka jawab {n} tha. Baad mein dobara koshish karein.",
       "GitHub sent BotMates in a circle. Try again later.": "GitHub ne BotMates ko gol gol ghumaya. Baad mein dobara koshish karein.",
       "GitHub’s answer is larger than it should be. Nothing was installed.": "GitHub ka jawab zaroorat se zyada bara hai. Kuch install nahi hua.",

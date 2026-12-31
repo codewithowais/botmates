@@ -23,12 +23,12 @@ const API = ['api.github.com'], FILES = ['github.com', 'release-assets.githubuse
 const wrong = t => new UserError(t), damaged = () => wrong('The download is damaged or was changed on its way. Nothing was installed.');
 
 /* Every address is checked before it is asked, the ones a redirect leads to as well. */
-export async function get(url, hosts, { look = fetch, signal, accept } = {}) {
+export async function get(url, hosts, { look = fetch, signal, accept, method = 'GET', stay = false } = {}) {
   for (let i = 0; i < 5; i++) {
     let u; try { u = new URL(url); } catch { throw wrong('GitHub gave an address that cannot be read. Nothing was installed.'); }
     if (u.protocol !== 'https:' || u.username || u.password || u.port || !hosts.includes(u.hostname) || (u.hostname === 'github.com' && !u.pathname.startsWith(REPO))) throw wrong(`The download leads to ${u.hostname || 'an unknown place'}, which is not where BotMates is published. Nothing was installed.`);
-    const r = await look(u.href, { redirect: 'manual', signal, headers: { 'User-Agent': 'BotMates', 'Accept-Encoding': 'identity', ...(accept ? { Accept: accept } : {}) } });
-    if ([301, 302, 303, 307, 308].includes(r.status)) { await r.body?.cancel(); url = new URL(r.headers.get('location') || '', u).href; continue; }
+    const r = await look(u.href, { method, redirect: 'manual', signal, headers: { 'User-Agent': 'BotMates', 'Accept-Encoding': 'identity', ...(accept ? { Accept: accept } : {}) } });
+    if ([301, 302, 303, 307, 308].includes(r.status)) { await r.body?.cancel(); url = new URL(r.headers.get('location') || '', u).href; if (stay) return url; continue; }
     if (!r.ok) { await r.body?.cancel(); throw Object.assign(wrong(`GitHub answered with ${r.status}. Try again later.`), { status: r.status }); } return r;
   }
   throw wrong('GitHub sent BotMates in a circle. Try again later.');
@@ -117,9 +117,21 @@ export class Updates {
   need(n) { return n.small ? 300e6 : (n.size || 0) * (this.place.kind === 'mac' || this.place.kind === 'windows' ? 6 : 2) + 50e6; }
   turn(on) { if (on) delete this.data.off; else this.data.off = true; this.next = Date.now() + 1000; this.save(); return this.view(); }
   seen() { if (this.data.news) this.data.shown = this.data.news.version; delete this.data.news; if (this.data.failed) this.data.failed.told = true; this.save(); return this.view(); }
+  /* GitHub answers its programs' address only 60 times an hour for everybody behind one internet address, an office for example. Its public pages have no such limit: the newest release's page names the version, the list of checksums its files, and each file its size. */
+  async askPages(signal) {
+    const o = { look: this.look, signal }, to = await get(PAGE, FILES, { ...o, method: 'HEAD', stay: true }), tag = typeof to === 'string' && to.startsWith(`${SITE}releases/tag/`) ? to.slice(`${SITE}releases/tag/`.length) : '', version = tag.replace(/^v/, ''), known = this.data.newest?.version === version ? this.data.newest.notes : '', assets = [];
+    if (!VERSION.test(version)) throw wrong('GitHub did not name a version that can be used.');
+    if (this.place.file && later(version, this.version)) {
+      const base = `${SITE}releases/download/v${version}/`, start = smallName(this.place, 'x').slice(0, -5), sums = String(await text(await get(base + 'SHA256SUMS.txt', FILES, o), 65536));
+      for (const name of [...sums.matchAll(/^[0-9a-f]{64} [ *]([A-Za-z0-9._-]+)$/gm)].map(m => m[1]).filter(n => n === this.place.file || start && n.startsWith(start)).slice(0, 5)) assets.push({ name, size: Number((await get(base + name, FILES, { ...o, method: 'HEAD' })).headers.get('content-length')) });
+    }
+    return { tag_name: tag, body: known, assets };
+  }
   /* Asks for the newest version. Nothing about the owner goes along, only the name BotMates. */
   async ask(whole = false) {
-    const signal = AbortSignal.timeout(20000); let j; try { j = JSON.parse(await text(await get(NEWEST, API, { look: this.look, signal, accept: 'application/vnd.github+json' }), 3e6)); } catch (e) { if (e.status) { this.data.checkedAt = Date.now(); this.save(); } throw e; }
+    const signal = AbortSignal.timeout(20000); let j; try { j = JSON.parse(await text(await get(NEWEST, API, { look: this.look, signal, accept: 'application/vnd.github+json' }), 3e6)); } catch (e) {
+      if (!e.status) throw e; const full = e.status === 403 || e.status === 429; try { j = await this.askPages(signal); } catch { if (!full) { this.data.checkedAt = Date.now(); this.save(); } throw full ? wrong('GitHub answers only so many questions an hour from one internet address, and they are used up. Try again in an hour, or use the download page.') : e; }
+    }
     this.data.checkedAt = Date.now(); const version = String(j?.tag_name || '').replace(/^v/, ''); if (!VERSION.test(version) || j.draft || j.prerelease) { this.save(); throw wrong('GitHub did not name a version that can be used.'); }
     const out = Date.parse(j.published_at); if (version === this.version && out) this.data.released = { version, at: out };
     const files = Array.isArray(j.assets) ? j.assets : [], sizeOf = name => { const s = name && files.find(a => a?.name === name)?.size; return Number.isSafeInteger(s) && s > 0 ? s : 0; }, small = whole || this.data.failed?.version === version || !later(version, this.version) ? '' : await this.small(files), size = sizeOf(small) || sizeOf(this.place.file), was = this.newest?.version;
