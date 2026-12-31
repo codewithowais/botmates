@@ -26,10 +26,16 @@ test('one review and one test of the whole, one round of repairs, and only what 
   }
   const far = fs.readFileSync(DIVIDED, 'utf8'); assert.equal(headOf(far.match(/"(\[Orders\][^"]*)"/)[1]).part, 'Orders'); assert.equal(headOf(`${far.match(/begin with "(\[all\])"/)[1]} x`).all, true); for (const h of HALVES) assert.ok(far.includes(`"[all: ${h}]"`), h);
   assert.match(phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), /one review and one test of the whole at the same time/);
-  assert.match(rulesFor('qa', '/p'), /a port, a database and a new temporary folder \(mktemp -d\) of your own/); assert.match(rulesFor('architect'), /fix each address between them, the fields sent and answered/); assert.match(rulesFor('engineer'), /no stand-in server, and are tried on the real one/); assert.match(rulesFor('product'), /NOT ACCEPTED is only for what the owner asked for/);
+  assert.match(rulesFor('qa', '/p'), /a port, a database and a new temporary folder of your own/); assert.match(rulesFor('architect'), /fix each address between them, the fields sent and answered/); assert.match(rulesFor('engineer'), /no stand-in server, and are tried on the real one/); assert.match(rulesFor('product'), /NOT ACCEPTED is only for what the owner asked for/);
 });
 test('two that work side by side do not touch the files of the project', () => {
   assert.match(rulesFor('reviewer'), /Change no file of the project/); assert.match(rulesFor('qa', '/p'), /Never put an older version into the project's files/);
+});
+test('a new folder is made in a way that works in the sandbox, long output goes into it, long checks are split, and QA runs everything once', () => {
+  for (const r of [rulesFor('engineer'), rulesFor('qa', '/p')]) { assert.ok(r.includes('Keep long output in a new folder of your own (mktemp -d "${TMPDIR:-/tmp}/bm.XXXXXX")')); assert.match(r, /A command ends after 10 minutes: split a check of more than 3, or run its parts at the same time/); assert.match(r, /QA runs it once, on the finished change\. A builder runs only the part of its change/); }
+  const phase = phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0); assert.match(phase, /QA runs all its tests once, at the end, and after a later repair only what that touches/); assert.doesNotMatch(phase, /at the start and at the end/); assert.match(managerPrompt(TEAM, false), /Never sleep to wait/);
+  /* the bare command fails there on a Mac */
+  const shelf = new URL('../library/skills/', import.meta.url); for (const t of [...['engineer', 'reviewer', 'architect', 'product'].map(n => rulesFor(n)), rulesFor('qa', '/p'), managerPrompt(TEAM, true), ...fs.readdirSync(shelf).filter(f => f.endsWith('.md')).map(f => fs.readFileSync(new URL(f, shelf), 'utf8'))]) assert.doesNotMatch(t, /mktemp(?! -d "\$\{TMPDIR:-\/tmp\}\/)/);
 });
 test('failures of the sandbox have a name, and nobody is told to switch it off', () => {
   for (const r of [rulesFor('engineer'), rulesFor('qa', '/p')]) { assert.match(r, /EPERM/); assert.match(r, /not a mistake in the project/); assert.match(r, /Do not turn the sandbox off to make tests pass/); }

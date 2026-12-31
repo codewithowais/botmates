@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { again, hooks, Journeys, missing, phasesIn, phaseText, planText, scriptsIn, steers } from '../server/journey.js';
+import { again, hooks, Journeys, missing, phasesIn, phaseText, planText, scriptsIn, steers, waitsFor } from '../server/journey.js';
 import { toItems } from '../server/messages.js';
 import { office, temp } from './browser/office.mjs';
 
@@ -78,6 +78,35 @@ test('a phase that is not reviewed, not tested or not complete goes on, and afte
     assert.equal(stuck.note, 'the sign-in fails'); assert.equal(o.has('src/try1.js'), false, 'nothing unfinished is added'); const nudges = o.team.heard.slice(2); assert.match(nudges[0], /Nobody has reviewed/); assert.match(nudges[1], /test could not be done/); assert.equal(nudges.length, 2);
     await o.post('journey/go', { id }); await o.wait('phase 1', j => j.phases[0].done); assert.ok(o.has('src/try4.js'));
   } finally { await o.close(); }
+});
+
+test('what only the owner can start makes the plan wait at once, for the plan and for a step, and "Go on" continues the same task without using up a try', async () => {
+  const WAIT = 'I cannot start it.\nPHASE: waits: the database of the project, `npm run db`'; let up = false; const o = await place((t, dir) => { if (!up) return { say: WAIT }; if (plans(t) || /runs now/.test(t) && !phase(t) && !fs.existsSync(path.join(dir, 'docs/product/phases.json'))) { put(dir, 'docs/product/phases.json', PLAN('Ground')); return { build: true }; } put(dir, 'src/a.js', ''); return GOOD; }, { shop: o => { const f = path.join(o.shop, 'package.json'); let s = {}; try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* none yet */ } fs.writeFileSync(f, JSON.stringify({ ...s, scripts: { ...s.scripts, db: 'true' } })); } });
+  try {
+    await o.begin({ alone: true }); const held = await o.wait('the owner', j => j.why === 'waits' && j); assert.equal(held.note, 'the database of the project'); assert.equal(held.command, 'npm run db'); assert.equal(held.folder, o.store.project(o.p.id).path, 'a script of the project runs in the project'); await quiet(o); assert.equal(o.team.heard.length, 1, 'no round for nothing');
+    /* pressed too early, more often than there are tries */
+    for (let n = 2; n < 6; n++) { await o.post('journey/go', { id: held.id }); await until('the answer', () => o.team.heard.length === n); await o.wait('the owner again', j => j.why === 'waits'); await quiet(o); assert.match(o.team.heard.at(-1), /runs now: `npm run db`/); } assert.equal(o.desk.journeys.one(held.id).tries, undefined);
+    const chat = o.j().chatId; up = true; const was = o.team.heard.length; await o.post('journey/go', { id: held.id }); await o.wait('the end', j => j.state === 'done'); assert.match(o.team.heard[was], /runs now/); assert.equal(o.desk.journeys.one(held.id).plan, chat, 'the same task'); assert.equal(o.j().command, undefined);
+  } finally { await o.close(); }
+});
+
+test('a step waits too, with a command of its own copy, and what was built before the wait does not end it', async () => {
+  let up = false; const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('Ground')); if (!up) { put(dir, 'src/half.js', ''); return { say: 'PHASE: waits: the database, `docker compose up db`' }; } put(dir, 'src/a.js', ''); return GOOD; });
+  try {
+    await o.begin({ alone: true }); const held = await o.wait('the owner', j => j.why === 'waits' && j), work = o.store.chat(held.chatId).work; assert.equal(held.state, 'running'); assert.equal(held.folder, work.dir); assert.equal(o.desk.journeys.one(held.id).phases[0].tries, undefined);
+    await o.desk.add(held.chatId, (await o.desk.copies.checked(work.dir)).tree); await quiet(o); assert.equal(o.j().why, 'waits', 'a half that the owner added is not the whole step'); assert.equal(o.j().phases[0].done, false);
+    up = true; await o.post('journey/go', { id: held.id }); await o.wait('the step', j => j.phases[0].done); assert.ok(o.has('src/a.js')); assert.equal(o.j().phases[0].chatId, held.chatId);
+  } finally { await o.close(); }
+});
+
+test('the line that waits: one command that can be shown whole, and only what was said last counts', () => {
+  const user = { kind: 'user', text: 'x' }, say = text => ({ kind: 'text', text }), of = (...t) => waitsFor([user, ...t.map(say)]);
+  assert.deepEqual(of('**PHASE: waits:** the database, `npm run db`'), { what: 'the database', command: 'npm run db' }); assert.deepEqual(of('PHASE: waits: Redis (`redis-server`).'), { what: 'Redis', command: 'redis-server' }); assert.equal(of(`PHASE: waits: x, \`${'a'.repeat(200)}\``).command.length, 200);
+  for (const t of ['PHASE: waits: the database', 'PHASE: waits: a `x` or `y`', `PHASE: waits: x, \`${'a'.repeat(201)}\``, 'PHASE: waits: x, `npm run \u202edb`', 'PHASE: waits: x, `npm\u200b run db`', 'PHASE: waits: x, `npm\u00a0run db`', 'PHASE: waits: x, `a\tb`', 'PHASE: waits: x, ` `', 'PHASE: complete', 'All good']) assert.equal(of(t), null, t);
+  assert.equal(of('PHASE: waits: x, `a`', 'PHASE: complete'), null); assert.equal(waitsFor([user, say('PHASE: waits: x, `a`'), user, { kind: 'tool', name: 'Edit', summary: 'Edit a.js', status: 'done' }, say('Done.')]), null, 'the team went on'); assert.equal(waitsFor([user, { ...say('PHASE: waits: x, `a`'), who: 'qa' }]), null, 'only the manager speaks for the team');
+  assert.equal(of('PHASE: waits: x, `a`').command, waitsFor([user, say('PHASE: waits: x, `a`'), user, say('It is Postgres.')]).command, 'a question of the owner in between changes nothing');
+  assert.match(missing([user, say('PHASE: waits: the database')], []), /one command of at most 200 signs/);
+  for (const t of [planText('x'), planText('x', true), phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), again('x')]) assert.ok(of(t.match(/PHASE: waits: [^`]*`[^`]+`/)[0]), 'what the team is told is what is read');
 });
 
 test('without "go on by itself" each step waits, a pause and a limit hold the next one, and files that steer agents always wait', async () => {
