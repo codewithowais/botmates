@@ -36,7 +36,7 @@ export function signer(work, { secret = process.env.BOTMATES_MAC_CERTIFICATE, kn
     s('create-keychain', '-p', word, chain); s('unlock-keychain', '-p', word, chain); s('import', k, '-k', chain, '-T', '/usr/bin/codesign'); s('import', c, '-k', chain); s('set-key-partition-list', '-S', 'apple-tool:,apple:', '-s', '-k', word, chain); fs.rmSync(k);
     /* An older macOS finds the key only in a keychain that is on the owner's list. Then ours stands there until done(), which takes it off again (delete-keychain does both); everywhere else the list is not touched. */
     const probe = path.join(work, 'sign-probe'), args = ['--keychain', chain, '--timestamp=none', '--sign', mark]; try { fs.copyFileSync('/usr/bin/true', probe); run('/usr/bin/codesign', '--force', ...args, probe); }
-    catch (e) { if (!/no identity found/.test(e.stderr)) throw e; s('list-keychains', '-d', 'user', '-s', ...[...s('list-keychains', '-d', 'user').matchAll(/"(.+)"/g)].map(m => m[1]), chain); run('/usr/bin/codesign', '--force', ...args, probe); } finally { fs.rmSync(probe, { force: true }); }
+    catch (e) { if (!/no identity found|could not be found in the keychain/.test(e.stderr)) throw e; s('list-keychains', '-d', 'user', '-s', ...[...s('list-keychains', '-d', 'user').matchAll(/"(.+)"/g)].map(m => m[1]), chain); run('/usr/bin/codesign', '--force', ...args, probe); } finally { fs.rmSync(probe, { force: true }); }
   } catch (e) { done(); throw new Error(`The certificate could not be used: ${String(e.stderr || e.code || 'unknown').trim().slice(0, 200)}`); }
   return { args: ['--keychain', chain, '--timestamp=none', '--sign', mark], mark, done };
 }
