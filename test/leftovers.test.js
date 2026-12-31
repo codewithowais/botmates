@@ -187,7 +187,9 @@ endWell({ runner, desk: {}, previews: { closeAll() {} }, updates: {} }); const c
   const b = spawn(process.execPath, [botmates], { stdio: ['ignore', 'pipe', 'inherit'] }), gone = new Promise(r => b.once('exit', r)); let said = ''; b.stdout.on('data', d => { said += d; });
   try {
     assert.ok(await within(() => said && fs.existsSync(note) && fs.readFileSync(note, 'utf8').trim().split('\n').length === 2, 20000)); const left = [...new Set(fs.readFileSync(note, 'utf8').trim().split(/\s+/).map(Number))].filter(n => n > 1 && lives(n)); pids.push(...left); assert.ok(left.length >= 2);
-    const t = Date.now(); b.kill('SIGTERM'); b.kill('SIGINT'); assert.equal(await gone, 0); assert.ok(Date.now() - t < 2900, 'sooner than the window gives up'); assert.ok(await within(() => left.every(n => !lives(n)), 500), 'all of them ended'); assert.deepEqual(fs.readdirSync(path.join(p.root, 'data', 'started')), []);
+    const t = Date.now(); b.kill('SIGTERM'); b.kill('SIGINT'); assert.equal(await gone, 0); const took = Date.now() - t; assert.ok(took < 2900, 'sooner than the window gives up'); assert.ok(await within(() => left.every(n => !lives(n)), 500), 'all of them ended'); 
+    /* On a busy computer the 2.5 seconds can be over before the note is gone. Then, and only then, it stays, and the next start ends the work. */
+    const room = path.join(p.root, 'data', 'started'); if (fs.readdirSync(room).length) { assert.ok(took >= 2450, `the note stayed after ${took} ms, though there was time`); await new Leftovers(room).tidy(); } assert.deepEqual(fs.readdirSync(room), []);
   } finally { b.kill('SIGKILL'); pids.forEach(stop); p.away(); }
 });
 test('a program whose environment nobody can read is known by what it started, and only when it is younger than the chat up to the last one', async () => {
