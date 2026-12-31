@@ -42,10 +42,12 @@ const dark = w => /[$`]/.test(w);
 export const drive = (p, win = WIN) => win ? p.replace(/^\/([a-z])(?:\/|$)/i, '$1:/') : p;
 /* The simple commands in a line, each with the folder it runs in. After a "cd" to a place that only the shell knows nothing is said until the brackets around it end. */
 export function parts(command, cwd, deep = 0) {
-  const out = [], around = []; let at = cwd;
+  /* W=/some/where; cd $W: a plain value stays known, any other is forgotten */
+  const out = [], around = [], vars = new Map([['PWD', cwd]]), plain = x => x.length > MOST.place || x.split('$').length > 6 ? x : x.replace(/\$(?:(\w+)|\{(\w+)\})/g, (all, a, b) => vars.get(a || b) ?? all); let at = cwd;
   for (const s of split(String(command || ''))) {
     if (s === '(') { around.push(at); continue; } if (s === ')') { if (around.length) at = around.pop(); continue; }
-    const w = bare(s); if (!w.length && !w.to) continue;
+    for (const x of s) { const m = /^(\w{1,60})=([^]{0,1000})$/.exec(x); if (!m) break; const v = plain(m[2]); if (dark(v) || v.length > MOST.pattern || deep) vars.delete(m[1]); else vars.set(m[1], v); } if (s[0] === 'for' || s[0] === 'read') vars.delete(s[1]); vars.set('PWD', at || '$PWD');
+    const w = bare(s); if (!w.length && !w.to) continue; for (let k = 0; k < w.length; k++) w[k] = plain(w[k]); if (w.to) w.to = w.to.map(plain);
     if (w[0] === 'cd' || w[0] === 'pushd') { const to = drive(w.slice(1).find(x => !/^-[LPe@]+$/.test(x)) || ''); at = !to || dark(to) || /^[~-]/.test(to) || !at && !path.isAbsolute(to) ? null : path.resolve(at || cwd, to); if (at?.length > MOST.place) at = null; continue; }
     if (w[0] === 'popd') { at = null; continue; }
     if (!at) continue; const said = /^(ba|z|da)?sh$/.test(w[0]) && !deep ? w.findIndex((x, i) => i && /^-\w*c$/.test(x)) : -1; if (said > 0) out.push(...parts(w[said + 1], at, 1)); else out.push({ at, w });
@@ -90,18 +92,19 @@ const LITERAL = `\\w{0,2}(['"\`])((?:(?!\\1)[^\\n$\\\\]){1,300})\\1`, NAME = '([
 /* every pattern here begins at the edge of a word and has an end, so its time grows with the text and not faster */
 const all = (r, t) => { const out = []; for (const m of t.matchAll(new RegExp(r, 'g'))) if (out.push(m) >= MOST.calls) break; return out; };
 function byScript(text) {
-  const code = text.split('\n').filter(l => l.length <= MOST.line).join('\n'), sure = new Set(), vars = new Set(), put = (v, lit) => { if (lit !== undefined) sure.add(lit); else if (v) vars.add(v); };
+  /* what stands between three quotes is text that a Python script puts somewhere, not what it does */
+  const code = text.replace(/("""|''')[^]*?\1/g, '""').split('\n').filter(l => l.length <= MOST.line).join('\n'), sure = new Set(), vars = new Set(), put = (v, lit) => { if (lit !== undefined) sure.add(lit); else if (v) vars.add(v); };
   if (/\bchdir\(/.test(code)) return { sure: [], maybe: [] };   /* it works somewhere else */
   for (const m of all(`\\bopen\\( ?(?:${LITERAL}|${NAME}) ?, ?(?:mode=)?['"][wax]`, code)) put(m[3], m[2]);
   for (const m of all(`\\bPath\\( ?(?:${LITERAL}|${NAME}) ?\\)\\.write_`, code)) put(m[3], m[2]);
   for (const m of all(`\\b${NAME}\\.write_(?:text|bytes)\\(`, code)) put(m[1]);
   for (const m of all(`\\b(?:write|append)File(?:Sync)?\\( ?(?:${LITERAL}|${NAME}) ?,`, code)) put(m[3], m[2]);
   /* p = 'a.js'. A name that also gets another value is not certain. */
-  const given = v => { const l = all(`(?<![\\w.])${v} ?=(?!=) ?([^\\n;]{0,320})`, code).map(m => new RegExp(`^(?:(?:pathlib\\.)?Path\\( ?)?${LITERAL} ?\\)? ?(?:$|,|#|//)`).exec(m[1])?.[2]); return l.every(Boolean) && !new RegExp(`\\bfor ?\\(?(?:[\\w,()]+ ){0,6}[\\w,(]*\\b${v}\\b`).test(code) ? l : []; };
+  const main = code.replace(/^def .*\n(?:[ \t]+.*\n|\n)*/gm, ''), given = (v, within = code) => { const l = all(`(?<![\\w.])${v} ?=(?!=) ?([^\\n;]{0,320})`, within).map(m => new RegExp(`^(?:(?:pathlib\\.)?Path\\( ?)?${LITERAL} ?\\)? ?(?:$|,|#|//)`).exec(m[1])?.[2]); return l.every(Boolean) && !new RegExp(`\\bfor ?\\(?(?:[\\w,()]+ ){0,6}[\\w,(]*\\b${v}\\b`).test(code) ? l : []; };
   for (const v of [...vars].slice(0, 20)) {
     /* a function of the script that writes what it is given first: sub('a.js', old, new) */
     const does = new Set(all(`\\b(?:def|function) ${NAME}\\( ?${v}\\b|\\b${NAME} ?= ?(?:async ?)?\\(? ?${v}\\b[^=\\n]{0,200}=>`, code).map(m => m[1] || m[2]));
-    for (const f of [...does].slice(0, 5)) for (const m of all(`(?<!def |function )\\b${f}\\( ?(?:${LITERAL}|${NAME} ?,)`, code)) for (const g of m[2] ? [m[2]] : given(m[3])) sure.add(g);
+    for (const f of [...does].slice(0, 5)) for (const m of all(`(?<!def |function )\\b${f}\\( ?(?:${LITERAL}|${NAME} ?,)`, code)) for (const g of m[2] ? [m[2]] : given(m[3], main)) sure.add(g);
     if (!does.size) for (const g of given(v)) sure.add(g);
   }
   return { sure: [...sure].slice(0, 200), maybe: WRITES.test(code) ? [...new Set(all('(?<![\\w@./()+-])[\\w@./()+-]{1,300}(?![\\w@./()+-])', code).map(m => m[0]).filter(f => /[\w)]\.\w{1,8}$/.test(f)))].slice(0, 200) : [] };
@@ -118,7 +121,7 @@ export function writes(command, cwd, scripts = new Map(), win = WIN) {
     else if ((tool === 'cp' || tool === 'mv') && names.length > 1 && !flag(/^(-t|--target-directory)/)) { const to = drive(names.at(-1), win), from = names.slice(0, -1); if (!dark(to)) { const into = to.endsWith('/') || isFolder(path.resolve(at, to)); for (const f of from) add(into ? path.join(to, path.basename(f)) : to, { made: true }); } if (tool === 'mv') for (const f of from) add(f, { under: true }); }
     else if (tool === 'rm' || tool === 'unlink') for (const f of names) add(f, { under: true });
     else if (/^(python[\d.]*|node)$/.test(tool)) {
-      const k = a.findIndex(x => /^-\w*[ce]$|^--eval$/.test(x)), file = names.find(x => scripts.has(path.basename(x))); let code = k >= 0 ? a[k + 1] : w.doc && !file ? w.doc : scripts.get(path.basename(file || '')); if (!code) continue; code = code.slice(0, MOST.script); const modules = new Set(all('\\bfrom (\\w{1,60}) import\\b', code).map(m => `${m[1]}.py`)), by = byScript([...[...modules].filter(m => scripts.has(m)).map(m => scripts.get(m)), code].join('\n').slice(0, 2 * MOST.script)); for (const f of by.sure) add(f, { made: true }); for (const f of by.maybe) if (!f.startsWith('~')) maybe.add(path.resolve(at, drive(f, win))); }
+      const k = a.findIndex(x => /^-\w*[ce]$|^--eval$/.test(x)), file = names.find(x => scripts.has(path.basename(x))); let code = k >= 0 ? a[k + 1] : w.doc && !file ? w.doc : scripts.get(path.basename(file || '')); if (!code) continue; code = code.slice(0, MOST.script); const used = [...scripts.keys()].filter(m => m !== path.basename(file || '') && (code.includes(m) || new RegExp(`\\b(from|import) ${m.replace(/\W.*/s, '')}\\b`).test(code))), by = byScript([...used.map(m => scripts.get(m)), code].join('\n').slice(0, 2 * MOST.script)); for (const f of by.sure) add(f, { made: true }); for (const f of by.maybe) if (!f.startsWith('~')) maybe.add(path.resolve(at, drive(f, win))); }
   }
   return { sure, maybe: [...maybe] };
 }
