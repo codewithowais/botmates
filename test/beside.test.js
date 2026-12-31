@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Runner } from '../server/runner.js';
-import { installs, sameNumber, takesBack } from '../server/beside.js';
+import { installs, sameNumber, takesBack, writes } from '../server/beside.js';
 import { builds, progress, stageOf } from '../server/progress.js';
 import { kindOf, rolesRules } from '../server/standards.js';
 import { ROLES } from '../server/library.js';
@@ -99,4 +99,37 @@ test('who builds and who looks is known by the name, for all ready roles, own on
   /* what it is for: work after the review makes the review old, whoever did it */
   const done = who => ({ kind: 'tool', id: who, who, job: 'x', status: 'done', result: 'APPROVED' }), old = who => progress([done('backend-engineer'), done('reviewer'), done(who)])[3].old; assert.ok(old('refactor-engineer')); assert.ok(old('product-engineer')); assert.ok(!old('web-product'));
   assert.deepEqual(takesBack('', '/x'), []);
+});
+
+test('a file that a command wrote belongs to its agent, like one that a file tool wrote', async () => {
+  const PY = "python3 - <<'EOF'\np = 'src/app.js'; s = open(p).read()\nopen(p, 'w').write(s.replace('a', 'b'))\nEOF", t = await team(); t.go('a', 'frontend-engineer', '[Orders] screens');
+  /* it was alone when it wrote the first one */
+  assert.equal(await t.run('a', "mkdir -p src && cat > src/orders.js <<'EOF'\nexport const a = 1;\nEOF", () => t.write('src/orders.js', '1')), ''); t.go('b', 'frontend-engineer', '[Stock] screens');
+  t.write('src/app.js', 'a'); t.write('src/read.js', 'a'); t.write('src/same.js', 'a'); assert.equal(await t.run('a', PY, () => t.write('src/app.js', 'bb')), ''); assert.equal(await t.run('a', 'cat src/read.js; echo x > src/same.js'), '', 'nothing changed, so nothing is held');
+  for (const f of ['src/orders.js', 'src/app.js']) assert.match(await t.edit('b', f), /frontend-engineer \(Orders\) is at work and has written this file/, f); assert.equal(await t.edit('b', 'src/read.js'), ''); assert.equal(await t.edit('b', 'src/same.js'), '');
+  /* what plainly writes there is refused before it is done, in the same words */
+  for (const c of ['echo x > src/app.js', 'echo x >> ./src/app.js', "cat > src/app.js <<'E'\nx\nE", "cat <<'E' >src/app.js\nx\nE", 'npm test | tee -a src/app.js', "sed -i '' 's/a/b/' src/app.js", "sed -i 's/a/b/; s/c/d/' src/new.js src/app.js", "sed -i.bak -e 's/a/b/' src/app.js", "sed -i '' s/a/b/ src/*.js", "perl -pi -e 's/a/b/' src/app.js", 'cp /elsewhere/x.js src/app.js', 'cp /elsewhere/app.js src/', 'mv src/app.js src/main.js', 'mv x.js src/app.js', 'rm src/app.js', 'rm -rf src', `cd /elsewhere; cd ${t.app}/src && echo x > app.js`, PY, "python3 -c \"open('src/app.js','w').write('x')\"", "python3 - <<'E'\ndef sub(f, a, b):\n    s = open(f).read()\n    open(f, 'w').write(s.replace(a, b))\nt = 'src/app.js'\nsub(t, 'a', 'b')\nE", "python3 - <<'E'\nfrom pathlib import Path\np = Path('src/app.js')\np.write_text(p.read_text())\nE", "node --input-type=module -e \"import fs from 'node:fs'; fs.writeFileSync('src/app.js', 'x')\""])
+    assert.match(await t.run('b', c), /\(Orders\) is at work and has written src\/app\.js|\(Orders\) is at work and has written src\/orders\.js, .*Nothing of this command was done/, c);
+  assert.match(await t.run('b', 'echo x > src/app.js'), /Nothing of this command was done\.$/); assert.match(await t.run(undefined, 'echo x > src/app.js'), /Send frontend-engineer \(Orders\)/, 'the manager too');
+  /* in doubt it goes through */
+  for (const c of ['cat src/app.js', 'node --test > /dev/null 2>&1', 'grep -n a src/app.js > /tmp/x', 'cat < src/app.js', 'echo "x > src/app.js"', "sed -n '1,5p' src/app.js", "sed 's/a/b/' src/app.js", 'cp src/app.js /tmp/old.js', 'cp src/app.js src/copy.js', 'D=$(mktemp -d); cp -R src $D; cd $D && echo x > src/app.js', '(cd "$(mktemp -d)" && echo x > src/app.js)', `cd ${os.tmpdir()} && echo x > src/app.js`, 'echo x > "$F"', "cat > src/mine.js <<'E'\nimport './app.js'; // echo x > src/app.js\nE", "python3 - <<'E'\ns = open('src/app.js').read(); open('src/mine.js', 'w').write(s)\nE", "python3 - <<'E'\nimport os; os.chdir('/tmp/x'); open('src/app.js', 'w').write('')\nE", "python3 - <<'E'\np = 'src/app.js'\np = make(p)\nopen(p, 'w').write('')\nE", "for f in src/*.js; do sed -i '' s/a/b/ $f; done", 'git diff src/app.js', 'npx prettier --write .']) assert.equal(await t.run('b', c), '', c);
+  t.over('a'); assert.equal(await t.run('b', 'echo x > src/app.js'), '', 'free when it has ended'); t.r.close(t.chat.id);
+});
+
+test('whose file it is, is only said when it is certain: several commands at the same time, scripts from before, numbers', async () => {
+  const t = await team(), script = f => `python3 - <<'E'\nimport sys\nfor f in ['${f}', 'src/x.js']:\n    open(f, 'w').write('x')\nE`; t.go('a', 'backend-engineer', '[Orders] server'); t.go('b', 'backend-engineer', '[Stock] server'); t.go('c', 'qa-engineer', 'Tests'); t.write('src/one.js', ''); t.write('src/two.js', '');
+  /* both scripts name the file, and it changed while both ran: nobody's */
+  let a = await t.begin('a', script('src/one.js')), b = await t.begin('b', script('src/one.js')); t.write('src/one.js', '1'); await t.end(a.i); await t.end(b.i); assert.equal(await t.run('c', 'echo x > src/one.js'), '');
+  /* the other one only reads it or runs the tests meanwhile */
+  a = await t.begin('a', script('src/two.js')); b = await t.begin('b', 'cat src/two.js; npm test'); t.write('src/two.js', '1'); await t.end(b.i); await t.end(a.i); assert.match(await t.edit('c', 'src/two.js'), /\(Orders\)/); assert.match(await t.edit('b', 'src/two.js'), /\(Orders\)/);
+  /* a command that ended in a fault may have written before */
+  a = await t.begin('a', "echo x > src/three.js; npm test"); t.write('src/three.js', 'x'); await t.end(a.i, 'PostToolUseFailure'); assert.match(await t.edit('b', 'src/three.js'), /\(Orders\)/);
+  /* a script that was put into a temporary folder before, by itself and as a module */
+  assert.equal(await t.run('b', "cat > $TMPDIR/edit.py <<'E'\ndef sub(f, a, b):\n    s = open(f).read()\n    open(f, 'w').write(s.replace(a, b))\nE\ncat > $TMPDIR/go.py <<'E'\nfrom edit import sub\nsub('src/four.js', 'a', 'b')\nE"), ''); await t.run('b', 'cd $TMPDIR && ls'); t.write('src/four.js', 'a');
+  assert.equal(await t.run('b', 'python3 "$TMPDIR/go.py"', () => t.write('src/four.js', 'bb')), ''); assert.match(await t.edit('a', 'src/four.js'), /\(Stock\)/); assert.equal(await t.run('a', 'python3 "$TMPDIR/go.py"'), '', 'what one of them put there says nothing about another');
+  /* a script changes a file of another one: both hear of it, also when that one ran its tests meanwhile */
+  a = await t.begin('a', script('src/four.js')); b = await t.begin('b', 'npm test'); t.write('src/four.js', 'ccc'); await t.end(b.i); assert.match(await t.end(a.i), /src\/four\.js \(backend-engineer \(Stock\)\)/); assert.match(await t.run('b', 'ls'), /a command of backend-engineer \(Orders\) has changed files that you wrote: src\/four\.js/);
+  await t.run('a', 'echo x > db/0007_orders.sql', () => t.write('db/0007_orders.sql', 'x')); assert.match(await t.run('b', 'echo x > db/0007_stock.sql'), /has written 0007_orders\.sql meanwhile.*Nothing of this command was done/); assert.equal(await t.run('b', 'echo x > db/0008_stock.sql'), ''); t.r.close(t.chat.id);
+  /* odd text neither throws nor takes long */
+  const from = Date.now(); for (const c of ['', '>', '> ', '<<', 'cat <<E', 'sed -i', 'sed -i ""', 'cp a', 'mv', 'python3 -c', 'node -e', "python3 - <<'E'\n" + "open(f, 'w') sub('a', ".repeat(5000) + '\nE', "python3 - <<'E'\n" + 'a/b.c('.repeat(20000) + "open(x, 'w')\nE"]) writes(c, t.app); assert.ok(Date.now() - from < 2000, `${Date.now() - from} ms`);
 });
