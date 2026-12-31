@@ -13,6 +13,7 @@
 - **Names of agents.** Agents such as `Backend_Engineer` or `QA_Engineer` now get the rules, place and look of their role. A name with two hyphens no longer keeps the team and the search from showing. When two agents share a name, your message goes to one that is still at work.
 - **Work of a removed project comes back.** When another project had taken over its folder, its tasks and chats did not come back. Now they do when you take that project off the list too and add the folder again.
 - **Settings > Storage** no longer offers to remove a task's copy when that task's work is missing from your project.
+- **Mac: every release from now on carries the same certificate,** or it is not published. So macOS should no longer ask for Downloads, screen and microphone after each update.
 - **Smaller repairs:** descriptions of agents with quotes or over several lines are shown correctly, the list after "/" shows new skills at once, and a clock that was once ahead no longer stops the search for updates.
 
 ### New in 0.33.3

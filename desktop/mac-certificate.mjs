@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /* The mark (SHA-1, as macOS writes it) of the certificate in use. When it is set, a release with another one or none stops, because it would bring all the questions back. It is no secret. */
-export const MAC_SIGNER = '';
+export const MAC_SIGNER = 'A2A03781D88E78B701DB716F49DE98D947BC4652';
 const root = fs.realpathSync(path.dirname(path.dirname(fileURLToPath(import.meta.url)))), run = (f, ...a) => execFileSync(f, a, { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
 const ASK = `[req]\ndistinguished_name=d\nx509_extensions=v\nprompt=no\n[d]\nCN=BotMates\n[v]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\nsubjectKeyIdentifier=hash\n`;
 /* the key and its certificate, both as PEM in one text */
