@@ -71,6 +71,14 @@ test('one request and nothing else: the plan is taken, nobody is asked, and it e
   try { await x.begin({ alone: true }); const j = await x.wait('the stop', j => j.why && j); assert.match(j.note, /also changed other files/); assert.equal(x.has('.claude/settings.json'), false); } finally { await x.close(); }
 });
 
+test('what this computer cannot try holds nobody for ever: one more round, then it is finished and the owner reads what is left', async () => {
+  const go = async (tests, alone) => { let n = 0; const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('Ground')); if (/^Look at the whole|Look at the whole product/m.test(t) && phase(t) === 2) { put(dir, 'src/last.js', ''); return GOOD; } put(dir, 'src/a.js', `${n}`); return { ...GOOD, test: tests[Math.min(n++, tests.length - 1)] }; });
+    try { await o.begin({ alone }); if (!alone) { const { id } = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id, auto: true }); } const end = await o.wait('the end', j => (j.state === 'done' || j.why === 'open') && j); return { end, heard: o.team.heard.filter(t => /^This phase is not finished/.test(t)) }; } finally { await o.close(); } };
+  const real = await go(['partly (two real phones)'], true), silent = await go(['partly'], true), owner = await go(['partly (two real phones)'], false);   /* one after the other: the offices of a test file share the folder of the copies */
+  assert.equal(real.end.state, 'done'); assert.deepEqual(real.end.phases[0].untried, ['two real phones']); assert.equal(real.heard.length, 1); assert.match(real.heard[0], /in another way.*names in its last line which part and why/); assert.equal(real.end.phases[1].untried, undefined);
+  assert.equal(silent.end.why, 'open', 'who names nothing is asked again'); assert.equal(owner.end.why, 'open', 'who wants to be asked is asked'); assert.equal(owner.heard.length, 2);
+});
+
 test('a phase that is not reviewed, not tested or not complete goes on, and after two tries the owner decides', async () => {
   let n = 0; const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('Ground')); put(dir, `src/try${++n}.js`, ''); return [{ ...GOOD, review: false }, { ...GOOD, test: 'no' }, { ...GOOD, say: 'PHASE: open: the sign-in fails' }, GOOD][n - 1] || GOOD; });
   try {

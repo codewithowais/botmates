@@ -5,6 +5,7 @@
 - **"GitHub answered with 403" no longer stops an update.** GitHub answers only 60 questions an hour from one internet address. When they are used up, BotMates now reads the public download page instead.
 - **Mac: ready to keep its permissions.** macOS asked for Downloads, screen and microphone again after every update, because each version was sealed anew. Releases can now carry the same certificate every time. It takes effect with the first version that is signed with it, and macOS then asks one last time.
 - **A finished phase is no longer sent back for nothing.** When QA said FAIL, and after the repair PASS with one part it could not test, BotMates still wrote that QA says no. And notes written by an agent at the very end made the last review and test count as out of date.
+- **What this computer cannot try no longer stops "Do it all".** The team tries it once more in another way. If everything else passed and QA names what is left, the plan goes on, and its page lists what you should try yourself.
 - **QA can press shortcuts,** such as Ctrl+K, "?" or single letters. Until now it could only press keys like Enter and Tab, so keyboard shortcuts stayed untested.
 - **Very long words on a phone.** In two test projects a name of 60 letters pushed the page wider than the screen, and nobody noticed. Builders now prevent it, and QA tries it.
 - **The manager no longer sleeps to wait.** Each time it read its whole chat again for nothing.

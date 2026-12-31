@@ -105,7 +105,12 @@ export function waitsFor(all) {
   const said = lastWord(settled(all)), m = said?.[1].toLowerCase() === 'waits' && /^([^`]*)`([^`]+)`[^`]*$/.exec(said[2]), command = m && m[2].trim();
   return command && command.length <= 200 && !/\p{C}|[^\S ]/u.test(command) ? { what: line(m[1].replace(/^[\s*_:.,\u2013-]+|[\s*_:,(\u2013-]+$/g, ''), 200), command } : null;
 }
-export function missing(all, team = [], files = []) {
+/* What a tester could not try, in its own words: "TESTED: partly (two real phones)". '' when it names nothing. */
+const PART = 'Only a part of it was tested.', untried = i => line([...String(i.result || '').matchAll(/^[\s>*_`#-]*TESTED[*_`]*\s*:[\s*_`]*partly\b(.*)$/gim)].at(-1)?.[1].replace(/^[\s*_`:.,;(\u2013\u2014-]+|[\s*_`.)]+$/g, ''), 300);
+/* With "do it all" the team is asked for that part once more. When the test passed again and the tester still names what cannot be tried on this computer, another round changes nothing: the step is finished, and the owner reads what is left to try. */
+const askedAgain = items => { const k = items.findIndex(i => i.kind === 'user' && String(i.text || '').startsWith('This phase is not finished yet: ') && i.text.includes(PART)); return i => k >= 0 && items.indexOf(i) > k && stageOf(i.who) === 4 && saidBy(i) === 'part' && verdict(i) === 'PASS' && /\p{L}{3}/u.test(untried(i)); };
+export function leftToTry(all) { const items = settled(all), late = askedAgain(items); return [...new Set(items.filter((i, k) => i.who && late(i) && !items.slice(k + 1).some(x => x.who === i.who && x.agentId === i.agentId && stageOf(x.who) === 4)).map(untried))]; }
+export function missing(all, team = [], files = [], alone = false) {
   const items = settled(all), asked = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), has = n => team.some(a => stageOf(a) === n);
   /* "complete" with an exception is not complete */
   const said = lastWord(items, asked);
@@ -116,7 +121,7 @@ export function missing(all, team = [], files = []) {
   const builds = i => i.who ? builder(i) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || ''));
   const first = i => i.agentId && items.find(x => x.who && x.agentId === i.agentId) || i, looked = i => [3, 4].includes(stageOf(i.who)) && (i.status === 'done' || i.status === 'failed' && i.agentId);
   /* a look that never began (refused, no agent) is none */
-  const list = items.flatMap(i => builds(i) ? [{ build: true, of: i }] : i.who && looked(i) ? [{ of: i, at: stageOf(i.who), who: i.who, name: named(i), id: i.id, agent: i.agentId, said: saidBy(i), fine: /^(APPROVED|PASS)$/.test(verdict(i)), early: i.early, beside: i.beside }] : []);
+  const late = alone ? askedAgain(items) : () => false, list = items.flatMap(i => builds(i) ? [{ build: true, of: i }] : i.who && looked(i) ? [{ of: i, at: stageOf(i.who), who: i.who, name: named(i), id: i.id, agent: i.agentId, said: late(i) ? 'yes' : saidBy(i), fine: /^(APPROVED|PASS)$/.test(verdict(i)), early: i.early, beside: i.beside }] : []);
   const m = modulesOf(list.map(x => x.build ? { build: true, ...x.of.who ? first(x.of) : { job: '' } } : x));
   for (const x of list) { const i = x.of, f = i.who && first(i); x.scope = !f ? null : f === i ? (x.build ? touches : looksAt)(i, m) : (x.build ? touchesAgain : looksAgain)(f, messageOf(i, !x.build), m); }
   /* two share one look: one of them has the fixed name of a half, or two at the same time begin with one each. Then such a beginning counts as a half everywhere */
@@ -128,7 +133,7 @@ export function missing(all, team = [], files = []) {
   /* everything that is open at once: a round for each would cost the owner a round each */
   const who = (why, at) => [...new Set(open.filter(x => x.why === why && (!at || x.at === at)).flatMap(x => x.names))].join(' and '), is = why => open.some(x => x.why === why), never = (at, did) => open.some(x => x.why === 'never' && x.at === at) && `Nobody has ${did} the last change${who('never', at) ? ` of ${who('never', at)}` : ''}.`;
   const half = (at, did) => open.filter(x => x.why === 'half' && x.at === at).map(x => `Nobody has ${did} the last change${x.names.length ? ` of ${x.names.join(' and ')}` : ''} in full: the half "[all: ${x.half}]" is missing.`).join(' ');
-  return [never(3, 'reviewed'), half(3, 'reviewed'), never(4, 'tested'), half(4, 'tested'), is('none') ? 'The test could not be done.' : is('part') && 'Only a part of it was tested.', is('cut') && `${who('cut')} was stopped before the report. Have that part looked at again.`,
+  return [never(3, 'reviewed'), half(3, 'reviewed'), never(4, 'tested'), half(4, 'tested'), is('none') ? 'The test could not be done.' : is('part') && PART, is('cut') && `${who('cut')} was stopped before the report. Have that part looked at again.`,
     is('no') && `The last report of ${who('no')} still says that it is not right. Have it repaired and looked at again, or let the same agent look again (SendMessage).`, is('mute') && `The last report of ${who('mute')} has no verdict. A reviewer ends with a line APPROVED or CHANGES NEEDED, a tester with a line PASS or FAIL.`,
     (is('half') || m.sure.length || m.more.length || list.some(x => x.at && x.scope)) && 'A look at everything has a description, or a message, that begins with "[all]", one at a module with its name, such as "[Orders]". The same holds for a repair.'].filter(Boolean).join(' ');
 }
@@ -178,7 +183,7 @@ How to work:
 The very last line of your answer to the owner is exactly "PHASE: complete" when every point above was seen working, or "PHASE: open: " and what is missing.`; };
 /* when only the look at the last change is missing, only that is asked for: everything else was seen already */
 const SMALL = /^(Nobody has (reviewed|tested) the last change|These files were changed after the review|These files changed while the review ran|The last report of .* has no verdict|.* was stopped before the report)/;
-export const again = why => `This phase is not finished yet: ${why}\n${SMALL.test(why) && !/ still says that it is not right|The test could not be done|Only a part of it was tested/.test(why) ? 'Now that nobody builds, have what changed last, and what it touches, reviewed and tested, both at the same time and while the files stand still, with descriptions that begin with "[all]", and repair what they find. What was seen working before does not have to be tried again.' : 'Go on with exactly that: repair or build what is missing, have the last change reviewed and tested, and look at every point of the phase again.'} If something cannot be done here at all, say what and why, and what the owner would have to do. End with the line "PHASE: complete" or "PHASE: open: " and what is missing, or ${WAITS}.`;
+export const again = why => `This phase is not finished yet: ${why}\n${SMALL.test(why) && !/ still says that it is not right|The test could not be done|Only a part of it was tested/.test(why) ? 'Now that nobody builds, have what changed last, and what it touches, reviewed and tested, both at the same time and while the files stand still, with descriptions that begin with "[all]", and repair what they find. What was seen working before does not have to be tried again.' : 'Go on with exactly that: repair or build what is missing, have the last change reviewed and tested, and look at every point of the phase again.'}${why.includes(PART) ? ' Try the part that was not tested in another way. If this computer cannot do it at all, the tester names in its last line which part and why: "TESTED: partly (...)".' : ''} If something cannot be done here at all, say what and why, and what the owner would have to do. End with the line "PHASE: complete" or "PHASE: open: " and what is missing, or ${WAITS}.`;
 const ofPlan = f => f === FILE || /^docs\/.*\.md$/.test(f);
 const badPlan = why => `The plan cannot be used yet: ${why}\n${FILES}`;
 const LAST = { title: 'The whole product, with fresh eyes', goal: 'Somebody who did not build it uses the whole product, finds what is wrong or missing, and it is repaired.', checks: ['It starts from a clean copy the way the README says', 'Each kind of user can do their work from beginning to end', 'Every line of "ready for real customers" is done, or named as not done with its reason', 'All tests pass'], last: true };
@@ -198,7 +203,7 @@ export class Journeys {
     return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder, ...startsOf(j.command, j.folder, j.began, this.store.project(projectId).path) } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
       /* it goes on without the owner, but nobody works right now */
       rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
-      phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
+      phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
   }
 
   async start({ projectId, text, alone, most, mode, model }) {
@@ -338,10 +343,10 @@ export class Journeys {
       const at = c?.work.state === 'added' && !c.work.files ? c.work.undo?.after || 'gone' : '', held = !why && waitsFor(await this.runner.items(c)); if (this.over(j) || !why && this.stands(c) !== '') return; if ((why || held) && at && p.half !== at) { p.half = at; this.store.save(true); }
       if (why) return this.wait(j, why, c?.work?.error); if (held) return this.starts(j, c, held); if (at && p.half !== at) { this.finish(j, p); continue; }
       /* what is checked is what is added: the copy is named before the checks and compared when it is added */
-      const project = this.store.project(j.projectId), { tree, files, read, packages } = await this.files(c), team = this.store.agents(project).map(a => a.name); let left = missing(await this.runner.items(c), team, files);
+      const project = this.store.project(j.projectId), { tree, files, read, packages } = await this.files(c), team = this.store.agents(project).map(a => a.name), said = await this.runner.items(c); let left = missing(said, team, files, !!j.alone);
       if (!left && team.some(a => stageOf(a) === 3) && files.some(f => code(f.file) && !test(f.file))) { await this.noted(c.id); const more = await this.later(c, p, tree); if (p.blind) left = 'The state of the files at the start of a review could not be taken in time, so that review does not count. Let it run once more.'; else if ((!more || more.length) && p.unsteady) left = `These files changed while the review ran, so it does not count: ${names(p.unsteady)}. Does a test run leave them behind? Then let Git ignore them. Let the review run again while nobody changes a file.`; else if (!more) left = 'Nobody has reviewed the last change.'; else if (more.length) left = `These files were changed after the review: ${names(more)}.`; }
       if (this.over(j) || this.stands(c) !== '') return;
-      if (left) return this.push(j, p, c, again(left), left);
+      if (left) return this.push(j, p, c, again(left), left); const open = j.alone ? leftToTry(said) : []; if (open.length) p.untried = open; else delete p.untried;
       if (!files.length) { this.finish(j, p); continue; }
       const own = await ownRuns(files, read, project.path, packages), odd = [...new Set([...steers(files), ...own.changed])], bare = files.some(f => code(f.file)) && [3, 4].some(n => !team.some(a => stageOf(a) === n));   /* without a reviewer or a tester nobody has looked: then it is the owner */
       if (odd.length || own.runs.length || bare || !j.auto) { if (j.seen !== tree) { j.seen = tree; this.store.save(true); } return this.wait(j, odd.length ? 'look' : own.runs.length ? 'script' : 'add', names([...odd, ...own.runs])); }
