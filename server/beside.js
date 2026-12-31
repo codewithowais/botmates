@@ -5,7 +5,7 @@
    This is a guard against accidents, in the forms that agents really write. It is no border for security: who wants around it gets around it. What cannot be placed for certain is let through, because a false no costs a team more than a rare miss. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { placeOf, WIN } from './platform.js';
+import { elsewhere, placeOf, WIN } from './platform.js';
 
 /* The hooks wait for what is found here, and with them the whole of BotMates, so nobody's text may take long. Real commands are far below these numbers; what is beyond them is not read, and so let through. */
 const MOST = { commands: 2000, words: 5000, docs: 200, place: 4096, pattern: 500, script: 1e5, line: 2000, calls: 500 };
@@ -41,16 +41,18 @@ const dark = w => /[$`]/.test(w);
 /* Git Bash on Windows writes C:\ as /c/ */
 export const drive = (p, win = WIN) => win ? p.replace(/^\/([a-z])(?:\/|$)/i, '$1:/') : p;
 /* The simple commands in a line, each with the folder it runs in. After a "cd" to a place that only the shell knows nothing is said until the brackets around it end. */
-export function parts(command, cwd, deep = 0) {
+export function parts(command, cwd, deep = 0, win = WIN) {
   /* W=/some/where; cd $W: a plain value stays known, any other is forgotten */
   const out = [], around = [], vars = new Map([['PWD', cwd]]), plain = x => x.length > MOST.place || x.split('$').length > 6 ? x : x.replace(/\$(?:(\w+)|\{(\w+)\})/g, (all, a, b) => vars.get(a || b) ?? all); let at = cwd;
+  /* another computer is never asked: such a word counts as one that only the shell knows, also behind the magic of Git */
+  const known = x => elsewhere(x.replace(/^:(\([\w,:]*\)|\/)?(?=[\\/]{2})/, ''), win) ? '$' : x;
   for (const s of split(String(command || ''))) {
     if (s === '(') { around.push(at); continue; } if (s === ')') { if (around.length) at = around.pop(); continue; }
     for (const x of s) { const m = /^(\w{1,60})=([^]{0,1000})$/.exec(x); if (!m) break; const v = plain(m[2]); if (dark(v) || v.length > MOST.pattern || deep) vars.delete(m[1]); else vars.set(m[1], v); } if (s[0] === 'for' || s[0] === 'read') vars.delete(s[1]); vars.set('PWD', at || '$PWD');
-    const w = bare(s); if (!w.length && !w.to) continue; for (let k = 0; k < w.length; k++) w[k] = plain(w[k]); if (w.to) w.to = w.to.map(plain);
+    const w = bare(s); if (!w.length && !w.to) continue; for (let k = 0; k < w.length; k++) w[k] = known(plain(w[k])); if (w.to) w.to = w.to.map(x => known(plain(x)));
     if (w[0] === 'cd' || w[0] === 'pushd') { const to = drive(w.slice(1).find(x => !/^-[LPe@]+$/.test(x)) || ''); at = !to || dark(to) || /^[~-]/.test(to) || !at && !path.isAbsolute(to) ? null : path.resolve(at || cwd, to); if (at?.length > MOST.place) at = null; continue; }
     if (w[0] === 'popd') { at = null; continue; }
-    if (!at) continue; const said = /^(ba|z|da)?sh$/.test(w[0]) && !deep ? w.findIndex((x, i) => i && /^-\w*c$/.test(x)) : -1; if (said > 0) out.push(...parts(w[said + 1], at, 1)); else out.push({ at, w });
+    if (!at) continue; const said = /^(ba|z|da)?sh$/.test(w[0]) && !deep ? w.findIndex((x, i) => i && /^-\w*c$/.test(x)) : -1; if (said > 0) out.push(...parts(w[said + 1], at, 1, win)); else out.push({ at, w });
   }
   return out;
 }
@@ -65,9 +67,9 @@ function covers(spec, at) {
   let r; try { r = new RegExp(`^${rest}(/.*)?$`, 'i'); } catch { return null; } return { path: folder, fits: f => f.startsWith(folder + path.sep) && r.test(f.slice(folder.length + 1).split(path.sep).join('/')) };
 }
 /* The places whose changes Git would take back. A copy of the project elsewhere may be treated in any way. */
-export function takesBack(command, cwd) {
+export function takesBack(command, cwd, win = WIN) {
   const out = [];
-  for (let { at, w } of parts(command, cwd)) {
+  for (let { at, w } of parts(command, cwd, 0, win)) {
     if (w[0] !== 'git') continue; let i = 1; for (; w[i]?.startsWith('-'); i++) { if (w[i] === '-C') { if (!w[i + 1] || dark(w[i + 1])) break; at = path.resolve(at, drive(w[++i])); } else if (w[i] === '-c') i++; else if (/^--(git-dir|work-tree)/.test(w[i])) break; } if (w[i]?.startsWith('-')) continue;
     const [verb, ...a] = w.slice(i), cut = a.indexOf('--'), before = cut < 0 ? a : a.slice(0, cut), has = r => before.some(x => r.test(x)), names = before.filter(x => !x.startsWith('-')), said = (cut < 0 ? names : a.slice(cut + 1)).filter(x => !dark(x)), all = { path: at, all: true }, force = /^(-[a-zA-Z]*f[a-zA-Z]*|--force)$/, each = l => l.map(x => covers(x, at)).filter(Boolean);
     /* "pop" and "apply" bring something back, and Git itself refuses them where a file has changed */
@@ -111,8 +113,8 @@ function byScript(text) {
 }
 export function writes(command, cwd, scripts = new Map(), win = WIN) {
   const sure = [], maybe = new Set();
-  for (const { at, w } of parts(command, cwd)) {
-    const add = (f, more = {}) => { f = drive(f || '', win); if (!f || dark(f) || /^(~|\/dev\/)/.test(f)) return; const c = /[*?[]/.test(f) && !fs.existsSync(path.resolve(at, f)) ? covers(f, at) : { path: path.resolve(at, f) }; if (c) sure.push({ ...c, all: false, ...more }); }, a = w.slice(1), names = a.filter(x => !x.startsWith('-')), flag = r => a.some(x => r.test(x)), tool = w[0] || '';
+  for (const { at, w } of parts(command, cwd, 0, win)) {
+    const add = (f, more = {}) => { f = drive(f || '', win); if (!f || dark(f) || elsewhere(f, win) || /^(~|\/dev\/)/.test(f)) return; const c = /[*?[]/.test(f) && !fs.existsSync(path.resolve(at, f)) ? covers(f, at) : { path: path.resolve(at, f) }; if (c) sure.push({ ...c, all: false, ...more }); }, a = w.slice(1), names = a.filter(x => !x.startsWith('-')), flag = r => a.some(x => r.test(x)), tool = w[0] || '';
     for (const f of w.to || []) { add(f, { made: true }); if (w.doc && /\.(py|[cm]?js)$/.test(f)) { scripts.delete(path.basename(f)); scripts.set(path.basename(f), w.doc.slice(0, MOST.script)); if (scripts.size > 20) scripts.delete(scripts.keys().next().value); } }
     if (tool === 'tee') for (const f of names) add(f, { made: true });
     else if (tool === 'sed' && flag(/^(-[a-zA-Z]*i|--in-place)/) || tool === 'perl' && flag(/^-[a-zA-Z0-9]*i/)) {
@@ -121,7 +123,7 @@ export function writes(command, cwd, scripts = new Map(), win = WIN) {
     else if ((tool === 'cp' || tool === 'mv') && names.length > 1 && !flag(/^(-t|--target-directory)/)) { const to = drive(names.at(-1), win), from = names.slice(0, -1); if (!dark(to)) { const into = to.endsWith('/') || isFolder(path.resolve(at, to)); for (const f of from) add(into ? path.join(to, path.basename(f)) : to, { made: true }); } if (tool === 'mv') for (const f of from) add(f, { under: true }); }
     else if (tool === 'rm' || tool === 'unlink') for (const f of names) add(f, { under: true });
     else if (/^(python[\d.]*|node)$/.test(tool)) {
-      const k = a.findIndex(x => /^-\w*[ce]$|^--eval$/.test(x)), file = names.find(x => scripts.has(path.basename(x))); let code = k >= 0 ? a[k + 1] : w.doc && !file ? w.doc : scripts.get(path.basename(file || '')); if (!code) continue; code = code.slice(0, MOST.script); const used = [...scripts.keys()].filter(m => m !== path.basename(file || '') && (code.includes(m) || new RegExp(`\\b(from|import) ${m.replace(/\W.*/s, '')}\\b`).test(code))), by = byScript([...used.map(m => scripts.get(m)), code].join('\n').slice(0, 2 * MOST.script)); for (const f of by.sure) add(f, { made: true }); for (const f of by.maybe) if (!f.startsWith('~')) maybe.add(path.resolve(at, drive(f, win))); }
+      const k = a.findIndex(x => /^-\w*[ce]$|^--eval$/.test(x)), file = names.find(x => scripts.has(path.basename(x))); let code = k >= 0 ? a[k + 1] : w.doc && !file ? w.doc : scripts.get(path.basename(file || '')); if (!code) continue; code = code.slice(0, MOST.script); const used = [...scripts.keys()].filter(m => m !== path.basename(file || '') && (code.includes(m) || new RegExp(`\\b(from|import) ${m.replace(/\W.*/s, '')}\\b`).test(code))), by = byScript([...used.map(m => scripts.get(m)), code].join('\n').slice(0, 2 * MOST.script)); for (const f of by.sure) add(f, { made: true }); for (const f of by.maybe) if (!f.startsWith('~') && !elsewhere(f, win)) maybe.add(path.resolve(at, drive(f, win))); }
   }
   return { sure, maybe: [...maybe] };
 }

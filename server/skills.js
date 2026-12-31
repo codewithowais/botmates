@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UNSEEN } from './bridge.js';
-import { placeOf } from './platform.js';
+import { placeNamed, placeOf } from './platform.js';
 import { parseHead, value, skillsFor } from './profile.js';
 import { kindOf } from './standards.js';
 
@@ -68,6 +68,6 @@ export const ownFolders = (project, home) => yours(designSkills(project, skillsF
 export const unseen = (blind, then) => async i => blind() && /\.(png|jpe?g|webp|gif)$/i.test(String(i.tool_input?.file_path || '')) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: UNSEEN } } : then(i);
 export function mayRead(named = []) {
   const under = (f, d) => { const p = placeOf(d); return f.startsWith(p + path.sep); };
-  return async i => { const f = i.tool_input?.file_path; if (i.tool_name !== 'Read' || typeof f !== 'string' || !path.isAbsolute(f)) return {}; const at = placeOf(f); if (!at.endsWith('.md') || ![SHELF, ...named].some(d => under(at, d))) return {};
+  return async i => { const f = i.tool_input?.file_path; if (i.tool_name !== 'Read' || typeof f !== 'string' || !path.isAbsolute(f)) return {}; const at = placeNamed(f, SHELF); if (!at.endsWith('.md') || ![SHELF, ...named].some(d => under(at, d))) return {};
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'A skill for this work' } }; };
 }

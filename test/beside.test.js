@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Runner } from '../server/runner.js';
+import { placeNamed } from '../server/platform.js';
 import { toItems, serves, unended } from '../server/messages.js';
 import { drive, installs, onlyWaits, sameNumber, takesBack, writes } from '../server/beside.js';
 import { builds, progress, stageOf } from '../server/progress.js';
@@ -111,6 +112,15 @@ test('Windows: Git Bash and PowerShell each write a path in their own way', asyn
   assert.match((await t.begin('a', 'git checkout -- .\\docs\\a.md', {}, 'PowerShell')).no, /tech-writer/); assert.equal((await t.begin('a', 'git checkout -- .\\src\\a.js', {}, 'PowerShell')).no, '');
   if (process.platform === 'win32') assert.match(await t.run('a', `cd / && cd ${t.app.replace(/^(\w):/, (m, d) => `/${d.toLowerCase()}`).replaceAll('\\', '/')} && git stash`), /tech-writer/);
   t.r.close(t.chat.id);
+});
+
+test('Windows: a path to another computer in a command is judged by its text and never looked at', () => {
+  const asked = [], real = {}; for (const f of ['existsSync', 'statSync', 'readlinkSync']) { real[f] = fs[f]; fs[f] = (p, ...a) => { asked.push(String(p)); return real[f](p, ...a); }; } const native = fs.realpathSync.native; fs.realpathSync.native = (p, ...a) => { asked.push(String(p)); return native(p, ...a); };
+  try {
+    for (const h of ['//evil/s', '\\\\evil\\s']) for (const c of [`git checkout '${h}/a.js'`, `git checkout -- '${h}/*'`, `git restore ':(top)${h}/a*'`, `git restore ':/${h}/a*'`, `cd '${h}' && git checkout x`, `cd '${h}' && git restore ':(top)a*'`, `git -C '${h}' checkout x`, `W='${h}'; cd $W && git checkout x`, `W='${h}'; git checkout $W/x`, `bash -c "git checkout '${h.replaceAll('\\', '/')}/x'"`, `cp a.js '${h}/'`, `cp a.js '${h}'`, `echo x > '${h}/*.js'`, `rm '${h}/a*'`, `python3 -c "open('${h}/a*.js','w').write('x')"`]) for (const f of [takesBack(c, '/x', true), writes(c, '/x', new Map(), true).sure]) assert.ok(!f.some(x => /evil/.test(x.path)), c);
+    assert.deepEqual(asked.filter(p => /evil/.test(p)), []); assert.match(placeNamed('//evil/s/a.md', '/x', true), /evil/); assert.deepEqual(asked.filter(p => /evil/.test(p)), []);
+  } finally { Object.assign(fs, real); fs.realpathSync.native = native; }
+  assert.equal(takesBack("git checkout -- '//here/a.js'", '/x', false).length, 1, 'elsewhere it is a folder like any other');
 });
 
 test('a file that a command wrote belongs to its agent, like one that a file tool wrote', async () => {

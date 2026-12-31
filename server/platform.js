@@ -60,6 +60,10 @@ export function placeOf(file, fold = WIN || MAC) {
     const up = path.dirname(at); if (up === at) break; rest.unshift(path.basename(at)); at = up; } }
   const f = path.join(at, ...rest); return fold ? f.normalize('NFC').toLowerCase() : f;
 }
+/* An address of another computer, \\server\share. Windows signs in there as the owner as soon as anybody looks whether the file exists, so a path that an agent wrote is judged by its text first. */
+export const elsewhere = (p, win = WIN) => win && /^[\\/]{2}/.test(p);
+/* placeOf for a path that an agent named: another computer is not asked, unless the project itself lies there */
+export const placeNamed = (file, home = '', win = WIN) => elsewhere(file, win) && !(home && path.resolve(file).toLowerCase().startsWith(path.resolve(home).toLowerCase() + path.sep)) ? file.toLowerCase() : placeOf(file);
 /* A small helper that keeps the computer awake until it is stopped, or until this server is gone. */
 export function keepAwake(pid = process.pid) {
   const [cmd, args] = MAC ? ['/usr/bin/caffeinate', ['-i', '-w', String(pid)]]
