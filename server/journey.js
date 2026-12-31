@@ -116,7 +116,7 @@ export function missing(all, team = [], files = []) {
   const builds = i => i.who ? builder(i) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || ''));
   const first = i => i.agentId && items.find(x => x.who && x.agentId === i.agentId) || i, looked = i => [3, 4].includes(stageOf(i.who)) && (i.status === 'done' || i.status === 'failed' && i.agentId);
   /* a look that never began (refused, no agent) is none */
-  const list = items.flatMap(i => builds(i) ? [{ build: true, of: i }] : i.who && looked(i) ? [{ of: i, at: stageOf(i.who), who: i.who, name: named(i), id: i.id, agent: i.agentId, said: saidBy(i), early: i.early, beside: i.beside }] : []);
+  const list = items.flatMap(i => builds(i) ? [{ build: true, of: i }] : i.who && looked(i) ? [{ of: i, at: stageOf(i.who), who: i.who, name: named(i), id: i.id, agent: i.agentId, said: saidBy(i), fine: /^(APPROVED|PASS)$/.test(verdict(i)), early: i.early, beside: i.beside }] : []);
   const m = modulesOf(list.map(x => x.build ? { build: true, ...x.of.who ? first(x.of) : { job: '' } } : x));
   for (const x of list) { const i = x.of, f = i.who && first(i); x.scope = !f ? null : f === i ? (x.build ? touches : looksAt)(i, m) : (x.build ? touchesAgain : looksAgain)(f, messageOf(i, !x.build), m); }
   /* two share one look: one of them has the fixed name of a half, or two at the same time begin with one each. Then such a beginning counts as a half everywhere */
@@ -174,7 +174,7 @@ How to work:
 - Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Nobody changes a file while the last review and the last test run: they count only for what they saw. Tests are written before them, and what a test run leaves behind is ignored by Git.
 - Everything from before must still work: QA runs all its tests once, at the end, and after a later repair only what that touches. Data from before must survive.
 - ${j.alone ? ALONE : 'Decide small things yourself and write them down. Ask the owner only when nobody else can decide and the work cannot go on without it.'}
-- At the end write into docs/product/PROGRESS.md, in short: what works now, how it was checked, what was decided, what is weak or not checked.
+- At the end write into docs/product/PROGRESS.md, in short: what works now, how it was checked, what was decided, what is weak or not checked. Write it yourself: an agent that builds anything after the last review and test makes both of them out of date.
 The very last line of your answer to the owner is exactly "PHASE: complete" when every point above was seen working, or "PHASE: open: " and what is missing.`; };
 /* when only the look at the last change is missing, only that is asked for: everything else was seen already */
 const SMALL = /^(Nobody has (reviewed|tested) the last change|These files were changed after the review|These files changed while the review ran|The last report of .* has no verdict|.* was stopped before the report)/;

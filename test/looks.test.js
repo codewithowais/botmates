@@ -103,16 +103,22 @@ test('the name of a half: the fixed form and what is near to it, and a name that
   assert.deepEqual(modulesOf([{ build: true, job: '[Orders] x' }, { build: true, job: '[all: server] x' }]).more, []);
 });
 
+test('a PASS after a FAIL takes the no back, also when a part could not be tested; that part stays open', () => {
+  const build = { build: true, scope: null }, qa = (id, said, fine, more) => ({ at: 4, who: 'qa', id, agent: 'q', scope: null, said, fine, ...more }), why = (...l) => openIn([build, qa('1', 'no', false), build, ...l], [4]).map(x => x.why);
+  assert.deepEqual(why(qa('2', 'part', true)), ['part']); assert.deepEqual(why(qa('2', 'part', false)), ['no', 'part'].sort((a, b) => (a === 'part' ? -1 : 1)), 'without a verdict nothing is taken back');
+  assert.deepEqual(why(qa('2', 'part', true, { early: true })), ['never', 'no']); assert.deepEqual(why(qa('2', 'part', true), qa('3', 'yes', true)), []);
+});
+
 test('in any order: never finished while a module lacks a look or a yes, and one fresh look at everything always finishes', () => {
   let seed = 7; /* imul: a plain product is not exact and soon goes round in a small circle */ const any = n => (seed = Math.imul(seed, 1103515245) + 12345 & 0x7fffffff, (seed >>> 16) % n), of = a => a[any(a.length)], MODULES = ['orders', 'stock', 'mail']; let done = 0, open = 0;
   for (let round = 0; round < 120000; round++) {
     const modules = MODULES.slice(0, any(4)), scope = () => !modules.length || !any(3) ? null : [of(any(5) ? modules : ['other'])], list = [], agents = [];
     for (let k = 0, n = 1 + any(9); k < n; k++) { const id = `${k}`; if (!any(3)) { list.push({ build: true, scope: scope() }); continue; }
-      const old = agents.length && !any(4) && of(agents), at = old ? old.at : 3 + any(2), x = { at, who: old ? old.who : at === 4 ? 'qa' : 'reviewer', id, agent: old ? old.agent : id, scope: old ? old.scope : scope(), half: any(3) ? '' : of(HALVES), said: of(['yes', 'yes', 'yes', 'yes', 'no', 'mute', 'cut', ...(at === 4 ? ['none', 'part'] : [])]), early: !any(5) }; if (list.at(-1)?.at === at && !any(4)) x.beside = [list.at(-1).id]; agents.push(x); list.push(x); }
+      const old = agents.length && !any(4) && of(agents), at = old ? old.at : 3 + any(2), x = { at, who: old ? old.who : at === 4 ? 'qa' : 'reviewer', id, agent: old ? old.agent : id, scope: old ? old.scope : scope(), half: any(3) ? '' : of(HALVES), said: of(['yes', 'yes', 'yes', 'yes', 'no', 'mute', 'cut', ...(at === 4 ? ['none', 'part'] : [])]), early: !any(5) }; x.fine = x.said === 'yes' || x.said === 'part' && !!any(2); if (list.at(-1)?.at === at && !any(4)) x.beside = [list.at(-1).id]; agents.push(x); list.push(x); }
     const left = openIn(list, [3, 4], modules), say = () => JSON.stringify({ modules, list, left });
     if (left.length) open++; else { done++;
       for (const at of [3, 4]) { for (const m of modules.length ? modules : [null]) for (const h of HALVES) { const has = x => (!x.half || x.half === h) && (!x.scope || m !== null && x.scope.includes(m)), from = list.reduce((a, x, k) => x.build && has(x) ? k : a, -1); assert.ok(list.some((x, k) => k > from && x.at === at && x.said === 'yes' && !x.early && has(x)), `no yes for ${m}, ${h}: ${say()}`); }
-        list.forEach((a, k) => { if (a.at === at && a.said === 'no') for (const h of a.half ? [a.half] : HALVES) assert.ok(list.some((b, n) => n > k && b.at === at && (!b.half || b.half === h) && b.said === 'yes' && !b.early && (b.agent === a.agent || list.slice(k, n).some(x => x.build))), `a no is left: ${say()}`); }); } }
+        list.forEach((a, k) => { if (a.at === at && a.said === 'no') for (const h of a.half ? [a.half] : HALVES) assert.ok(list.some((b, n) => n > k && b.at === at && (!b.half || b.half === h) && (b.said === 'yes' || b.said === 'part' && b.fine) && !b.early && (b.agent === a.agent || list.slice(k, n).some(x => x.build))), `a no is left: ${say()}`); }); } }
     /* one fresh review and one fresh test; after a repair, when somebody said no */
     const end = [...list, ...(left.some(x => x.why === 'no') ? [{ build: true, scope: null }] : []), { at: 3, who: 'reviewer', id: 'x', agent: 'x', scope: null, said: 'yes' }, { at: 4, who: 'qa', id: 'y', agent: 'y', scope: null, said: 'yes' }]; assert.deepEqual(openIn(end, [3, 4], modules), [], say());
   }

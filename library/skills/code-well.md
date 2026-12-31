@@ -28,4 +28,4 @@ The project's own way comes first: write as two neighbouring files do.
 
 **Screens**
 - State in one place. A late answer never replaces a newer one. Timers and listeners are cleaned up.
-- Loading, empty and error states, very long content, keyboard, phone.
+- Loading, empty and error states, very long content, keyboard, phone. One word of 60 letters must not make the page wider than a phone: `overflow-wrap: anywhere` on what people write, `min-width: 0` on its flex or grid parents.

@@ -12,7 +12,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { Pictures, browsers, keep, pathOf, pictureServer, sizeOf } from '../server/pictures.js';
 import { describeTool } from '../server/messages.js';
-import { PICTURES, stepsOf, waitsIn } from '../server/hands.js';
+import { PICTURES, keyOf, stepsOf, waitsIn } from '../server/hands.js';
 import { openBrowser } from './browser/chrome.mjs';
 import { findBrowser, flags, gate, others, snap, tempFor } from '../server/camera.js';
 import { copyFolder } from '../server/platform.js';
@@ -170,6 +170,16 @@ test('a real browser: the page is shown, and no way leads out of the app', async
 test('steps are plain words, and only the known ones', () => {
   assert.deepEqual(stepsOf(undefined), []); assert.deepEqual(stepsOf([{ do: 'click', on: 'Add' }, { do: 'press', on: 'Enter', ok: false }]), [{ do: 'click', on: 'Add', text: '', ok: true }, { do: 'press', on: '', text: 'Enter', ok: false }]);
   for (const bad of ['x', [null], [{ do: 'run', text: 'alert(1)' }], [{ do: 'click' }], [{ do: 'click', on: 5 }], [{ do: 'press', text: 'F12' }], [{ do: 'write', on: 'a', text: 'x'.repeat(2001) }], Array(41).fill({ do: 'read' })]) assert.throws(() => stepsOf(bad), /step/i);
+});
+test('keys are single ones and shortcuts, the way people write them', () => {
+  const is = (t, key, code, modifiers, text) => assert.deepEqual([keyOf(t)?.key, keyOf(t)?.code, keyOf(t)?.modifiers, keyOf(t)?.text], [key, code, modifiers, text], t);
+  is('k', 'k', 'KeyK', 0, 'k'); is('K', 'K', 'KeyK', 8, 'K'); is('Ctrl+K', 'k', 'KeyK', 2); is('cmd+shift+p', 'P', 'KeyP', 12); is('?', '?', 'Slash', 8, '?'); is('Shift+/', '?', 'Slash', 8, '?'); is('Ctrl+/', '/', 'Slash', 2); is('7', '7', 'Digit7', 0, '7'); is('Shift+Tab', 'Tab', 'Tab', 8); is('Cmd+Enter', 'Enter', 'Enter', 4); is('Space', ' ', 'Space', 0, ' ');
+  for (const bad of ['F12', 'Ctrl+', 'ab', 'Hyper+k', 'constructor', 'toString+k', '', '\u00e9']) assert.equal(keyOf(bad), null, bad); assert.equal(stepsOf([{ do: 'press', text: 'Ctrl+K' }])[0].text, 'Ctrl+K');
+});
+test('a real browser: shortcuts reach the page, and a letter is written where the cursor is', async t => {
+  if (!browser) return t.skip('no browser'); const PAGE = `<label>Search <input id="s"></label><p id="log">Keys:</p><script>addEventListener('keydown', e => { log.append(' [' + (e.ctrlKey ? 'ctrl ' : '') + (e.metaKey ? 'meta ' : '') + (e.shiftKey ? 'shift ' : '') + e.key + ' ' + e.code + ']'); if (e.ctrlKey && e.key === 'k') { e.preventDefault(); s.focus(); } })</script>`, press = text => ({ do: 'press', text }); let r;
+  try { r = await start((q, a) => { a.setHeader('Content-Type', 'text/html'); a.end(PAGE); }, { steps: stepsOf([press('?'), press('j'), press('Cmd+Enter'), press('Ctrl+K'), press('a'), press('B'), press('7'), { do: 'read' }]) }); } catch (e) { if (/ended before/.test(e.message)) return t.skip(e.message); throw e; }
+  assert.equal(r.did.failed, false, r.did.lines.join('\n')); for (const k of ['[shift ? Slash]', '[j KeyJ]', '[meta Enter Enter]', '[ctrl k KeyK]']) assert.ok(r.did.words.includes(k), `${k} in ${r.did.words}`); assert.match(r.did.words, /\[Search: aB7\]/);
 });
 test('a real browser: the page is used like a person uses it, and what cannot be pressed is said', async t => {
   if (!browser) return t.skip('no browser'); const TODO = `<h1>Todos</h1><form id="f"><label>New todo <input id="t"></label><button>Add</button></form><ul id="l"></ul><button id="wipe">Clear all</button><button disabled>Off</button><button style="display:none">Secret</button><div style="position:relative;width:200px;height:40px"><button style="width:200px;height:40px">Under</button><div id="veil" style="position:absolute;inset:0"></div></div>

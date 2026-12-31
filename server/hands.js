@@ -7,7 +7,18 @@ export const fromOf = n => { if (n === undefined) return 0; if (!Number.isIntege
 export const picturesIn = steps => steps.reduce((n, s) => n + (s.widths?.length || 0), 0);
 /* seconds that the steps may wait on purpose */
 export const waitsIn = steps => steps.reduce((n, s) => n + (s.do === 'wait' ? s.for : 0), 0);
-const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], 'Shift+Tab': [9], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35], Space: [32, ' ', ' '] };
+const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35], Space: [32, ' ', ' '] };
+/* A shortcut as people write it: "k", "?", "Ctrl+K", "Cmd+Enter", "Shift+Tab". Signs lie where they are on an American keyboard. null when it is none. */
+const HOLD = { alt: 1, option: 1, ctrl: 2, control: 2, cmd: 4, command: 4, meta: 4, shift: 8 }, SIGNS = [[';:', 'Semicolon', 186], ['=+', 'Equal', 187], [',<', 'Comma', 188], ['-_', 'Minus', 189], ['.>', 'Period', 190], ['/?', 'Slash', 191], ['`~', 'Backquote', 192], ['[{', 'BracketLeft', 219], ['\\|', 'Backslash', 220], [']}', 'BracketRight', 221], ['\'"', 'Quote', 222], ...[...')!@#$%^&*('].map((c, n) => [`${n}${c}`, `Digit${n}`, 48 + n])];
+export function keyOf(said) {
+  let rest = String(said), held = 0; for (let m; (m = /^([a-z]+)\+(?=.)/i.exec(rest)) && Object.hasOwn(HOLD, m[1].toLowerCase());) { held |= HOLD[m[1].toLowerCase()]; rest = rest.slice(m[0].length); }
+  if (Object.hasOwn(KEYS, rest)) { const [code, text, key] = KEYS[rest]; return { key: key || rest, code: rest, windowsVirtualKeyCode: code, modifiers: held, ...(text && !(held & 7) ? { text } : {}) }; }
+  if (rest.length !== 1) return null; let key = rest, code, n; const low = rest.toLowerCase(), sign = SIGNS.find(([both]) => both.includes(rest));
+  /* "Ctrl+K" means the key K without Shift; "K" alone is the capital letter */
+  if (/[a-z]/.test(low)) { if (rest !== low && !held) held = 8; key = held & 8 ? low.toUpperCase() : low; code = `Key${low.toUpperCase()}`; n = low.toUpperCase().charCodeAt(0); }
+  else if (sign) { if (sign[0][1] === rest) held |= 8; key = sign[0][held & 8 ? 1 : 0]; [, code, n] = sign; } else return null;
+  return { key, code, windowsVirtualKeyCode: n, modifiers: held, ...(held & 7 ? {} : { text: key }) };
+}
 /* Only plain words and numbers come through. usual: the size of the call, for the pictures that name none. */
 export function stepsOf(list, usual = {}) {
   if (list === undefined) return []; if (!Array.isArray(list) || list.length > MOST) throw new Error(Array.isArray(list) ? `These are ${list.length} steps, and one call takes up to ${MOST}. Nothing was done. Divide them into two calls; each one signs in again.` : 'The steps are no list.');
@@ -20,7 +31,7 @@ export function stepsOf(list, usual = {}) {
     const on = words('on', 300), text = words('text', 2000); if (['click', 'write', 'choose'].includes(s.do) && !on.trim()) bad('"on" is missing: the words on the thing, or a CSS selector.');
     if (s.do === 'wait') { const n = text.trim() ? Number(text) : on.trim() ? 10 : 0; if (!(n >= 0.1 && n <= 90)) bad(text.trim() ? '"text" is a number of seconds, from 0.1 to 90.' : '"on" is missing: the words that will appear, or a CSS selector. Or give "text", a number of seconds up to 90.'); return { do: 'wait', on, text: on.trim() ? '' : text, ok: true, for: n }; }
     if (s.do === 'open' && (!text.startsWith('/') || text.startsWith('//') || /[\\\x00-\x20\x7f]/.test(text))) bad('"text" is the path of a page in this app, for example /students.');
-    const key = text || on; if (s.do === 'press' && !KEYS[key]) bad(`"text" is one of ${Object.keys(KEYS).join(', ')}.`); return { do: s.do, on: ['press', 'open'].includes(s.do) ? '' : on, text: s.do === 'press' ? key : text, ok: s.ok !== false }; });
+    const key = text || on; if (s.do === 'press' && !keyOf(key)) bad(`"text" is one letter, digit or sign, or one of ${Object.keys(KEYS).join(', ')}, also with Ctrl, Cmd, Alt or Shift before it, such as Ctrl+K.`); return { do: s.do, on: ['press', 'open'].includes(s.do) ? '' : on, text: s.do === 'press' ? key : text, ok: s.ok !== false }; });
   if (steps.reduce((n, s) => n + (s.do === 'wait' && !s.on.trim() ? s.for : 0), 0) > 120) throw new Error('The steps wait more than 120 seconds together. Can the test set the time of the app instead?');
   if (picturesIn(steps) > PICTURES) throw new Error(`One call takes up to ${PICTURES} pictures; every width of a picture step is one.`); return steps;
 }
@@ -83,7 +94,7 @@ export async function act(ask, steps, { check, again, open, answer, look, usual 
     if (s.do === 'read') { out.push(`${name}:\n${await inside(words)}`); continue; }
     if (s.do === 'reload') await again();
     else if (s.do === 'open') await open(s.text);
-    else if (s.do === 'press') { const [code, text, key] = KEYS[s.text], k = { key: key || s.text, code: s.text, windowsVirtualKeyCode: code, ...(s.text === 'Shift+Tab' ? { key: 'Tab', code: 'Tab', modifiers: 8 } : {}) }; await ask('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...k, ...(text ? { text } : {}) }); await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); }
+    else if (s.do === 'press') { const { text, ...k } = keyOf(s.text); await ask('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...k, ...(text ? { text } : {}) }); await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); }
     else {
       let at = await inside(find, s.on, s.do); while (at.no && Date.now() - since < (/not found|cannot be seen/.test(at.no) ? 5 : 1) * settle) { await rest(50); await check(); at = await inside(find, s.on, s.do); }   /* it may just be coming */ if (at.no) { no(at.no, [/>>|:has-text|:text|^(text|role|xpath)=/.test(s.on) && 'Give the words on it or a plain CSS selector, nothing of Playwright', at.there?.length && `There is: ${at.there.join(', ')}`].filter(Boolean).join('. ')); break; } secret = at.secret;   /* nothing searches while a password is written */
       if (at.choose) { let why; do { if (why) await rest(50); why = await inside(put, s.on, s.text, 'choose'); } while (/^(has no choice|was not found)/.test(why) && Date.now() - since < 5 * settle); /* the choices may just be loading */ if (why) { no(why); break; } }
