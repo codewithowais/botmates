@@ -9,12 +9,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.dirname(here), pack = process.argv[2] === '--pack' ? { arch: process.argv[3], node: process.argv[4] } : null, to = (pack ? path.resolve(process.argv[5]) : process.argv[2]) || path.join(os.homedir(), 'Applications'), name = pack ? 'BotMates' : 'BotMates Dev', id = pack ? 'io.github.codewithowais.botmates' : 'local.botmates.dev', app = path.join(to, `${name}.app`), work = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-app-')), made = path.join(work, 'BotMates.app'), sh = (c, ...a) => run(c, a, { stdio: ['ignore', 'ignore', 'inherit'] });
+process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }));   /* also when a step fails */
 if (process.platform !== 'darwin') throw new Error('The app can only be built on a Mac.');
 if (fs.existsSync(app) && !fs.readFileSync(path.join(app, 'Contents/Info.plist'), 'utf8').includes(`<key>CFBundleIdentifier</key><string>${id}</string>`)) throw new Error(`${app} is another app. Nothing was changed.`);
 const swift = (...a) => new Promise((ok, no) => spawn('swiftc', ['-module-cache-path', path.join(work, 'cache'), ...a], { stdio: ['ignore', 'ignore', 'inherit'] }).on('error', no).on('close', c => c ? no(new Error(`swiftc stopped with ${c}`)) : ok())), x = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 /* macOS ties its permissions to the exact app. When nothing in the app itself changed, the installed one stays, and so do its permissions. */
 const from = createHash('sha256').update(['BotMates.swift', 'icon.swift', 'build.js', 'loading.html', '../web/icon.svg'].map(f => fs.readFileSync(path.join(here, f), 'utf8')).join('\0') + root + process.execPath).digest('hex');
-if (!pack && fs.existsSync(app) && fs.readFileSync(path.join(app, 'Contents/Info.plist'), 'utf8').includes(from)) { await swift('-O', '-o', path.join(here, 'helper'), path.join(here, 'helper.swift')); fs.rmSync(work, { recursive: true, force: true }); console.log(`${name}.app is up to date: ${app}`); process.exit(0); }
+if (!pack && fs.existsSync(app) && fs.readFileSync(path.join(app, 'Contents/Info.plist'), 'utf8').includes(from)) { await swift('-O', '-o', path.join(here, 'helper'), path.join(here, 'helper.swift')); console.log(`${name}.app is up to date: ${app}`); process.exit(0); }
 fs.mkdirSync(path.join(made, 'Contents/MacOS'), { recursive: true }); fs.mkdirSync(path.join(made, 'Contents/Resources'));
 /* A fifth of Node are names that only somebody who searches for faults in Node itself needs. Without them the seal of its makers no longer fits, so it gets a new one, with the same rights. */
 async function slim(node) {
@@ -36,7 +37,7 @@ if (pack) sh('codesign', '--force', '--sign', '-', '--identifier', `${keys.CFBun
 sh('codesign', '--force', '--sign', '-', '--identifier', keys.CFBundleIdentifier, made);
 /* the finished app takes the place of the old one in one move, so it is never missing or half copied */
 fs.mkdirSync(to, { recursive: true }); const fresh = path.join(to, `.${name}-new.app`); fs.rmSync(fresh, { recursive: true, force: true }); run('cp', ['-R', made, fresh]);
-if (fs.existsSync(app)) fs.renameSync(app, path.join(work, 'old.app')); fs.renameSync(fresh, app); fs.rmSync(work, { recursive: true, force: true });
+const was = path.join(work, 'old.app'); if (fs.existsSync(app)) fs.renameSync(app, was); try { fs.renameSync(fresh, app); } catch (e) { if (fs.existsSync(was)) fs.renameSync(was, app); throw e; }
 if (pack) {
   /* a disk image with the app and a way to Applications */
   const disk = path.join(to, 'disk'), image = path.join(to, `BotMates-mac-${pack.arch === 'x64' ? 'intel' : 'apple-silicon'}.dmg`); fs.rmSync(disk, { recursive: true, force: true }); fs.mkdirSync(disk); run('cp', ['-R', app, disk]); fs.symlinkSync('/Applications', path.join(disk, 'Applications'));
