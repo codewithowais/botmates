@@ -21,9 +21,10 @@ export function findBrowser({ env = process.env, home = os.homedir(), has = ther
 
 /* The gate: a proxy for exactly one port of this computer */
 export async function gate(port, host = '127.0.0.1') {
-  const ours = (host, p) => ['localhost', '127.0.0.1'].includes(String(host).toLowerCase()) && Number(p || 80) === port, socks = new Set();
+  const ours = (host, p) => ['localhost', '127.0.0.1'].includes(String(host).toLowerCase()) && Number(p || 80) === port, socks = new Set(); let shut = false;
   const to = { host, port };   /* where the page's own server is. The name "localhost" means 127.0.0.1 and ::1, and there two programs can have the same number, so only one of them is ever asked */
   const s = http.createServer((req, res) => {
+    if (shut) return req.socket.destroy();
     let u; try { u = new URL(req.url); } catch { /* not an address for a proxy */ }
     if (!u || u.protocol !== 'http:' || !ours(u.hostname, u.port)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('Not this app'); }
     const headers = { ...req.headers, host: u.host }; delete headers['proxy-connection']; delete headers['proxy-authorization'];
@@ -35,12 +36,13 @@ export async function gate(port, host = '127.0.0.1') {
   });
   /* A page's live connection to its own server (WebSocket) comes this way. An encrypted one to elsewhere too, and is refused. */
   s.on('connect', (req, sock) => {
-    const m = /^([^:]+):(\d+)$/.exec(req.url); sock.on('error', () => {}); if (!m || !ours(m[1], m[2])) return sock.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    const m = /^([^:]+):(\d+)$/.exec(req.url); sock.on('error', () => {}); if (shut) return sock.destroy(); if (!m || !ours(m[1], m[2])) return sock.end('HTTP/1.1 403 Forbidden\r\n\r\n');
     const on = net.connect(to, () => { sock.write('HTTP/1.1 200 OK\r\n\r\n'); on.pipe(sock); sock.pipe(on); }); on.on('error', () => sock.destroy()); sock.on('close', () => on.destroy());
   });
   s.on('connection', c => { socks.add(c); c.on('close', () => socks.delete(c)); });
   await new Promise((ok, bad) => { s.on('error', bad); s.listen(0, '127.0.0.1', ok); });
-  return { port: s.address().port, end: () => { s.close(); for (const c of socks) c.destroy(); } };
+  /* cut(true): as if the server were gone, for what is open and for what comes */
+  return { port: s.address().port, cut: v => { shut = v; if (v) for (const c of socks) c.destroy(); }, end: () => { s.close(); for (const c of socks) c.destroy(); } };
 }
 
 /* The browser is told what to do through two pipes that only this server holds; it opens no port for that. What comes back holds words from the page. So whatever is wrong with a message,
@@ -57,7 +59,7 @@ function talk(child) {
 export function others(mine) {
   const all = new Set(); return { list: () => [...all], add(url) { if (all.size >= 20 || typeof url !== 'string' || !/^(https?|wss?):/i.test(url)) return; let u; try { u = new URL(url); } catch { return void all.add('an address that cannot be read'); } if (!mine(u)) all.add(u.origin.slice(0, 200)); } };
 }
-const rest = ms => new Promise(r => setTimeout(r, ms));
+const rest = ms => new Promise(r => setTimeout(r, ms)), GONE = 'The page was cut off from its server and then loaded again, and it cannot show itself without it. Put a step "online" before that.';
 /* Where its pages may go, in the browser's own settings. The gate sees only what goes over the network; this also stops a link, a key or a script that would open another program of the owner (mailto: and the like) or a file. */
 export function lock(home, port) { const d = path.join(home, 'Default'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'Preferences'), JSON.stringify({ policy: { url_blocklist: ['*'], url_allowlist: [`http://localhost:${port}`, `http://127.0.0.1:${port}`, 'about:*', 'data:*', 'blob:*'] } })); }
 export const flags = (proxy, home) => ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${home}`, `--proxy-server=http://127.0.0.1:${proxy}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-quic',
@@ -77,15 +79,16 @@ export function tempFor(home, { env = process.env, platform = process.platform, 
 export async function snap({ browser, home, port, host, url, first = '', width, height, dark = false, from = 0, steps = [], signal, still = () => {}, patience = 30000 + 2000 * picturesIn(steps) + 1000 * waitsIn(steps) + 250 * steps.length + 8000 * othersIn(steps), settle = 700, run = (...a) => guard(spawn(...a), false, 3) }) {   /* it ends by itself when its pipes close; the guard is for one that hangs */
   const ours = u => ['http:', 'ws:'].includes(u.protocol) && ['localhost', '127.0.0.1'].includes(u.hostname) && Number(u.port || 80) === port, mine = u => { try { return new URL(u).protocol === 'http:' && ours(new URL(u)); } catch { return false; } };
   if (!mine(url) || (first && !mine(first))) throw new Error('That is not a page of this app.');
-  const door = await gate(port, host); let child, b, late, temp, cut = () => {}, doing = ''; const pictures = [];
+  const door = await gate(port, host), doors = [door]; let over = false, child, b, late, temp, cut = () => {}, doing = ''; const pictures = [];
   try {
     if (signal?.aborted) throw new Error('The work was stopped.');
     lock(home, port); temp = tempFor(home); child = run(browser, flags(door.port, home), { env: temp.env, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true }); child.on('error', () => {});   /* it could not be started */
     b = talk(child); const slow = new Promise((ok, no) => { late = setTimeout(() => no(new Error('The page did not finish loading in time.')), patience); cut = () => no(new Error('The work was stopped.')); signal?.addEventListener('abort', cut); });
     const wanted = others(ours), said = new Set(), hear = t => { if (said.size < 6) said.add(String(t).replace(/\s+/g, ' ').slice(0, 240)); };
-    /* The page of one person. The first one has the browser itself. Everybody else gets a room of their own in it, as a private window is one: other cookies, another storage, nothing on the disk, and the same gate and the same lock. */
+    /* The page of one person. The first one has the browser itself. Everybody else gets a room of their own in it, as a private window is one: other cookies, another storage, nothing on the disk, the same lock, and a gate of the same kind, so that one of them can be cut off alone. */
     const person = async as => {
-      const room = as ? await b.ask('Target.createBrowserContext', { disposeOnDetach: true, proxyServer: `http://127.0.0.1:${door.port}`, proxyBypassList: '<-loopback>' }) : {};
+      const way = as ? await gate(port, host) : door; doors.push(way); if (over) way.end(); let off = false;
+      const room = as ? await b.ask('Target.createBrowserContext', { disposeOnDetach: true, proxyServer: `http://127.0.0.1:${way.port}`, proxyBypassList: '<-loopback>' }) : {};
       const { targetId } = await b.ask('Target.createTarget', { url: 'about:blank', ...room }), { sessionId } = await b.ask('Target.attachToTarget', { targetId, flatten: true }), ask = (m, p) => b.ask(m, p, sessionId);
       const busy = new Set(); let status = 0, loaded = () => {}, yes = false; const { frameTree } = await ask('Page.getFrameTree'), top = frameTree.frame.id;
       b.on(m => {
@@ -112,11 +115,11 @@ export async function snap({ browser, home, port, host, url, first = '', width, 
         if (light) await ask('Emulation.setEmulatedMedia', { features: to.dark ? [{ name: 'prefers-color-scheme', value: 'dark' }] : [] }); if (wait) await (await slowly() ? rest : quiet)(Math.min(300, settle));
       };
       await fit(usual);
-      const go = async to => { const done = new Promise(r => { loaded = r; }); const r = await ask('Page.navigate', { url: to }); if (r.errorText) throw new Error(`The page could not be opened (${r.errorText}).`); await done; };
+      const go = async to => { const done = new Promise(r => { loaded = r; }); const r = await ask('Page.navigate', { url: to }); if (r.errorText) throw new Error(off ? GONE : `The page could not be opened (${r.errorText}).`); await done; };
       if (first) { await go(first); await quiet(300); }
       await go(url); await (['picture', 'read', undefined].includes(steps[0]?.do) ? rest : quiet)(settle);
       /* The browser says itself whose page it shows. That is compared letter by letter, not an address that was read a second time here. */
-      const where = async () => { const { frame } = (await ask('Page.getFrameTree')).frameTree; if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(frame.securityOrigin) || !mine(frame.url)) throw new Error('The page went on to an address outside this app. That was refused.'); return frame.url + (frame.urlFragment || ''); };
+      const where = async () => { const { frame } = (await ask('Page.getFrameTree')).frameTree; if (off && frame.unreachableUrl) throw new Error(GONE); if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(frame.securityOrigin) || !mine(frame.url)) throw new Error('The page went on to an address outside this app. That was refused.'); return frame.url + (frame.urlFragment || ''); };
       await where(); const again = async () => { const done = new Promise(r => { loaded = r; }); await ask('Page.reload'); await done; };
       const shoot = async ({ width, height, dark, from }) => {
         /* the part of a long page that begins so far down, or its end */
@@ -125,7 +128,7 @@ export async function snap({ browser, home, port, host, url, first = '', width, 
         await where(); pictures.push({ png: Buffer.from(data, 'base64'), status, at: at.pathname + at.search + at.hash, width, height, dark, from, ...(as ? { as } : {}) });
       };
       const look = async (s, width) => { const to = { ...s, width }; await Promise.all([fit(to, true), still()]); await shoot(to); return pictures.at(-1).at; };
-      return { ask, check: where, again, open: to => go(`http://localhost:${port}${to}`), answer: v => { yes = v; }, look, usual: wait => fit(usual, wait), quiet, last: async () => { await fit(usual, true); await shoot({ ...usual, from }); } };
+      return { ask, check: where, again, open: to => go(`http://localhost:${port}${to}`), answer: v => { yes = v; }, look, usual: wait => fit(usual, wait), quiet, cut: async v => { off = v; if (!v) way.cut(false); await ask('Network.emulateNetworkConditions', { offline: v, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); if (v) way.cut(true); }, last: async () => { await fit(usual, true); await shoot({ ...usual, from }); } };
     };
     const job = async () => {
       const all = new Map(), turn = async as => { if (!all.has(as)) all.set(as, await person(as)); return who = all.get(as); }; let who; const { ask, ...page } = await turn('');
@@ -137,7 +140,7 @@ export async function snap({ browser, home, port, host, url, first = '', width, 
   } catch (e) {
     if (doing && !signal?.aborted) e.message += ` It was at step ${doing}${pictures.length ? ', and the pictures before it were not kept' : ''}.`; throw e;   /* so that the next call can leave that step out */
   } finally {
-    clearTimeout(late); signal?.removeEventListener('abort', cut); door.end();
+    clearTimeout(late); signal?.removeEventListener('abort', cut); over = true; for (const d of doors) d.end();
     /* It is asked to end first. One that does not listen is ended. */
     if (child?.pid && child.exitCode === null && child.signalCode == null) { const over = new Promise(r => child.once('close', r)), out = new Promise(r => child.once('exit', r)); await Promise.race([out, b.ask('Browser.close').then(() => rest(1000), () => {}), rest(1500)]); child.kill('SIGKILL'); await Promise.race([over, rest(3000)]); }
     for (const x of child?.stdio || []) x?.destroy();   /* a helper of the browser that ends later must not keep our side open */

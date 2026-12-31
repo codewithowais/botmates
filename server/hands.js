@@ -1,6 +1,6 @@
-/* What QA can do with a page before and between its pictures: click, write, choose, press a key, load it again, wait for something, read it, take a picture of it. It happens in the same locked browser (server/camera.js), so it reaches the task's own page and nothing else.
+/* What QA can do with a page before and between its pictures: click, write, choose, press a key, load it again, cut it off from its server, wait for something, read it, take a picture of it. It happens in the same locked browser (server/camera.js), so it reaches the task's own page and nothing else.
    The page is asked in a world of its own, where the scripts of the page cannot change what BotMates looks for. A thing is only pressed when a person could press it too: it is seen, switched on, and nothing lies over it. */
-export const DOES = ['click', 'write', 'choose', 'press', 'open', 'reload', 'wait', 'read', 'picture'], MOST = 40, PICTURES = 12, PEOPLE = 3;
+export const DOES = ['click', 'write', 'choose', 'press', 'open', 'reload', 'wait', 'read', 'picture', 'offline', 'online'], MOST = 60, PICTURES = 12, PEOPLE = 3;
 export const SIZE = { width: [320, 1920, 1280], height: [320, 3000, 800] };
 export const sizeOf = (kind, n) => { const [min, max, usual] = SIZE[kind]; if (n === undefined) return usual; if (!Number.isInteger(n) || n < min || n > max) throw new Error(`The ${kind} must be between ${min} and ${max}.`); return n; };
 export const fromOf = n => { if (n === undefined) return 0; if (!Number.isInteger(n) || n < 0 || n > 30000) throw new Error('The place to begin must be between 0 and 30000.'); return n; };
@@ -80,14 +80,14 @@ function words() {
   return `${short(document.body?.innerText).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 2500)}${fields.length ? `\n${fields.join(' ')}` : ''}`;
 }
 const rest = ms => new Promise(r => setTimeout(r, ms));
-/* ask: speaks to this page. check(): throws when the page has left the app. look(step, width): takes a picture and says of which page. usual(wait): back to the size of the call, where the other steps happen. quiet(most): waits until nothing moves or loads any more, at most so long. begin(name): which step is next. turn(as): the same things for the page of another person, when a step belongs to one. Gives back a line for each step; the first one that fails ends them, because the next ones build on it. */
+/* ask: speaks to this page. check(): throws when the page has left the app. look(step, width): takes a picture and says of which page. usual(wait): back to the size of the call, where the other steps happen. quiet(most): waits until nothing moves or loads any more, at most so long. begin(name): which step is next. cut(off): takes the server away from this page, or gives it back. turn(as): the same things for the page of another person, when a step belongs to one. Gives back a line for each step; the first one that fails ends them, because the next ones build on it. */
 /* Between two steps nothing sleeps longer than the page needs. But a page may do something after a moment that nobody can see coming, such as a search that begins when the writing stops: so a picture, a reading and the end come "settle" after the last step at the earliest, and so does what follows a writing. */
-export async function act(ask, steps, { check, again, open, answer, look, usual = () => {}, begin = () => {}, quiet = rest, settle = 300, turn }) {
+export async function act(ask, steps, { check, again, open, answer, look, usual = () => {}, begin = () => {}, quiet = rest, settle = 300, cut, turn }) {
   const inside = async (f, ...args) => { const { frameTree } = await ask('Page.getFrameTree'), { executionContextId } = await ask('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'botmates' }), r = await ask('Runtime.callFunctionOn', { functionDeclaration: String(f), executionContextId, returnByValue: true, arguments: args.map(value => ({ value })) }); if (r.exceptionDetails) throw new Error('The page could not be read.'); return r.result.value; };
   let since = Date.now(); const calm = async whole => { since = Date.now(); if (whole) await rest(settle); else await quiet(settle); for (let i = 0; i < 40; i++) { try { if (await inside(function () { return document.readyState; }) === 'complete') break; } catch { /* the page is changing */ } await rest(100); } await check(); };
   const out = []; let failed = false, now = '';
   for (const [i, s] of steps.entries()) {
-    begin(`${i + 1} (${s.do})`); if ((s.as || '') !== now) { answer(false); ({ ask, check, again, open, answer, look, usual, quiet } = await turn(now = s.as || '')); since = Date.now(); }
+    begin(`${i + 1} (${s.do})`); if ((s.as || '') !== now) { answer(false); ({ ask, check, again, open, answer, look, usual, quiet, cut } = await turn(now = s.as || '')); since = Date.now(); }
     const name = `${i + 1}. ${s.do}${s.on ? ` "${s.on.slice(0, 80)}"` : ''}${s.text ? `: ${s.text.slice(0, 80)}` : ''}${now ? ` as ${now}` : ''}`, no = (why, more = '') => { out.push(`${name} - FAILED, it ${why}.${more ? ` ${more}.` : ''}`); failed = true; }; let secret = false; answer(s.ok);
     if (s.do === 'picture') { let at; for (const w of s.widths) at = await look(s, w); out.push(`${name} of ${at.slice(0, 80)}, ${s.widths.join(', ')} wide - done`); continue; }
     await usual(!['open', 'reload'].includes(s.do));
@@ -99,6 +99,7 @@ export async function act(ask, steps, { check, again, open, answer, look, usual 
     if (s.do === 'read') { out.push(`${name}:\n${await inside(words)}`); continue; }
     if (s.do === 'reload') await again();
     else if (s.do === 'open') await open(s.text);
+    else if (s.do === 'offline' || s.do === 'online') await cut(s.do === 'offline');
     else if (s.do === 'press') { const { text, ...k } = keyOf(s.text); await ask('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...k, ...(text ? { text } : {}) }); await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); }
     else {
       let at = await inside(find, s.on, s.do); while (at.no && Date.now() - since < (/not found|cannot be seen/.test(at.no) ? 5 : 1) * settle) { await rest(50); await check(); at = await inside(find, s.on, s.do); }   /* it may just be coming */ if (at.no) { no(at.no, [/>>|:has-text|:text|^(text|role|xpath)=/.test(s.on) && 'Give the words on it or a plain CSS selector, nothing of Playwright', at.there?.length && `There is: ${at.there.join(', ')}`].filter(Boolean).join('. ')); break; } secret = at.secret;   /* nothing searches while a password is written */

@@ -5,6 +5,7 @@
 - **Two testers for large work.** In steps of a product plan and in very large tasks, one tester tries the server while another tries the screens. Only when both say yes does it count as tested. A long check of the whole project runs once, and after a repair only what the repair touches is checked again.
 - **Private data that can reach the wrong person fails the test,** also when it only takes a slip. In a real project QA had seen such a fault and only noted it. Risks that the team names to you now reach the next step of a plan as well, and those are repaired first.
 - **QA can sign in as two people at once,** each in a separate browser session, for example to see that a colleague is typing.
+- **QA tests a lost connection at once:** it cuts one page off from its server and connects it again, instead of stopping the server and waiting. One test may also have 60 steps instead of 40.
 - **Stop works from the first moment.** While a message was still starting there was no Stop. Now the team does not get the message, and your text is back in the box.
 - **Going on by itself does not give up after one try.** When a task could not start again after your plan was full, it stayed stopped without a word. Now it tries up to three more times and says why it could not go on.
 - **Files you add to a new task stay there** when you look at another page, and when the task could not start.

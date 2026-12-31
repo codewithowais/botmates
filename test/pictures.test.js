@@ -169,7 +169,7 @@ test('a real browser: the page is shown, and no way leads out of the app', async
 
 test('steps are plain words, and only the known ones', () => {
   assert.deepEqual(stepsOf(undefined), []); assert.deepEqual(stepsOf([{ do: 'click', on: 'Add' }, { do: 'press', on: 'Enter', ok: false }]), [{ do: 'click', on: 'Add', text: '', ok: true }, { do: 'press', on: '', text: 'Enter', ok: false }]);
-  for (const bad of ['x', [null], [{ do: 'run', text: 'alert(1)' }], [{ do: 'click' }], [{ do: 'click', on: 5 }], [{ do: 'press', text: 'F12' }], [{ do: 'write', on: 'a', text: 'x'.repeat(2001) }], Array(41).fill({ do: 'read' })]) assert.throws(() => stepsOf(bad), /step/i);
+  for (const bad of ['x', [null], [{ do: 'run', text: 'alert(1)' }], [{ do: 'click' }], [{ do: 'click', on: 5 }], [{ do: 'press', text: 'F12' }], [{ do: 'write', on: 'a', text: 'x'.repeat(2001) }], Array(61).fill({ do: 'read' })]) assert.throws(() => stepsOf(bad), /step/i);
 });
 test('keys are single ones and shortcuts, the way people write them', () => {
   const is = (t, key, code, modifiers, text) => assert.deepEqual([keyOf(t)?.key, keyOf(t)?.code, keyOf(t)?.modifiers, keyOf(t)?.text], [key, code, modifiers, text], t);
@@ -224,6 +224,24 @@ test('a real browser: the page is used like a person uses it, and what cannot be
   await Promise.all([to("location.href='bmtest:x'", press), to("document.getElementById('a').click()", press), to("document.getElementById('a').focus()", [...press, say('press', '', 'Enter')])].map(p => assert.rejects(p, /outside this app/)));
 });
 
+test('a gate that is cut ends live connections too, lets nothing through, and opens again', async () => {
+  const app = await serve((q, a) => a.end('app')), door = await gate(app.port), ask = () => new Promise(ok => http.get({ host: '127.0.0.1', port: door.port, path: `http://localhost:${app.port}/`, agent: false }, a => { a.resume(); ok(a.statusCode); }).on('error', () => ok('gone')));
+  const tunnel = () => new Promise(ok => { const c = net.connect(door.port, '127.0.0.1', () => c.write(`CONNECT localhost:${app.port} HTTP/1.1\r\nHost: x\r\n\r\n`)); c.on('error', () => {}); c.once('data', d => ok({ c, said: String(d) })); c.once('close', () => ok({ c, said: '' })); });
+  try { const t = await tunnel(); assert.match(t.said, /^HTTP\/1\.1 200/); assert.equal(await ask(), 200); const ended = new Promise(r => t.c.once('close', r)); door.cut(true); await ended; assert.equal(await ask(), 'gone'); assert.equal((await tunnel()).said, ''); door.cut(false); assert.equal(await ask(), 200); const u = await tunnel(); assert.match(u.said, /200/); u.c.destroy(); } finally { door.end(); app.end(); }
+});
+test('a real browser: one page is cut off from its server and connected again, and the page of somebody else goes on', async t => {
+  if (!browser) return t.skip('no browser'); const live = new Set(), saved = []; let asked = 0;
+  const PAGE = `<h1>Calendar</h1><label>Title <input id="t"></label><button onclick="fetch('/save',{method:'POST',body:t.value}).then(r=>r.text()).then(x=>{said.textContent=x},e=>{said.textContent='Not saved, no server'})">Save</button><p id="said"></p><p id="line"></p><p id="net"></p><script>const show = () => { net.textContent = 'Net ' + navigator.onLine; }; show(); addEventListener('offline', show); addEventListener('online', show); const s = new EventSource('/live'); s.onopen = () => { line.textContent = 'Line open'; }; s.onerror = () => { line.textContent = 'Line cut'; };</script>`;
+  const page = (q, a) => { if (q.url === '/live') { a.writeHead(200, { 'Content-Type': 'text/event-stream' }); a.write('retry: 200\n\n'); live.add(a); return void a.on('close', () => live.delete(a)); } if (q.url === '/save') { asked++; let b = ''; q.on('data', d => { b += d; }); return void q.on('end', () => { saved.push(b); a.end(`Saved ${b}`); }); } a.setHeader('Content-Type', 'text/html'); a.end(PAGE); };
+  const s = (d, on, text, as) => ({ do: d, ...(on ? { on } : {}), ...(text ? { text } : {}), ...(as ? { as } : {}) }), homes = [], go = steps => { let checked = 0; return start(page, { width: 500, steps: stepsOf(steps, { width: 500, height: 500 }), still: () => { checked++; }, run: (cmd, args, o) => { homes.push(args.find(x => x.startsWith('--user-data-dir=')).slice(16)); return spawn(cmd, args, o); } }).then(r => ({ ...r, checked })); };
+  const t0 = Date.now(), r = await go([s('wait', 'Line open'), s('write', 'Title', 'Lunch'), s('offline'), s('wait', 'Line cut', '3'), s('click', 'Save'), s('wait', 'Not saved, no server', '3'), s('read'), s('picture'), s('write', 'Title', 'Tea', 'Omar'), s('click', 'Save', '', 'Omar'), s('wait', 'Saved Tea', '', 'Omar'), s('read', '', '', 'Omar'), s('online'), s('wait', 'Line open'), s('click', 'Save'), s('wait', 'Saved Lunch'), s('read')]);
+  assert.equal(r.did.failed, false, r.did.lines.join('\n')); assert.match(r.did.lines[2], /^3\. offline - done$/); assert.match(r.did.lines[6], /Not saved, no server\nLine cut\nNet false\n\[Title: Lunch\]/); assert.match(r.did.lines[11], /Saved Tea\nLine open\nNet true/, 'only one page was cut off'); assert.match(r.did.words, /Saved Lunch\nLine open\nNet true\n\[Title: Lunch\]/);
+  assert.deepEqual(saved, ['Tea', 'Lunch']); assert.equal(asked, 2, 'nothing came through meanwhile'); assert.equal(r.checked, 1, 'the port is still looked at for the picture'); assert.ok(Date.now() - t0 < 20000);
+  /* it may end like that, and another page cannot be loaded without the server */
+  const end = await go([s('write', 'Title', 'Dinner'), s('offline')]); assert.equal(end.did.failed, false); assert.match(end.did.words, /Net false\n\[Title: Dinner\]/); assert.equal(end.pictures.length, 1);
+  for (const d of [s('reload'), s('open', '', '/two')]) await assert.rejects(go([s('offline'), d]), /cut off from its server.*"online".*It was at step 2/);
+  assert.equal(live.size, 0); assert.equal(homes.length, 4); for (const h of homes) assert.equal(fs.existsSync(h), false, h);
+});
 /* ---------- several pictures in one call ---------- */
 test('a picture step takes the size of the call unless it names its own, and there is a limit', () => {
   assert.deepEqual(stepsOf([{ do: 'picture' }], { width: 390, height: 700, dark: true }), [{ do: 'picture', on: '', text: '', ok: true, widths: [390], height: 700, from: 0, dark: true }]);
@@ -265,7 +283,7 @@ test('a real browser: nothing sleeps longer than the page needs, and what comes 
   const r = await go([w('Name', 'Ada'), w('City', 'Bern'), w('Search', 'tea'), read, c('Load'), c('Row one'), c('Save'), { do: 'wait', on: 'all saved' }, read, { do: 'picture', widths: [600] }, { do: 'wait', text: '0.2' }]); assert.equal(r.did.failed, false, r.did.lines.join('\n'));
   assert.match(r.did.lines[3], /Found tea/); assert.match(r.did.lines[3], /\[Name: Ada\] \[City: Bern\]/); assert.match(r.did.lines[8], /Row one[\s\S]*1[\s\S]*All saved/); assert.match(r.did.lines[10], /0\.2 seconds - done/);
   const no = await go([{ do: 'wait', on: '#never' }]); assert.match(no.did.lines[0], /FAILED, it did not appear within 10 seconds/);
-  assert.equal(stepsOf(Array(40).fill({ do: 'wait', on: 'x' })).length, 40); assert.throws(() => stepsOf(Array(41).fill({ do: 'read' })), /These are 41 steps, and one call takes up to 40\. Nothing was done\. Divide them/); assert.throws(() => stepsOf(Array(2).fill({ do: 'wait', text: '80' })), /more than 120 seconds/); assert.equal(stepsOf([{ do: 'wait', on: 'x', text: '30' }])[0].for, 30);
+  assert.equal(stepsOf(Array(60).fill({ do: 'wait', on: 'x' })).length, 60); assert.throws(() => stepsOf(Array(61).fill({ do: 'read' })), /These are 61 steps, and one call takes up to 60\. Nothing was done\. Divide them/); assert.throws(() => stepsOf(Array(2).fill({ do: 'wait', text: '80' })), /more than 120 seconds/); assert.equal(stepsOf([{ do: 'wait', on: 'x', text: '30' }])[0].for, 30);
   for (const bad of [{}, { text: '91' }, { text: 'long' }, { text: '0' }, { on: 'x', text: 'long' }]) assert.throws(() => stepsOf([{ do: 'wait', ...bad }]), /Step 1: /); assert.equal(waitsIn(stepsOf([{ do: 'wait', on: 'x' }, { do: 'wait', text: '3' }, read])), 13);
 });
 test('a real browser: what real teams ran into works or says what to do', async t => {
