@@ -8,6 +8,7 @@ import { inside } from '/find.js';
 import { tr, own, bare } from '/lang.js';
 import { meansLine } from '/asks.js';
 import { about as jobOf } from '/about.js';
+import { role } from '/role.js';
 
 export const ATTACHED = '\n\nAttached files:\n';
 /* a sent message: its words, and the files that went with it */
@@ -100,7 +101,7 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
 
   /* ---- workflows ---- */
   const STARTS = [['Bug to fix', [['qa', 'Make the bug happen and write down the exact steps, with a screenshot if it is on a screen.'], ['build', 'Find the cause and fix it with the smallest change. Add a test that fails without the fix.'], ['review', 'Review the change.'], ['qa', 'Check that the bug is gone and nothing near it broke.']]], ['Release check', [['qa', 'Run all tests and try the main parts by hand.'], ['review', 'Look at all changes since the last release for risks.'], ['', 'Write short release notes in simple words.', true]]], ['Weekly tidy-up', [['architect', 'Find the three parts of the code that slow the team down the most.'], ['build', 'Improve the first one without changing what it does.', true], ['qa', 'Run all tests.']]], ['New feature with your OK', [['product', 'Write a short plan: what the user sees, and how we know it is right.'], ['architect', 'Say which files change and what could break.', true], ['build', 'Build it with the smallest change, with a test.'], ['review', 'Review the change.'], ['qa', 'Use it like a user and show screenshots.']]], ['Make a page faster', [['qa', 'Measure how long the page takes now, three times.'], ['build', 'Fix the slowest part without changing how it looks.'], ['qa', 'Measure again in the same way and show both numbers.']]]];
-  const find = (p, want) => !want ? '' : p.agents.find(a => a.name && ({ build: /engineer|developer|frontend|backend/, review: /review|audit/, qa: /(^|-)(qa|test|tester)(-|$)/, architect: /architect|cto/, product: /product/ }[want]).test(a.name))?.name || '';
+  const find = (p, want) => !want ? '' : p.agents.find(a => a.name && ({ build: /engineer|developer|frontend|backend/, review: /review|audit/, qa: /(^|-)(qa|test|tester)(-|$)/, architect: /architect|cto/, product: /product/ }[want]).test(role(a.name)))?.name || '';
   function editFlow(w = {}, start) {
     const ps = state().projects.filter(p => !p.personal && !p.missing); if (!ps.length) return toast('Add a project first.'); const list = el('ol', { className: 'editsteps' }), name = el('input', { value: w.name || start?.[0] || '', placeholder: 'For example: Release check', autocomplete: 'off', maxLength: 60 }), who = el('select', {}, ...ps.map(p => el('option', { value: p.id }, seat(p)))); who.value = w.projectId || (ps.some(p => p.id === project()?.id) ? project().id : ps[0].id);
     const mode = document.getElementById('mode').cloneNode(true); mode.removeAttribute('id'); mode.value = w.mode || 'default'; const team = () => ps.find(p => p.id === who.value);

@@ -8,12 +8,13 @@ import { UserError } from './store.js';
 import { dayOf } from './extras.js';
 import { wordsOf } from './messages.js';
 import { proofOf, stageOf, STAGES } from './progress.js';
+import { titled } from '../web/role.js';
 import { explain } from './tasks.js';
 import { keysIn, riskIn } from './pulls.js';
 
 const TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' }, PICTURE = 6e6, PICTURES = 16e6, DIFFS = 60, DIFF = 40000, FRESH = 1800000;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]), re = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const label = n => n ? n.split('-').filter(Boolean).map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ') : 'Manager';
+const label = n => n ? titled(n) : 'Manager';
 /* invisible signs are shown, as in the list of changes on the page */
 const visible = t => String(t ?? '').replace(/\r\n?/g, '\n').replace(/[\u202a-\u202e\u2066-\u2069\u200b\u2060\ufeff]|[^\P{Cc}\t\n]/gu, c => `\u2039U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}\u203a`);
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, short = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : n >= 1e3 ? `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0)} thousand` : String(Math.round(n));
@@ -81,7 +82,7 @@ export class Report {
 <header><h1 dir="auto">${esc(title)}</h1><p class="soft" dir="auto">${esc(visible(clean(p.name)))}</p><div class="numbers">${numbers.map(([k, v]) => `<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`).join('')}</div></header>
 <section><h2>What was asked</h2>${asked.slice(0, 20).map(t => `<div class="quote" dir="auto">${esc(words(t, 6000))}</div>`).join('\n') || '<p>It is not written down.</p>'}</section>
 ${last ? `<section><h2>Result</h2>${show(last, 20000)}</section>` : ''}
-${helpers.length ? `<section><h2>Steps</h2><ol class="steps">${helpers.slice(-60).map(i => `<li><div class="top"><b>${esc(label(i.who))}</b><small>${esc(`${i.who.startsWith('product') && helpers.indexOf(i) > 0 && helpers.slice(0, helpers.indexOf(i)).some(o => stageOf(o.who) === 4) ? STAGES[5] : STAGES[stageOf(i.who)]}, ${i.status === 'done' ? 'done' : 'did not finish'}${i.at ? `, ${when(i.at, { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`)}</small></div><div dir="auto">${esc(visible(clean(i.job)))}</div>${i.result ? `<details><summary>What it reported</summary>${show(i.result)}</details>` : ''}</li>`).join('')}</ol></section>` : ''}
+${helpers.length ? `<section><h2>Steps</h2><ol class="steps">${helpers.slice(-60).map(i => `<li><div class="top"><b>${esc(label(i.who))}</b><small>${esc(`${stageOf(i.who) === 0 && helpers.indexOf(i) > 0 && helpers.slice(0, helpers.indexOf(i)).some(o => stageOf(o.who) === 4) ? STAGES[5] : STAGES[stageOf(i.who)]}, ${i.status === 'done' ? 'done' : 'did not finish'}${i.at ? `, ${when(i.at, { dateStyle: 'medium', timeStyle: 'short' })}` : ''}`)}</small></div><div dir="auto">${esc(visible(clean(i.job)))}</div>${i.result ? `<details><summary>What it reported</summary>${show(i.result)}</details>` : ''}</li>`).join('')}</ol></section>` : ''}
 <section><h2>Tests</h2>${checks.length ? `<ul class="checks">${checks.map(k => `<li class="${k.state}" dir="auto"><b dir="ltr">${{ pass: 'Passed', fail: 'Failed', other: 'Not decided' }[k.state]}</b> ${esc(words(k.text, 300))}${k.note ? ` <small>${esc(words(k.note, 300))}</small>` : ''}</li>`).join('')}</ul>` : ''}${qa ? show(qa, 8000) : checks.length ? '' : '<p>No tester took part in this task, and no list of checks was written.</p>'}</section>
 ${lessons ? this.lessons(c, words) : ''}
 <!--pictures-->

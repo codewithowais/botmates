@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
 import { SHELF } from './skills.js';
 import { builds as builder, settled, stageOf, triedOf } from './progress.js';
+import { role } from '../web/role.js';
 import { halfAgain, halfAt, halfOf, looksAgain, looksAt, modulesOf, openIn, partOf, touches, touchesAgain } from './looks.js';
 import { mustTrust } from './access.js';
 
@@ -93,7 +94,7 @@ const VERDICT = new RegExp(`${NAMED}(CHANGES NEEDED|FAIL|APPROVED|PASS)\\b(.*)$`
 /* The form is free, the meaning is not. A count of nothing ("FAIL: 0") and the proof that a test fails without the change are no verdict; "PASS 14/14" is one, "PASS 13/14" and "PASS tests/a.test.js" are not. */
 const OLD = /^\W*(without|before) (the|this) (fix|change|repair)\W*(as expected)?\W*$/i, NONE = /^[\s*_`:=(]*(0|none|nothing)[\s*_`.)]*$/i;
 function says(l, who) {
-  const own = n => SAYS.test(n) || n.trim() === who, a = ALONE_IN_LINE.exec(l), m = VERDICT.exec(l) || a && (a[2] ? own(a[2]) : /^[A-Z]/.test(a[3])) && a; if (!m) return ''; const [, mark, name, word, rest = ''] = m, w = word.toUpperCase();
+  const own = n => SAYS.test(n) || role(n) === role(who), a = ALONE_IN_LINE.exec(l), m = VERDICT.exec(l) || a && (a[2] ? own(a[2]) : /^[A-Z]/.test(a[3])) && a; if (!m) return ''; const [, mark, name, word, rest = ''] = m, w = word.toUpperCase();
   if (NONE.test(rest)) return ''; if (NO.test(w)) return w === 'FAIL' && (OLD.test(rest) || name && OLD.test(name.replace(/^\s*(without|before)\s*$/i, '$1 the change'))) ? '' : w;
   return name && !own(name) || /[\u274C\u26A0\u{1F534}\u{1F6D1}]/u.test(mark) || /^[\s*_`:=\u2013\u2014-]*(no|not|not yet)[\s*_`.]*$/i.test(rest) || /^\s+[\w@.-]*[/.]\w/.test(rest) && !/^\s+(\d+)\s*\/\s*\1(?!\.?\w|\/)/.test(rest) ? '' : w;
 }

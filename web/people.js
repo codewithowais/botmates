@@ -1,6 +1,7 @@
 /* Every agent is a little toy friend. Its body, colour and what it wears come from its job, or from what the owner chose.
    Its face shows what it is doing: awake, at work, asking, happy or asleep (see style.css). */
 import { icon } from '/icons.js';
+import { role } from '/role.js';
 export const COLORS = { blue: '#6f80ff', sky: '#45b0f8', teal: '#22c3cf', mint: '#5fdcb4', green: '#35cc85', lime: '#a0cf45', yellow: '#fbc540', sand: '#e6c491', orange: '#ff9550', coral: '#ff7d6b', red: '#ef5a5f', pink: '#fb8cbd', magenta: '#e066c8', violet: '#b088fb', navy: '#5570d6', brown: '#bb8a62', slate: '#94a1b5', cream: '#f1e8da' };
 const ring = (n, r, k, cy = 26) => { let d = ''; for (let i = 0; i < n; i++) { const p = a => `${(24 + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`, a = i * 2 * Math.PI / n - Math.PI / n - Math.PI / 2; d += `${i ? '' : 'M' + p(a)}A${k} ${k} 0 0 1 ${p(a + 2 * Math.PI / n)}`; } return d + 'Z'; };
 const spikes = (() => { const p = []; for (let i = 0; i < 10; i++) { const r = i % 2 ? 11.2 : 16.4, a = i * Math.PI / 5 - Math.PI / 2; p.push(`${(24 + r * Math.cos(a)).toFixed(1)} ${(26.500 + r * Math.sin(a)).toFixed(1)}`); } return 'M' + p.join('L') + 'Z'; })();
@@ -34,7 +35,7 @@ let looks = {};
 export const setLooks = l => { const same = JSON.stringify(l || {}) === JSON.stringify(looks); looks = l || {}; return !same; };
 export function lookOf(name) {
   const own = Object.hasOwn(looks, name || '') && looks[name || '']; if (own && SHAPES[own.shape] && isColor(own.color)) return { wear: 'none', ...own };
-  const j = JOBS.find(j => j[0].test(name || '')); if (j) return { shape: j[1], color: j[2], wear: j[3] };
+  const j = JOBS.find(j => j[0].test(role(name))); if (j) return { shape: j[1], color: j[2], wear: j[3] };
   let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; const pick = (o, n) => { const k = Object.keys(o); return k[(h >>> n) % k.length]; }; return { shape: pick(SHAPES, 0), color: pick(COLORS, 5), wear: pick(WEAR, 11) };
 }
 const svg = text => { const t = document.createElement('template'); t.innerHTML = text; return t.content.firstChild; };
