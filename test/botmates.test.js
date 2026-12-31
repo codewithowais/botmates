@@ -38,6 +38,11 @@ test('a saved chat becomes items with tool results attached', () => {
 });
 test('agents are read, created, and never overwritten', () => {
   assert.equal(parseAgent('---\nname: qa\ndescription: "Tests things. Use after review."\n---\nBody', 'x').title, 'Tests things');
+  /* quotes inside quotes, and words that begin on the next line: the same as in the profile */
+  const d = text => { const a = parseAgent(`---\nname: qa\n${text}\nmodel: opus\n# a note\n---\nBody`, 'x'); assert.equal(a.model, 'opus'); return [a.title, a.description]; };
+  assert.deepEqual(d(`description: ${JSON.stringify('Checks the "Order" page')}`), ['Checks the "Order" page', 'Checks the "Order" page']); assert.deepEqual(d("description: 'It''s for the shop'"), ["It's for the shop", "It's for the shop"]);
+  for (const sign of ['>', '>-', '|', '|-']) assert.deepEqual(d(`description: ${sign}\n  Reviews each change\n  with care. Use after building.`), ['Reviews each change with care', 'Reviews each change with care. Use after building.']);
+  assert.deepEqual(d('description: Reviews each change\n  with care'), ['Reviews each change with care', 'Reviews each change with care']); assert.deepEqual(d('description: "C:\\dir is \\ours"'), ['C:\\dir is \\ours', 'C:\\dir is \\ours']); assert.deepEqual(d('description: "a" and "b"'), ['"a" and "b"', '"a" and "b"']);
   const { store, project } = setup();
   assert.equal(store.createAgent(project.id, { name: '../../Evil Agent', title: 'helps: with "x"\nname: other', instructions: 'Do it' }), 'evil-agent');
   const [a] = store.agents(project);

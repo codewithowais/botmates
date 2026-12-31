@@ -16,3 +16,9 @@ test('no part of a bot has a name that the page uses for something else', () => 
   }
   assert.deepEqual(taken.filter(t => !t.startsWith('prop ')), []);   /* what a bot holds in its hand: pages.css means that one */
 });
+test('an agent may be called anything: a name with two hyphens, or one at an end, does not stop the page', () => {
+  for (const f of ['app.js', 'dock.js']) {
+    const line = /^const label = .*$/m.exec(read(f))[0], label = new Function('own', 'tr', `${line} return label;`)(s => s, s => s);
+    assert.deepEqual(['api--tester', '-x', 'backend-', 'qa', 'front-end', '-', '', undefined].map(n => label(n)), ['API Tester', 'X', 'Backend', 'QA', 'Front End', '-', 'Manager', 'Manager'], f);
+  }
+});

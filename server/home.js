@@ -1,32 +1,47 @@
 /* The dashboard, the library of everything that was made, and the App Studio. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { UserError, slug } from './store.js';
 
 const KINDS = new Set(['chart', 'stats', 'checks', 'steps', 'files', 'note']);
 export const BLOCK = /```ui-([a-z]+)\s*\n([\s\S]*?)\n\s*```/g;
+const FULL = 'The dashboard is full. Remove a card first.';
 const ON_DASHBOARD = 'This is for the owner\u2019s dashboard. Only read; change no files, and do it yourself without the team. Answer with one ui-chart, ui-stats, ui-checks or ui-steps card that has a "dashboard" field with a short name for it, and at most one sentence of text. Use only real numbers you have checked. If something cannot be found out, say so plainly.';
+
+/* The short name of a card. A name in other letters, or one that is too long, gets a sign of the whole name: without it all Urdu names would be empty, and long ones that begin alike would be one card. A short name stays itself, so a refresh can use it. */
+export function keyOf(name) {
+  const all = String(name || '').normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' '), plain = all.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!all || plain && plain.length <= 40 && !/[^\P{L}a-z]|[^\P{N}0-9]/u.test(all)) return plain;
+  return `${plain.slice(0, 31)}-${createHash('sha256').update(all).digest('hex').slice(0, 8)}`.replace(/^-+/, '').replace(/-+/g, '-');
+}
 
 /* Cards the owner or an agent put on the dashboard. A card with the same short name from the same project takes the place of the old one. */
 export class Dashboard {
-  constructor(store, changed = () => {}) { Object.assign(this, { store, changed }); store.data.pins ||= []; }
-  list() { const ids = new Set(this.store.data.projects.map(p => p.id)); return this.store.data.pins.filter(p => !p.projectId || ids.has(p.projectId)); }
+  constructor(store, changed = () => {}, works = () => true) { Object.assign(this, { store, changed, works, at: '' }); store.data.pins ||= []; }
+  /* busy: the chat that brings it up to date, only as long as that chat is really at it */
+  list() { return this.seen().map(p => p.busy && !this.works(p.busy) ? { ...p, busy: '' } : p); }
+  /* a chat began, ended or was taken away: the page is told when that changes a card */
+  look() { const at = this.seen().filter(p => p.busy && this.works(p.busy)).map(p => p.busy).join(); if (at !== this.at) { this.at = at; this.changed(); } }
+  room() { if (this.seen().length >= 60) throw new UserError(FULL); }
+  seen() { const ids = new Set(this.store.data.projects.map(p => p.id)); return this.store.data.pins.filter(p => !p.projectId || ids.has(p.projectId)); }
   one(id) { const p = this.store.data.pins.find(p => p.id === id); if (!p) throw new UserError('That card is not on the dashboard any more.'); return p; }
   put({ kind, text, projectId = '', chatId = '', ask = '', key = '' }) {
     kind = String(kind || ''); text = String(text || ''); if (!KINDS.has(kind)) throw new UserError('This cannot go on the dashboard.'); if (!text.trim()) throw new UserError('Write something first.'); if (text.length > 20000) throw new UserError('That is too long for the dashboard.');
     if (kind !== 'note') { let d; try { d = JSON.parse(text); } catch { throw new UserError('This card cannot be read.'); } if (!d || typeof d !== 'object') throw new UserError('This card cannot be read.'); key ||= typeof d.dashboard === 'string' ? d.dashboard : ''; }
-    key = slug(key).slice(0, 40); if (projectId) this.store.project(projectId);
-    const old = key && this.store.data.pins.find(p => p.key === key && p.projectId === projectId), pin = old || { id: randomUUID(), key, projectId };
+    const name = String(key), was = slug(name); key = keyOf(name); if (projectId) this.store.project(projectId);
+    /* cards of older versions have a short name that lost something, and no name: the first full one that fits takes the card over */
+    const mine = this.store.data.pins.filter(p => p.projectId === projectId), old = key && (mine.find(p => p.key && keyOf(p.key) === key) || was && mine.find(p => !p.name && p.key && keyOf(p.key) === keyOf(was))), pin = old || { id: randomUUID(), projectId }; if (!old) this.room();
+    if (!old || name !== old.key) Object.assign(pin, { key, ...(key ? { name: name.slice(0, 200) } : {}) });
     Object.assign(pin, { kind, text, at: Date.now(), ...(chatId ? { chatId } : {}), ...(ask ? { ask } : {}) }); delete pin.busy;
-    if (!old) { if (this.store.data.pins.length >= 60) throw new UserError('The dashboard is full. Remove a card first.'); this.store.data.pins.push(pin); } this.store.save(); this.changed(); return pin;
+    if (!old) this.store.data.pins.push(pin); this.store.save(); this.changed(); return pin;
   }
   edit(id, text) { const p = this.one(id); if (p.kind !== 'note') throw new UserError('Only notes can be changed.'); if (!String(text || '').trim()) throw new UserError('Write something first.'); p.text = String(text).slice(0, 20000); p.at = Date.now(); this.store.save(); this.changed(); }
   remove(id) { this.one(id); this.store.data.pins = this.store.data.pins.filter(p => p.id !== id); this.store.save(); this.changed(); }
   sort(ids) { const at = id => { const i = ids.indexOf(id); return i < 0 ? 1e9 : i; }; this.store.data.pins.sort((a, b) => at(a.id) - at(b.id)); this.store.save(); }
-  /* an answer of the manager: cards that name themselves for the dashboard go there */
-  heard(chat, text) { for (const [, kind, json] of text.matchAll(BLOCK)) { if (!KINDS.has(kind)) continue; try { const d = JSON.parse(json); if (typeof d.dashboard === 'string' && slug(d.dashboard)) this.put({ kind, text: json, projectId: chat.projectId, chatId: chat.id, ask: chat.forDashboard || '' }); } catch { /* shown in the chat as it is */ } } }
+  /* an answer of the manager: cards that name themselves for the dashboard go there. Gives back what the owner must know. */
+  heard(chat, text) { let why = ''; for (const [, kind, json] of text.matchAll(BLOCK)) { if (!KINDS.has(kind)) continue; try { const d = JSON.parse(json); if (typeof d.dashboard === 'string' && keyOf(d.dashboard)) this.put({ kind, text: json, projectId: chat.projectId, chatId: chat.id, ask: chat.forDashboard || '' }); } catch (e) { if (e.message === FULL) why = FULL; /* the rest is shown in the chat as it is */ } } return why; }
   static request(text) { return `${text}\n\n${ON_DASHBOARD}`; }
 }
 

@@ -101,9 +101,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const store = new Store(dataDir, { later: 400 }), clients = new Set(), key = accessKey(dataDir), tickets = new Tickets(dataDir);
   /* A page that sleeps stops reading. What waits for it must not fill the memory: it is cut off, and gets everything fresh when it asks again. */
   const send = e => { if (!clients.size) return; const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (c.writableLength > 16e6) { clients.delete(c); c.destroy(); } else c.write(line); };
-  let desk, checkin, journeys; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'item' && !e.agent) journeys?.saw(e.chatId, e.item); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
+  let desk, checkin, journeys, cards; const emit = e => { send(e); if (e.type === 'status') cards?.(); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'item' && !e.agent) journeys?.saw(e.chatId, e.item); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
-  desk = new Desk({ store, runner, dataDir, changed: projectId => { send({ type: 'tasks', projectId }); journeys?.poke(projectId); }, news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
+  desk = new Desk({ store, runner, dataDir, changed: projectId => { send({ type: 'tasks', projectId }); journeys?.poke(projectId); cards?.(); }, news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
   desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); runner.linked = desk.linked; desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
   const claude = new ClaudeModels(dataDir, async () => (await kit(), askClaude)(runner.query, { cwd: dataDir, env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }), () => send({ type: 'connections' }));
   /* new models show up by themselves: at the start, and when somebody looks at the list. A press on the button asks at once. */
@@ -112,9 +112,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   store.onTrouble = why => send({ type: 'trouble', why });
   const schedules = new Schedules(store, s => desk.create(s.projectId, s.text, s.mode), () => send({ type: 'schedules' }));
   const workflows = new Workflows(store, (w, text) => desk.create(w.projectId, text, w.mode), () => send({ type: 'workflows' }));
-  const market = new Market(marketOptions), board = new Dashboard(store, () => send({ type: 'pins' })), shelf = new Shelf(store, runner), studio = new Studio(store, dataDir);
+  const market = new Market(marketOptions), board = new Dashboard(store, () => send({ type: 'pins' }), id => { const c = store.data.chats.find(c => c.id === id); return !!c && ['queued', 'copying', 'working', 'waiting'].includes(desk.view(c).state); }), shelf = new Shelf(store, runner), studio = new Studio(store, dataDir);
   const limits = askLimits || new Limits({ query: runner.query, options: () => ({ env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }) });
-  runner.heard = (chat, text) => { if (chat.agent) return; board.heard(chat, text); shelf.heard(chat, text); }; runner.limited = () => { limits.stale(); send({ type: 'limits' }); };
+  cards = () => board.look(); runner.heard = (chat, text) => { if (chat.agent) return; const why = board.heard(chat, text), l = runner.live.get(chat.id); if (why && l) runner.say(l, why); shelf.heard(chat, text); }; runner.limited = () => { limits.stale(); send({ type: 'limits' }); };
   const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => { send({ type: 'tasks', projectId: c.projectId }); journeys?.poke(c.projectId); }, go: c => api['POST /api/continue']({ chatId: c.id }), room: () => desk.busy() < desk.atOnce }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true); runner.lost = c => resume.lost(c);
   /* messages that wait behind the work of a chat */
   const line = desk.line = new Line({ store, runner, closing: () => desk.closing, ...(linePause === undefined ? {} : { pause: linePause }), changed: c => { send({ type: 'line', chatId: c.id, line: line.view(c) }); if (c.work) { desk.tick(c.id); journeys?.poke(c.projectId); } },
@@ -340,10 +340,10 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/pins/remove': b => { board.remove(b.id); return {}; },
     'POST /api/pins/sort': b => { board.sort((b.ids || []).map(String)); return {}; },
     /* An agent looks it up as a normal task and answers with a card, which goes to the dashboard by itself. */
-    'POST /api/pins/ask': async b => { const text = String(b.text || '').trim(); if (!text) throw new UserError('Write what you want to see.'); const c = await desk.create(b.projectId, Dashboard.request(text), 'plan'); c.title = text.slice(0, 80); c.forDashboard = text; store.save(); return chatView(c); },
+    'POST /api/pins/ask': async b => { const text = String(b.text || '').trim(); if (!text) throw new UserError('Write what you want to see.'); board.room(); const c = await desk.create(b.projectId, Dashboard.request(text), 'plan'); c.title = text.slice(0, 80); c.forDashboard = text; store.save(); return chatView(c); },
     'POST /api/pins/refresh': async b => {
       const p = board.one(b.id); if (!p.projectId) throw new UserError('This note has no project to look in.'); let name = p.ask; try { name ||= JSON.parse(p.text).title; } catch { /* no title */ }
-      const c = await desk.create(p.projectId, Dashboard.request(`Bring this dashboard card up to date with fresh, checked values: ${name || p.key}\n\nThe card now:\n${p.text}\n\nKeep its form and use "dashboard": "${p.key ||= `card-${p.id.slice(0, 8)}`}".`), 'plan'); c.title = `Dashboard: ${name || p.key}`.slice(0, 80); c.forDashboard = p.ask || ''; p.busy = c.id; store.save(); return chatView(c);
+      const c = await desk.create(p.projectId, Dashboard.request(`Bring this dashboard card up to date with fresh, checked values: ${name || p.key}\n\nThe card now:\n${p.text}\n\nKeep its form and use "dashboard": "${p.key ||= `card-${p.id.slice(0, 8)}`}".`), 'plan'); c.title = `Dashboard: ${name || p.key}`.slice(0, 80); c.forDashboard = p.ask || ''; p.busy = c.id; store.save(); cards(); return chatView(c);
     },
     'GET /api/shelf': () => shelf.list(within).map(mac),
     'GET /api/studio': () => studio.list(id => runner.status(id)).map(mac),

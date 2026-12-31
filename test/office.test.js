@@ -134,6 +134,48 @@ test('no file for Codex is left out unseen, however many or deep they are', asyn
   const hooks = path.join(d, 'a/hooks'); fs.mkdirSync(hooks); fs.renameSync(path.join(d, 'config.toml'), path.join(d, 'Config.toml')); for (let i = 0; i < 59; i++) fs.writeFileSync(path.join(hooks, `${i}`), 'x'); assert.match(ownCommands(project.path)[0].file, /Config\.toml$/); assert.match(ownCommands(project.path)[0].text, /the end$/); fs.writeFileSync(path.join(hooks, '60'), 'x'); assert.throws(() => ownCommands(project.path), /too many files that can start/); fs.rmSync(hooks, { recursive: true });
   for (let i = 0; i < 2100; i++) fs.writeFileSync(path.join(far, `${i}`), ''); assert.throws(() => ownCommands(project.path), /too large to check/);
 });
+test('a dashboard card may have a name in any letters and of any length', async () => {
+  const { Dashboard } = await import('../server/home.js'), { store, project } = setup(), b = new Dashboard(store), chat = { id: 'c1', projectId: project.id }, say = (dashboard, value = '1') => b.heard(chat, '```ui-stats\n' + JSON.stringify({ dashboard, items: [{ value, label: 'x' }] }) + '\n```'), texts = () => b.list().map(p => JSON.parse(p.text).items[0].value);
+  const names = ['فروخت', 'बिक्री', 'المبيعات', 'فروخت 2026', 'خرچ 2026', '2026', 'tests that pass in the checkout service on mac', 'tests that pass in the checkout service on windows'];
+  names.forEach((n, i) => say(n, String(i))); assert.deepEqual(texts(), names.map((n, i) => String(i))); names.forEach((n, i) => say(` ${n} `, `again ${i}`)); assert.deepEqual(texts(), names.map((n, i) => `again ${i}`));
+  /* a refresh is asked for by the short name: it must lead back to the same card, and fit what a backup keeps */
+  for (const p of b.list()) { assert.match(p.key, /^[a-z0-9-]{1,40}$/); say(p.key, p.key); } assert.deepEqual(texts(), b.list().map(p => p.key));
+  assert.deepEqual(['Tests, by part', 'tests', 'a'.repeat(40)].map(n => { say(n); return b.list().at(-1).key; }), ['tests-by-part', 'tests', 'a'.repeat(40)]);
+  say(''); assert.equal(b.list().length, names.length + 3);
+});
+test('cards of older versions are brought up to date under their full name, once', async () => {
+  const { Dashboard } = await import('../server/home.js'), { store, project } = setup(), b = new Dashboard(store), full = 'tests that pass in the checkout service on mac', old = 'tests-that-pass-in-the-checkout-service', put = name => b.put({ kind: 'stats', text: JSON.stringify({ dashboard: name }), projectId: project.id });
+  store.data.pins.push({ id: 'one', key: old + '-', projectId: project.id, kind: 'stats', text: '{}', at: 1 }); assert.equal(put(old + '-').id, 'one'); assert.equal(put(full).id, 'one'); assert.equal(put(full).id, 'one'); assert.notEqual(put(full.replace('mac', 'linux')).id, 'one'); assert.equal(b.list().length, 2);
+  assert.notEqual(put('2026').id, put('فروخت 2026').id);   /* a card of today has its name, and is not taken over */
+});
+test('a full dashboard says so before an agent starts, and in the chat when it fills up meanwhile', async () => {
+  const root = temp(), app = path.join(root, 'app'); fs.mkdirSync(app); let asked = 0;
+  const query = ({ prompt }) => Object.assign((async function* () { for await (const m of prompt) { asked++; yield { type: 'system', subtype: 'init', session_id: 's' }; yield { type: 'assistant', message: { content: [{ type: 'text', text: '```ui-stats\n{"dashboard":"sales","items":[]}\n```' }] } }; yield { type: 'result', subtype: 'success', is_error: false }; } })(), { interrupt: async () => {}, setPermissionMode: async () => {}, close() {} });
+  const { server, store, board, runner } = createApp({ dataDir: path.join(root, 'data'), sessions: async () => [], limits: { get: async () => ({}), stale() {} }, deskOptions: { awake: false }, runnerOptions: { query, readSession: async () => [], elsewhere: () => null } }), project = store.addProject(app), gone = path.join(root, 'gone'); fs.mkdirSync(gone);
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); const url = `http://127.0.0.1:${server.address().port}`, post = async (p, b) => { const r = await fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-botmates': '1', origin: url }, body: JSON.stringify(b) }); return { ok: r.ok, ...await r.json() }; };
+  try {
+    /* cards of a project that is not in the office any more are not seen, so they take no room */
+    const other = store.addProject(gone); board.put({ kind: 'note', text: 'x', projectId: other.id }); store.removeProject(other.id); for (let i = 0; i < 59; i++) board.put({ kind: 'note', text: `n${i}` });
+    const last = board.put({ kind: 'stats', text: '{"dashboard":"sales","items":[1]}', projectId: project.id }), chats = store.data.chats.length, r = await post('/api/pins/ask', { projectId: project.id, text: 'Sales' }); assert.equal(r.ok, false); assert.match(r.error, /dashboard is full/); assert.equal(store.data.chats.length, chats); assert.equal(asked, 0);
+    assert.equal((await post('/api/pins/refresh', { id: last.id })).ok, true); await until(() => board.one(last.id).text.includes('[]'));   /* a card that is there needs no room */
+    board.remove(last.id); board.put({ kind: 'note', text: 'last' }); const c = store.newChat(project.id, null); await runner.send(c, 'Put sales on my dashboard', 'default'); await until(() => runner.status(c.id) === 'idle'); assert.ok(c.notices?.some(n => /dashboard is full/.test(n.text))); assert.equal(board.list().length, 60);
+  } finally { for (const c of store.data.chats) runner.close(c.id); server.close(); }
+});
+test('a card says that it is being brought up to date only while an agent is at it', async () => {
+  const root = temp(), app = path.join(root, 'app'); fs.mkdirSync(app); const gates = [], open = () => gates.shift()();
+  const query = ({ prompt }) => { let stop; const stopped = new Promise(r => { stop = r; }); return Object.assign((async function* () { for await (const m of prompt) { yield { type: 'system', subtype: 'init', session_id: 's' }; if (await Promise.race([new Promise(r => gates.push(() => r('ok'))), stopped]) !== 'ok') return; yield { type: 'assistant', message: { content: [{ type: 'text', text: 'I could not find it.' }] } }; yield { type: 'result', subtype: 'success', is_error: false }; } })(), { interrupt: async () => stop(), setPermissionMode: async () => {}, close: () => stop() }); };
+  const options = { dataDir: path.join(root, 'data'), sessions: async () => [], limits: { get: async () => ({}), stale() {} }, deskOptions: { awake: false }, runnerOptions: { query, readSession: async () => [], elsewhere: () => null } }, { server, store, board, runner, desk } = createApp(options), project = store.addProject(app);
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); const url = `http://127.0.0.1:${server.address().port}`, post = async (p, b) => (await fetch(url + p, { method: 'POST', headers: { 'content-type': 'application/json', 'x-botmates': '1', origin: url }, body: JSON.stringify(b) })).json();
+  const pin = board.put({ kind: 'stats', text: '{"dashboard":"sales","items":[]}', projectId: project.id }), busy = async () => (await (await fetch(url + '/api/pins')).json())[0].busy; let told = 0; const was = board.changed; board.changed = () => { told++; was(); };
+  try {
+    let c = await post('/api/pins/refresh', { id: pin.id }); assert.equal(await busy(), c.id); await until(() => gates.length); assert.equal(runner.status(c.id), 'working'); assert.equal(await busy(), c.id); told = 0; open(); await until(() => runner.status(c.id) === 'idle'); assert.ok(!await busy()); await until(() => told);   /* the page is told to look again */
+    c = await post('/api/pins/refresh', { id: pin.id }); await until(() => gates.length); told = 0; await post('/api/stop', { chatId: c.id }); await until(() => runner.status(c.id) === 'idle'); assert.ok(!await busy()); await until(() => told); gates.length = 0;
+    /* it waits in line, and is taken away before it starts */
+    desk.atOnce = 0; c = await post('/api/pins/refresh', { id: pin.id }); assert.equal(store.chat(c.id).work.state, 'queued'); assert.equal(await busy(), c.id); told = 0; await post('/api/task/remove', { id: c.id }); assert.ok(!await busy()); await until(() => told);
+    /* what an older version left in the file, after a restart */
+    store.save(true); const again = createApp({ ...options }); assert.equal(again.store.data.pins[0].busy, c.id); assert.ok(!again.board.list()[0].busy); again.previews?.closeAll?.();
+  } finally { for (const c of store.data.chats) runner.close(c.id); server.close(); }
+});
 test('the dashboard keeps cards, brings the same card up to date, and forgets with its project', async () => {
   const { Dashboard } = await import('../server/home.js'), { store, project } = setup(), b = new Dashboard(store), chat = { id: 'c1', projectId: project.id }, say = n => b.heard(chat, '```ui-stats\n' + JSON.stringify({ dashboard: 'tests', items: [{ value: String(n), label: 'pass' }] }) + '\n```');
   say(1); say(2); assert.equal(b.list().length, 1); assert.match(b.list()[0].text, /"2"/); b.heard(chat, '```ui-stats\n{"items":[]}\n```'); b.heard(chat, '```ui-stats\nbroken\n```'); assert.equal(b.list().length, 1);

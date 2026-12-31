@@ -5,26 +5,12 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { UserError, textOf as read, ownText, namesIn } from './store.js';
 import { teamIn } from './borrow.js';
+import { parseHead, unquote, value } from './head.js';
+export { parseHead, value };
 
 const hash = s => createHash('sha256').update(s).digest('hex').slice(0, 16);
 const write = (f, text) => { const tmp = `${f}.botmates-tmp`; fs.writeFileSync(tmp, text); fs.renameSync(tmp, f); };
 
-/* Splits the top part into fields but keeps the original lines, so fields BotMates does not know stay as they were. */
-export function parseHead(source) {
-  const m = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  const fields = [];
-  for (const line of m ? m[1].split(/\r?\n/) : []) {
-    const f = line.match(/^([\w-]+):(.*)$/);
-    if (f) fields.push({ key: f[1], lines: [line] }); else if (fields.length) fields.at(-1).lines.push(line); else fields.push({ key: '', lines: [line] });
-  }
-  return { fields, body: m ? m[2] : source };
-}
-const unquote = s => { s = s.trim(); if (/^".*"$/s.test(s)) try { return JSON.parse(s); } catch { /* not a JSON string */ } return s.replace(/^'(.*)'$/s, (_, x) => x.replace(/''/g, "'")); };
-export function value(head, key) {
-  const f = head.fields.find(f => f.key === key); if (!f) return '';
-  const first = f.lines[0].slice(f.lines[0].indexOf(':') + 1).trim(), rest = f.lines.slice(1).map(l => l.trim()).filter(Boolean);
-  return /^[>|][+-]?$/.test(first) ? rest.join(' ') : unquote([first, ...rest].filter(Boolean).join(' '));
-}
 export function listValue(head, key) {
   const f = head.fields.find(f => f.key === key); if (!f) return [];
   const items = f.lines.slice(1).map(l => l.match(/^\s*-\s+(.*)$/)?.[1]).filter(Boolean);

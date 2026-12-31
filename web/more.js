@@ -28,7 +28,7 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
     area.addEventListener('paste', e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); add(f); } });
     box.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); box.classList.add('drop'); } }); box.addEventListener('dragleave', e => { if (!box.contains(e.relatedTarget)) box.classList.remove('drop'); });
     box.addEventListener('drop', e => { box.classList.remove('drop'); if (e.dataTransfer.files.length) { e.preventDefault(); add([...e.dataTransfer.files]); } });
-    return { any: () => files.length > 0, put: list => { files = [...files, ...list]; draw(); }, give: to => { to.put(files); files = []; draw(); }, clear: () => { if (files.length) { files = []; draw(); } }, change: next => { const old = files; files = next || []; if (old.length || files.length) draw(); return old; }, take: text => { const t = files.length ? `${text.trim() || 'Look at the attached files.'}${ATTACHED}${files.map(f => '- ' + f).join('\n')}` : text; files = []; draw(); return t; } };
+    return { any: () => files.length > 0, list: () => [...files], put: list => { files = [...files, ...list]; draw(); }, give: to => { to.put(files); files = []; draw(); }, clear: () => { if (files.length) { files = []; draw(); } }, change: next => { const old = files; files = next || []; if (old.length || files.length) draw(); return old; }, take: text => { const t = files.length ? `${text.trim() || 'Look at the attached files.'}${ATTACHED}${files.map(f => '- ' + f).join('\n')}` : text; files = []; draw(); return t; } };
   }
   const sentFiles = (files, id) => el('div', { className: 'added' }, ...files.map(f => pic(f, id) ? el('img', { src: pic(f, id), alt: own(nameOf(f)), tabIndex: 0, role: 'button' }) : el('span', { className: 'chip' }, icon('file'), own(nameOf(f)))));
 
@@ -39,19 +39,23 @@ export function more({ el, api, post, guard, toast, label, seal, dialog, field, 
   const points = (area, list, n) => { area.setAttribute('aria-expanded', !list.hidden); if (n && !list.hidden) area.setAttribute('aria-activedescendant', n.id); else area.removeAttribute('aria-activedescendant'); };
   const combo = (area, list) => { list.id ||= `list${++lists}`; area.setAttribute('role', 'combobox'); area.setAttribute('aria-autocomplete', 'list'); area.setAttribute('aria-haspopup', 'listbox'); area.setAttribute('aria-controls', list.id); points(area, list); };
   function hints(area, box, projectId) {
-    const list = el('div', { className: 'pop hints', hidden: true, ariaLabel: 'Agents and skills' }); list.setAttribute('role', 'listbox'); box.append(list); combo(area, list); let rows = [], at = 0, from = 0, turn = 0;
-    const shut = () => { list.hidden = true; rows = []; points(area, list); }, mark = () => { [...list.children].forEach((n, i) => { n.id = `${list.id}-${i}`; n.setAttribute('aria-selected', i === at); if (i === at) n.scrollIntoView({ block: 'nearest' }); }); points(area, list, list.children[at]); };
+    const list = el('div', { className: 'pop hints', hidden: true, ariaLabel: 'Agents and skills' }); list.setAttribute('role', 'listbox'); box.append(list); combo(area, list); let rows = [], at = 0, from = 0, asked = null;
+    /* asked: the skills are asked for once each time the list opens, because they can change at any time */
+    const shut = (over = true) => { list.hidden = true; rows = []; if (over) asked = null; points(area, list); }, mark = () => { [...list.children].forEach((n, i) => { n.id = `${list.id}-${i}`; n.setAttribute('aria-selected', i === at); if (i === at) n.scrollIntoView({ block: 'nearest' }); }); points(area, list, list.children[at]); };
     const choose = r => { const end = area.selectionStart; area.setRangeText(r.put + ' ', from, end, 'end'); shut(); area.dispatchEvent(new Event('input')); area.focus(); };
-    area.addEventListener('input', async () => {
-      const mine = ++turn, m = area.value.slice(0, area.selectionStart).match(/(^|\s)([@/])([\w-]*)$/); if (!m || (m[2] === '/' && area.selectionStart !== m[3].length + 1)) return shut();
-      const id = projectId(), p = state().projects.find(p => p.id === id); if (!p) return shut(); let all;
+    const look = (fresh = false) => {
+      const m = area.value.slice(0, area.selectionStart).match(/(^|\s)([@/])([\w-]*)$/); if (!m || (m[2] === '/' && area.selectionStart !== m[3].length + 1)) return shut();
+      const id = projectId(), p = state().projects.find(p => p.id === id); if (!p) return shut(); let all; if (asked?.id !== id) asked = null; const was = rows[at]?.put;
       if (m[2] === '@') all = p.agents.filter(a => a.name).map(a => ({ put: '@' + a.name, name: label(a.name), about: jobOf(a.name, a.title), face: seal(a.name) }));
-      else { if (!skills.has(id)) skills.set(id, await api('GET', '/api/skills?project=' + id).catch(() => [])); if (mine !== turn) return; all = skills.get(id).map(s => ({ put: '/' + s.name, name: '/' + s.name, about: s.about })); }
-      rows = all.filter(r => r.put.slice(1).includes(m[3].toLowerCase()) || r.name.toLowerCase().includes(m[3].toLowerCase())).slice(0, 8); if (!rows.length) return shut();
-      from = area.selectionStart - m[3].length - 1; at = 0; list.hidden = false; list.replaceChildren(...rows.map(r => { const b = el('button', { type: 'button', onmousedown: e => { e.preventDefault(); choose(r); } }, r.face, el('span', {}, el('b', {}, own(r.name)), el('small', { dir: 'auto' }, r.about))); b.setAttribute('role', 'option'); b.tabIndex = -1; return b; })); mark();
-    });
+      else {
+        if (!asked) { const mine = asked = { id }; api('GET', '/api/skills?project=' + id).then(l => { skills.set(id, l); if (asked === mine) look(true); }, () => { if (asked === mine) asked = null; /* the next letter asks again */ }); }
+        all = (skills.get(id) || []).map(s => ({ put: '/' + s.name, name: '/' + s.name, about: s.about })); }
+      rows = all.filter(r => r.put.slice(1).includes(m[3].toLowerCase()) || r.name.toLowerCase().includes(m[3].toLowerCase())).slice(0, 8); if (!rows.length) return shut(false);
+      from = area.selectionStart - m[3].length - 1; at = Math.max(0, fresh ? rows.findIndex(r => r.put === was) : 0); list.hidden = false; list.replaceChildren(...rows.map(r => { const b = el('button', { type: 'button', onmousedown: e => { e.preventDefault(); choose(r); } }, r.face, el('span', {}, el('b', {}, own(r.name)), el('small', { dir: 'auto' }, r.about))); b.setAttribute('role', 'option'); b.tabIndex = -1; return b; })); mark();
+    };
+    area.addEventListener('input', () => look());
     area.addEventListener('keydown', e => { if (list.hidden) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') at = (at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length; else if (e.key === 'Enter' || e.key === 'Tab') choose(rows[at]); else if (e.key === 'Escape') shut(); else return; e.preventDefault(); e.stopImmediatePropagation(); mark(); }, true);
-    area.addEventListener('blur', shut);
+    area.addEventListener('blur', () => shut());
   }
 
   /* ---- search everything ---- */
