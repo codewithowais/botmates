@@ -24,7 +24,7 @@ export class Space {
   spare() { return this.store.data.chats.filter(c => c.work?.state === 'added' && c.work.dir && this.desk.canSpare(c)); }
   aged(f, s) { return PICTURE.test(f) && this.now() - s.mtimeMs > OLD; }
   async view() {
-    const seen = new Set(), names = new Map(this.store.data.projects.map(p => [p.id, p.name])), spare = this.spare(), done = [];
+    const seen = new Set(), names = new Map(this.store.data.projects.map(p => [p.id, p.name])), spare = [], done = []; for (const c of this.spare()) if (await this.desk.inProject(c)) spare.push(c);
     for (const c of spare) { const { size } = await weigh(path.join(this.desk.copies.root, c.id), undefined, seen); done.push({ id: c.id, title: c.title || 'Untitled', project: names.get(c.projectId) || '', at: c.updatedAt || 0, size }); }
     const open = await weigh(this.desk.copies.root), old = await weigh(this.proof, (f, s) => this.aged(f, s)), all = await weigh(this.dataDir), kit = this.kit ? await weigh(this.kit) : { size: 0 };
     /* what was weighed as spare is in the same folder, so take it off */
