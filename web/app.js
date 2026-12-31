@@ -498,7 +498,7 @@ const lessons = learning({ el, api, post, guard, toast, label, when, learnt: nam
 const missedIn = t => lessons.missed({ projectId: t.projectId, chatId: t.id, title: t.title });
 const saveReport = reports({ el, post, guard, toast, dialog: (...a) => dialog(...a) });
 const hub = pulls({ el, api, post, guard, toast, live, dialog: (...a) => dialog(...a), field: (...a) => field(...a), close: () => $('dlg').close(), refresh: () => refresh(), openIn: t => openIn(t) });
-const whole = products({ el, icon, api, post, guard, toast, seal, money, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: () => refresh(), open: id => { openJobs.add(id); closedJobs.delete(id); drawBoard(); const n = jobs.get(id)?.node; n?.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }); jobs.get(id)?.top.focus({ preventScroll: true }); } });
+const whole = products({ el, icon, api, post, guard, toast, seal, money, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: only => refresh(only), open: id => { openJobs.add(id); closedJobs.delete(id); drawBoard(); const n = jobs.get(id)?.node; n?.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }); jobs.get(id)?.top.focus({ preventScroll: true }); } });
 const fromGitHub = issues({ el, api, post, guard, toast, when, hub, models, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: () => refresh() });
 
 /* ---------- tasks ---------- */

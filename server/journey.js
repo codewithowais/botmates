@@ -48,6 +48,29 @@ const code = f => !/^docs\/|\.md$|phases\.json$/i.test(f), test = f => /(^|\/)(t
 const LEFT = /^(?:(?:apps|packages)\/[^/]+\/)?(?:coverage\/(?:lcov-report\/(?:.+\.(?:html|css|png|svg|json|xml|info|txt|md|zip|webm|dat)|prettify\.js|sorter\.js|block-navigation\.js)|[^/]+\.(?:info|json|xml|html))|test-results\/.+\.(?:json|xml|html|txt|md|png|webm|zip)|playwright-report\/(?:index\.html|(?:data|trace)\/.+\.(?:html|css|png|svg|json|xml|info|txt|md|zip|webm|dat)))$|\.(?:db|sqlite3?)(?:-(?:wal|shm|journal))?$/i;
 /* a long list is never cut without a word */
 const names = list => { const few = list.slice(0, 8).map(f => line(f, 60)); return few.join(', ') + (list.length > few.length ? `, +${list.length - few.length}` : ''); };
+/* What a command starts, as text for the owner: the package scripts it runs (with pre and post) and the files they name, read now. A file of a team is only data. Another folder in it (cd, --prefix): then nobody can say here which script it is. */
+const AWAY = /(^|[\s;&|(])(cd|pushd)\s|\s(--prefix|-C|--dir|--cwd|-w|--workspace|-F|--filter)\b/, RUNS = /(?:^|[\s;&|('"])(?:npm (?:run(?:-script)? |(?=(?:start|test|stop|restart)\b))|(?:pnpm|yarn|bun) (?:run )?)([\w:.-]+)/g, ENDS = ['', '.js', '.mjs', '.cjs', '.ts', '/index.js'];
+const sum = s => createHash('sha256').update(s).digest('hex').slice(0, 16), seen = (t, n = 600) => { const s = String(t).replace(/\p{C}|[^\S ]/gu, c => `\\u{${c.codePointAt(0).toString(16)}}`); return s.length > n ? `${s.slice(0, n)} \u2026 (+${s.length - n})` : s; };
+const scriptsOf = dir => { const t = plain(path.join(dir, 'package.json')); if (t === null) return {}; try { const s = JSON.parse(t.replace(/^\uFEFF/, '')).scripts || {}; return Object.fromEntries(Object.entries(s).filter(([, v]) => typeof v === 'string')); } catch { return null; } };
+/* the files a line names, and what is in them: null when that cannot be compared (a link, too large, outside of the folder) */
+function filesIn(text, dir) {
+  const out = {}; for (const w of text.split(/[\s"'`;&|()<>=,]+/)) for (const end of w && !w.startsWith('-') ? ENDS : []) {
+    const f = path.resolve(dir, w + end), rel = path.relative(dir, f).replaceAll('\\', '/'); let s; try { s = fs.lstatSync(f); } catch { continue; } if (s.isDirectory()) continue; const name = rel.startsWith('..') || path.isAbsolute(rel) ? f : rel;
+    try { out[name] = name === rel && s.isFile() && s.size < 2e6 && path.relative(fs.realpathSync(dir), fs.realpathSync(f)) === path.normalize(rel) ? sum(fs.readFileSync(f)) : null; } catch { out[name] = null; } break;
+  } return out;
+}
+/* how the scripts were before any agent began: kept with the plan, because the copies go away */
+export function scriptsNow(dir) { const s = scriptsOf(dir); return s && { scripts: Object.fromEntries(Object.entries(s).map(([n, t]) => [n, sum(t)])), files: Object.assign({}, ...Object.values(s).map(t => filesIn(t, dir))) }; }
+/* since: 'changed', 'same', or 'unknown' when it cannot be told */
+export function startsOf(command, dir, began, project = dir) {
+  const all = scriptsOf(dir), starts = [], names = new Set(), files = {}, own = filesIn(command, dir), was = began?.scripts || {}; let away = !all, changed = false;
+  const from = text => { if (AWAY.test(text)) { away = true; return; } for (const [, n] of text.matchAll(RUNS)) for (const k of [`pre${n}`, n, `post${n}`]) if (all && Object.hasOwn(all, k) && !names.has(k) && names.size < 20) { names.add(k); starts.push({ name: seen(k, 80), text: seen(all[k]) }); Object.assign(files, filesIn(all[k], dir)); if (began && was[k] !== sum(all[k])) changed = true; from(all[k]); } };
+  from(command); let blind = away || !began || names.size >= 20 || !starts.length;
+  for (const [f, h] of Object.entries(files)) if (h === null) blind = true; else if (began && (!Object.hasOwn(began.files, f) || began.files[f] !== h)) { if (began.files[f] === null) blind = true; else changed = true; }
+  /* a file that the command names itself was not noted at the start. In a copy it can be compared with the project */
+  for (const [f, h] of Object.entries(own)) if (!Object.hasOwn(files, f)) { files[f] = h; if (h && Object.hasOwn(began?.files || {}, f)) changed ||= began.files[f] !== null && began.files[f] !== h; else { blind = true; if (dir !== project && h && filesIn(f, project)[f] !== h) changed = true; } }
+  return { starts, files: Object.keys(files).slice(0, 12).map(f => seen(f, 300)), copy: dir !== project, since: changed ? 'changed' : blind ? 'unknown' : 'same' };
+}
 export const steers = files => files.map(f => String(f?.file ?? f).replaceAll('\\', '/')).filter(steering);
 
 /* The phases, as the team wrote them. A file of a team is only data: short texts, a sane number, and never a link that leads out of the copy. */
@@ -172,7 +195,7 @@ export class Journeys {
   spent(j) { return [j.plan, ...(j.plans || []), ...(j.phases || []).flatMap(p => [p.chatId, ...(p.old || [])])].reduce((n, id) => n + (this.store.data.chats.find(c => c.id === id)?.used?.cost || 0), 0); }
   view(projectId) {
     const j = this.of(projectId); if (!j) return null; const p = this.now(j), c = this.chat(p ? p.chatId : j.plan), s = c ? this.runner.status(c.id) : 'idle';
-    return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
+    return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder, ...startsOf(j.command, j.folder, j.began, this.store.project(projectId).path) } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
       /* it goes on without the owner, but nobody works right now */
       rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
       phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
@@ -185,8 +208,8 @@ export class Journeys {
     if (!this.store.agents(p).length) throw new UserError('A whole product needs a team. Add agents to this project first.');
     if (alone && [3, 4].some(n => !this.store.agents(p).some(a => stageOf(a.name) === n))) throw new UserError('To do it all without you, the team needs a reviewer and a tester. Add them to this project first.');
     this.able(model); if (mode === 'plan') mode = 'default';   /* "Plan only" may write no file, not even the plan */
-    most = this.dollars(most); const c = await this.desk.create(projectId, planText(text, !!alone), mode, model || ''); c.title = 'Plan a whole product';
-    const j = { id: randomUUID(), projectId, text, alone: !!alone, auto: !!alone, most, mode: mode || 'default', model: model || '', state: 'planning', plan: c.id, phases: [], at: Date.now() };
+    most = this.dollars(most); const began = scriptsNow(p.path), c = await this.desk.create(projectId, planText(text, !!alone), mode, model || ''); c.title = 'Plan a whole product';
+    const j = { id: randomUUID(), projectId, text, alone: !!alone, auto: !!alone, most, mode: mode || 'default', model: model || '', state: 'planning', plan: c.id, phases: [], at: Date.now(), began };
     this.store.data.journeys = this.all.filter(x => x.projectId !== projectId); this.all.push(j); this.save(j); return this.view(projectId);
   }
   /* Codex does everything alone, so no step would ever have a review. The usual model may also change while a plan runs. */
@@ -325,7 +348,7 @@ export class Journeys {
       const r = await this.desk.add(c.id, tree); if (this.over(j)) return; if (r.moved) return this.poke(j.projectId); if (r.conflicts?.length) return this.wait(j, 'clash', names(r.conflicts));
     }
   }
-  /* Something only the owner can start. A script that the project has already is started there: that one was looked at when it was added, and it still stands when the copy of this step is gone. Everything else is only in the copy. */
+  /* Something only the owner can start. A script that the project has already is started there, because the copy of this step goes away. That proves nothing about it: with "do it all" an agent may have written it and nobody looked. So the page shows what it starts, and whether that changed since the plan began (startsOf). */
   starts(j, c, { what, command }) {
     const name = /^(?:npm run|(?:pnpm|yarn|bun)(?: run)?) ([\w:.-]+)$/.exec(command)?.[1], project = this.store.project(j.projectId).path; let has; try { has = Object.hasOwn(JSON.parse(plain(path.join(project, 'package.json'))).scripts, name); } catch { /* then it is not there */ }
     const folder = has ? project : c.work.dir; if (j.command !== command || j.folder !== folder) { Object.assign(j, { command, folder }); delete j.why; } return this.wait(j, 'waits', what);
