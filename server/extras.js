@@ -73,7 +73,7 @@ export class Workflows {
 const BODIES = new Set(['block', 'round', 'cat', 'bunny', 'bear', 'cloud', 'drop', 'star', 'hex', 'tall', 'wide', 'shield', 'ghost', 'flower']), WEARS = new Set(['none', 'glasses', 'bow', 'helmet', 'cap', 'crown', 'party', 'beret', 'phones', 'tie']);
 const INKS = new Set(['blue', 'sky', 'teal', 'mint', 'green', 'lime', 'yellow', 'sand', 'orange', 'coral', 'red', 'pink', 'magenta', 'violet', 'navy', 'brown', 'slate', 'cream']);
 export function setLook(store, { name, shape, color, wear = 'none', reset }) {
-  name = String(name || ''); if (!/^[a-z0-9-]{0,64}$/.test(name)) throw new UserError('That agent was not found.'); const looks = store.data.looks ||= {};
+  name = String(name || ''); if (!/^[\w-]{0,64}$/.test(name) || name === '__proto__') throw new UserError('That agent was not found.'); const looks = store.data.looks ||= {};
   if (reset) delete looks[name]; else { if (!BODIES.has(shape) || !WEARS.has(wear) || !(INKS.has(color) || /^#[0-9a-f]{6}$/.test(color))) throw new UserError('Choose a body and a colour.'); looks[name] = { shape, color, wear }; } store.save();
 }
 

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { textOf } from './store.js';
+import { role } from '../web/role.js';
 
 const SKIP = /^(node_modules|vendor|dist|build|out|target|coverage|venv|env|Pods|DerivedData|__pycache__|bower_components|docs?|examples?|fixtures|tests?|__tests__)$|^\./, MOST = 4000, DEEP = 4;
 const LISTS = /^(package\.json|requirements[\w-]*\.txt|pyproject\.toml|Pipfile|go\.mod|Gemfile|composer\.json|Cargo\.toml|pom\.xml|build\.gradle(\.kts)?|pubspec\.yaml|[\w.-]+\.csproj)$/;
@@ -38,6 +39,6 @@ export const crewFor = root => ['product', 'architect', ...builders(root), 'revi
 /* What a team has nobody for. One builder for everything is enough for a small project, so then it takes at least two kinds of work before anybody is proposed. */
 const DOES = { 'frontend-engineer': /front|(^|-)(ui|web)(-|$)|react/, 'mobile-engineer': /mobile|(^|-)(ios|android)(-|$)|flutter/, 'backend-engineer': /back-?end|(^|-)(api|server)(-|$)/, 'database-engineer': /database|(^|-)(db|sql|dba)(-|$)/, 'ai-engineer': /(^|-)(ai|ml|llm)(-|$)/, 'data-engineer': /(^|-)(data|analytics?)(-|$)/, 'devops-engineer': /devops|infra|platform|(^|-)(sre|ops)(-|$)/ };
 export function lacking(root, team) {
-  if (team.length < 2) return []; const need = builders(root).filter(n => DOES[n]), open = need.filter(n => !team.some(t => DOES[n].test(t)));
+  if (team.length < 2) return []; team = team.map(role); const need = builders(root).filter(n => DOES[n]), open = need.filter(n => !team.some(t => DOES[n].test(t)));
   const one = team.some(t => /full-?stack|^(software-)?(engineer|developer)$/.test(t)); return one && need.length < 2 ? [] : open;
 }

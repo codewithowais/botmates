@@ -1,8 +1,7 @@
 import { headOf, samePart } from './looks.js';
-import { DESIGNS, PLANS, REVIEWS } from './standards.js';
+import { role, stageOf } from '../web/role.js'; export { stageOf };
 /* Where a request is in the team's process, from the manager chat's own items. */
 export const STAGES = ['Plan', 'Design', 'Build', 'Review', 'Test', 'Final check'];
-export const stageOf = n => PLANS.test(n) ? 0 : DESIGNS.test(n) || /^ux|(^|-)ux(-|$)/.test(n) ? 1 : REVIEWS.test(n) ? 3 : /(^|-)(qa|test|testing|tester)(-|$)/.test(n) ? 4 : 2;
 /* A question that was only answered changes nothing, so what was built, reviewed and tested still holds. A command may change files: after it nothing old is claimed. */
 const LOOKS = /^(Read|Grep|Glob|LS|WebFetch|WebSearch|ToolSearch|TaskList|TaskGet|AskUserQuestion|Skill)$/, asks = i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text);
 export function settled(items, busy = false) {
@@ -12,7 +11,7 @@ export function settled(items, busy = false) {
   close(true); return out;
 }
 /* Claude Code's own helpers that only read */
-export const LOOKERS = /^(Explore|Plan|claude-code-guide)$/;
+export const looker = who => /^(explore|plan|claude-code-guide)$/.test(role(who));
 /* A review or a test may begin on a finished part while another is still being built. Then it says nothing about the last change, and that is written down when it begins: later nobody can see it.
    beside: who of the same name was at work then. Several with one name each have a module, so the yes of one is not the yes of the other. was: the piece of work this one goes on with. */
 export function begins(items, t, was) {
@@ -20,7 +19,7 @@ export function begins(items, t, was) {
   if ([3, 4].includes(stageOf(t.who)) && on.some(builds)) t.early = true; const same = on.filter(i => i.who === t.who).map(i => i.id); if (same.length) t.beside = same; return t;
 }
 /* who only reads, and who writes the papers */
-export const HELPERS = /^(Explore|Plan|claude-code-guide)$|(^|-)((tech|technical|docs?)-writer|documentation(-\w+)?)$/, builds = i => stageOf(i.who) === 2 && !HELPERS.test(i.who);
+const PAPERS = /(^|-)((tech|technical|docs?)-writer|documentation(-\w+)?)$/; export const builds = i => stageOf(i.who) === 2 && !looker(i.who) && !PAPERS.test(role(i.who));
 /* QA says in the last line of its report whether it really tried the thing: the work of a tester who was stopped by a refused command is done, but nothing was tested. An older report has no such line; there only plain words count.
    'none': nothing was tested. 'part': some of it was not. */
 export function triedOf(text) {
@@ -42,7 +41,7 @@ export function progress(all, busy = false) {
     const left = runs[at].filter((x, k) => x === i || x.part && x.agentId && !runs[at].slice(k + 1).some(y => y.agentId === x.agentId || !y.part || samePart(y.part, x.part)));
     s.who = now.who; s.n++; s.state = now.status === 'done' && left.some(x => x.status === 'failed') ? 'failed' : now.status; delete s.part; if (now.part) s.part = now.part; delete s.all; if (all.length > 1) s.all = all; delete s.old; delete s.tried; if (i.early) s.old = true; const less = at === 4 && left.filter(x => x.status === 'done').map(x => triedOf(x.result)).find(Boolean); if (less) s.tried = less;
     /* what was reviewed or tested before somebody built again says nothing about the last change */
-    if (at === 2 && !LOOKERS.test(i.who)) for (const n of [3, 4, 5]) if (steps[n]) steps[n].old = true;
+    if (at === 2 && !looker(i.who)) for (const n of [3, 4, 5]) if (steps[n]) steps[n].old = true;
   }
   return Array.from({ length: 6 }, (_, n) => steps[n] || null);
 }

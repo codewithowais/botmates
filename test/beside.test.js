@@ -12,7 +12,10 @@ import { elsewhere, foreign, placeNamed } from '../server/platform.js';
 import { toItems, serves, unended } from '../server/messages.js';
 import { drive, installs, onlyWaits, sameNumber, takesBack, writes } from '../server/beside.js';
 import { builds, progress, stageOf } from '../server/progress.js';
-import { kindOf, rolesRules } from '../server/standards.js';
+import { kindOf, managerPrompt, rolesRules } from '../server/standards.js';
+import { codeRules, eyeOf } from '../server/skills.js';
+import { setLook } from '../server/extras.js';
+import { sameAgent, titled } from '../web/role.js';
 import { ROLES } from '../server/library.js';
 
 const FOLDS = process.platform !== 'linux', temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
@@ -21,8 +24,8 @@ process.env.BOTMATES_COPIES = path.join(temp(), 'copies');
 const slash = p => p.replaceAll('\\', '/');
 const until = async f => { for (let i = 0; i < 1600; i++) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
 /* A team at work. go: an agent begins; over: it ends; edit, run: what it does, first asked of the hooks and then really done. They give back the refusal, or what was said beside it in brackets. */
-async function team() {
-  const dir = temp(), store = new Store(path.join(dir, 'data')), app = path.join(dir, 'app'); fs.mkdirSync(app); const project = store.addProject(app); let hooks;
+async function team(names = []) {
+  const dir = temp(), store = new Store(path.join(dir, 'data')), app = path.join(dir, 'app'); fs.mkdirSync(path.join(app, '.claude/agents'), { recursive: true }); for (const n of names) fs.writeFileSync(path.join(app, '.claude/agents', `${n}.md`), `---\nname: ${n}\ndescription: x\n---\nx`); const project = store.addProject(app); let hooks;
   const r = new Runner(store, () => {}, { query: ({ prompt, options }) => { hooks = options.hooks; return Object.assign((async function* () { for await (const m of prompt) { void m; yield { type: 'system', subtype: 'init', session_id: 's' }; } })(), { interrupt: async () => {}, setPermissionMode: async () => {}, close() {} }); } });
   const chat = store.newChat(project.id, null); await r.send(chat, 'go'); await until(() => chat.sessionId); const l = r.live.get(chat.id); let n = 0;
   const fire = async (event, i) => { let said = ''; for (const m of hooks[event]) if (!m.matcher || new RegExp(`^(${m.matcher})$`).test(i.tool_name)) for (const f of m.hooks) { const o = (await f({ hook_event_name: event, cwd: app, ...i })).hookSpecificOutput; if (o?.permissionDecision === 'deny') return o.permissionDecisionReason; if (o?.additionalContext) said += `[${o.additionalContext}]`; } return said; };
@@ -104,6 +107,34 @@ test('who builds and who looks is known by the name, for all ready roles, own on
   /* what it is for: work after the review makes the review old, whoever did it */
   const done = who => ({ kind: 'tool', id: who, who, job: 'x', status: 'done', result: 'APPROVED' }), old = who => progress([done('backend-engineer'), done('reviewer'), done(who)])[3].old; assert.ok(old('refactor-engineer')); assert.ok(old('product-engineer')); assert.ok(!old('web-product'));
   assert.deepEqual(takesBack('', '/x'), []);
+});
+
+test('a role is known in every spelling, and the server and the page agree', async () => {
+  for (const [n, kind, stage] of [['Backend_Engineer', 'builder', 2], ['QA_Engineer', 'qa', 4], ['QA Engineer', 'qa', 4], ['CTO', 'architect', 1], ['UX_Designer', 'builder', 1], ['Product_Manager', 'product', 0], ['Code_Reviewer', 'reviewer', 3], ['Security-Reviewer', 'reviewer', 3], ['product-reviewer', 'reviewer', 3], ['architecture-reviewer', 'reviewer', 3]]) {
+    assert.equal(kindOf(n), kind, n); assert.equal(stageOf(n), stage, n); assert.equal(builds({ who: n }), stage === 2, n); assert.ok(rolesRules(n), n); const plain = n.toLowerCase().replace(/[_ ]/g, '-');
+    assert.equal(rolesRules(n), rolesRules(plain), n); assert.equal(eyeOf(n), eyeOf(plain), n); assert.equal(codeRules(n, '/x'), codeRules(plain, '/x'), n); }
+  for (const n of ['Tech_Writer', 'Explore', 'explore']) assert.ok(!builds({ who: n }), n);
+  assert.match(managerPrompt([{ name: 'Backend_Engineer' }, { name: 'Security_Reviewer' }, { name: 'Code_Reviewer' }, { name: 'QA_Engineer' }], false), /start Code_Reviewer and QA_Engineer|start Security_Reviewer and QA_Engineer/, 'called as the owner wrote them');
+  /* the page has no way to say it differently: it looks at names through the same function */
+  for (const f of ['about', 'people', 'more', 'app']) assert.match(fs.readFileSync(new URL(`../web/${f}.js`, import.meta.url), 'utf8'), /import \{[^}]*\brole\b[^}]*\} from '\/role\.js'/, f);
+});
+
+test('an agent that is called in another spelling is still the one of the team, and two that differ only in letters are never taken for each other', async () => {
+  const agent = (t, n, file = n) => t.write(`.claude/agents/${file}.md`, `---\nname: ${n}\ndescription: x\n---\nx`), t = await team(['backend-engineer', 'QA_Engineer']);
+  t.go('a', 'Backend_Engineer', 'x'); t.go('b', 'backend-engineer', 'y'); t.go('c', 'qa-engineer', 'z'); assert.deepEqual(t.l.items.filter(i => i.who).map(i => i.who), ['backend-engineer', 'backend-engineer', 'QA_Engineer']);
+  assert.deepEqual(t.l.items.find(i => i.id === 'b').beside, ['a'], 'two of one role at work'); assert.match((await t.edit('a', 'one')) + await t.edit('b', 'one'), /backend-engineer is at work/); t.r.close(t.chat.id);
+  const said = toItems([{ type: 'assistant', uuid: '1', message: { content: [{ type: 'tool_use', id: 'a', name: 'Agent', input: { subagent_type: 'Backend_Engineer', description: 'x' } }] } }], false, ['backend-engineer']); assert.equal(said[0].who, 'backend-engineer', 'also in a saved chat');
+  assert.equal(sameAgent('Backend_Engineer', ['Backend-Engineer', 'backend-engineer']), 'Backend_Engineer', 'nobody knows which'); assert.equal(sameAgent('backend-engineer', ['Backend-Engineer', 'backend-engineer']), 'backend-engineer'); assert.equal(sameAgent('general-purpose', ['qa']), 'general-purpose');
+  const store = t.r.store, id = t.chat.projectId; assert.throws(() => store.createAgent(id, { name: 'QA Engineer', title: 'x' }), /QA_Engineer already works/); agent(t, 'CTO'); assert.throws(() => store.createAgent(id, { name: 'cto', title: 'x' }), /CTO already works/);
+  /* the owner's own look for such an agent */
+  setLook(store, { name: 'QA_Engineer', shape: 'cat', color: 'red' }); assert.equal(store.data.looks.QA_Engineer.color, 'red'); for (const name of ['__proto__', 'a/b', '../x']) assert.throws(() => setLook(store, { name, shape: 'cat', color: 'red' }), /not found/); assert.equal({}.shape, undefined);
+  /* on the page a name with letters of its own stays as it was written */
+  assert.deepEqual(['backend-engineer', 'Backend-Engineer', 'QA_Engineer', 'qa-engineer', 'CTO', 'cto'].map(titled), ['Backend Engineer', 'Backend-Engineer', 'QA_Engineer', 'QA Engineer', 'CTO', 'CTO']);
+});
+
+test('what the owner writes to one of several of the same name reaches the one that is still at work', async () => {
+  const t = await team(), to = async () => (await t.r.runFor(t.chat, 'frontend-engineer')).agentId; t.go('a', 'frontend-engineer', '[Orders] screens'); t.go('b', 'frontend-engineer', '[Stock] screens'); assert.equal(await to(), 'bk');
+  t.over('b'); assert.equal(await to(), 'ak', 'the other one has finished'); t.over('a'); assert.equal(await to(), 'bk', 'nobody at work: the newest, as before'); t.r.close(t.chat.id);
 });
 
 test('Windows: Git Bash and PowerShell each write a path in their own way', async () => {

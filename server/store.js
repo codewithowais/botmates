@@ -1,5 +1,6 @@
 /* Projects, agents and the list of chats. Saved in data/state.json on this computer. */
 import { isClaude } from './claudemodels.js';
+import { role } from '../web/role.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -139,7 +140,7 @@ export class Store {
     const line = s => String(s || '').replace(/\s+/g, ' ').trim();
     if (!id) throw new UserError('Give the agent a name using English letters or numbers.');
     if (!line(title)) throw new UserError('Say what this agent helps with.');
-    if (this.agents(p).some(a => a.name === id)) throw new UserError(`${id} already works on this project. Choose another name.`);
+    const same = this.agents(p).find(a => role(a.name) === id); if (same) throw new UserError(`${same.name} already works on this project. Choose another name.`);
     const dir = path.join(p.path, '.claude', 'agents');
     fs.mkdirSync(dir, { recursive: true });
     const body = String(instructions || '').trim() || `You help with: ${line(title)}`;

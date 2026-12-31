@@ -45,6 +45,7 @@ import { SOON, waits as busyOn, atWork, coming, placeOf, grows, goesBack, opens,
 import { dress } from '/art.js';
 import { fold } from '/fold.js';
 import { about as jobOf } from '/about.js';
+import { kindOf, role, stageOf, titled } from '/role.js';
 import { products } from '/journey.js';
 import { askedFor, heardAs, meansLine, FREELY, FREELY_MEANS } from '/asks.js';
 
@@ -95,7 +96,7 @@ const newest = async work => { const n = ++opening, r = await work(); return n =
 const seat = p => p.personal && p.name === 'Personal' ? tr('My assistant') : own(p.name);
 const studioIs = id => !!state.studio && state.studio.id === id, project = () => state.projects.find(p => p.id === projectId) || (studioIs(projectId) ? state.studio : undefined);
 const whose = (name, id = chat?.projectId) => !name && studioIs(id) ? tr('App maker') : label(name);
-const label = name => name ? own(name.split('-').map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ')) : tr('Manager');
+const label = name => name ? own(titled(name)) : tr('Manager');
 DOMPurify.addHook('afterSanitizeAttributes', n => { if (n.tagName === 'A') { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener noreferrer'); } });
 /* Screenshots named in a report are shown in it. The server only gives pictures from this project. */
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -628,7 +629,6 @@ function drawNow() {
 }
 setInterval(() => { if (chat?.id && !document.hidden && !$('now').hidden) drawNow(); }, 1000);
 /* ---------- team progress ---------- */
-const ORDER = [/^product/, /architect|(^|-)cto(-|$)|^ux/, /engineer|developer|frontend|backend|database|designer|writer/, /review|audit/, /(^|-)(qa|test|testing|tester)(-|$)/, /^\/check$/];
 const managerId = () => project()?.agents.find(a => !a.name)?.chat?.id;
 /* An agent's own chat also shows what it does for the manager. */
 function chatStatus() {
@@ -636,7 +636,7 @@ function chatStatus() {
   if (chat.requests?.some(r => r.helper === chat.agent)) return 'waiting';
   return project()?.agents.some(a => a.chat?.team?.includes(chat.agent)) ? 'working' : 'idle';
 }
-const place = n => { const i = [5, 4, 3, 0, 1, 2].find(i => ORDER[i].test(n)); return i ?? 2.5; };
+const place = n => n === '/check' ? 5 : stageOf(n) === 2 && !kindOf(n) ? 2.5 : stageOf(n);
 function drawProcess() {
   const team = project()?.agents.filter(a => a.name) || [], box = $('steps');
   let runs = new Map(), asked = null;
@@ -649,7 +649,7 @@ function drawProcess() {
   }
   if ($('process').hidden === !!runs.size) $('process').hidden = !runs.size; if (!runs.size) { box.dataset.is = ''; return; }
   /* A big team: show who took part, and one place for a builder until one has started. */
-  const free = team.map(a => a.name).filter(n => team.length < 7 ? true : place(n) !== 2 && !/^ux|security/.test(n)), building = [...runs.keys()].some(n => place(n) === 2);
+  const free = team.map(a => a.name).filter(n => team.length < 7 ? true : place(n) !== 2 && !/^ux|security/.test(role(n))), building = [...runs.keys()].some(n => place(n) === 2);
   const lead = team.find(a => place(a.name) === 0)?.name, last = lead && team.some(a => place(a.name) === 4) ? ['/check'] : [];
   const names = [...new Set([...free, ...(building || free.some(n => place(n) === 2) || !team.some(a => place(a.name) === 2) ? [] : ['engineer']), ...runs.keys(), ...last])].sort((a, b) => place(a) - place(b));
   const steps = names.map(n => { const r = runs.get(n); return { name: n, item: r?.last, state: r?.last.status || 'todo', text: !r ? '' : r.on > 1 ? `${r.on} at work` : r.last.status === 'running' ? 'Working…' : r.last.status === 'failed' ? 'Did not finish' : r.n > 1 ? `Done, round ${r.n}` : 'Done' }; });

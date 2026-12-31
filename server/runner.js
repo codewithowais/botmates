@@ -12,9 +12,9 @@ import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, re
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
-import { begins, builds, cutOff, ended, LOOKERS, stageOf } from './progress.js';
+import { begins, builds, cutOff, ended, looker, stageOf } from './progress.js';
 import { installs, onlyWaits, sameNumber, seen, takesBack, writes } from './beside.js';
-import { visible } from '../web/diff.js';
+import { visible } from '../web/diff.js'; import { sameAgent } from '../web/role.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
 import { BUILDERS, managerPrompt, rulesFor, rulesBeside, CARDS, COMPUTER } from './standards.js';
@@ -98,15 +98,17 @@ export class Runner {
   team(id) { return [...new Set([...(this.live.get(id)?.tools.values() || [])].filter(t => t.who && t.status === 'running').map(t => t.who))]; }
   requests(id) { return [...(this.live.get(id)?.pending.values() || [])].map(p => p.view); }
 
+  /* the names of the agents that this chat can call */
+  names(chat) { const p = this.store.data.projects.find(p => p.id === chat.projectId); return !p ? [] : (p.linked ? chat.work?.copies ? this.linked.team(chat) : [] : this.store.agents(p)).map(a => a.name); }
   async items(chat) {
     const live = this.live.get(chat.id);
     if (live) return live.items;
-    const from = chat.sessionId || chat.copyOf, before = []; for (const b of chat.before || []) before.push(...await this.told(b.sessionId));
+    const from = chat.sessionId || chat.copyOf, before = [], team = this.names(chat); for (const b of chat.before || []) before.push(...await this.told(b.sessionId, team));
     if (!from) return withNotices(chat, before);
-    return withNotices(chat, [...before, ...await this.told(from)]);
+    return withNotices(chat, [...before, ...await this.told(from, team)]);
   }
-  async told(from) {
-    const items = toItems(await this.readSession(from));
+  async told(from, team) {
+    const items = toItems(await this.readSession(from), false, team);
     /* A stopped review must not look like a finished one after a restart. */
     await Promise.all(items.filter(i => i.unsure).map(async i => { const waits = i.unsure === 'waits'; delete i.unsure; const own = await this.readHelper(from, i.agentId).catch(() => []), end = waits && unended(own) ? null : endOf(own); if (end === null) i.status = 'failed'; else if (end) i.result = fit(end); }));
     return items;
@@ -125,8 +127,8 @@ export class Runner {
     }));
     return work;
   }
-  /* The newest piece of work this agent did for the manager, if its own chat should continue that. */
-  async runFor(manager, agent, since = 0) { return manager ? (await this.items(manager)).findLast(i => i.who === agent && i.agentId && (i.at || 0) >= since) : null; }
+  /* The newest piece of work this agent did for the manager, if its own chat should continue that. Of several with one name, one that is still at work comes first. */
+  async runFor(manager, agent, since = 0) { const all = manager ? (await this.items(manager)).filter(i => i.who === agent && i.agentId && (i.at || 0) >= since) : []; return all.findLast(i => i.status === 'running') || all.at(-1) || null; }
   async relay(manager, run, text, mode, anyway) {
     text = String(text || '').trim(); if (!text) throw new UserError('Write a message first.');
     const blocked = await this.send(manager, relayText(run.who, run.agentId, text), mode, anyway); if (blocked) return blocked;
@@ -338,7 +340,7 @@ export class Runner {
   tick(l) { return l.tick = (l.tick || 0) + 1; }   /* what came before what, also within one millisecond */
   runOf(l, id) { return id && l.items.findLast(x => x.who && x.agentId === id && x.status === 'running'); }
   /* Who else is at work here: null when it is not known who asks. Who only looks around is not disturbed. */
-  others(l, id) { return id && !this.runOf(l, id) ? null : l.items.filter(x => x.who && x.agentId && x.agentId !== id && x.status === 'running' && !LOOKERS.test(x.who)); }
+  others(l, id) { return id && !this.runOf(l, id) ? null : l.items.filter(x => x.who && x.agentId && x.agentId !== id && x.status === 'running' && !looker(x.who)); }
   /* Commands that cost somebody else's work are refused while somebody else is at work, and it is noted how the files of the others and those that it names look before the command (server/beside.js).
      Who works alone is noted too, for somebody may join him, but nothing is refused then. */
   mayRun(l, i, dir) {
@@ -513,7 +515,7 @@ export class Runner {
           item.text = b.text; if (m.message.model && m.message.model !== '<synthetic>') item.model = m.message.model;
           if (l.streaming) { l.streaming = null; l.unsent = false; this.emit({ type: 'item', chatId: chat.id, item }); } else this.add(l, item);
           this.note(chat, b.text); this.heard?.(chat, b.text);
-        } else if (b.type === 'tool_use') { const t = toolItem(b); if (STARTS.test(b.name)) l.ran = true; if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); if (t.who) { /* who has a look begun takes the builders for ready */ if ([3, 4].includes(stageOf(t.who))) for (const x of l.items) if (x.waits && builds(x)) this.rested(l, x); begins(l.items, t); } this.add(l, t); this.skilled(l, chat.agent || '', b);
+        } else if (b.type === 'tool_use') { const t = toolItem(b); if (STARTS.test(b.name)) l.ran = true; if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); if (t.who) { t.who = sameAgent(t.who, this.names(chat)); /* who has a look begun takes the builders for ready */ if ([3, 4].includes(stageOf(t.who))) for (const x of l.items) if (x.waits && builds(x)) this.rested(l, x); begins(l.items, t); } this.add(l, t); this.skilled(l, chat.agent || '', b);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
           if (b.name === 'SendMessage') { const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }
         }

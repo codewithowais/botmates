@@ -1,21 +1,10 @@
-import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { kindOf, role } from '../web/role.js'; export { kindOf };
 
 /* How many build at the same time in one task. Each starts tests and a server of its own beside the others, up to three tasks work side by side (server/desk.js), and all of them use up the same plan. More also means more to join in the end. */
 export const BUILDERS = os.totalmem() < 12e9 ? 2 : 4;
 /* How to divide really large work. Only who has such work reads it: every other task would pay for it. */
 export const DIVIDED = path.join(path.dirname(fileURLToPath(import.meta.url)), '../library/skills/whole-product/several-builders.md');
 /* How every team works, in every project. Given to agents when they start, so older agent files follow it too. */
-/* What an agent is for, by its name alone, for the ready roles and for names that owners give. In linked projects the name of the project may stand in front ("web-product"). A word counts as a word: a refactor-engineer is no CTO, and who builds the preview does not review. */
-export const REVIEWS = /(?<!p)review|audit/, PLANS = /^product(?!ion)(?!.*(engineer|developer|designer|builder))|(^|-)product(-(manager|owner))?$/, DESIGNS = /architect|(^|-)cto(-|$)/;
-export function kindOf(name = '') {
-  if (REVIEWS.test(name)) return 'reviewer';
-  if (/(^|-)(qa|test|tester|testing)(-|$)/.test(name)) return 'qa';
-  if (PLANS.test(name)) return 'product';
-  if (DESIGNS.test(name)) return 'architect';
-  if (/engineer|developer|designer|frontend|backend|database|devops|mobile|writer|programmer|coder|full-?stack|(^|-)(dev|sre)(-|$)/.test(name)) return 'builder';
-  return null;
-}
-
 /* Claude Code can run commands in a sandbox. Tests that open a port or write outside the project fail there, and nobody's code is at fault. */
 export const SANDBOX = `Failures that come from Claude Code's sandbox:
 - Commands may run inside a sandbox ("echo $SANDBOX_RUNTIME" says 1 there). It stops opening ports, writing outside the project, other programs and the internet. Signs: EPERM, "operation not permitted", "listen EPERM", <sandbox_violations>, a blocked host.
@@ -91,7 +80,7 @@ Proof:
 - Say whether the change is small or major, so QA knows how much to test.`,
 };
 /* who writes texts or plans screens builds nothing, so most rules for builders would only cost */
-export const rolesRules = name => kindOf(name) === 'builder' && /(^|-)writer(-|$)|^ux-designer$/.test(name) ? RULES.words : RULES[kindOf(name)];
+export const rolesRules = name => kindOf(name) === 'builder' && /(^|-)writer(-|$)|^ux-designer$/.test(role(name)) ? RULES.words : RULES[kindOf(name)];
 export function rulesFor(name, proof) { const r = rolesRules(name); return r ? `How this team works:\n${typeof r === 'function' ? r(proof) : r}` : ''; }
 
 /* The same rules stand in the file of an agent that BotMates made, sometimes in an older version. Only what is missing there is said again: it is paid for with every step. */
@@ -101,8 +90,8 @@ export function rulesBeside(agent, name, proof) { const all = rulesFor(name, pro
 export function managerPrompt(agents, hasBuildSkill) {
   if (!agents.length) return 'The owner is using BotMates. This project has no team yet. If a request would clearly be better with experts, say in one line that they can press "Add agents" and let Claude suggest a team. Change only what the request needs, and check everything that uses it.';
   const product = agents.find(a => kindOf(a.name) === 'product')?.name;
-  const reviewer = (agents.find(a => a.name === 'reviewer') || agents.find(a => kindOf(a.name) === 'reviewer'))?.name, qa = agents.find(a => kindOf(a.name) === 'qa')?.name;
-  const guard = reviewer && agents.find(a => /security/.test(a.name) && kindOf(a.name) === 'reviewer')?.name;
+  const reviewer = (agents.find(a => role(a.name) === 'reviewer') || agents.find(a => kindOf(a.name) === 'reviewer'))?.name, qa = agents.find(a => kindOf(a.name) === 'qa')?.name;
+  const guard = reviewer && agents.find(a => /security/.test(role(a.name)) && kindOf(a.name) === 'reviewer')?.name;
   return `The owner is using BotMates and talks only to you, the manager. Your team:
 ${agents.map(a => `- ${a.name}: ${String(a.title || '').slice(0, 140)}`).join('\n')}
 

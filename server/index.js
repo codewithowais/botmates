@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { wholeSession } from './whole.js';
 import { Store, UserError, isFresh } from './store.js';
+import { role } from '../web/role.js';
 import { cloudNote } from './cloud.js';
 import { pastWork } from './pastwork.js';
 import { pastChats } from './pastchats.js';
@@ -58,7 +59,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art', 'journey'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art', 'journey'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -247,7 +248,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     /* the team that fits what is in the folder */
     'POST /api/team/usual': b => api['POST /api/team/add']({ projectId: b.projectId, roles: crewFor(home(b.projectId).path).map(name => ({ name })) }),
     'POST /api/team/add': b => {
-      const p = home(b.projectId), have = new Set(store.agents(p).map(a => a.name)), roles = (b.roles || []).map(x => ({ ...ROLES.find(r => r.name === x.name), focus: x.focus })).filter(r => r.name && !have.has(r.name));
+      const p = home(b.projectId), have = new Set(store.agents(p).map(a => role(a.name))), roles = (b.roles || []).map(x => ({ ...ROLES.find(r => r.name === x.name), focus: x.focus })).filter(r => r.name && !have.has(r.name));
       if (!roles.length) throw new UserError('Choose at least one expert.');
       for (const r of roles) store.createAgent(p.id, { name: r.name, title: r.title, tools: r.tools, instructions: instructionsFor(r, { domain: b.domain, focus: r.focus }) });
       runner.reload(p.id); return { added: roles.map(r => r.name) };

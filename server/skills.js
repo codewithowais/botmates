@@ -8,12 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { UNSEEN } from './bridge.js';
 import { foreign, placeOf } from './platform.js';
 import { parseHead, value, skillsFor } from './profile.js';
-import { kindOf } from './standards.js';
+import { kindOf, role } from '../web/role.js';
 
 export const SHELF = path.join(path.dirname(fileURLToPath(import.meta.url)), '../library/skills');
 const OURS = ['modern-interface', 'clear-flows', 'motion-with-meaning', 'design-check'];
 /* What somebody has to do with screens, by the name. Somebody who builds "everything" (engineer, developer) makes the screens too. */
-export function eyeOf(name = '') {
+export function eyeOf(name) {
+  name = role(name);
   if (/(^|-)(ux|ui|designer|design)(-|$)/.test(name)) return 'design'; const kind = kindOf(name); if (kind === 'qa') return 'check'; if (kind === 'reviewer') return 'review';
   if (/(^|-)(front-?end|web|mobile|ios|android|full-?stack)(-|$)/.test(name)) return 'build';
   return kind === 'builder' && !/back-?end|data|devops|queue|integration|performance|(^|-)(ai|ml|api|infra|platform|security)(-|$)|writer/.test(name) ? 'build' : null;
@@ -40,6 +41,7 @@ ${eye === 'build' ? 'Before you report, look at the screen at 1280 and 390 and r
 }
 /* Good practice for code, the same way: one line for who writes or reviews code, and the skill itself only when the change is worth it */
 export function codeRules(name, dir) {
+  name = role(name);
   const kind = kindOf(name); if (!['builder', 'reviewer'].includes(kind) || eyeOf(name) === 'design' || /writer|docs|copy/.test(name)) return ''; const own = path.join(dir, '.claude', 'skills', 'code-well', 'SKILL.md'), apart = path.join(dir, '.claude', 'skills', 'keep-customers-apart', 'SKILL.md');
   return `Code. ${kind === 'reviewer' ? 'When you review' : 'Before you write'} more than about ten lines of code, read ${fs.existsSync(own) ? own : path.join(SHELF, 'code-well.md')} once: the first part and the part that fits the change. The project's own way wins over it.
 Does the app hold data of several companies, teams or customers that must not see each other? Then read ${fs.existsSync(apart) ? apart : path.join(SHELF, 'keep-customers-apart.md')} too, before you touch anything that reads or saves data.`;
