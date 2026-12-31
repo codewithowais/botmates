@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { ownEnv, makePlace, whereTo, shared, readStart } from '../server/owndata.js';
 import { Previews, portWords } from '../server/preview.js';
 import { Store } from '../server/store.js';
@@ -38,12 +38,19 @@ test('what stays shared is read from the settings files and from links', { skip:
   assert.deepEqual(shared(dir, { MYSQL_HOST: 'live.example.com', PATH: '/usr/bin', HOME: '/x' }), [{ from: '.env', name: 'DATABASE_URL', to: 'PostgreSQL on db.example.com' }, { from: '.env', name: 'REDIS_URL', to: 'Redis on localhost:6379' }, { from: '', name: 'MYSQL_HOST', to: 'a server on live.example.com' }, { from: '', name: path.join('storage', 'uploads'), to: `a link to ${real}` }]);
 });
 
+test('on a Mac a browser of a tried app is told where its temporary files go', () => {
+  const of = platform => ownEnv({ MAC_CHROMIUM_TMPDIR: '/old' }, '/t/home', '/tmp/bm-1', { platform, home: '/home/me', there: () => false }).MAC_CHROMIUM_TMPDIR; assert.equal(of('darwin'), '/tmp/bm-1'); assert.equal(of('linux'), '/old');
+});
+test('on Windows the folder for temporary files of a BotMates that was killed goes with the next app that is tried', { skip: !WIN && 'elsewhere a helper does it at once' }, () => {
+  const gone = spawnSync(process.execPath, ['-e', '0']).pid, old = path.join(os.tmpdir(), `bm-${gone}-aB3dE6`), theirs = path.join(os.tmpdir(), 'bm-aB3dE6'); for (const d of [old, theirs]) { fs.mkdirSync(d); fs.writeFileSync(path.join(d, 'x'), ''); }
+  const p = makePlace(path.join(temp(), '.try')); assert.match(path.basename(p.tmp), new RegExp(`^bm-${process.pid}-`)); assert.equal(fs.existsSync(old), false); assert.ok(fs.existsSync(theirs)); p.clean(); assert.equal(fs.existsSync(p.tmp), false);
+});
 test('an app that is tried writes into its own place, begins empty each time, and leaves nothing in the temp folder', async () => {
   const dir = temp(), area = path.join(temp(), '.try'), p = new Previews(), node = `"${process.execPath}"`; let seen;
   fs.writeFileSync(path.join(dir, 'app.mjs'), "import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; const f = path.join(os.homedir(), 'book.json'), was = fs.existsSync(f); fs.writeFileSync(f, '{}'); fs.writeFileSync(path.join(os.tmpdir(), 'x'), ''); http.createServer((q, r) => r.end(JSON.stringify({ f, was, tmp: os.tmpdir() }))).listen(process.env.PORT, '127.0.0.1');");
   for (let i = 0; i < 2; i++) {
     await p.start('a', dir, `${node} app.mjs`, area); await until(() => p.view('a').state !== 'starting'); assert.equal(p.view('a').state, 'open', p.view('a').error); assert.equal(p.view('a').own, true); seen = await (await fetch(p.view('a').url)).json();
-    assert.ok(seen.f.startsWith(area + path.sep), seen.f); assert.equal(seen.was, false); assert.ok(!seen.tmp.startsWith(area)); assert.ok(seen.tmp.length < os.tmpdir().length + 14, 'a short path, for the files programs talk through');
+    assert.ok(seen.f.startsWith(area + path.sep), seen.f); assert.equal(seen.was, false); assert.ok(!seen.tmp.startsWith(area)); assert.ok(seen.tmp.length < os.tmpdir().length + (WIN ? 21 : 14), 'a short path, for the files programs talk through');
   }
   await p.stop('a'); await until(() => !fs.existsSync(seen.tmp)); assert.equal(fs.readdirSync(area).length, 1);
   await p.start('b', dir, `${node} -e "console.error(require('os').homedir());process.exit(1)"`); await until(() => p.view('b').state === 'failed'); assert.equal(p.view('b').own, false); assert.match(p.view('b').error, new RegExp(os.homedir().replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))); p.closeAll();

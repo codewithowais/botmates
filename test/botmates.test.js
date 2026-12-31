@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { cleanUserText, toItems } from '../server/messages.js';
 import { Store, parseAgent } from '../server/store.js';
@@ -340,6 +341,13 @@ test('a click is only made while the screen is still what the agent saw', async 
   await m.note(); await m.act({ action: 'click', x: 640, y: 100 }); await m.act({ action: 'type', text: 'ok' }); assert.deepEqual(did, ['click 756 118', 'type']);
   now.front = 2; await assert.rejects(m.act({ action: 'type', text: 'secret' }), no); await assert.rejects(m.act({ action: 'type', text: 'again' }), no);   /* another window came up: needs a new look */
   await m.note(); now.x += 50; await assert.rejects(m.act({ action: 'click', x: 1, y: 1 }), no); assert.equal(did.length, 2);   /* the owner moved the mouse */
+});
+test('a picture of the owner\'s screen stays nowhere, also when it cannot be taken or BotMates is killed meanwhile', { skip: process.platform === 'win32' && 'Windows makes no file for it' }, async () => {
+  const { mac } = await import('../server/computer.js'), all = () => fs.readdirSync(os.tmpdir()).sort(), before = all(); let file = '', broken = false;
+  const m = { ...mac, seen: null, run: async () => ({ see: true, width: 1512, height: 982, front: 1, x: 5, y: 5, app: 'Notes' }), exec: async (c, a) => { if (c.endsWith('sips') && broken) throw new Error('no'); file = a.at(-1); fs.writeFileSync(file, 'screen'); } };
+  assert.equal(Buffer.from((await m.look()).data, 'base64').toString(), 'screen'); assert.ok(file.startsWith(os.tmpdir())); assert.deepEqual(all(), before); broken = true; await assert.rejects(m.look(), /no/); assert.deepEqual(all(), before);
+  const p = spawn(process.execPath, ['--input-type=module', '-e', `import fs from 'node:fs'; import { mac } from ${JSON.stringify(new URL('../server/computer.js', import.meta.url).href)}; ({ ...mac, run: async () => ({ see: true, width: 9 }), exec: (c, a) => { fs.writeFileSync(a.at(-1), 'screen'); console.log(a.at(-1)); return new Promise(() => setInterval(() => {}, 1000)); } }).look();`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  file = String(await new Promise(r => p.stdout.once('data', r))).trim(); assert.ok(fs.existsSync(file)); p.kill('SIGKILL'); for (let i = 0; i < 200 && all().length > before.length; i++) await new Promise(r => setTimeout(r, 100)); assert.deepEqual(all(), before);
 });
 test('asking for a permission opens its page, also when macOS does not ask any more', async () => {
   const { mac } = await import('../server/computer.js'), did = [], can = { see: false, control: true }, packed = process.env.BOTMATES_PACKED; let broken = false;

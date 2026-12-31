@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { clearAfter, discard, pin } from './platform.js';
+import { WIN, clearAfter, discard, ownerless, pin } from './platform.js';
 
 /* Tools keep whole installations below the home folder. They are looked for at their old place, or the app would not start. */
 const TOOLS = { NVM_DIR: '.nvm', VOLTA_HOME: '.volta', FNM_DIR: '.fnm', ASDF_DATA_DIR: '.asdf', MISE_DATA_DIR: '.local/share/mise', PYENV_ROOT: '.pyenv', RBENV_ROOT: '.rbenv', RUSTUP_HOME: '.rustup', CARGO_HOME: '.cargo', GOPATH: 'go', BUN_INSTALL: '.bun', COREPACK_HOME: '.cache/node/corepack', NPM_CONFIG_CACHE: '.npm', NPM_CONFIG_USERCONFIG: '.npmrc' };
@@ -12,6 +12,7 @@ const TOOLS = { NVM_DIR: '.nvm', VOLTA_HOME: '.volta', FNM_DIR: '.fnm', ASDF_DAT
 export function ownEnv(env, root, tmp, { platform = process.platform, home = os.homedir(), there = fs.existsSync } = {}) {
   const win = platform === 'win32', p = win ? path.win32 : path.posix, set = { HOME: root, TMPDIR: tmp, XDG_CONFIG_HOME: p.join(root, '.config'), XDG_DATA_HOME: p.join(root, '.local', 'share'), XDG_STATE_HOME: p.join(root, '.local', 'state'), XDG_CACHE_HOME: p.join(root, '.cache') };
   if (win) Object.assign(set, { USERPROFILE: root, HOMEDRIVE: p.parse(root).root.replace(/\\$/, ''), HOMEPATH: root.slice(p.parse(root).root.length - 1), APPDATA: p.join(root, 'AppData', 'Roaming'), LOCALAPPDATA: p.join(root, 'AppData', 'Local'), TEMP: tmp, TMP: tmp });
+  if (platform === 'darwin') set.MAC_CHROMIUM_TMPDIR = tmp;   /* a browser that the app opens does not look at TMPDIR there */
   /* Windows does not care about big and small letters in a name, but a copy of its settings does: "Temp" would stay beside "TEMP". */
   const same = k => win ? k.toUpperCase() : k, names = new Set(Object.keys(set)), out = Object.fromEntries(Object.entries(env).filter(([k]) => !names.has(same(k)))), has = new Set(Object.keys(out).map(k => k.toUpperCase()));
   for (const [k, at] of Object.entries(TOOLS)) { const f = p.join(home, ...at.split('/')); if (!has.has(k) && there(f)) out[k] = f; }
@@ -21,8 +22,10 @@ export function ownEnv(env, root, tmp, { platform = process.platform, home = os.
 export function makePlace(area) {
   fs.mkdirSync(area, { recursive: true }); for (const d of fs.readdirSync(area)) try { fs.rmSync(path.join(area, d), { recursive: true, force: true, maxRetries: 2 }); } catch { /* still in use */ }
   const root = fs.mkdtempSync(path.join(area, 'home-')); for (const d of ['.config', '.local/share', '.local/state', '.cache', ...(process.platform === 'darwin' ? ['Library/Application Support', 'Library/Caches', 'Library/Preferences'] : process.platform === 'win32' ? ['AppData/Roaming', 'AppData/Local'] : [])]) fs.mkdirSync(path.join(root, d), { recursive: true });
+  /* Windows has no helper that tidies when BotMates was killed, so there the folder carries the number of BotMates, and the next app that is tried takes the old ones away. */
+  if (WIN) for (const d of ownerless(os.tmpdir(), 'bm')) discard(pin(d));
   /* Not beside it: the path to a task's copy is long, and programs talk through files here whose path may have only about 100 letters. */
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-')), held = pin(tmp), cleared = clearAfter(tmp); /* the profile of a browser that the app opens lies here too */ return { root, tmp, clean: () => { try { if (discard(held)) cleared(); } catch { /* the system tidies this folder too */ } } };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), WIN ? `bm-${process.pid}-` : 'bm-')), held = pin(tmp), cleared = clearAfter(tmp); /* the profile of a browser that the app opens lies here too */ return { root, tmp, clean: () => { try { if (discard(held)) cleared(); } catch { /* the system tidies this folder too */ } } };
 }
 
 const FILES = ['.env', '.env.local', '.env.development', '.env.development.local', '.env.production', '.env.production.local'];

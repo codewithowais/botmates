@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { sdk, z } from './kit.js';
 import { Hand } from './winhand.js';
+import { clearAfter } from './platform.js';
 
 const HELPER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'native', 'helper'), WIDE = 1280;
 const exec = (cmd, args) => new Promise((ok, no) => execFile(cmd, args, { timeout: 20000 }, (e, out, err) => e ? no(new Error((err || e.message).trim())) : ok(out)));
@@ -38,9 +38,10 @@ export const mac = {
   },
   async look() {
     const s = await this.note(); if (!s.see) throw new Error('BotMates may not see the screen yet. The owner can allow it in BotMates under Settings, Computer use.');
-    const f = path.join(os.tmpdir(), `botmates-${randomUUID()}.jpg`);
-    try { await exec('/usr/sbin/screencapture', ['-x', '-m', '-t', 'jpg', f]); await exec('/usr/bin/sips', ['--resampleWidth', String(Math.min(WIDE, s.width)), f]); return { data: fs.readFileSync(f).toString('base64'), app: s.app, width: Math.min(WIDE, s.width), height: Math.round(s.height * Math.min(WIDE, s.width) / s.width) }; }
-    finally { fs.rmSync(f, { force: true }); }
+    /* what is on the owner's screen stays nowhere, also when BotMates ends in the middle */
+    const own = fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-look-')), cleared = clearAfter(own), f = path.join(own, 'screen.jpg');
+    try { await this.exec('/usr/sbin/screencapture', ['-x', '-m', '-t', 'jpg', f]); await this.exec('/usr/bin/sips', ['--resampleWidth', String(Math.min(WIDE, s.width)), f]); return { data: fs.readFileSync(f).toString('base64'), app: s.app, width: Math.min(WIDE, s.width), height: Math.round(s.height * Math.min(WIDE, s.width) / s.width) }; }
+    finally { fs.rmSync(own, { recursive: true, force: true }); cleared(); }
   },
   async act(a) { try { const r = await this.step(a); await rest(350); await this.note(); return r; } catch (e) { this.seen = null; throw e; } },
   /* Tries everything on a window of its own. */
