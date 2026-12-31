@@ -1,3 +1,8 @@
+### New in 0.35
+
+- **Database, server and screens are built at the same time.** Until now the agent for the server could wait until the agent for the database had finished, also with its long checks. In one phase of a real product that was 27 minutes. Now the architect fixes what goes between the parts first, and then all three begin together.
+- **What others need comes first.** Each agent writes the tables, functions and shared parts that others wait for before it starts its own long checks.
+
 ### New in 0.34
 
 - **"Add to project" writes only what you have seen.** When the team changed files while the window was open, they went into your project without a word. Now nothing is added until you have seen the new list. The same holds for linked projects.
