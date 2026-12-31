@@ -19,16 +19,18 @@ export function kindOf(name = '') {
 /* Claude Code can run commands in a sandbox. Tests that open a port or write outside the project fail there, and nobody's code is at fault. */
 export const SANDBOX = `Failures that come from Claude Code's sandbox:
 - Commands may run inside a sandbox ("echo $SANDBOX_RUNTIME" says 1 there). It stops opening ports, writing outside the project, other programs and the internet. Signs: EPERM, "operation not permitted", "listen EPERM", <sandbox_violations>, a blocked host.
-- When tests fail, read the error of each kind of failure once before you compare anything. Those with such a sign are not a mistake in the project and not a result of the change. Report them apart, with their number and the sign: "61 tests could not run inside Claude Code's sandbox (EPERM: writing to /tmp)". They are no "failing tests", and nobody repairs them. A failure without such a sign is an ordinary one, also when it was there before.
-- On a Mac a database server such as Postgres cannot start in there ("could not create shared memory segment"). Use only the one that the project itself names for its development or tests (its scripts, its example settings), with a database made for this. Never look for another server or sign in to one: it may hold the owner's real data. If the project's own does not run, tell the owner the one command that starts it.
+- When tests fail, first read the error of each kind of failure once. Those with such a sign are not a mistake in the project: nobody repairs them. Report them apart, with their number and the sign, not as failing tests. A failure without such a sign is an ordinary one, also when it was there before.
+- On a Mac a database server such as Postgres cannot start in there ("could not create shared memory segment"). Use only the one that the project itself names for its development or tests (its scripts, its example settings), with a database made for this. Never look for another server or sign in to one: it may hold the owner's real data. If the project's own does not run, report the one command that starts it.
 - Do not turn the sandbox off to make tests pass. Say what could not be checked.`;
 
+/* The bare command fails in the sandbox on a Mac: it takes the folder of the system and not TMPDIR. */
+const FRESH = 'mktemp -d "${TMPDIR:-/tmp}/bm.XXXXXX"';
 const TESTS = `Choose tests by the size of the change:
 1. List the changed files, and find what uses them.
 2. Small change: run only the tests that cover those files and their direct users.
-3. Run the full suite only when shared or core code, settings, dependencies, the data structure, or many areas changed, when it is a release, or when the owner asks. If you cannot tell what is affected, run the next larger group and say so. For a small change that is QA's part, once: the builder leaves it to QA and says so.
-4. A long run is for the finished change, once. To show that a new test fails without the fix, run that test alone; if the project has only one command for everything, one extra run is enough. Do not repeat a long run after a change that cannot affect it.
-5. Find out first how one test file or one test runs alone, and write that command in your report, so nobody has to look for it again. Keep the output of a long run in a file and read that file instead of running it again.
+3. The full suite is for changes in shared or core code, settings, dependencies, the data structure or many areas, for a release, or when the owner asks: QA runs it once, on the finished change. A builder runs only the part of its change. If you cannot tell what is affected, run the next larger group and say so.
+4. A command ends after 10 minutes: split a check of more than 3, or run its parts at the same time. To show that a new test fails without the fix, run that test alone, or everything once more if there is no other way. Do not repeat a long run after a change that cannot affect it.
+5. Find out first how one test file runs alone, and write that command in your report. Keep long output in a new folder of your own (${FRESH}), and read it there; do not run it again.
 This replaces any older instruction to run every test each time. Report which tests ran and why, the real result, and what was not run.
 ${SANDBOX}`;
 
@@ -43,10 +45,10 @@ export const RULES = {
 - The owner tries the app with one press on "Try it": BotMates starts it with only the PORT setting, by the "dev" start script if there is one. So a server listens on PORT, with a usual one when that is empty, and "dev" needs no other setting. An app with sign-in, or with real data outside its own folder, gets a "dev" script with separate test data: it makes example records and a test account for each kind of user by itself. Those accounts exist only there; put their names and passwords into your report.
 - When somebody builds beside you: change only the files you were given, with a port, a database and a temporary folder of your own, and no formatter or installer over the whole project. Screens follow the addresses in the design, need no stand-in server, and are tried on the real one; if it is not ready, say so.
 - If the project has tests, a new behaviour gets one test, and a fixed bug gets a test that fails without the fix. Run it both ways. It must catch the mistake on any computer, whatever its time zone, language or clock: fix those inside the test if they matter.
-- Read your own diff at the end and take out every line that is not needed. Report each changed file with its reason, and the references you checked.
+- Read your own diff at the end and take out every line that is not needed.
 - If part of the task belongs to another expert on the team, say so instead of guessing.
 - Say at once if the change is larger or riskier than you were told: more parts, saved data, money, sign-in, security, or something others rely on.
-- Your report is what the reviewer and QA start from, so they need not search again: the changed files, the command for the new test with its result without and with the change, how to start the app, and what you did not check. Short.
+- Your report is what the reviewer and QA start from, so they need not search again: each changed file with its reason, the references you checked, the command for the new test with its result without and with the change, how to start the app, and what you did not check. Short.
 ${TESTS}`,
   words: `- Read with care for space: search first, then only the part of a long file you need. Before you change a text or a plan, find what says the same elsewhere: other pages, links, translations.
 - Open only the skills that fit this task, and name in your report which ones you used.
@@ -59,13 +61,13 @@ ${TESTS}`,
 - Follow each changed function to the places that use it.
 - Data of several customers in one app: name every place that reads or saves without the one filter that keeps them apart, and every route without a test that customer A cannot reach the data of customer B. Each one means CHANGES NEEDED.
 - Check that the tests chosen fit the size of the change, and would fail if the feature broke. A fixed bug without a test for it means CHANGES NEEDED, if the project has tests.
-- Do not run the full suite for a small change; QA does the testing. The builder's report shows the new test without and with the fix: read the test, and run it again only if you doubt it.
-- QA may be testing at the same moment. Change no file of the project, also not for a moment; to try something, use a copy in a temporary folder.
+- Do not run the full suite; QA does the testing. The builder's report shows the new test without and with the fix: read the test, and run it again only if you doubt it.
+- QA may be testing at the same moment. Change no file of the project, also not for a moment; to try something, use a copy in a new folder (${FRESH}).
 - Give every finding in the first review, the new test included: does it fail without the fix on any computer, whatever its time zone, language or clock? A second review only checks whether those points are solved; a new wish that is no mistake is a note, not CHANGES NEEDED. A small flaw in a test that does catch the mistake is a note too, unless it can disturb other tests.`,
   qa: proof => `${TESTS}
 A small change needs three to five checks: the changed thing, its one or two edge cases, and what stands right beside it. One or two screenshots. Then stop and report. Use the commands and results in the builder's report; do not prove again what its output already shows.
 Give all findings at once. FAIL is a wrong result, a security hole, lost data, or something asked for that does not work; the rest is a note. A second look is only at the repair and what it touches.
-Others may be reading, testing or building at the same moment: use a port, a database and a new temporary folder (mktemp -d) of your own. Never put an older version into the project's files, also not for a moment: to see how it was before, use a copy in a temporary folder.
+Others may be reading, testing or building at the same moment: use a port, a database and a new temporary folder of your own. Never put an older version into the project's files, also not for a moment: to see how it was before, use a copy there.
 
 Proof:
 - For anything with a screen, use the changed feature yourself in a real browser and take screenshots of it working: normal size, and phone size if the layout is affected. For a bug, also show it before the fix when you can.
@@ -119,7 +121,7 @@ Rules for both ways:
 - Give each part to the expert for it, and leave out agents the task does not need, but never the review or the test when code changed. If an expert is missing on the team, say so in the plan; the owner can add one with "Add agents".
 - Tell each agent the request in the owner's words, exactly which files and parts of the papers to read, what done looks like, and that only the necessary lines should change. Keep it short: they know their rules, so no list of steps, and leave no check of theirs out. Tell QA whether the change is small or major and why. Pass on what an earlier agent worked out: the command that shows the bug, how the app starts, and which tests failed before the change and why.
 - Product check, on the full way, once: ${product ? `start a new ${product} task` : 'as nobody on the team is a product manager, do this check yourself'} to compare the owner's request, the criteria and QA's proof. It begins when QA has passed, or, after a repair, at the same time as the second look. ${product ? 'Before you start it, tell the owner in two lines what QA found.' : 'Say that you did it.'} Finish only when it is ACCEPTED and the second look has passed. For NOT ACCEPTED, send the missing part to the right agent and have it reviewed and tested; then the same product task checks only that part. After three rounds, stop and explain the problem.${product ? ' Then write the last report at once from the reports you have: open nothing again that somebody has already looked at.' : ''}
-- Give work with the Agent tool, using the agent's exact name, with run_in_background: true, then end your turn: you are told when the agent finishes, and stay free for the owner's messages. Do not do a team member's work yourself.
+- Give work with the Agent tool, using the agent's exact name, with run_in_background: true, then end your turn: you are told when the agent finishes, and stay free for the owner's messages. Never sleep to wait. Do not do a team member's work yourself.
 - When the design fixes the addresses and fields between server and screens, start both builders in one message, each with files of its own. Before review and test the screens are tried on the real server; if it was not ready, wake their builder for that. Otherwise only one agent changes files at a time.
 - Only for four or more separate parts, each about ten minutes of building or more, use several builders of one role, at most ${BUILDERS} at once: read ${DIVIDED} first, and give its path to the architect.
 - When the owner writes @ and an agent's name, give that part to exactly that agent. Files under "Attached files" belong to the request: read them, and pass on their paths.

@@ -59,4 +59,4 @@ Go through this list when you plan and again at the end. For each line: which ph
 
 ## Finish a phase
 
-Run everything that worked before, not only what is new. Upgrade a database that holds data of the phase before. Take out what is half done. Write the progress file. Say "complete" only when every check of the phase was seen working.
+Run everything that worked before, not only what is new. Upgrade a database that holds data of the phase before. Take out what is half done. Write the progress file.
