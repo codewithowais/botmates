@@ -87,7 +87,7 @@ test('a command that writes over the files of others is noticed: who ran it and 
   /* the writer was at it meanwhile, by an edit or by a command of its own: nothing is claimed */
   const slow = await t.begin('b', 'npm test'); await t.edit('a', 'src/Orders.js'); assert.equal(await t.end(slow.i), ''); const other = await t.begin('b', 'npm test'); await t.run('a', 'sed -i s/a/b/ src/Orders.js', () => t.write('src/Orders.js', 'by a itself')); assert.equal(await t.end(other.i), '');
   /* a failed command counts too, the manager's as well, and work that has ended is no longer watched */
-  const bad = await t.begin('c', 'make'); t.write('src/stock.js', 'broken by make'); assert.match(await t.end(bad.i, 'PostToolUseFailure'), /src\/stock\.js/); assert.match(await t.run(undefined, 'make', () => t.write('src/stock.js', 'again, by make')), /look at them when the reports are there/);
+  const bad = await t.begin('c', 'make'); t.write('src/stock.js', 'broken by make'); assert.match(await t.end(bad.i, 'PostToolUseFailure'), /src\/stock\.js/); assert.match(await t.run(undefined, 'make', () => t.write('src/stock.js', 'and once more, by make')), /look at them when the reports are there/);
   t.over('b'); assert.equal(await t.run('c', 'make', () => t.write('src/stock.js', 'later')), ''); t.r.close(t.chat.id);
 });
 
