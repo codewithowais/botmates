@@ -16,4 +16,4 @@ export const stageOf = name => ({ reviewer: 3, qa: 4, product: 0, architect: 1 }
 /* Who is meant when an agent is called in another spelling: Claude Code starts it all the same. When two of the team differ only in that, nobody knows, and the name stays as it was called. */
 export function sameAgent(name, team = []) { if (team.includes(name)) return name; const all = team.filter(n => role(n) === role(name)); return all.length === 1 ? all[0] : name; }
 /* A name as BotMates makes them is shown in words. One with capitals or underscores was chosen by the owner and stays as it is. */
-export const titled = name => /[A-Z_\s]/.test(name) ? name : name.split('-').filter(Boolean).map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ');
+export const titled = name => /[A-Z_\s]/.test(name) ? name : name.split('-').filter(Boolean).map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ') || name;

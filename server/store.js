@@ -4,6 +4,7 @@ import { role } from '../web/role.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseHead, unquote, value } from './head.js';
 import { randomUUID } from 'node:crypto';
 
 export class UserError extends Error {}
@@ -17,11 +18,8 @@ export const namesIn = dir => { try { return fs.readdirSync(dir).sort(); } catch
 /* The skills an agent was given: on one line, in brackets, or one below the other */
 function named(line, head = '') { const list = line ? line.replace(/^\[|\]$/g, '').split(',') : (head.match(/^skills:[ \t]*\r?\n((?:[ \t]*-[^\n]*\n?)+)/m)?.[1] || '').split('\n').map(l => l.replace(/^\s*-/, '')); return list.map(s => s.trim().replace(/^(["'])(.*)\1$/, '$2')).filter(Boolean); }
 export function parseAgent(source, fallbackName) {
-  const m = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  const head = {};
-  if (m) for (const line of m[1].split(/\r?\n/)) { const f = line.match(/^([\w-]+):\s*(.*)$/); if (f) head[f[1]] = f[2].trim().replace(/^(["'])(.*)\1$/, '$2'); }
-  const description = head.description || '';
-  return { name: head.name || fallbackName, title: head.title || description.split(/\.\s|\.$/)[0], description, model: head.model || null, skills: named(head.skills, m?.[1]), instructions: (m ? m[2] : source).trim() };
+  const head = parseHead(source), of = key => value(head, key), description = of('description'), skills = head.fields.findLast(f => f.key === 'skills')?.lines || [];
+  return { name: of('name') || fallbackName, title: of('title') || description.split(/\.\s|\.$/)[0], description, model: of('model') || null, skills: named(unquote((skills[0] || '').slice(7)), skills.join('\n')), instructions: head.body.trim() };
 }
 
 /* The agents of several linked projects as one team. all: [{ key, agents }]. The same agent in two projects is one, but only when the whole files are the same: two with the same words can have different limits; two different ones of the same name say where they are from. from: the projects, was: the name there */

@@ -7,8 +7,9 @@ import { act, wake } from '/life.js';
 import { icon } from '/icons.js';
 import { tell } from '/shell.js';
 import { el, tr, own, bare } from '/lang.js';
+import { titled } from '/role.js';
 const top = location.search === '?island';
-const label = n => n ? own(n.split('-').map(w => /^(qa|ai|ui|ux|cto|seo|api)$/.test(w) ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ')) : tr('Manager');
+const label = name => name ? own(titled(name)) : tr('Manager');
 const place = { edge: pref('dock-edge'), notch: 0, bar: 32, idle: pref('dock-idle') === 'on' }; let list = [], over = false, note = null, timer = 0, was = new Map(), first = true;
 const open = r => () => { point(null); tell({ show: r?.home ? (r.projectId ? { page: r.projectId } : {}) : r ? { id: r.id, projectId: r.projectId } : {} }); }, task = () => { point(null); tell({ show: { do: 'task' } }); };
 
