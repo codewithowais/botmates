@@ -1,3 +1,9 @@
+### New in 0.33.3
+
+- **An agent that waits for its own long test is still at work.** BotMates took it for finished, went on too early, and no longer kept others away from its files. Now the page says "Waits for its own command", and the work goes on when the test is over.
+- **Files that agents write with commands are kept for them too.** Agents write most files that way, and until now only files written with the editing tools were kept. Another agent that wants to write over one is told whose it is. Files that a command writes without naming them are not seen.
+- **The manager no longer sleeps to wait.** Each time it read its whole chat again for nothing.
+
 ### New in 0.33.2
 
 - **A plan says what only you can start.** The sandbox does not let agents start some databases. With "Do it all" the team then tried again for nothing. Now the plan waits, uses up no try, and its page shows the folder, the command to copy and what that command starts. Press "It runs, go on" and the same step continues. BotMates never runs the command itself, and it warns you when what it starts was changed after the plan began.
