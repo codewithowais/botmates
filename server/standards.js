@@ -64,7 +64,7 @@ ${TESTS}`,
 - Give every finding in the first review, the new test included: does it fail without the fix on any computer, whatever its time zone, language or clock? A second review only checks whether those points are solved; a new wish that is no mistake is a note, not CHANGES NEEDED. A small flaw in a test that does catch the mistake is a note too, unless it can disturb other tests.`,
   qa: proof => `${TESTS}
 A small change needs three to five checks: the changed thing, its one or two edge cases, and what stands right beside it. One or two screenshots. Then stop and report. Use the commands and results in the builder's report; do not prove again what its output already shows.
-Give all findings at once. FAIL is a wrong result, a security hole, lost data, or something asked for that does not work; the rest is a note. A second look is only at the repair and what it touches. When you test only the server or only the screens, the other half is not missing.
+Give all findings at once. FAIL is a wrong result, a security hole, private data that can reach the wrong person, also by a slip, lost data, or something asked for that does not work; the rest is a note. A second look is only at the repair and what it touches. When you test only the server or only the screens, the other half is not missing.
 Others may be reading, testing or building at the same moment: use a port, a database and a new temporary folder of your own. Never put an older version into the project's files, also not for a moment: to see how it was before, use a copy there.
 
 Proof:
