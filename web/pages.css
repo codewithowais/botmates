@@ -434,7 +434,7 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 @keyframes wand{25%{transform:rotate(-16deg)}60%{transform:rotate(12deg)}}@keyframes nudgeup{40%{transform:translateY(-3px)}}@keyframes squeeze{40%{transform:scale(.84)}}@keyframes twinkle{50%{transform:rotate(90deg) scale(.8)}to{transform:rotate(180deg)}}@keyframes tune{40%{transform:scaleX(-1)}}
 /* ---------- chat: one band under the title instead of two ---------- */
 #band{flex:none;container-type:inline-size;border-bottom:1px solid var(--line)}#band:not(:has(>div>:not([hidden]))){display:none}#band #process,#band #taskbar{border-bottom:0}#chead:has(+#band>div>:not([hidden])){border-bottom-color:transparent;padding-bottom:4px}
-@container (min-width:900px){#band>div:not(:has(#process[hidden],#taskbar[hidden],#taskbar button:nth-of-type(4))){display:flex;align-items:center;gap:12px}#band>div:not(:has(#process[hidden],#taskbar[hidden],#taskbar button:nth-of-type(4))) #process{flex:1 1 0;min-width:0}#band>div:not(:has(#process[hidden],#taskbar[hidden],#taskbar button:nth-of-type(4))) #taskbar{flex:0 1 auto;max-width:46%}#band #process.rest li{min-width:62px}}
+@container (min-width:900px){#band>div:not(:has(#process[hidden],#taskbar[hidden],#taskbar .cause,#taskbar button:nth-of-type(4))){display:flex;align-items:center;gap:12px}#band>div:not(:has(#process[hidden],#taskbar[hidden],#taskbar .cause,#taskbar button:nth-of-type(4))) #process{flex:1 1 0;min-width:0}#band>div:not(:has(#process[hidden],#taskbar[hidden],#taskbar .cause,#taskbar button:nth-of-type(4))) #taskbar{flex:0 1 auto;max-width:46%}#band #process.rest li{min-width:62px}}
 /* ---------- the finished task: the proof is large, everything to press stands in one row ---------- */
 .job.best .next{align-items:center}.job.best .next .cost{margin-left:auto}.job.best .proof figure:only-child{flex:0 1 480px}.job.best .sub .of{color:var(--soft)}.job.best .proof figure:only-child img{width:100%;height:auto;max-height:340px;object-fit:cover;object-position:top}
 /* ---------- when it was ---------- */
@@ -523,3 +523,5 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 .product .acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .product .untried{margin:12px 0 0;font-size:14px;overflow-wrap:anywhere}.product .untried ul{margin:4px 0 0;padding-inline-start:20px}
 .plansteps{display:grid;gap:4px;margin:4px 0 14px}.plansteps details{padding:10px 12px;border-radius:var(--r2);background:var(--column)}.plansteps summary{cursor:pointer;overflow-wrap:anywhere}.plansteps p{margin:8px 0}.plansteps ul{margin:0;padding-inline-start:20px;font-size:var(--t2);color:var(--soft)}.plansteps li+li{margin-top:4px}
+/* why work could not go on by itself: a whole sentence, so it gets a line of its own */
+#taskbar:has(.cause){flex-wrap:wrap}#taskbar .cause{flex:1 0 100%;order:9}.job .sub:has(.cause){white-space:normal}.job .sub span.cause{display:block;margin-left:0}

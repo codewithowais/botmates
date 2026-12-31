@@ -101,7 +101,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const store = new Store(dataDir, { later: 400 }), clients = new Set(), key = accessKey(dataDir), tickets = new Tickets(dataDir);
   /* A page that sleeps stops reading. What waits for it must not fill the memory: it is cut off, and gets everything fresh when it asks again. */
   const send = e => { if (!clients.size) return; const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (c.writableLength > 16e6) { clients.delete(c); c.destroy(); } else c.write(line); };
-  let desk, checkin, journeys; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'item' && !e.agent) journeys?.saw(e.chatId, e.item); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
+  let desk, checkin, journeys; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'starting') desk.tick(e.chatId); if (e.type === 'item' && !e.agent) journeys?.saw(e.chatId, e.item); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
   desk = new Desk({ store, runner, dataDir, changed: projectId => { send({ type: 'tasks', projectId }); journeys?.poke(projectId); }, news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
   desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); runner.linked = desk.linked; desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
@@ -145,7 +145,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const hash = createHash('sha256'); for (const b of files.values()) hash.update(b);
   const version = hash.digest('hex').slice(0, 16);
 
-  const chatView = c => c && { id: c.id, full: c.full || null, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), goOnAt: c.goOnAt || 0, budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
+  const chatView = c => c && { id: c.id, full: c.full || null, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), goOnAt: c.goOnAt || 0, goOnWhy: c.goOnWhy || '', starting: runner.onTheWay(c.id), budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
   /* only: the projects that changed. The page asks for them alone, so one small step does not send everything again. */
   const state = only => ({
     trouble: store.trouble || '', repaired: store.repaired || null, looks: store.data.looks || {}, connections: runner.connections.list(), claude: claude.list, usual: store.data.usual || '',
@@ -422,13 +422,13 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/light': b => { store.data.light = !!b.on; store.save(); return {}; },
     'POST /api/goon': b => { if (b.chatId) resume.clear(store.chat(b.chatId)); else resume.turn(b.on); return {}; },
     'GET /api/task/diff': q => desk.diff(q.get('id'), q.get('file'), q.get('project')),
-    'POST /api/task/add': b => { resume.clear(store.chat(b.id)); return desk.add(b.id); },
+    'POST /api/task/add': b => { resume.clear(store.chat(b.id)); if (!b.seen) throw new UserError('The files changed since you looked at them. Look at them again.'); return desk.add(b.id, String(b.seen)); },
     'POST /api/task/undo': async b => { resume.clear(store.chat(b.id)); const r = await desk.undo(b.id); if (!r?.conflicts?.length) journeys.undone(b.id); return r; },
     'POST /api/task/refresh': b => desk.refresh(b.id),
     'POST /api/task/remove': async b => { await desk.remove(b.id); line.drop(store.chat(b.id)); return {}; },
     'POST /api/continue/all': async () => ({ going: await resume.all() }),
     'POST /api/continue': async b => { const c = store.chat(b.chatId), r = await runner.send(c, `${c.interrupted === 'stopped' ? 'The owner stopped this work and now wants it to go on.' : c.interrupted === 'crashed' ? 'Claude Code stopped in the middle of this.' : c.interrupted === 'error' ? 'The last step ended with an error.' : c.interrupted === 'budget' ? 'The limit in dollars was reached in the middle of this. The owner has now allowed more.' : c.interrupted === 'limit' ? 'The usage limit of the plan was reached in the middle of this. It is free again now.' : 'BotMates was closed while you were working on this.'} First check what is already done, then go on from there.`, c.mode || 'default') || {};
-      if (r.elsewhere) throw new UserError(r.elsewhere.app === 'another BotMates' ? 'The earlier run of this chat is still closing. Press Continue again in about 20 seconds.' : `This chat is open in ${r.elsewhere.app}. Close it there, then press Continue.`); line.free(c); return r; },
+      const app = r.elsewhere?.app, two = app === 'another BotMates'; /* why: the same for when nobody pressed anything (server/resume.js) */ if (app) throw Object.assign(new UserError(two ? 'The earlier run of this chat is still closing. Press Continue again in about 20 seconds.' : `This chat is open in ${app}. Close it there, then press Continue.`), { why: two ? 'The earlier run of this chat is still closing.' : `This chat is open in ${app}.` }); line.free(c); return r; },
     /* Claude Code itself starts the cloud session in Terminal, so its own login, checks and questions apply. What it prints is kept, because the link to the session is in it. */
     'POST /api/cloud': async b => {
       const p = store.project(b.projectId), text = String(b.text || '').trim(); if (!text) throw new UserError('Write what should be done.'); if (p.linked) throw new UserError('This does not work for linked projects yet.'); await mustTrust(p); store.project(p.id);
@@ -450,7 +450,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/mac': async () => runner.device.available() ? { available: true, ...await runner.device.access() } : { available: false },
     'POST /api/mac': async b => runner.device.available() ? { available: true, ...await runner.device.allow(b.what) } : { available: false },
     'POST /api/mac/try': async () => { if (runner.atMac && runner.status(runner.atMac.chat.id) !== 'idle') throw new UserError('An agent is using the computer right now.'); return runner.device.practice(); },
-    'POST /api/stop': async b => { resume.clear(store.chat(b.chatId)); if (desk.cancel(b.chatId)) { const c = store.chat(b.chatId); if (c.work.state === 'removed') line.drop(c); else line.hold(c, 'stopped'); } else { const c = store.chat(b.chatId), busy = runner.status(c.id) !== 'idle'; line.hold(c, 'stopped'); await runner.stop(c.id); if (busy && !c.agent) desk.halted(c); } return {}; },
+    'POST /api/stop': async b => { resume.clear(store.chat(b.chatId)); if (desk.cancel(b.chatId)) { const c = store.chat(b.chatId); if (c.work.state === 'removed') line.drop(c); else { line.hold(c, 'stopped'); await runner.stop(c.id); } } else { const c = store.chat(b.chatId), busy = runner.status(c.id) !== 'idle'; line.hold(c, 'stopped'); await runner.stop(c.id); if (busy && !c.agent) desk.halted(c); } return {}; },
   };
 
   /* A file an agent shows: only inside the project, its tasks' copies or its proof folder. */

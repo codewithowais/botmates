@@ -356,6 +356,8 @@ export class Copies {
   async changes(dir) {
     const now = await snapshot(dir, dir); now.done(); return this.since(dir, now.commit);
   }
+  /* the same, and the name of the state that was looked at: only that is added later */
+  async seen(dir) { const now = await snapshot(dir, dir); now.done(); return { tree: now.tree, files: await this.since(dir, now.commit) }; }
   /* the names of the files in which two looks (tree) are different */
   async between(dir, a, b) { return a === b ? [] : (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', a, b])).out.split('\0').filter(Boolean); }
   /* which of these files the task had at its start */

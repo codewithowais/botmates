@@ -41,7 +41,7 @@ export class Desk {
   proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items, this.runner.status(c.id) !== 'idle') : c.proof || []; }
   view(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
-    return { ...(w.copies ? { linked: w.copies.map(k => ({ id: k.id, key: k.key, name: k.name, files: k.files || 0 })) } : {}), state: s !== 'idle' ? s : w.wanted?.length && !c.interrupted && w.state !== 'removed' ? 'copying' : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, ...(this.times(w) > 1 ? { times: this.times(w) } : {}), link: w.state === 'cloud' ? this.link(c) : '', ...(w.state === 'cloud' && w.told ? { told: w.told } : {}), fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget', 'error'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, ...(c.interrupted === 'stopped' ? { byOwner: true } : {}), ...(c.inTurn ? { inTurn: true } : {}), used: this.usedNow(c, s), light: !!w.light, canTry: !!c.work?.dir && !w.copies && !w.light, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), learned: this.lessons?.view(c) || [], skills: c.skills || [], since: s !== 'idle' ? l?.since || 0 : 0,
+    return { ...(w.copies ? { linked: w.copies.map(k => ({ id: k.id, key: k.key, name: k.name, files: k.files || 0 })) } : {}), state: s !== 'idle' ? s : w.wanted?.length && !c.interrupted && w.state !== 'removed' ? 'copying' : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, ...(this.times(w) > 1 ? { times: this.times(w) } : {}), link: w.state === 'cloud' ? this.link(c) : '', ...(w.state === 'cloud' && w.told ? { told: w.told } : {}), fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget', 'error'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, goOnWhy: c.goOnWhy || '', starting: this.runner.onTheWay?.(c.id) || false, ...(c.interrupted === 'stopped' ? { byOwner: true } : {}), ...(c.inTurn ? { inTurn: true } : {}), used: this.usedNow(c, s), light: !!w.light, canTry: !!c.work?.dir && !w.copies && !w.light, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), learned: this.lessons?.view(c) || [], skills: c.skills || [], since: s !== 'idle' ? l?.since || 0 : 0,
       /* everybody who is at work: several may have the same name, so each comes with its module */
       crew: s === 'idle' ? [] : (l?.items || []).filter(i => i.who && i.status === 'running').map(i => ({ id: i.id, who: i.who, part: i.part || '', text: i.now || i.job || '' })),
       now: s === 'idle' ? null : { who: t?.who || null, ...(t?.part ? { part: t.part } : {}), text: l?.retrying ? l.retrying.text : s === 'waiting' ? '' : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
@@ -129,7 +129,7 @@ export class Desk {
   status(chatId, status) {
     const c = this.store.data.chats.find(c => c.id === chatId); if (!c || this.closing) return;
     const open = status !== 'idle';
-    if (!!c.open !== open) { if (open) { c.open = true; delete c.interrupted; delete c.goOnAt; delete c.inTurn; } else delete c.open; this.store.save(); }
+    if (!!c.open !== open) { if (open) { c.open = true; delete c.interrupted; delete c.goOnAt; delete c.goOnWhy; delete c.inTurn; } else delete c.open; this.store.save(); }
     if (!c.agent && this.runner.live.has(c.id)) { c.steps = this.steps(c); c.proof = this.proof(c); }
     if (!open) this.lessons?.hear(c, this.runner.live.get(c.id)?.items || []);
     this.stayAwake();
@@ -151,9 +151,10 @@ export class Desk {
     /* while somebody writes, the newest words; when it is finished, the answer from its beginning */
     return { who, lines: lines.map((i, n) => ({ id: i.id, kind: i.kind, status: i.status || '', text: i.kind === 'text' && v.now ? i.text.slice(-900) : short(String(i.kind === 'tool' ? i.summary : i.text), i.kind === 'text' && n === lines.length - 1 ? 3000 : 900) })).concat(v.state === 'interrupted' && v.budget?.words ? [{ id: 'budget', kind: 'notice', status: '', text: `${v.budget.words} Everything done so far is saved.` }] : []), requests: this.runner.requests(id) };
   }
+  tally(c, f) { if (f.length !== c.work.files) { c.work.files = f.length; this.store.save(); this.changed(c.projectId); } }
   async count(c) {
     if (!c.work.dir || !fs.existsSync(c.work.dir)) return [];
-    try { const f = await (c.work.copies ? this.linked.changes(c) : this.copies.changes(c.work.dir)); if (f.length !== c.work.files) { c.work.files = f.length; this.store.save(); this.changed(c.projectId); } if (!c.work.copies) this.pulls?.stale(c).catch(e => console.error('Could not compare a task with its pull request:', e.message)); return f; } catch (e) { if (c.work.state !== 'removed') console.error('Could not read the changes of a task:', e.message); return []; }
+    try { const f = await (c.work.copies ? this.linked.changes(c) : this.copies.changes(c.work.dir)); this.tally(c, f); if (!c.work.copies) this.pulls?.stale(c).catch(e => console.error('Could not compare a task with its pull request:', e.message)); return f; } catch (e) { if (c.work.state !== 'removed') console.error('Could not read the changes of a task:', e.message); return []; }
   }
   /* The Mac does not fall asleep by itself while somebody is working. Closing the lid still puts it to sleep. */
   stayAwake() {
@@ -236,7 +237,7 @@ export class Desk {
     if (this.runner.status(id) !== 'idle' || c.work.copies && c.work.state === 'copying') throw new UserError('The team is still working on this task. Wait until it is finished, or stop it first.');
     return c;
   }
-  async look(id) { const c = this.settled(id); if (c.work.copies) return this.linked.look(c); await this.mend(c); const p = this.store.project(c.projectId); return { files: await this.count(c), moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo }; }
+  async look(id) { const c = this.settled(id); if (c.work.copies) return this.linked.look(c); await this.mend(c); const p = this.store.project(c.projectId), { tree, files } = await this.copies.seen(c.work.dir); this.tally(c, files); return { tree, files, moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo }; }
   single(c) { if (c.work.copies) throw new UserError('This does not work for linked projects yet.'); }
   /* ---- trying the app of a task before it is added ---- */
   trying(id) { const c = this.settled(id); this.single(c); return { command: this.store.project(c.projectId).tryWith ?? guess(c.work.dir), page: !!pageIn(c.work.dir), own: !this.store.project(c.projectId).tryUsual, shared: shared(c.work.dir, childEnv()) }; }
@@ -252,7 +253,8 @@ export class Desk {
     if (this.store.data.chats.some(o => o.projectId === p.id && !o.work && this.runner.status(o.id) !== 'idle')) throw new UserError('Somebody is working directly in this project right now. Try again when that is finished.');
     return p;
   }
-  add(id, want) { return this.alone(id, async () => { const c = this.settled(id); if (!c.work.copies) await this.mend(c); return c.work.copies ? this.linked.add(c) : this.join(id, want); }); }
+  /* want: the state that was looked at. When the files are different by now, nothing is added ("moved"). */
+  add(id, want) { return this.alone(id, async () => { const c = this.settled(id); if (!c.work.copies) await this.mend(c); return c.work.copies ? this.linked.add(c, want) : this.join(id, want); }); }
   async join(id, want) {
     const c = this.settled(id); if (c.work.state === 'added' && c.work.undo && !(await this.count(c)).length) return { conflicts: [] };   /* added already, from another page */
     this.solved(c); const r = await this.copies.add(this.free(c), c.work.dir, this.record(c), want); return r.moved ? r : { conflicts: r.conflicts };

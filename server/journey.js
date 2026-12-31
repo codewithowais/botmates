@@ -318,7 +318,7 @@ export class Journeys {
   async look(j) {
     if (this.desk.closing || !this.all.includes(j)) return;
     if (['planning', 'agree'].includes(j.state)) {
-      const c = this.chat(j.plan), why = this.stands(c); if (why === null) return; if (why) return this.wait(j, why, c?.work?.error); const held = waitsFor(await this.runner.items(c)); if (held) return this.stands(c) === '' && this.starts(j, c, held);
+      const c = this.chat(j.plan), why = this.stands(c); if (why === null) return; if (why) return this.wait(j, why, c?.work?.error || c?.goOnWhy); const held = waitsFor(await this.runner.items(c)); if (held) return this.stands(c) === '' && this.starts(j, c, held);
       let plan; try {
         const { files, read } = await this.files(c), all = files.map(f => f.file); if (this.over(j) || this.stands(c) !== '') return;
         /* an earlier plan may have left its list in the project. It is no answer to this request, or all of it would be built once more */
@@ -341,7 +341,7 @@ export class Journeys {
       const c = this.chat(p.chatId), why = this.stands(c); if (why === null) { if (j.why) { delete j.why; delete j.note; this.save(j); } return; }
       /* Added by the owner on the task itself: then it is done, whatever the team said. But not what was added while the work was cut off or waited for the owner: that part is only a part, and the step goes on. */
       const at = c?.work.state === 'added' && !c.work.files ? c.work.undo?.after || 'gone' : '', held = !why && waitsFor(await this.runner.items(c)); if (this.over(j) || !why && this.stands(c) !== '') return; if ((why || held) && at && p.half !== at) { p.half = at; this.store.save(true); }
-      if (why) return this.wait(j, why, c?.work?.error); if (held) return this.starts(j, c, held); if (at && p.half !== at) { this.finish(j, p); continue; }
+      if (why) return this.wait(j, why, c?.work?.error || c?.goOnWhy); if (held) return this.starts(j, c, held); if (at && p.half !== at) { this.finish(j, p); continue; }
       /* what is checked is what is added: the copy is named before the checks and compared when it is added */
       const project = this.store.project(j.projectId), { tree, files, read, packages } = await this.files(c), team = this.store.agents(project).map(a => a.name), said = await this.runner.items(c); let left = missing(said, team, files, !!j.alone);
       if (!left && team.some(a => stageOf(a) === 3) && files.some(f => code(f.file) && !test(f.file))) { await this.noted(c.id); const more = await this.later(c, p, tree); if (p.blind) left = 'The state of the files at the start of a review could not be taken in time, so that review does not count. Let it run once more.'; else if ((!more || more.length) && p.unsteady) left = `These files changed while the review ran, so it does not count: ${names(p.unsteady)}. Does a test run leave them behind? Then let Git ignore them. Let the review run again while nobody changes a file.`; else if (!more) left = 'Nobody has reviewed the last change.'; else if (more.length) left = `These files were changed after the review: ${names(more)}.`; }
@@ -362,7 +362,7 @@ export class Journeys {
   async push(j, at, c, text, why, free) {
     if (this.over(j)) return;
     if (!free && (at.tries || 0) >= TRIES) return this.wait(j, 'open', why); if (j.paused) return this.wait(j, 'paused');
-    let r; try { r = await this.runner.send(c, text, c.mode || 'default'); } catch (e) { if (e.budget) return this.wait(j, 'budget', e.message); throw e; } if (r?.elsewhere) return this.wait(j, 'elsewhere', r.elsewhere.app); if (!free) at.tries = (at.tries || 0) + 1; delete j.why; delete j.note; this.save(j);
+    let r; try { r = await this.runner.send(c, text, c.mode || 'default'); } catch (e) { if (e.budget) return this.wait(j, 'budget', e.message); if (e.halted) { this.desk.halted(c); return this.wait(j, 'stopped'); } throw e; } if (r?.elsewhere) return this.wait(j, 'elsewhere', r.elsewhere.app); if (!free) at.tries = (at.tries || 0) + 1; delete j.why; delete j.note; this.save(j);
   }
   finish(j, p) {
     p.done = Date.now(); delete j.why; delete j.note;

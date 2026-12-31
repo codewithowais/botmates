@@ -210,7 +210,7 @@ ${c.work.copies.map(k => { const [changes, fresh] = looking(k.dir); return `- ${
     const all = await Promise.all(c.work.copies.map(async k => { if (!fs.existsSync(k.dir)) throw new UserError(`The copy of ${k.name} is gone.`); return (await this.copies.changes(k.dir)).map(f => ({ ...f, in: k.id, name: k.key })); }));
     c.work.copies.forEach((k, i) => { k.files = all[i].length; }); return all.flat();
   }
-  async look(c) { await this.mend(c); const files = await this.desk.count(c), moved = (await Promise.all(c.work.copies.map(async k => (await this.copies.moved(this.member(k.id, k.name), k.dir)).map(f => `${k.key}/${f}`)))).flat(); return { files, moved, undo: !!c.work.undo, projects: c.work.copies.map(({ id, key, name }) => ({ id, key, name, path: this.member(id, name).path })) }; }
+  async look(c) { await this.mend(c); const all = await Promise.all(c.work.copies.map(async k => { if (!fs.existsSync(k.dir)) throw new UserError(`The copy of ${k.name} is gone.`); return this.copies.seen(k.dir); })), files = all.flatMap((x, i) => x.files.map(f => ({ ...f, in: c.work.copies[i].id, name: c.work.copies[i].key }))); c.work.copies.forEach((k, i) => { k.files = all[i].files.length; }); this.desk.tally(c, files); const moved = (await Promise.all(c.work.copies.map(async k => (await this.copies.moved(this.member(k.id, k.name), k.dir)).map(f => `${k.key}/${f}`)))).flat(); return { tree: all.map(x => x.tree).join('.'), files, moved, undo: !!c.work.undo, projects: c.work.copies.map(({ id, key, name }) => ({ id, key, name, path: this.member(id, name).path })) }; }
   /* where each copy goes. Nobody may be working directly in one of the projects. */
   whole(c, ids) { return c.work.copies.filter(k => !ids || ids.includes(k.id)).map(k => { const p = this.member(k.id, k.name); this.desk.free({ projectId: p.id }, p.name); return { id: k.id, path: p.path, dir: k.dir }; }); }
   key(c, id) { return c.work.copies.find(k => k.id === id)?.key || 'a project'; }
@@ -222,6 +222,7 @@ ${c.work.copies.map(k => { const [changes, fresh] = looking(k.dir); return `- ${
       const got = await Promise.allSettled(list.map(plan)), plans = got.map(g => g.value).filter(Boolean);
       try {
         const bad = got.findIndex(g => g.reason); if (bad >= 0) throw Object.assign(new UserError(`Nothing was changed. ${this.key(c, list[bad].id)}: ${got[bad].reason.message}`), { cause: got[bad].reason });
+        if (plans.some(p => p.moved)) return { conflicts: [], moved: true };
         const conflicts = plans.flatMap(p => p.conflicts.map(f => `${this.key(c, p.id)}/${f}`)); if (conflicts.length) return { conflicts }; if (!plans.length) throw new UserError('This task changed no files.');
         /* between the look and the writing nobody was asked and nothing was waited for except Git; whoever began to work directly meanwhile is still seen here */
         this.whole(c, list.map(x => x.id));
@@ -236,7 +237,8 @@ ${c.work.copies.map(k => { const [changes, fresh] = looking(k.dir); return `- ${
     const w = c.work, same = after => w.undo?.many[0]?.after === after; if (note.kind === 'add') { if (!same(note.moves[0]?.after)) w.undo = { many: note.moves.map(m => ({ id: m.id, before: m.before, after: m.after })), ...(w.undo ? { last: w.undo } : {}) }; w.state = 'added'; w.files = 0; for (const k of w.copies) k.files = 0; } else { if (!note.of || same(note.of)) { if (w.undo?.last) w.undo = w.undo.last; else delete w.undo; } w.state = 'ready'; }
     this.store.save(true); if (this.store.trouble) return;   /* the notes of BotMates are not on the disk yet: the note of this step stays, and says the same at the next start */ fs.rmSync(this.file(c.id), { force: true });
   }
-  async add(c) { await this.mend(c); if (c.work.state === 'added' && c.work.undo && !(await this.desk.count(c)).length) return { conflicts: [] }; this.desk.solved(c); const r = await this.step(c, 'add', this.whole(c), x => planAdd(x)); this.desk.changed(c.projectId); return r; }
+  /* want: the state of every copy that was looked at (look). When one is different by now, nothing is added to any project. */
+  async add(c, want) { await this.mend(c); if (c.work.state === 'added' && c.work.undo && !(await this.desk.count(c)).length) return { conflicts: [] }; const trees = want ? String(want).split('.') : [], list = this.whole(c); if (want && trees.length !== list.length) return { conflicts: [], moved: true }; this.desk.solved(c); const r = await this.step(c, 'add', list, (x, i) => planAdd(x, false, trees[i])); this.desk.changed(c.projectId); return r; }
   async undo(c) { await this.mend(c); const u = c.work.undo?.many; if (!u) throw new UserError('There is nothing to take back.'); const r = await this.step(c, 'undo', this.whole(c, u.map(x => x.id)), x => planUndo({ ...x, ...u.find(y => y.id === x.id) }), { of: u[0].after }); if (!r.conflicts.length) await this.desk.count(c); this.desk.changed(c.projectId); return r; }
 
   /* ---- a step that was cut off ---- */

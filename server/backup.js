@@ -107,7 +107,7 @@ export class Backup {
       let dir = x.path; if (this.there(dir)) { dir = fs.realpathSync.native(dir); if (dir === path.parse(dir).root || dir === fs.realpathSync.native(os.homedir()) || dir === this.data || dir.startsWith(this.data + path.sep)) { miss('projects'); continue; } const twin = next.projects.find(o => o.path === dir); if (twin) { ids.set(x.id, twin.id); continue; } }
       else if (path.isAbsolute(dir)) dir = path.resolve(dir);
       if (d.projects.some(o => o.id === x.id) || dir.startsWith(this.data + path.sep)) { miss('projects'); continue; }
-      next.projects.push({ id: x.id, name: x.name, path: dir, ...(x.group ? { group: x.group } : {}) }); next.gone = next.gone.filter(g => g.id !== x.id && g.path !== dir); ids.set(x.id, x.id); count('projects');
+      next.projects.push({ id: x.id, name: x.name, path: dir, ...(x.group ? { group: x.group } : {}) }); next.gone = next.gone.filter(g => g.id !== x.id); ids.set(x.id, x.id); count('projects');
     }
     const merge = (k, to, make) => { for (const x of p[k]) { const projectId = ids.get(x.projectId); if (projectId === undefined || (projectId === '' && k !== 'cards')) { miss(k); continue; } const i = to.findIndex(o => o.id === x.id), old = to[i], y = make({ ...x, projectId }, old); if (y === old && old) { count(k); continue; } if (i >= 0) to[i] = y; else if (k === 'cards' && to.length >= MOST.cards) { miss(k); continue; } else to.push(y); count(k); } };
     if (want.has('workflows')) merge('workflows', next.workflows, (x, old) => old && old.projectId === x.projectId && JSON.stringify(old.steps) === JSON.stringify(x.steps) ? { ...old, ...x, mode: old.mode } : { ...(old?.last ? { last: old.last } : {}), ...x });

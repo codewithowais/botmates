@@ -27,7 +27,8 @@ export class Tickets {
   constructor(dataDir) { this.file = path.join(dataDir, 'tickets.json'); try { this.all = JSON.parse(read(this.file)); } catch { this.all = []; } if (!Array.isArray(this.all)) this.all = []; }
   make(now = Date.now()) {
     const [ticket, page, view] = [0, 0, 0].map(() => randomBytes(32).toString('hex')); this.all = [...this.all.filter(x => x.page && now - x.at < DAYS), { hash: hex(ticket), page: hex(page), view: hex(view), at: now }].slice(-30);
-    this.save(); return { ticket, page, view };
+    /* on a full disk the owner still gets in; this ticket then lasts until BotMates is closed, or is written with the next one */
+    try { this.save(); } catch (e) { console.error('Could not save who is signed in:', e.message); } return { ticket, page, view };
   }
   save() { fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file + '.new', JSON.stringify(this.all), { mode: 0o600 }); fs.renameSync(this.file + '.new', this.file); }
   one(t, now) { if (!word(t)) return null; const h = hex(t); return this.all.find(x => x.page && now - x.at < DAYS && sameKey(x.hash, h)); }

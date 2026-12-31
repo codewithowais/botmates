@@ -200,12 +200,12 @@ test('words of a stranger stay one argument in a shell', { skip: WIN && 'needs s
 });
 test('two pages that press everything at once, and a restart in the middle, lose nothing', async () => {
   const o = await office(), { a, p, app, dir, post, get } = o, ready = t => { const w = () => t.work.state === 'ready' && !a.desk.jobs.size; return (async () => { for (let i = 0; i < 1000 && !w(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(w(), t.work.state); })(); };
-  const [t, u] = [await a.desk.create(p.id, 'one', 'default'), await a.desk.create(p.id, 'two', 'default')]; await ready(t); await ready(u); put(t.work.dir, { 'a.txt': 'task\n' }); put(u.work.dir, { 'b.txt': 'other\n' }); errors = [];
-  const press = (id, n) => [['task/add', { id }], ['task/undo', { id }], ['task/refresh', { id }], ['task/back', { id, n: 0, tree: 'x' }], ['task/pull', { id }], ['send', { chatId: id, text: `hello ${n}` }], ['stop', { chatId: id }]].map(([r, d]) => post(`/api/${r}`, d));
+  const [t, u] = [await a.desk.create(p.id, 'one', 'default'), await a.desk.create(p.id, 'two', 'default')]; await ready(t); await ready(u); put(t.work.dir, { 'a.txt': 'task\n' }); put(u.work.dir, { 'b.txt': 'other\n' }); errors = []; const seen = Object.fromEntries(await Promise.all([t, u].map(async x => [x.id, (await a.desk.look(x.id)).tree])));
+  const press = (id, n) => [['task/add', { id, seen: seen[id] }], ['task/undo', { id }], ['task/refresh', { id }], ['task/back', { id, n: 0, tree: 'x' }], ['task/pull', { id }], ['send', { chatId: id, text: `hello ${n}` }], ['stop', { chatId: id }]].map(([r, d]) => post(`/api/${r}`, d));
   const all = await Promise.all([1, 2].flatMap(n => [...press(t.id, n), ...press(u.id, n), get('/api/state')])); for (const r of all) assert.ok(r.status < 500, r.text); assert.deepEqual(errors, []);
   assert.ok(['a', 'task\n'].includes(fs.readFileSync(path.join(app, 'a.txt'), 'utf8')), 'one whole state or the other'); assert.ok(!fs.readdirSync(app).some(f => /botmates/.test(f)));
   /* the program ends while work is being added and removed */
-  const last = [post('/api/task/add', { id: u.id }), post('/api/task/remove', { id: t.id })]; a.runner.closeAll(); a.store.save(true); const next = await office(dir); await Promise.all(last);
+  const last = [post('/api/task/add', { id: u.id, seen: seen[u.id] }), post('/api/task/remove', { id: t.id })]; a.runner.closeAll(); a.store.save(true); const next = await office(dir); await Promise.all(last);
   const s = await next.get('/api/state'); assert.equal(s.status, 200); assert.equal(next.a.store.data.projects.length, 1); assert.ok(next.a.store.data.chats.some(c => c.id === u.id)); assert.ok(['a', 'task\n'].includes(fs.readFileSync(path.join(app, 'a.txt'), 'utf8')));
 });
 test('a full disk is said, and nothing that was there is lost', async () => {
