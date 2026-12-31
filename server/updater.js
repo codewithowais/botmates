@@ -19,7 +19,7 @@ export function signatureOk(key, version, sums, sig) {
 }
 
 const REPO = '/codewithowais/botmates/', SITE = 'https://github.com' + REPO, PAGE = SITE + 'releases/latest', NEWEST = 'https://api.github.com/repos/codewithowais/botmates/releases/latest';
-const API = ['api.github.com'], FILES = ['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'], MAX = 600e6, DAY = 86400000, SILENT = 60000, ID = 'io.github.codewithowais.botmates';
+const API = ['api.github.com'], FILES = ['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'], MAX = 600e6, DAY = 86400000, AGAIN = 3 * 3600000, SILENT = 60000, ID = 'io.github.codewithowais.botmates';
 const wrong = t => new UserError(t), damaged = () => wrong('The download is damaged or was changed on its way. Nothing was installed.');
 
 /* Every address is checked before it is asked, the ones a redirect leads to as well. */
@@ -95,8 +95,8 @@ export class Updates {
     this.place = place || placeOf({ root }); this.dir = path.join(dataDir, 'updates'); this.file = path.join(this.dir, 'state.json'); this.state = 'idle'; this.problem = ''; this.have = this.all = 0; this.next = Date.now() + 60000;
     let d; try { d = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { /* the first time */ } this.data = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
     /* after a restart: is it the new version, or did the old one come back? */
-    const g = this.data.going; if (g) { delete this.data.going; if (g.version === this.version) this.data.news = { version: g.version, notes: g.notes || '' }; else if (g.from === this.version && !g.byHand) this.data.failed = { version: g.version }; else if (g.byHand) this.data.going = g; this.save(); }
-    if (this.data.failed && !later(this.data.failed.version, this.version)) { delete this.data.failed; this.save(); }
+    const g = this.data.going; if (g) { delete this.data.going; if (g.version === this.version) this.data.news = { version: g.version, notes: g.notes || '' }; else if (g.from === this.version && !g.byHand) this.data.failed = { version: g.version }; else if (g.byHand) this.data.going = g; this.keep(); }
+    if (this.data.failed && !later(this.data.failed.version, this.version)) { delete this.data.failed; this.keep(); }
     this.tidy();
     this.sweepAt = Date.now() + 600000;
   }
@@ -106,6 +106,8 @@ export class Updates {
     for (const d of all) { const gone = () => { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* tried again at the next start */ } }; if (this.place.kind === 'mac' && fs.existsSync(path.join(d, 'image'))) tool('/usr/bin/hdiutil', 'detach', '-force', path.join(d, 'image')).then(gone, gone); else gone(); }
   }
   save() { fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(this.file + '.new', JSON.stringify(this.data), { mode: 0o600 }); fs.renameSync(this.file + '.new', this.file); }
+  /* at the start a full disk must not keep BotMates closed: the old note stays, and the next start reads it again */
+  keep() { try { this.save(); } catch (e) { console.error('Could not save the state of the updates:', e.message); } }
   get newest() { const n = this.data.newest; return n && later(n.version, this.version) ? n : null; }
   get leaving() { return this.state === 'leaving' || this.state === 'starting'; }
   view() {
@@ -145,10 +147,12 @@ export class Updates {
     try { this.nodeHash ||= await hashOf(nodeOf(this.place)); } catch { return ''; } const name = smallName(this.place, this.nodeHash); return files.some(a => a?.name === name) ? name : '';
   }
   tick(now = Date.now()) {
+    /* times that cannot be yet: the clock of this computer was ahead once */
+    if (this.next - now > AGAIN) this.next = now; if (this.data.checkedAt > now) this.data.checkedAt = 0;
     if (this.sweepAt && now > this.sweepAt) { this.sweepAt = 0; this.sweep(); }
     if (this.state === 'waiting' && !this.busy()) this.go();
     if (this.data.off || now < this.next || this.state !== 'idle' || now - (this.data.checkedAt || 0) < DAY) return;
-    this.next = now + 3 * 3600000;   /* without the internet it tries again later the same day */
+    this.next = now + AGAIN;   /* without the internet it tries again later the same day */
     this.ask().catch(() => {});
   }
   /* what an update that was never finished left beside the app */

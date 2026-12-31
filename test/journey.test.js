@@ -374,7 +374,7 @@ test('a limit in dollars is called a limit, Codex and "Plan only" do not begin w
 test('a part that the owner adds from a stopped step does not finish the step', async () => {
   let hold = true; const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('One')); if (hold) { put(dir, 'src/half.js', 'x'); return { hold: true }; } put(dir, 'src/rest.js', 'x'); return GOOD; }); try {
     await o.begin(); const { id } = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id }); const { chatId } = await o.wait('work', j => j.works && j); await new Promise(r => setTimeout(r, 300)); await o.post('stop', { chatId }); await o.wait('the stop', j => j.why === 'stopped');
-    await o.post('task/add', { id: chatId }); await new Promise(r => setTimeout(r, 600)); assert.ok(o.has('src/half.js')); assert.equal(o.j().phases[0].done, false); assert.equal(o.j().why, 'stopped'); hold = false; await o.post('journey/go', { id }); await o.wait('the rest', j => j.why === 'add'); await o.post('task/add', { id: chatId }); await o.wait('the end of it', j => j.phases[0].done); assert.ok(o.has('src/rest.js'));
+    await o.post('task/add', { id: chatId, seen: (await o.desk.look(chatId)).tree }); await new Promise(r => setTimeout(r, 600)); assert.ok(o.has('src/half.js')); assert.equal(o.j().phases[0].done, false); assert.equal(o.j().why, 'stopped'); hold = false; await o.post('journey/go', { id }); await o.wait('the rest', j => j.why === 'add'); await o.post('task/add', { id: chatId, seen: (await o.desk.look(chatId)).tree }); await o.wait('the end of it', j => j.phases[0].done); assert.ok(o.has('src/rest.js'));
   } finally { await o.close(); }
 });
 

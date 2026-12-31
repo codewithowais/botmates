@@ -94,7 +94,7 @@ test('from the page to the agents: kept with a press, given at the start, shown 
     const report = await post('/api/task/report', { id: one.id }); assert.match(report.html, /Lessons from earlier work[\s\S]*Try every field[\s\S]*QA: followed, tried it empty/); assert.doesNotMatch((await post('/api/task/report', { id: one.id, lessons: false })).html, /Lessons from earlier work/);
     assert.equal(fs.readdirSync(shop, { recursive: true }).length, files, 'the project\u2019s own files stay as they are'); assert.match(fs.readFileSync(a.store.file, 'utf8'), /Try every field/);
     /* added already: a new task repairs it, with the same name for everybody */
-    await post('/api/task/add', { id: one.id }); const next = await post('/api/lessons/fix', { projectId: p.id, chatId: one.id, text: 'Spaces are saved too' }); assert.equal(next.here, false); assert.notEqual(next.chatId, one.id); await idle(next.chatId); assert.equal(a.store.chat(next.chatId).title, 'Spaces are saved too'); assert.match(seen[2].text, /earlier work \(Add a form\)/);
+    await post('/api/task/add', { id: one.id, seen: (await a.desk.look(one.id)).tree }); const next = await post('/api/lessons/fix', { projectId: p.id, chatId: one.id, text: 'Spaces are saved too' }); assert.equal(next.here, false); assert.notEqual(next.chatId, one.id); await idle(next.chatId); assert.equal(a.store.chat(next.chatId).title, 'Spaces are saved too'); assert.match(seen[2].text, /earlier work \(Add a form\)/);
     await post('/api/lessons/remove', { id: kept.lesson.id }); assert.deepEqual(await get(`/api/lessons?project=${p.id}&name=qa`), []);
   } finally { a.desk.closing = true; a.runner.closeAll(); a.server.close(); a.server.closeAllConnections(); a.store.save(true); }
 });

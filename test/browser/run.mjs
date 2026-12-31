@@ -207,7 +207,7 @@ await step('Why it stopped is still there later', async () => {
 });
 await step('Room on the disk', async () => {
   const ask = (way, at, body) => p.run(`import('/net.js').then(m => m.${way}('/api/${at}'${body ? `, ${JSON.stringify(body)}` : ''}))`), list = async () => (await (await fetch(new URL(`/api/space`, o.url), { headers: { 'x-botmates-key': o.key } })).json()).done;
-  if (!(await list()).length) await ask('post', 'task/add', { id: o.store.data.chats.find(c => c.work?.dir && !c.work.copies && c.work.state === 'ready' && !c.work.pr).id });
+  if (!(await list()).length) { const { id } = o.store.data.chats.find(c => c.work?.dir && !c.work.copies && c.work.state === 'ready' && !c.work.pr); await ask('post', 'task/add', { id, seen: (await o.desk.look(id)).tree }); }
   const done = (await list()).map(d => o.store.chat(d.id)), dirs = done.map(c => c.work.dir), t = done[0], old = path.join(path.dirname(o.store.file), 'proof', t.projectId, 'long-ago.png'), kept = o.store.data.chats.filter(c => c.work?.dir && !done.includes(c)).map(c => c.work.dir).filter(d => fs.existsSync(d));
   fs.mkdirSync(path.dirname(old), { recursive: true }); fs.writeFileSync(old, Buffer.alloc(3e6, 7)); fs.utimesSync(old, new Date(1e12), new Date(1e12));
   await go('button', 'Settings'); await p.click('.sets nav button', 'Storage'); await p.wait('.space .set', 'Copies of finished tasks'); await p.still(); await look('storage');

@@ -36,6 +36,8 @@ export function isFresh(dir) { try { return !fs.readdirSync(dir).some(f => !f.st
 const unsaved = new Set(); let guarded = false;
 const guard = () => { if (guarded) return; guarded = true; process.on('exit', () => { for (const s of unsaved) s.save(true); }); };
 
+/* what belongs to a project and comes back with it */
+const KEPT = ['chats', 'schedules', 'workflows', 'lessons', 'pins', 'made'];
 export class Store {
   /* later: changes wait this many ms and are then written together, beside the work. 0 writes each one at once. */
   constructor(dataDir, { later = 0 } = {}) {
@@ -101,8 +103,11 @@ export class Store {
     const known = this.data.projects.find(p => p.path === dir);
     if (known) return known;
     /* a project that comes back gets its tasks and chats back */
-    const old = (this.data.gone || []).find(p => p.path === dir); if (old) this.data.gone = this.data.gone.filter(p => p !== old);
+    const gone = (this.data.gone || []).filter(p => p.path === dir), kept = gone.filter(p => this.workOf(p.id)), old = kept.at(-1) || gone.at(-1); if (old) this.data.gone = this.data.gone.filter(p => !gone.includes(p));
     const p = { ...(old || {}), id: old?.id || randomUUID(), name: String(name || '').trim().slice(0, 60) || old?.name || path.basename(dir), path: dir };
+    /* several had this folder, one after the other: the last one with work comes back, and what was done in the others is in it. A schedule of theirs waits until the owner switches it on. */
+    const others = new Set(kept.filter(o => o !== old).map(o => o.id)); if (others.size) for (const k of KEPT) for (const x of this.data[k] || []) if (others.has(x.projectId)) { x.projectId = p.id; if (k === 'schedules') Object.assign(x, { on: false, next: null }); }
+    const plans = this.data.journeys || []; if (others.size && !plans.some(j => j.projectId === p.id)) for (const j of plans) if (others.has(j.projectId)) j.projectId = p.id;
     this.data.projects.push(p); this.save();
     return p;
   }
@@ -118,8 +123,9 @@ export class Store {
     if (this.data.projects.some(o => o !== p && o.path === dir)) throw new UserError('That folder is already another project here.');
     p.path = dir; delete p.trust; delete p.tryWith; delete p.tryUsual; this.save(); return p;
   }
-  /* Only takes it off the list. The folder and its chats stay. */
-  removeProject(id) { const { path, name, group } = this.project(id); this.data.gone = [...(this.data.gone || []).filter(p => p.path !== path), { id, path, name, ...(group ? { group } : {}) }].slice(-200); this.data.projects = this.data.projects.filter(p => p.id !== id); this.save(); }
+  workOf(id) { return KEPT.some(k => (this.data[k] || []).some(x => x.projectId === id)); }
+  /* Only takes it off the list. The folder and its chats stay, also those of another project that had this folder before. */
+  removeProject(id) { const { path, name, group } = this.project(id); this.data.gone = [...(this.data.gone || []).filter(p => p.id !== id && (p.path !== path || this.workOf(p.id))), { id, path, name, ...(group ? { group } : {}) }].slice(-200); this.data.projects = this.data.projects.filter(p => p.id !== id); this.save(); }
 
   agents(project) {
     if (project.linked) return this.borrowed?.(project) || [];   /* server/linked.js */
