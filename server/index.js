@@ -101,7 +101,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const store = new Store(dataDir, { later: 400 }), clients = new Set(), key = accessKey(dataDir), tickets = new Tickets(dataDir);
   /* A page that sleeps stops reading. What waits for it must not fill the memory: it is cut off, and gets everything fresh when it asks again. */
   const send = e => { if (!clients.size) return; const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (c.writableLength > 16e6) { clients.delete(c); c.destroy(); } else c.write(line); };
-  let desk, checkin, journeys; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'starting') desk.tick(e.chatId); if (e.type === 'item' && !e.agent) journeys?.saw(e.chatId, e.item); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
+  let desk, checkin, journeys; const emit = e => { send(e); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'item' && !e.agent) journeys?.saw(e.chatId, e.item); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
   desk = new Desk({ store, runner, dataDir, changed: projectId => { send({ type: 'tasks', projectId }); journeys?.poke(projectId); }, news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
   desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); runner.linked = desk.linked; desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
@@ -145,6 +145,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const hash = createHash('sha256'); for (const b of files.values()) hash.update(b);
   const version = hash.digest('hex').slice(0, 16);
 
+  runner.begins = c => desk.tick(c.id);
   const chatView = c => c && { id: c.id, full: c.full || null, projectId: c.projectId, agent: c.agent, title: c.title || '', preview: c.preview, updatedAt: c.updatedAt, mode: c.mode || null, model: c.model || '', saved: !!c.sessionId, task: c.work ? desk.view(c) : null, taskTitle: c.agent && managerOf(c)?.work ? managerOf(c).title : '', interrupted: runner.status(c.id) === 'idle' && (c.interrupted || false), goOnAt: c.goOnAt || 0, goOnWhy: c.goOnWhy || '', starting: runner.onTheWay(c.id), budget: c.interrupted === 'budget' ? budget.view(c) : null, status: runner.status(c.id), team: runner.team(c.id) };
   /* only: the projects that changed. The page asks for them alone, so one small step does not send everything again. */
   const state = only => ({

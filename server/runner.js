@@ -213,8 +213,8 @@ export class Runner {
   /* From the moment a message is sent until the team has it, Stop holds it back. */
   onTheWay(id) { return !!this.sending?.has(id); }
   async send(chat, ...a) {
-    const all = this.sending ||= new Map(), mine = { off: false }, had = all.get(chat.id), now = had || new Set(); now.add(mine); if (!had) { all.set(chat.id, now); this.emit({ type: 'starting', chatId: chat.id, on: true }); }
-    try { return await this.give(chat, mine, ...a); } finally { now.delete(mine); if (!now.size) { all.delete(chat.id); this.emit({ type: 'starting', chatId: chat.id, on: false }); } }
+    const all = this.sending ||= new Map(), mine = { off: false }, had = all.get(chat.id), now = had || new Set(); now.add(mine); if (!had) { all.set(chat.id, now); this.emit({ type: 'starting', chatId: chat.id, on: true }); this.begins?.(chat); }
+    try { return await this.give(chat, mine, ...a); } finally { now.delete(mine); if (!now.size) { all.delete(chat.id); this.emit({ type: 'starting', chatId: chat.id, on: false }); this.begins?.(chat); } }
   }
   /* take: asked in the last moment, for a message that waited in line (server/line.js) */
   async give(chat, mine, text, mode = 'default', anyway = false, take = null) {
