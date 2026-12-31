@@ -1,3 +1,19 @@
+### New in 0.34
+
+- **"Add to project" writes only what you have seen.** When the team changed files while the window was open, they went into your project without a word. Now nothing is added until you have seen the new list. The same holds for linked projects.
+- **BotMates opens on a full disk too.** Until now its window showed only an error, and after an update it did not start at all.
+- **Two testers for large work.** In steps of a product plan and in very large tasks, one tester tries the server while another tries the screens. Only when both say yes does it count as tested. A long check of the whole project runs once, and after a repair only what the repair touches is checked again.
+- **Private data that can reach the wrong person fails the test,** also when it only takes a slip. In a real project QA had seen such a fault and only noted it. Risks that the team names to you now reach the next step of a plan as well, and those are repaired first.
+- **QA can sign in as two people at once,** each in a separate browser session, for example to see that a colleague is typing.
+- **Stop works from the first moment.** While a message was still starting there was no Stop. Now the team does not get the message, and your text is back in the box.
+- **Going on by itself does not give up after one try.** When a task could not start again after your plan was full, it stayed stopped without a word. Now it tries up to three more times and says why it could not go on.
+- **Files you add to a new task stay there** when you look at another page, and when the task could not start.
+- **Dashboard cards** can have names in Urdu, Hindi, Arabic or any other letters, and long names no longer replace each other. A card says that an agent is bringing it up to date only while one is really at it, and a full dashboard says so before an agent starts.
+- **Names of agents.** Agents such as `Backend_Engineer` or `QA_Engineer` now get the rules, place and look of their role. A name with two hyphens no longer keeps the team and the search from showing. When two agents share a name, your message goes to one that is still at work.
+- **Work of a removed project comes back.** When another project had taken over its folder, its tasks and chats did not come back. Now they do when you take that project off the list too and add the folder again.
+- **Settings > Storage** no longer offers to remove a task's copy when that task's work is missing from your project.
+- **Smaller repairs:** descriptions of agents with quotes or over several lines are shown correctly, the list after "/" shows new skills at once, and a clock that was once ahead no longer stops the search for updates.
+
 ### New in 0.33.3
 
 - **An agent that waits for its own long test is still at work.** BotMates took it for finished, went on too early, and no longer kept others away from its files. Now the page says "Waits for its own command", and the work goes on when the test is over.
