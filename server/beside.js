@@ -8,7 +8,7 @@ import path from 'node:path';
 import { elsewhere, placeOf, WIN } from './platform.js';
 
 /* The hooks wait for what is found here, and with them the whole of BotMates, so nobody's text may take long. Real commands are far below these numbers; what is beyond them is not read, and so let through. */
-const MOST = { commands: 2000, words: 5000, docs: 200, place: 4096, pattern: 500, script: 1e5, line: 2000, calls: 500 };
+const MOST = { commands: 2000, words: 5000, docs: 200, place: 1024, pattern: 500, script: 1e5, line: 2000, calls: 500 };
 /* A line as the shell takes it apart: lists of words, and '(' and ')' where a shell of its own begins and ends. Quoted text is one word, so what only talks about a command is none; comments are left out. Where the output goes to stands in "to", the text of a heredoc in "doc". */
 function split(text) {
   const out = []; let words = [], word = null, drop = false; const docs = [];
