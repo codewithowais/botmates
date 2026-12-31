@@ -12,7 +12,8 @@ import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, re
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
-import { begins, builds, cutOff } from './progress.js';
+import { begins, builds, cutOff, LOOKERS } from './progress.js';
+import { installs, sameNumber, seen, takesBack } from './beside.js';
 import { visible } from '../web/diff.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
@@ -51,6 +52,7 @@ export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, 
 const LIMITS = { builders: BUILDERS, agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500 };
 /* With several projects a name alone does not say which one is meant */
 const inProject = (says, spot) => !spot || !says ? says : says.every(([, names]) => names.length) ? says.map(([what, names]) => [what, names.map(n => `${spot.key}/${n}`)]) : null;
+const nameOf = i => `${i.who}${i.part ? ` (${i.part})` : ''}`;
 /* the tools that can leave a program running: a chat that used none of them ends without a look at the programs of this computer */
 const STARTS = /^(Bash|PowerShell|Monitor)$|^mcp__(?!app__|computer__)/;
 const isAgentCall = n => n === 'Agent' || n === 'Task' || n === 'SendMessage', isEdit = n => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(n);
@@ -271,8 +273,8 @@ export class Runner {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, /* a task's copy is a folder for once: notes that Claude Code keeps for a folder would never be read again */ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...(chat.work ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {}), ...childEnv(), ...way.env, ...this.marked(l, dir) },
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
-          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Agent|Task', hooks: [async i => this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }],
-          PreToolUse: [{ hooks: [async (i, _, o) => { if (i.agent_id) await this.still?.(chat.id, i.agent_type, o?.signal); l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); return this.limit(l, i); }] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l), async i => this.holds(l, i, dir)] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
+          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }, { matcher: 'Agent|Task', hooks: [async i => this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }],
+          PreToolUse: [{ hooks: [async (i, _, o) => { if (i.agent_id) await this.still?.(chat.id, i.agent_type, o?.signal); l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); const no = this.limit(l, i); return no.hookSpecificOutput ? no : this.warned(l, i); }] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.mayRun(l, i, dir)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l), async i => this.holds(l, i, dir)] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
@@ -320,14 +322,41 @@ export class Runner {
     return [...l.tools.values()].some(t => t.status === 'running' && !t.who) ? {} : { continue: false, stopReason: 'The agent is at work.' };
   }
   /* Several agents build in one folder, each its own module. A file that one of them has written belongs to it until that piece of work ends, however it ends: the others would write over it without seeing it.
-     Only an agent that is known to be at work holds a file, so nothing is locked for ever. What a command writes cannot be seen here. */
+     Only an agent that is known to be at work holds a file, so nothing is locked for ever. What a command writes is only noticed afterwards (commandOver). */
   holds(l, i, dir) {
-    const at = l.wrote?.get(this.fileOf(i, dir)), mine = i.agent_id && l.items.some(x => x.who && x.agentId === i.agent_id && x.status === 'running'); if (!at || at.agentId === i.agent_id || at.status !== 'running' || i.agent_id && !mine /* a helper of a helper: nobody can say whose file it is */) return {};
-    const who = `${at.who}${at.part ? ` (${at.part})` : ''}`; return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${who} is at work and has written this file, so you would write over each other. Do not change it in another way either, such as with a command. ${mine ? `Go on with your own files, and write into your report what must change in this one and why: whoever joins the parts does it.` : `Send ${who} what must change, or wait until its report is there.`}` } };
+    const f = this.fileOf(i, dir), at = l.wrote?.get(f), mine = this.runOf(l, i.agent_id), no = why => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why}` } }); if (i.agent_id && !mine /* a helper of a helper: nobody can say whose file it is */) return {};
+    if (at && at.run.agentId === i.agent_id) at.last = this.tick(l);
+    else if (at?.run.status === 'running') { const who = nameOf(at.run); return no(`${who} is at work and has written this file, so you would write over each other. Do not change it in another way either, such as with a command. ${mine ? 'Go on with your own files, and try once more when all else is done. If it is refused then too, write into your report what must change in this one and why: whoever joins the parts does it.' : `Send ${who} what must change, or wait until its report is there.`}`); }
+    /* two looked at the same list of migrations and took the same next number. Said once: where two may share one, the second try goes through. */
+    if (mine && i.tool_name === 'Write' && !fs.existsSync(f) && !l.numbers?.has(f)) for (const [g, x] of l.wrote || []) if (x.run.agentId !== i.agent_id && sameNumber(f, g) && fs.existsSync(g)) { (l.numbers ||= new Set()).add(f); return no(`${nameOf(x.run)} has written ${path.basename(g)} meanwhile, so this number is taken. Look at the folder again and take the next free one.`); }
+    return {};
   }
+  tick(l) { return l.tick = (l.tick || 0) + 1; }   /* what came before what, also within one millisecond */
+  runOf(l, id) { return id && l.items.findLast(x => x.who && x.agentId === id && x.status === 'running'); }
+  /* Who else is at work here: null when it is not known who asks. Who only looks around is not disturbed. */
+  others(l, id) { return id && !this.runOf(l, id) ? null : l.items.filter(x => x.who && x.agentId && x.agentId !== id && x.status === 'running' && !LOOKERS.test(x.who)); }
+  /* Commands that cost somebody else's work are refused while somebody else is at work, and it is noted how the files of the others look before the command (server/beside.js). */
+  mayRun(l, i, dir) {
+    const more = this.others(l, i.agent_id); if (!more?.length) return {}; const cwd = i.cwd || dir, command = i.tool_input?.command, names = [...new Set(more.map(nameOf))].join(', '), tops = (l.chat.work?.copies?.map(k => k.dir) || [dir]).map(d => placeOf(d)), under = (f, d) => f === d || f.startsWith(d + path.sep), no = why => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why}` } });
+    const held = [...l.wrote || []].filter(([, x]) => x.run.agentId !== i.agent_id && x.run.status === 'running');
+    for (const { path: p, all } of takesBack(command, cwd)) { const at = placeOf(p); if (all ? tops.some(top => under(at, top) || under(top, at)) : held.some(([f]) => under(f, at))) return no(`${names} ${more.length > 1 ? 'are' : 'is'} at work in the same files, and this would take back their changes too. To see how it was before, use a copy in a new temporary folder (mktemp -d). To take back something of your own, name only your files.`); }
+    const runs = l.commands ||= new Map(), place = installs(command, cwd), on = ([id, c]) => (l.inner.get(id)?.status || 'running') === 'running', busy = place && [...runs].find(x => x[1].place === place && x[1].by !== i.agent_id && on(x) && more.some(m => m.agentId === x[1].by));
+    if (busy) return no(`${nameOf(more.find(m => m.agentId === busy[1].by))} is installing packages here at this moment, and two at once lose what one of them writes down. Do something else first, and try again in a minute.`);
+    if (!i.tool_input?.run_in_background) runs.set(i.tool_use_id, { by: i.agent_id, from: this.tick(l), place, held: held.map(([f]) => [f, seen(f)]) }); return {};
+  }
+  /* A formatter, a generator or an installer wrote over files that others have in work. It cannot be made undone here, but both learn of it at once. In doubt nothing is said: when the other one was writing itself, or ran a command of its own meanwhile. */
+  commandOver(l, i) {
+    const c = l.commands?.get(i.tool_use_id); if (!c) return {}; l.commands.delete(i.tool_use_id); (l.ended ||= new Map()).set(c.by, this.tick(l));
+    const hit = c.held.filter(([f, was]) => { const x = l.wrote.get(f); return x?.run.status === 'running' && !(x.last >= c.from) && seen(f) !== was && !(l.ended.get(x.run.agentId) >= c.from) && ![...l.commands].some(([id, o]) => o.by === x.run.agentId && (l.inner.get(id)?.status || 'running') === 'running'); })
+      .map(([f]) => [l.wrote.get(f).as, l.wrote.get(f).run]); if (!hit.length) return {};
+    const me = this.runOf(l, i.agent_id), list = all => `${all.slice(0, 8).join(', ')}${all.length > 8 ? ` and ${all.length - 8} more` : ''}`;
+    for (const run of new Set(hit.map(h => h[1]))) (l.tell ||= new Map()).set(run.agentId, [...(l.tell.get(run.agentId) || []), `a command of ${me ? nameOf(me) : 'the manager'} has changed files that you wrote: ${list(hit.filter(h => h[1] === run).map(h => h[0]))}. Read them again before you go on, and repair what is missing.`]);
+    return { hookSpecificOutput: { hookEventName: i.hook_event_name, additionalContext: `BotMates: while this command ran, files changed that others have in work: ${list(hit.map(([f, run]) => `${f} (${nameOf(run)})`))}. They have been told. Put nothing back yourself, run such a command only on your own files, and ${me ? 'name these files in your report' : 'look at them when the reports are there'}.` } };
+  }
+  warned(l, i) { const t = i.agent_id && l.tell?.get(i.agent_id); if (!t) return {}; l.tell.delete(i.agent_id); return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `BotMates: ${t.join(' And ')}` } }; }
   fileOf(i, dir) { return placeOf(path.resolve(i.cwd || dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || ''))); }
   /* Only what is really written counts, not what was tried or refused. Two at the same moment: Claude Code itself refuses to write over a file that changed since it was read. */
-  wrote(l, i, dir) { const run = i.agent_id && l.items.findLast(x => x.who && x.agentId === i.agent_id && x.status === 'running'); if (run) (l.wrote ||= new Map()).set(this.fileOf(i, dir), run); return {}; }
+  wrote(l, i, dir) { const run = this.runOf(l, i.agent_id); if (run) (l.wrote ||= new Map()).set(this.fileOf(i, dir), { run, last: this.tick(l), as: path.relative(dir, path.resolve(i.cwd || dir, String(i.tool_input?.file_path || i.tool_input?.notebook_path || ''))) }); return {}; }
   /* More builders at once than this computer and the owner's plan carry. The first ones go on, and the others get their turn. An agent that is woken with a message builds again too, and one without a kind can do everything, so it counts. */
   crowded(l, { tool_name: name, tool_input: input, agent_id: who, tool_use_id: id }) {
     if (who || !isAgentCall(name)) return ''; const begun = (l.count.builders ||= new Map()), on = x => x.status === 'running', to = name === 'SendMessage' ? String(input?.to || '') : '', last = f => l.items.findLast(x => x.who && x.id !== id && f(x));
