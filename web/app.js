@@ -92,6 +92,8 @@ function toast(text, open, bad) {
 /* another page is open: what was said about the last one is over, unless it was said on the way */
 const toastLeaves = () => { if (!slipOf.hidden && !toast.far && performance.now() - toast.at > 1000) toastEnd(); else setTimeout(() => { if (!slipOf.hidden) toastHome(); }); };   /* one that stays finds its place on the new page */
 $('dlg').addEventListener('close', () => { if ($('dlg').contains(slipOf)) toastHome(); });
+/* a message that stood in a window goes along when the next window takes its place at once */
+const stillThere = () => { if (!slipOf.isConnected) toastHome(); };
 /* the button that was pressed shows by itself that its work goes on: web/wait.js */
 const guard = fn => async (...a) => { const b = a[0] instanceof Event ? a[0].currentTarget : null; try { await busyOn(b, (async () => fn(...a))()); } catch (e) { toast(e.message, null, true); } };
 /* the same for what starts something: a second press while the first one is still on its way starts nothing twice */
@@ -172,7 +174,7 @@ $('desk').addEventListener('load', e => { if (e.target.tagName === 'IMG' && stay
 let stay = true; for (const t of ['wheel', 'touchmove', 'keydown', 'pointerdown']) $('scroll').addEventListener(t, () => { stay = false; }, { passive: true });
 $('desk').addEventListener('click', e => { if (e.target.tagName === 'IMG' && !e.target.closest('.c-compare,.sheet2,.scenes')) { showPicture(e.target.src, e.target.alt); } });
 $('desk').addEventListener('keydown', e => { if (e.target.tagName === 'IMG' && ['Enter', ' '].includes(e.key)) { e.preventDefault(); e.target.click(); } });
-function showPicture(src, alt) { $('dlg').className = 'picture'; $('dlg').removeAttribute('aria-labelledby'); $('dlg').setAttribute('aria-label', alt || tr('Picture')); $('dlg').oncancel = null; $('dlg').replaceChildren(el('img', { src, alt }), el('div', { className: 'acts' }, el('span', { className: 'grow', dir: 'auto' }, alt), el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Close'))); origin($('dlg')); $('dlg').showModal(); }
+function showPicture(src, alt) { $('dlg').className = 'picture'; $('dlg').removeAttribute('aria-labelledby'); $('dlg').setAttribute('aria-label', alt || tr('Picture')); $('dlg').oncancel = null; $('dlg').replaceChildren(el('img', { src, alt }), el('div', { className: 'acts' }, el('span', { className: 'grow', dir: 'auto' }, alt), el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Close'))); origin($('dlg')); $('dlg').showModal(); stillThere(); }
 
 /* ---------- search, schedules, usage, files ---------- */
 let chatFiles = { any: () => false, take: t => t, clear() {} };
@@ -974,7 +976,7 @@ function dialog(title, intro, fields, action, submit, wide = false) {
   const err = el('p', { className: 'err', role: 'alert', hidden: true }), go = el('button', { className: 'main' }, action);
   const form = el('form', { method: 'dialog' }, el('h2', { id: 'dlgname' }, title), intro && el('p', {}, intro), ...fields, err, el('div', { className: 'acts' + (wide ? ' stick' : '') }, action !== 'Done' && el('button', { type: 'button', className: 'quiet', onclick: () => $('dlg').close() }, 'Cancel'), go));
   form.onsubmit = async e => { e.preventDefault(); go.disabled = true; err.hidden = true; try { await busyOn(go, (async () => submit())()); if (form.isConnected) $('dlg').close(); } catch (x) { err.textContent = tr(x.message); err.hidden = false; err.scrollIntoView({ block: 'center' }); } finally { go.disabled = false; if ($('dlg').open && document.activeElement === document.body) go.focus(); } };
-  $('dlg').removeAttribute('aria-label'); $('dlg').setAttribute('aria-labelledby', 'dlgname'); $('dlg').replaceChildren(form); origin($('dlg')); $('dlg').showModal(); $('dlg').scrollTop = 0;
+  $('dlg').removeAttribute('aria-label'); $('dlg').setAttribute('aria-labelledby', 'dlgname'); $('dlg').replaceChildren(form); origin($('dlg')); $('dlg').showModal(); stillThere(); $('dlg').scrollTop = 0;
   /* Escape is pressed fast: more than a few written words are only dropped by a second one, or by Cancel */
   const wrote = () => [...form.querySelectorAll('textarea,input:not([type]),input[type=text]')].reduce((n, x) => n + x.value.length, 0), had = wrote(); let warned = false; $('dlg').oncancel = e => { if (warned || wrote() < had + 20) return; warned = true; e.preventDefault(); toast('Press Escape once more to drop what you wrote.'); };
   form.querySelector('input:not([type=file]),textarea')?.focus();
