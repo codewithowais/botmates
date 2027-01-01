@@ -7,7 +7,7 @@ if (process.env.NODE_TEST_CONTEXT) process.exit(0);   /* "node --test" also look
 const { outside } = await import('../room.mjs'), { openBrowser, until } = await import('./chrome.mjs'), { office, QUESTION, CHOICE, LINKED } = await import('./office.mjs'), { ROLES } = await import('../../server/library.js');
 
 const pictures = process.env.BOTMATES_PICTURES || fs.mkdtempSync(path.join(outside, 'botmates-pictures-')), MAC = process.platform === 'darwin', WIN = process.platform === 'win32', begun = Date.now(); fs.mkdirSync(pictures, { recursive: true });
-const o = await office({ pace: 250 }), browser = await openBrowser(), p = browser.page, failed = []; let shots = 0, at = '';
+const o = await office({ pace: 250, phoneOptions: { host: '127.0.0.1', port: 0, here: () => [{ name: 'Wi-Fi', ip: '127.0.0.1', far: false }] } }), browser = await openBrowser(), p = browser.page, failed = []; let shots = 0, at = '';
 console.log(`${browser.version} on ${process.platform}`);
 const bad = (what, why) => { failed.push(what); console.log(`   FAIL ${what}: ${why}`); if (process.env.GITHUB_ACTIONS) console.log(`::error title=${process.platform} ${what.replace(/[:,\n]/g, ' ')}::${String(why).replace(/%/g, '%25').replace(/\r?\n/g, '%0A').slice(0, 2000)}`); };
 const same = (what, is, want) => { if (is !== want) throw new Error(`${what}: ${JSON.stringify(is)}, expected ${JSON.stringify(want)}`); };
@@ -226,6 +226,16 @@ await step('Room on the disk', async () => {
   await p.click('.spacehead .main', 'Free up space'); await p.wait('#dlg', t.title); await p.still(); await look('free-space'); await p.click('#dlg .main', 'Free up space'); await p.wait('#toast', 'is free again');
   same('The copies and the old picture are gone', [...dirs, old].filter(f => fs.existsSync(f)).join(), ''); same('Copies that are still needed stay', kept.filter(d => !fs.existsSync(d)).join(), '');
   await show({ id: t.id, projectId: t.projectId }, '#thread', 'coupon'); await p.wait('#taskbar', 'removed to make room'); same('Nothing to write in', await p.run(`document.querySelector('#composer').offsetHeight`), 0); await look('chat-without-copy');
+});
+await step('The phone', async () => {
+  const fits = async name => { await p.still(); const off = await p.fits(); await p.picture(path.join(pictures, `${String(++shots).padStart(2, '0')}-${name}.png`)); if (off.length) bad(`${at}, ${name}`, off.join('\n')); }, home = o.phones, tap = (sel, words) => p.click(sel, words);
+  await go('button', 'Settings'); await p.click('.sets nav button', 'Phone'); await p.wait('.pane .set', 'Use BotMates on your phone'); await p.run(`document.querySelector('.pane .switch').click()`); await p.click('.pane button', 'Connect a phone'); await p.wait('.square b', 'Scan this QR code'); await p.still(); await look('phone-code');
+  try {
+  const made = { ...home.data.phones.at(-1) }, address = `http://127.0.0.1:${home.port}/`; await p.size(390, 844, true); await p.send('Page.navigate', { url: `${address}#${made.id}.${made.secret}.` }); await p.wait('#foot button', 'New task'); same('The secret is gone from the address', await p.run('location.href'), address); same('And it was changed', home.data.phones.at(-1).secret !== made.secret, true); await fits('phone-home');
+  await tap('#foot button', 'New task'); await p.wait('label.field', 'Task'); await p.run(`(() => { const t = document.querySelector('textarea'); t.value = 'Coupons from the phone'; t.dispatchEvent(new Event('input')); })()`); await tap('#foot button', 'Start'); await p.wait('.slip legend', QUESTION); await fits('phone-question'); await tap('.slip label', CHOICE); await tap('.slip button', 'Send answer');
+  await p.wait('.state.ready', 'Finished'); await p.wait('.words', 'The coupon works'); same('No raw card', await p.run(`document.body.innerText.includes('"items"')`), false); await fits('phone-finished'); const c = o.store.data.chats.find(c => c.title === 'Coupons from the phone' || c.work?.text === 'Coupons from the phone'); same('It is a task like any other', c?.work?.state, 'ready');
+  home.remove(made.id); await p.wait('.empty', 'not connected any more'); p.wrong.splice(0);   /* the refusal is what was wanted */
+  } finally { await home.turn(false); await p.size(1280, 800); await p.open(o.url); }
 });
 await step('Writing to the cloud, and a broken connection', async () => {
   const pr = o.store.data.projects.find(x => x.name === 'shop') || o.store.data.projects[0], sent = []; o.desk.tellCloud = async (...a) => { sent.push(a); await new Promise(r => setTimeout(r, 300)); }; const c = o.desk.cloud(pr.id, 'Translate the shop into French'); fs.writeFileSync(o.desk.cloudLog(c.id), 'https://claude.ai/code/session_01AbCdEfGhIjKl');
