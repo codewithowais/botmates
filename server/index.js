@@ -53,6 +53,8 @@ import { Issues } from './issues.js';
 import { Report } from './report.js';
 import { Finder } from './find.js';
 import { Lessons } from './lessons.js';
+import { Alerts } from './alerts.js';
+import { flat, reader } from '../web/lang.js';
 import { fields, address } from './shape.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -64,7 +66,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'opinion', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'wait', 'fold', 'about', 'art', 'journey', 'tries'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'opinion', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'wait', 'fold', 'about', 'art', 'journey', 'tries', 'alerts'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   ...Object.fromEntries(['phone.html', 'phone.js', 'phone.css', 'phones.js', 'locks.js'].map(n => [`/${n}`, web(n)])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
@@ -98,7 +100,7 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
 const needs = (files, first, all = []) => { all.push(first); for (const [, u] of String(files.get(first)).matchAll(/^import\s[^'"]*['"](\/[\w./-]+)['"]/gm)) if (files.has(u) && !all.includes(u)) needs(files, u, all); return all; };
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, opinionOptions = {}, linePause, phoneOptions = {}, journeyPatience, journeyPause } = {}) {
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, opinionOptions = {}, linePause, phoneOptions = {}, journeyPatience, journeyPause, alertOptions = {} } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
@@ -108,9 +110,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const store = new Store(dataDir, { later: 400 }), clients = new Set(), key = accessKey(dataDir), tickets = new Tickets(dataDir);
   /* A page that sleeps stops reading. What waits for it must not fill the memory: it is cut off, and gets everything fresh when it asks again. */
   const send = e => { if (!clients.size) return; const line = `data: ${JSON.stringify(e)}\n\n`; for (const c of clients) if (c.writableLength > 16e6) { clients.delete(c); c.destroy(); } else c.write(line); };
-  let desk, checkin, journeys, cards; const emit = e => { send(e); if (e.type === 'status') cards?.(); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'item' && !e.agent) journeys?.saw(e.chatId, e.item); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
+  let desk, checkin, journeys, cards, alerts; const emit = e => { send(e); if (e.type === 'status' || e.type === 'requests') alerts?.heard(e.chatId, e.status); if (e.type === 'status') cards?.(); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'item' && !e.agent) journeys?.saw(e.chatId, e.item); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
-  desk = new Desk({ store, runner, dataDir, changed: projectId => { send({ type: 'tasks', projectId }); journeys?.poke(projectId); cards?.(); }, news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
+  desk = new Desk({ store, runner, dataDir, changed: projectId => { send({ type: 'tasks', projectId }); journeys?.poke(projectId); cards?.(); alerts?.heard(); }, news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
   desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); runner.linked = desk.linked; desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
   const claude = new ClaudeModels(dataDir, async () => (await kit(), askClaude)(runner.query, { cwd: dataDir, env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }), () => send({ type: 'connections' }));
   /* new models show up by themselves: at the start, and when somebody looks at the list. A press on the button asks at once. */
@@ -132,7 +134,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => { if (c.work && !c.agent) { if (why === 'circle') c.circle = true; else delete c.circle; } if (desk.linked.goes(c, why)) return; if (why === 'stopped' && !c.agent) desk.halted(c); line.over(c, why); if (!why) resume.settled(c); repairs.soon(c); };   /* Stop comes back before the last word of Claude: only now it has ended */
   const repairs = new Repairs({ desk, pulls, say: (c, title) => send({ type: 'nudge', title, text: c.title || '', chatId: c.id, projectId: c.projectId }) });
   const issues = new Issues({ pulls, store, flows: workflows, create: (projectId, text, mode, model) => { runner.connections.resolve(model); return desk.create(projectId, text, mode, model || ''); } });
-  journeys = desk.journeys = new Journeys({ store, desk, runner, changed: projectId => send({ type: 'tasks', projectId }), resume: c => c.interrupted === 'budget' ? api['POST /api/budget/more']({ chatId: c.id, go: true }) : api['POST /api/continue']({ chatId: c.id }), ...(journeyPause === undefined ? {} : { delay: journeyPause }), ...(journeyPatience === undefined ? {} : { patience: journeyPatience }) }); runner.still = (...a) => journeys.still(...a); journeys.wake();
+  journeys = desk.journeys = new Journeys({ store, desk, runner, changed: projectId => { send({ type: 'tasks', projectId }); alerts?.heard(); }, resume: c => c.interrupted === 'budget' ? api['POST /api/budget/more']({ chatId: c.id, go: true }) : api['POST /api/continue']({ chatId: c.id }), ...(journeyPause === undefined ? {} : { delay: journeyPause }), ...(journeyPatience === undefined ? {} : { patience: journeyPatience }) }); runner.still = (...a) => journeys.still(...a); journeys.wake();
+  /* a message to the owner's phone or to another service, in the language of the page */
+  alerts = new Alerts({ dataDir, store, runner, desk, journeys, translate: code => { const l = LANGUAGES.find(l => l.code === code); return l ? l.look ||= reader(flat(JSON.parse(fs.readFileSync(l.file, 'utf8')))) : s => s; }, ...alertOptions }); alerts.look();
   const onComputer = new OnThisComputer(dataDir);
   const lessons = runner.lessons = desk.lessons = new Lessons({ store, runner });
   const tries = new Tries(desk);
@@ -398,6 +402,11 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/phone': b => phones.turn(b.on === true),
     'POST /api/phone/add': b => phones.add({ ip: String(b.ip || ''), language: String(b.language || '') }),
     'POST /api/phone/remove': b => phones.remove(String(b.id || '')),
+    'GET /api/alerts': () => alerts.view(),
+    'POST /api/alerts': b => alerts.set(b),
+    'POST /api/alerts/add': b => alerts.add(b),
+    'POST /api/alerts/test': b => alerts.test(b.id),
+    'POST /api/alerts/remove': b => alerts.remove(b.id),
     'POST /api/signout': () => { tickets.clear(); papers.clear(); for (const c of clients) c.end(); clients.clear(); return {}; },
     'POST /api/backdrop': b => { const m = String(b.data || '').match(/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/); if (!m) throw new UserError('Choose a PNG, JPEG, WebP or GIF picture.'); const d = Buffer.from(m[2], 'base64'); if (d.length > 12e6) throw new UserError('That picture is larger than 12 MB.'); fs.writeFileSync(backdrop + '.new', JSON.stringify({ type: `image/${m[1]}`, data: m[2] }), { mode: 0o600 }); fs.renameSync(backdrop + '.new', backdrop); return { at: Date.now() }; },
     'GET /api/schedules': () => schedules.list(),
@@ -544,7 +553,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}), ...(e.missing ? { missing: true } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, repairs, opinions, updates, budget, backup, line, newModels, issues, report, finder, lessons, phones };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, repairs, opinions, updates, budget, backup, line, newModels, issues, report, finder, lessons, phones, alerts };
 }
 
 /* The servers and browsers that agents left running end with BotMates: nobody knows when it is opened again. Claude Code needs about a second to end. The windows wait three seconds for this program, so what takes longer waits for the next start. */
