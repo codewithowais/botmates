@@ -1,3 +1,11 @@
+### New in 0.41
+
+- **Needs you: one list for all projects.** All work now begins with everything that waits for you: questions, yes or no to a command, finished work, stopped work and plans. Answer on the spot and the next one opens. Put something off until later, or mark it as urgent. On a keyboard, J and K go through the list, Enter opens, L puts off.
+- **New chat from here.** Go on from any message or answer in a chat of its own that knows nothing of what came later. A task gets the files of that moment where BotMates kept them, and the old chat stays as it is.
+- **Copy a chat as text,** with recognised keys left out.
+- **Less work is sent back.** In a real product of nine phases, more than a third of the time went into repairs. Now a repair must close the whole rule and not only the case that was shown, and who builds says what happens twice, by two at once, half way and after an undo.
+- **Builders no longer wait for long checks.** When a builder starts a long check of everything that QA runs anyway, BotMates says so once. Trial tests stay outside the project, where they slow nobody down.
+
 ### New in 0.40
 
 - **BotMates tells you outside this computer** when a team needs you or is done: on your phone with the free app ntfy, in Slack, in Discord, or at an address of your own. Turn it on in Settings, Notifications. A message names only what happened and the project, never code or questions. After you add a place, press "Send a test": it was tried with stand-ins, not yet with the real services.
