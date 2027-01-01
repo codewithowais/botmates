@@ -129,6 +129,14 @@ export function writes(command, cwd, scripts = new Map(), win = WIN) {
 }
 /* Nothing but waiting: "sleep 5", also with a word after it */
 export function onlyWaits(command) { const all = parts(command, path.sep).map(p => p.w); return all.some(w => /^(sleep|start-sleep)$/i.test(w[0])) && all.every(w => !w.to && /^(sleep|start-sleep|echo|printf|true|:|date|for|done)$/i.test(w[0])); }
+/* A check of the whole, such as "npm test" or "npx vitest run": the words of it. Empty for a part of it, when a file, a folder or the name of a test is given. */
+export function wholeCheck(command) {
+  for (const { w } of parts(command, path.sep)) {
+    const all = w.filter(x => !/^\w+=/.test(x)), i = all.findIndex(x => /^(npm|pnpm|yarn|bun|npx|node|vitest|jest|mocha|playwright|pytest)$/.test(path.basename(x))); if (i) continue; const rest = all.slice(1).filter(x => x !== '--'), name = path.basename(all[0]), word = rest.find(x => !x.startsWith('-') && x !== 'run') || '';
+    if (rest.some(x => /[/\\]|\.(c|m)?[jt]sx?$|\.py$|^-t$|^-k$|^--(test-name-pattern|testNamePattern|grep)/.test(x) && !/^-.*=/.test(x) || /^--(test-name-pattern|grep)/.test(x))) continue;
+    if (/^(npm|pnpm|yarn|bun)$/.test(name) ? /^(t|test|tests|prove|check|verify|ci|e2e|mutations?|load)([:-][\w:-]+)?$/.test(word) : name === 'npx' ? /^(vitest|jest|mocha)$/.test(word) || word === 'playwright' && rest.includes('test') : name === 'node' ? rest.includes('--test') : true) return rest.length ? `${name} ${rest.filter(x => x !== 'run' && !/^--(reporter|output)/.test(x)).join(' ')}` : name;
+  } return '';
+}
 /* What a file looks like from outside: cheap, also for fifty of them */
 const isFolder = f => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
 export const seen = f => { try { const s = fs.statSync(f); return `${s.mtimeMs} ${s.size} ${s.ino}`; } catch { return 'gone'; } };

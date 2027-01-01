@@ -14,7 +14,7 @@ import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
 import { begins, builds, cutOff, ended, looker, stageOf } from './progress.js';
-import { installs, onlyWaits, sameNumber, seen, takesBack, writes } from './beside.js';
+import { installs, onlyWaits, sameNumber, seen, takesBack, wholeCheck, writes } from './beside.js';
 import { visible } from '../web/diff.js'; import { sameAgent } from '../web/role.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
@@ -53,7 +53,7 @@ const IDLE_CLOSE_MS = 8 * 60 * 1000, FLOW = 40;
    repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. builders: how many build at the same time in one task (server/standards.js).
    wait: minutes an agent may wait for a command of its own. wake: seconds after the end of that command in which Claude Code must have woken it. */
 export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, then send your message again.';
-const LIMITS = { builders: BUILDERS, agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500, wait: 60, wake: 30 };
+const LIMITS = { builders: BUILDERS, agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500, wait: 60, wake: 30, whole: 60000 };
 /* With several projects a name alone does not say which one is meant */
 const inProject = (says, spot) => !spot || !says ? says : says.every(([, names]) => names.length) ? says.map(([what, names]) => [what, names.map(n => `${spot.key}/${n}`)]) : null;
 const nameOf = i => `${i.who}${i.part ? ` (${i.part})` : ''}`;
@@ -367,11 +367,14 @@ export class Runner {
     if (mine) for (const s of sure) if (s.made && !s.fits) { const why = this.numberTaken(l, i.agent_id, s.at); if (why) return no(`${why} Nothing of this command was done.`); }
     const runs = l.commands ||= new Map(), place = installs(command, cwd), on = ([id, c]) => (l.inner.get(id)?.status || 'running') === 'running', busy = place && [...runs].find(x => x[1].place === place && x[1].by !== i.agent_id && on(x) && more.some(m => m.agentId === x[1].by));
     if (busy) return no(`${nameOf(more.find(m => m.agentId === busy[1].by))} is installing packages here at this moment, and two at once lose what one of them writes down. Do something else first, and try again in a minute.`);
-    if (!i.tool_input?.run_in_background) runs.set(i.tool_use_id, { by: i.agent_id, from: this.tick(l), place, held: held.map(([f]) => [f, seen(f)]), sure: new Set(sure.filter(s => !s.fits).map(s => s.at)), named: new Map([...sure.filter(s => !s.fits).map(s => s.path), ...does.maybe].map(p => [placeOf(p), p]).filter(([f]) => tops.some(top => under(f, top))).map(([f, p]) => [f, [seen(f), path.relative(dir, p).split(path.sep).join('/')]])) }); return {};
+    /* A builder that starts a long check of the whole again holds up the review and the test, where it runs anyway. Said once to each: there can be a reason for it. What runs beside the talk is taken for long. */
+    const whole = wholeCheck(command), slow = l.slow ||= new Set(), heard = l.heard ||= new Set(); if (whole && mine && builds(mine) && slow.has(whole) && !heard.has(i.agent_id)) { heard.add(i.agent_id); return no('this checks the whole and takes long, and whoever tests the finished change runs it anyway. Run only the tests of what you changed, report, and name this check as left for the test. If your change really needs it now, send the command once more.'); }
+    if (whole && i.tool_input?.run_in_background) slow.add(whole);
+    if (!i.tool_input?.run_in_background) runs.set(i.tool_use_id, { at: Date.now(), whole, by: i.agent_id, from: this.tick(l), place, held: held.map(([f]) => [f, seen(f)]), sure: new Set(sure.filter(s => !s.fits).map(s => s.at)), named: new Map([...sure.filter(s => !s.fits).map(s => s.path), ...does.maybe].map(p => [placeOf(p), p]).filter(([f]) => tops.some(top => under(f, top))).map(([f, p]) => [f, [seen(f), path.relative(dir, p).split(path.sep).join('/')]])) }); return {};
   }
   /* A formatter, a generator or an installer wrote over files that others have in work. It cannot be made undone here, but both learn of it at once. In doubt nothing is said: when the other one was writing itself, or ran a command of its own meanwhile. */
   commandOver(l, i) {
-    const c = l.commands?.get(i.tool_use_id); if (!c) return {}; l.commands.delete(i.tool_use_id); c.to = this.tick(l);
+    const c = l.commands?.get(i.tool_use_id); if (!c) return {}; l.commands.delete(i.tool_use_id); c.to = this.tick(l); if (c.whole && Date.now() - c.at > this.limits.whole) (l.slow ||= new Set()).add(c.whole);
     /* all other commands that ran at the same time, also in part */
     const on = [...l.commands].filter(([id]) => (l.inner.get(id)?.status || 'running') === 'running').map(e => e[1]), first = Math.min(c.from, ...on.map(o => o.from)), past = l.past = [...(l.past || []).filter(o => o.to >= first), c], beside = [...on, ...past.filter(o => o.to >= c.from)].filter(o => o.by !== c.by), run = this.runOf(l, c.by);
     /* A file that it named and that is another one now is held for its agent from here on. In doubt it is nobody's: when a script only names it and another command may have written it as well. */

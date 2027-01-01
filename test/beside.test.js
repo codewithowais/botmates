@@ -10,7 +10,7 @@ import { mayRead } from '../server/skills.js';
 import { Runner } from '../server/runner.js';
 import { elsewhere, foreign, placeNamed } from '../server/platform.js';
 import { toItems, serves, unended } from '../server/messages.js';
-import { drive, installs, onlyWaits, sameNumber, takesBack, writes } from '../server/beside.js';
+import { drive, installs, onlyWaits, sameNumber, takesBack, wholeCheck, writes } from '../server/beside.js';
 import { builds, progress, stageOf } from '../server/progress.js';
 import { kindOf, managerPrompt, rolesRules } from '../server/standards.js';
 import { codeRules, eyeOf } from '../server/skills.js';
@@ -258,6 +258,12 @@ test('read again after a restart, an agent that was waiting is only done when it
   assert.equal((await read([...start, note(W, 'APPROVED')], own([]))).status, 'done', 'its verdict was given'); assert.ok(toItems([...start, note(W, 'x')]).every(i => !i.waits));
 });
 
+test('a long check of the whole is not started again by a builder, and a part of it always may', async () => {
+  for (const [c, whole] of [['npm test', 'npm test'], ['cd web && npm run prove', 'npm prove'], ['PORT=1 npx vitest run --project server --reporter=dot', 'npx vitest --project server'], ['node --test', 'node --test'], ['npm test > out.txt 2>&1', 'npm test'], ['npx playwright test', 'npx playwright test'], ['npx playwright install', ''], ['npx vitest run tests/a.test.ts', ''], ['npm test -- tests/a.test.ts', ''], ['npx vitest run -t "one"', ''], ['node --test test/a.test.js', ''], ['npm run build', ''], ['npm run dev', ''], ['npm install', ''], ['echo npm test', '']]) assert.equal(wholeCheck(c), whole, c);
+  const t = await team(); t.r.limits.whole = -1; t.go('q', 'qa-engineer', 'x'); assert.equal(await t.run('q', 'true; npm test'), ''); t.go('a', 'backend-engineer', 'y');
+  assert.match(await t.run('a', 'npm test'), /takes long.*Run only the tests of what you changed/); assert.equal(await t.run('a', 'npm test'), '', 'the second try goes through'); assert.equal(await t.run('a', 'npm run lint'), ''); assert.equal(await t.run('q', 'npm test'), '', 'who tests may');
+  t.go('b', 'frontend-engineer', 'z'); t.r.limits.whole = 60000; assert.equal(await t.run('b', 'npm run check'), ''); assert.equal(await t.run('b', 'npm run check'), '', 'a quick one holds nobody up'); for (const x of 'qab') t.over(x); t.r.close(t.chat.id);
+});
 test('the manager does not wait with a command while its agents work', async () => {
   const t = await team(); assert.equal(await t.run('', 'sleep 5'), '', 'nobody is at work'); t.go('a', 'backend-engineer', 'x');
   for (const c of ['sleep 5', 'sleep 5 && echo ok', 'sleep 60; true', 'sleep 2m; sleep 3']) { assert.ok(onlyWaits(c), c); assert.match(await t.run('', c), /End your turn now: you are told when they finish/, c); assert.equal(await t.run('a', c), '', 'an agent may wait for its server'); }
