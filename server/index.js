@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { wholeSession } from './whole.js';
+import { Phones, phoneDoes } from './phone.js';
 import { Store, UserError, isFresh } from './store.js';
 import { role } from '../web/role.js';
 import { cloudNote } from './cloud.js';
@@ -61,6 +62,7 @@ const FILES = {
   '/': web('index.html'), '/dock': web('dock.html'),
   ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art', 'journey'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
+  ...Object.fromEntries(['phone.html', 'phone.js', 'phone.css', 'phones.js', 'locks.js'].map(n => [`/${n}`, web(n)])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
 };
@@ -92,7 +94,7 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
 const needs = (files, first, all = []) => { all.push(first); for (const [, u] of String(files.get(first)).matchAll(/^import\s[^'"]*['"](\/[\w./-]+)['"]/gm)) if (files.has(u) && !all.includes(u)) needs(files, u, all); return all; };
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, linePause, journeyPatience, journeyPause } = {}) {
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, linePause, phoneOptions = {}, journeyPatience, journeyPause } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
@@ -143,7 +145,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const mac = c => ({ ...c, ...(c.file && PAPERS[path.extname(c.file).toLowerCase()] ? { url: paper(c.file) } : {}) });
   /* The page is read once, at the start. An update on the disk can then never pair a new page with this older server. */
   const files = new Map(Object.entries(FILES).map(([url, f]) => [url, fs.readFileSync(f)]));
-  const names = JSON.stringify(LANGUAGES.map(l => [l.code, l.name, l.offer])).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); for (const u of ['/', '/dock']) files.set(u, Buffer.from(String(files.get(u)).replace('<html lang="en">', () => `<html lang="en" data-languages="${names}">`)));
+  const names = JSON.stringify(LANGUAGES.map(l => [l.code, l.name, l.offer])).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); for (const u of ['/', '/dock', '/phone.html']) files.set(u, Buffer.from(String(files.get(u)).replace('<html lang="en">', () => `<html lang="en" data-languages="${names}">`)));
   { const page = String(files.get('/')); files.set('/', Buffer.from(page.replace('<script src="/early.js">', needs(files, '/app.js').map(u => `<link rel="modulepreload" href="${u}">`).join('') + '$&'))); }
   const hash = createHash('sha256'); for (const b of files.values()) hash.update(b);
   const version = hash.digest('hex').slice(0, 16);
@@ -380,6 +382,10 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/update/seen': () => updates.seen(),
     'POST /api/update/file': b => { if (!updates.command) throw new UserError('The download is not ready.'); if (b.show) reveal(updates.got.file); else terminal('update', updates.command); return {}; },
     'POST /api/version/update': () => { const command = updateCommand(root); terminal('update', command); return { command }; },
+    'GET /api/phone': () => phones.view(),
+    'POST /api/phone': b => phones.turn(b.on === true),
+    'POST /api/phone/add': b => phones.add({ ip: String(b.ip || ''), language: String(b.language || '') }),
+    'POST /api/phone/remove': b => phones.remove(String(b.id || '')),
     'POST /api/signout': () => { tickets.clear(); papers.clear(); for (const c of clients) c.end(); clients.clear(); return {}; },
     'POST /api/backdrop': b => { const m = String(b.data || '').match(/^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/); if (!m) throw new UserError('Choose a PNG, JPEG, WebP or GIF picture.'); const d = Buffer.from(m[2], 'base64'); if (d.length > 12e6) throw new UserError('That picture is larger than 12 MB.'); fs.writeFileSync(backdrop + '.new', JSON.stringify({ type: `image/${m[1]}`, data: m[2] }), { mode: 0o600 }); fs.renameSync(backdrop + '.new', backdrop); return { at: Date.now() }; },
     'GET /api/schedules': () => schedules.list(),
@@ -470,6 +476,10 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const PAPERS = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.md': 'text/plain; charset=utf-8' };
   const shownFile = (q, types) => { const f = within(store.project(q.get('project')), q.get('path')), type = f && types[path.extname(f).toLowerCase()]; return type ? { f, type } : null; };
 
+  /* the phone gets a page of its own and nothing else of these files */
+  const phonePage = Object.fromEntries(['/phone.html', '/phone.js', '/phone.css', '/locks.js', '/lang.js', '/asks.js', '/role.js', '/icon.svg', '/lib/marked.js', '/lib/purify.js', '/lib/font.woff2', ...LANGUAGES.map(l => `/lang/${l.code}.json`)].map(u => [u === '/phone.html' ? '/' : u, { name: FILES[u], body: files.get(u) }]));
+  const phones = new Phones({ dataDir, files: phonePage, headers: HEADERS, types: TYPES, ...phoneOptions, does: phoneDoes({ store, runner, desk, chat: id => api['GET /api/chat'](new URLSearchParams({ id })), send: (chatId, text) => api['POST /api/send']({ chatId, text }), create: async (projectId, text) => (await api['POST /api/task']({ projectId, text, mode: 'default' })).id, stop: chatId => api['POST /api/stop']({ chatId }) }) });
+
   const server = http.createServer(async (req, res) => {
     const send = (code, data) => { res.writeHead(code, { ...HEADERS, 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
     try {
@@ -515,7 +525,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}), ...(e.missing ? { missing: true } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup, line, newModels, issues, report, finder, lessons };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup, line, newModels, issues, report, finder, lessons, phones };
 }
 
 /* The servers and browsers that agents left running end with BotMates: nobody knows when it is opened again. Claude Code needs about a second to end. The windows wait three seconds for this program, so what takes longer waits for the next start. */
@@ -527,12 +537,12 @@ export function endWell({ runner, desk, previews, updates }) {
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
   await pathReady(path.join(dataDir, 'path'));
-  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels } = createApp({ dataDir });
+  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels, phones } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
   await runner.connections.across(); const begun = Date.now(); setTimeout(() => { try { runner.pictures.tidy(); } catch (e) { console.error(e); } runner.leftovers.tidy(begun).catch(e => console.error(e)); }, 1000).unref();   /* after a BotMates that was killed */
   /* The first start of a new version proves that all of it can be read, before it says "open": else the helper of the update brings the old one back. */
   if (process.env.BOTMATES_PACKED && !mark.proven) await kit();
-  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
+  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); phones.start(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
   endWell({ runner, desk, previews, updates });
 }

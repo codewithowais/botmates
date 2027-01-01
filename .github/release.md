@@ -1,3 +1,8 @@
+### New in 0.38
+
+- **BotMates on your phone.** Switch it on under Settings, Phone, and scan the QR code with your camera. You see what every team does, answer its questions, say yes or no to a command, write to a task, begin a new one or stop one. In your own Wi-Fi, or from anywhere over your own Tailscale network. BotMates needs no account and no server of its own for it.
+- **Safe by design.** It is off until you switch it on. The QR code works once and for ten minutes, everything the phone sends and gets is encrypted, and you can remove a phone at any time. A phone cannot add work to a project, change settings, allow more than one step, or see your files. The page itself comes without https, so use it at home or over Tailscale, not in a café.
+
 ### New in 0.37
 
 - **After a repair both testers look again at the same time.** In large work one tester tries the server and one the screens. After a repair the manager sometimes sent only one of them, and the other half was asked for only at the end, twice in one phase of a real product. Now BotMates says it at once.

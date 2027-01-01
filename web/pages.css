@@ -525,3 +525,5 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 .plansteps{display:grid;gap:4px;margin:4px 0 14px}.plansteps details{padding:10px 12px;border-radius:var(--r2);background:var(--column)}.plansteps summary{cursor:pointer;overflow-wrap:anywhere}.plansteps p{margin:8px 0}.plansteps ul{margin:0;padding-inline-start:20px;font-size:var(--t2);color:var(--soft)}.plansteps li+li{margin-top:4px}
 /* why work could not go on by itself: a whole sentence, so it gets a line of its own */
 #taskbar:has(.cause){flex-wrap:wrap}#taskbar .cause{flex:1 0 100%;order:9}.job .sub:has(.cause){white-space:normal}.job .sub span.cause{display:block;margin-left:0}
+/* the square for a phone: always dark on white, or a camera cannot read it */
+.square{display:flex;gap:20px;align-items:center;flex-wrap:wrap;border:1px solid var(--edge);border-radius:var(--r3);background:var(--sheet);padding:16px;margin:12px 0}.square svg{width:232px;max-width:100%;background:#fff;fill:#000;border-radius:var(--r2);flex:none}.square>div{flex:1;min-width:220px;display:flex;flex-direction:column;gap:8px}.square select{max-width:100%}

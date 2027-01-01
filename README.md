@@ -79,6 +79,8 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 
   ![The App Studio with finished apps](docs/studio.webp)
   ![A budget app beside its chat](docs/studio-app.webp)
+- **On your phone.** Switch it on under Settings, Phone, and scan a QR code: see what the team does, answer its questions, write to a task or begin one. It works in your own Wi-Fi, or from anywhere over your own Tailscale network. BotMates needs no account and no server of its own for it.
+
 - **Dashboard.** Ask for a number, a chart or a list. An agent looks it up in the project and keeps the card there. Pin cards from any chat, add notes, and drag them into order.
 
   ![The dashboard with charts, numbers and a note](docs/dashboard.webp)
@@ -127,7 +129,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Search with ⌘K** (Ctrl+K) across projects, agents, tasks and past Claude Code chats.
 - **Fold the list on the left away** with ⌘B (Ctrl+B). A narrow strip of faces stays, so every project is one press away.
 - **Same chats as Claude Code.** Continue here what you began in Terminal, and the other way round.
-- **Yours.** The server listens only on your computer. Your chats and project list stay in the `data/` folder; what agents work on goes only to the AI service you choose.
+- **Yours.** The server listens only on your computer, unless you switch on your phone. Your chats and project list stay in the `data/` folder; what agents work on goes only to the AI service you choose.
 
 ![A saved workflow with five steps](docs/workflows.webp)
 
@@ -223,7 +225,7 @@ The app for Linux is in `desktop/`: `cd desktop`, `npm install`, `npm start`; th
 
 ## Safety
 
-- The server listens on this computer only and refuses requests from other websites.
+- The server listens on this computer only and refuses requests from other websites. If you switch on Settings, Phone, a second small one answers in your own network, with a page that can do only a few things. Use it only in networks you trust: what the phone sends and gets is encrypted, but the page itself comes without https.
 - Every request needs the private key in `data/key`. Programs you run under your own user can read that file, as they can read all your files.
 - A project can bring its own hooks, permissions and tool servers. BotMates shows them and asks before it uses them, unless you already trusted the folder in Claude Code.
 - "Ask me first" follows Claude Code's own rules: commands already allowed in your Claude settings run without asking. BotMates says in plain words what a simple command does. When it is not sure, it says so and shows the whole command. Only its own command that shows what a task changed is not asked.
