@@ -31,6 +31,8 @@ function back(a) {
    A question that has just appeared cannot be answered in its first half second, by a key or by the mouse */
 let down = null; const born = new Map(), QUIET = 500;
 export const appears = (n, id) => { if (!born.has(id)) born.set(id, performance.now()); n.dataset.row = `ask:${id}`; return n; };
+/* a question that was opened, or that has moved on the page, rests for the same moment */
+export const stirs = n => { for (const s of n.querySelectorAll('.slip')) born.set(s.dataset.row?.slice(4), performance.now()); };
 addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; if (!e.repeat || !down) down = { n: e.target, again: e.repeat }; else down.again = true; if (e.repeat && (down.n !== e.target || e.target.closest?.('button,a,summary,[role=button]'))) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 addEventListener('keyup', () => setTimeout(() => { down = null; }), true); addEventListener('blur', () => { down = null; });
 addEventListener('click', e => {

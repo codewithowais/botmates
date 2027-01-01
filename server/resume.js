@@ -39,7 +39,7 @@ export class Resume {
     if (!full || e.budget || e.trust || !this.on) return; c.goOnTries--; const n = c.goOnMissed || 0; if (n < MISSED.length) { c.goOnMissed = n + 1; c.goOnAt = now + MISSED[n]; } else delete c.goOnMissed;
   }
   async pass(now) {
-    for (const c of [...this.store.data.chats]) {
+    for (const c of this.store.data.chats.toSorted((a, b) => !!b.urgent - !!a.urgent)) {
       if (!c.goOnAt || c.goOnAt > now) continue; if (c.inTurn && !this.busy(c) && !this.room()) continue; delete c.goOnAt; delete c.inTurn; if (this.busy(c) || c.work?.state === 'removed' || c.interrupted === 'budget') { this.store.save(); continue; }
       const full = c.interrupted === 'limit'; if (full) c.goOnTries = (c.goOnTries || 0) + 1; this.store.save();   /* counted first, so it can never go round for ever; a lost connection has its own count */
       try { await this.go(c); delete c.goOnMissed; delete c.goOnWhy; } catch (e) { console.error('Could not go on by itself:', e.message); this.missed(c, e, full, now); } this.store.save(); this.changed(c);

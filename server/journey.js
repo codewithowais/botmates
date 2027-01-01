@@ -216,12 +216,14 @@ export class Journeys {
   one(id) { const j = this.all.find(j => j.id === id); if (!j) throw new UserError('This product plan is not there any more.'); return j; }
   of(projectId) { return this.all.findLast(j => j.projectId === projectId && j.state !== 'off'); }
   chat(id) { return id ? this.store.data.chats.find(c => c.id === id && c.work?.state !== 'removed') : null; }
+  /* nobody works on it right now */
+  idle(j) { const c = this.chat(this.now(j)?.chatId || j.plan); return !c || this.runner.status(c.id) === 'idle'; }
   save(j) { this.store.save(true); this.changed(j.projectId); }
   now(j) { return j.state === 'running' ? j.phases.find(p => !p.done) : null; }
   spent(j) { return [j.plan, ...(j.plans || []), ...(j.phases || []).flatMap(p => [p.chatId, ...(p.old || [])])].reduce((n, id) => n + (this.store.data.chats.find(c => c.id === id)?.used?.cost || 0), 0); }
   view(projectId) {
     const j = this.of(projectId); if (!j) return null; const p = this.now(j), c = this.chat(p ? p.chatId : j.plan), s = c ? this.runner.status(c.id) : 'idle';
-    return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder, ...startsOf(j.command, j.folder, j.began, this.store.project(projectId).path) } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
+    return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, ...(this.desk.needs ? this.desk.needs.view(j, this.desk.needs.ofPlan(j, s === 'idle')) : {}), urgent: !!c?.urgent, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder, ...startsOf(j.command, j.folder, j.began, this.store.project(projectId).path) } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
       /* it goes on without the owner, but nobody works right now */
       rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
       phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
@@ -331,7 +333,7 @@ export class Journeys {
   /* a step that was cut off while its files were written is put right first: until then its state says nothing */
   async wake() { await this.desk.mending; for (const j of this.all) this.poke(j.projectId); }
   close() { this.marks.clear(); clearInterval(this.watch); for (const t of this.timers.values()) clearTimeout(t); this.timers.clear(); }
-  wait(j, why, note = '') { if (this.over(j)) return; note = line(note, 600); if (j.why === why && (j.note || '') === note) return; Object.assign(j, { why, note }); this.save(j); }
+  wait(j, why, note = '') { if (this.over(j)) return; note = line(note, 600); if (j.why === why && (j.note || '') === note) return; Object.assign(j, { why, note, since: Date.now() }); this.save(j); }
   /* why a task does not go on by itself, or '' when it is finished. null: it still moves */
   stands(c) {
     if (!c) return 'gone'; if (this.runner.status(c.id) !== 'idle' || ['queued', 'copying'].includes(c.work.state) || this.desk.fetching.has(c.id)) return null; if (c.work.state === 'failed') return 'failed';
@@ -349,7 +351,7 @@ export class Journeys {
         plan = phasesOf(await read(FILE)); const stray = j.alone && !all.some(steering) ? all.filter(f => !ofPlan(f)) : [];   /* with one that steers agents it is the owner who looks */
         if (stray.length) throw new UserError(`These files do not belong to a plan: ${names(stray)}. Put them back as they were, or remove them when they are new.`);
       } catch (e) { if (!(e instanceof UserError)) throw e; j.state = 'planning'; return this.push(j, j, c, badPlan(e.message), e.message); }
-      const was = JSON.stringify([j.state, j.name, j.phases]); Object.assign(j, plan, { state: 'agree' }); delete j.why; delete j.note; delete j.tries; if (JSON.stringify([j.state, j.name, j.phases]) !== was) this.save(j);
+      const was = JSON.stringify([j.state, j.name, j.phases]); Object.assign(j, plan, { state: 'agree' }); delete j.why; delete j.note; delete j.tries; if (JSON.stringify([j.state, j.name, j.phases]) !== was) { j.since = Date.now(); this.save(j); }
       if (!j.alone) return; try { await this.take(j); } catch (e) { if (!(e instanceof UserError)) throw e; return this.wait(j, 'error', e.message); }
     }
     for (;;) {

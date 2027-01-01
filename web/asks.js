@@ -32,6 +32,8 @@ const most = r => r.kinds?.length && r.kinds.every(k => Object.hasOwn(MOST, k)) 
 const known = r => r.plain?.length && r.plain.every(([what]) => Object.hasOwn(SAYS, what));
 /* the same words for somebody who hears the page */
 export const heardAs = (r, who) => known(r) ? r.plain.map(([what, names]) => [tr(SAYS[what](who)), ...names].join(': ')).join('. ') : [r.title, ...most(r)].map(tr).join(' ');
+/* the same in one line, for a list: what the slip has as its heading */
+export const inShort = (r, who) => known(r) ? r.plain.map(([what, names]) => [tr(SAYS[what](who)), ...names].join(': ')).join('. ') : tr(r.title);
 /* the top of a slip */
 export function askedFor(el, r, who) {
   const more = r.detail && r.detail !== '{}', words = r.words && el('p', { className: 'words', dir: 'auto' }, `${tr('The agent says:')} ${r.words}`);

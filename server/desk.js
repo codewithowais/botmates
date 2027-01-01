@@ -14,6 +14,7 @@ import { guess, pageIn } from './preview.js';
 import { shared } from './owndata.js';
 import { Linked } from './linked.js';
 import { Order } from './order.js';
+import { Needs } from './needs.js';
 import { childEnv } from './shell.js';
 
 const NAP = 30000, POINTS = 30, keyOf = t => createHash('sha256').update(String(t || '').trim()).digest('hex').slice(0, 16);
@@ -23,7 +24,7 @@ const AT_ONCE = Math.max(1, Number(process.env.BOTMATES_TASKS) || (os.totalmem()
 export class Desk {
   constructor({ store, runner, dataDir, changed, news = () => {}, atOnce = AT_ONCE, copies = new Copies(copiesRoot(dataDir)), awake = true, load = teleport, tellCloud = tell }) {
     this.tellCloud = tellCloud;
-    Object.assign(this, { store, runner, changed, news, atOnce, copies, awake, load }); this.fetching = new Set(); this.sending = new Map(); this.closing = false; this.dataDir = dataDir; this.keeper = null; this.jobs = new Set(); this.holds = new Map(); this.linked = new Linked(this); this.order = new Order(this);
+    Object.assign(this, { store, runner, changed, news, atOnce, copies, awake, load }); this.fetching = new Set(); this.sending = new Map(); this.closing = false; this.dataDir = dataDir; this.keeper = null; this.jobs = new Set(); this.holds = new Map(); this.linked = new Linked(this); this.order = new Order(this); this.needs = new Needs(this);
     /* these were working when BotMates was closed */
     for (const c of store.data.chats) {
       if (c.work?.state === 'copying') { if (c.open || (c.work.dir && c.work.text === undefined)) { c.work.state = 'ready'; delete c.work.text; } else { if (c.work.dir) this.copies.remove(c.id); delete c.work.dir; c.work.state = 'queued'; } }   /* it never got its first message */
@@ -40,7 +41,8 @@ export class Desk {
   }
   steps(c) { const l = this.runner.live.get(c.id); return l ? progress(l.items, this.runner.status(c.id) !== 'idle') : c.steps || []; }
   proof(c) { const l = this.runner.live.get(c.id); return l ? proofOf(l.items, this.runner.status(c.id) !== 'idle') : c.proof || []; }
-  view(c) {
+  view(c) { const v = this.seen(c); return { ...v, ...this.needs.task(c, v) }; }
+  seen(c) {
     const s = this.runner.status(c.id), w = c.work || { state: 'done' }, l = this.runner.live.get(c.id), t = l?.items.findLast(i => i.who && i.status === 'running');
     return { ...(c.way ? { way: c.way } : {}), ...(w.copies ? { linked: w.copies.map(k => ({ id: k.id, key: k.key, name: k.name, files: k.files || 0 })) } : {}), state: s !== 'idle' ? s : w.wanted?.length && !c.interrupted && w.state !== 'removed' ? 'copying' : ['ready', 'done', 'added'].includes(w.state) && c.interrupted ? 'interrupted' : w.state, files: w.files || 0, error: w.error || '', undo: !!w.undo, ...(this.times(w) > 1 ? { times: this.times(w) } : {}), link: w.state === 'cloud' ? this.link(c) : '', ...(w.state === 'cloud' && w.told ? { told: w.told } : {}), fetching: this.fetching.has(c.id), stopped: ['stopped', 'crashed', 'limit', 'budget', 'error'].includes(c.interrupted), budget: this.budget?.view(c) || null, back: !!c.work?.back?.undo, retry: w.state === 'failed' && !!w.text, ...(w.state === 'queued' ? this.order.view(c) : {}), line: this.line?.short(c) || null, direct: !c.work, limit: c.interrupted === 'limit', goOnAt: c.goOnAt || 0, goOnWhy: c.goOnWhy || '', starting: this.runner.onTheWay?.(c.id) || false, ...(c.interrupted === 'stopped' ? { byOwner: true } : {}), ...(c.inTurn ? { inTurn: true } : {}), used: this.usedNow(c, s), light: !!w.light, canTry: !!c.work?.dir && !w.copies && !w.light, app: this.previews?.view(c.id) || null, pull: this.pulls?.view(c) || null, opinion: this.opinions?.view(c) || null, mode: c.mode || 'default', steps: this.steps(c), proof: this.proof(c), learned: this.lessons?.view(c) || [], skills: c.skills || [], since: s !== 'idle' ? l?.since || 0 : 0,
       /* everybody who is at work: several may have the same name, so each comes with its module */
@@ -118,7 +120,7 @@ export class Desk {
       if (!WIN && !c.work.copies) this.copies.changes(dir).catch(() => {});
     } catch (e) {
       const wanted = c.work.state !== 'removed'; this.runner.close(c.id); try { this.drop(c); } catch (x) { console.error('A copy could not be removed:', x.message); }
-      if (wanted && e.budget) c.work.state = 'queued'; else if (wanted) { c.work.state = 'failed'; c.work.error = e.message; } this.store.save();
+      if (wanted && e.budget) c.work.state = 'queued'; else if (wanted) { c.work.state = 'failed'; c.work.error = e.message; c.ended = Date.now(); } this.store.save();
     }
     finally { this.jobs.delete(c.id); this.changed(c.projectId); this.next(); }
   }
@@ -131,7 +133,7 @@ export class Desk {
   status(chatId, status) {
     const c = this.store.data.chats.find(c => c.id === chatId); if (!c || this.closing) return;
     const open = status !== 'idle';
-    if (!!c.open !== open) { if (open) { c.open = true; delete c.interrupted; delete c.goOnAt; delete c.goOnWhy; delete c.inTurn; } else delete c.open; this.store.save(); }
+    if (!!c.open !== open) { if (open) { c.open = true; delete c.later; delete c.interrupted; delete c.goOnAt; delete c.goOnWhy; delete c.inTurn; } else { delete c.open; c.ended = Date.now(); } this.store.save(); }
     if (!c.agent && this.runner.live.has(c.id)) { c.steps = this.steps(c); c.proof = this.proof(c); }
     if (!open) this.lessons?.hear(c, this.runner.live.get(c.id)?.items || []);
     this.stayAwake();
