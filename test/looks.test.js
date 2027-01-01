@@ -3,6 +3,7 @@ import './tidy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { halfAgain, halfAt, HALVES, headOf, looksAt, modulesOf, openIn, touches } from '../server/looks.js';
+import { toolItem } from '../server/messages.js';
 import { again, halfAlone, missing } from '../server/journey.js';
 import { begins, cutOff } from '../server/progress.js';
 import { toItems } from '../server/messages.js';
@@ -92,6 +93,11 @@ test('two testers for one test: half counts as half, whoever is missing, says no
   assert.match(again(story(...base, S)), /Now that nobody builds/);
 });
 
+test('a half that is named in the words of a real manager, or only in the order itself, is still a half', () => {
+  for (const [job, half] of [['QA server: data, rights, long checks', 'server'], ['QA screens in the browser', 'screens'], ['Phase 9 server side', 'server'], ['Re-test the screens', 'screens'], ['QA of the plan page', ''], ['QA the repair of the screens', '']]) assert.equal(halfAt({ job }, true), half, job);
+  const base = ['f [Orders] x', '|f [Stock] x', 'r@r [all] x']; assert.match(story(...base, 'q@a QA server: data', '|q@b QA screens in the browser', 'f Repair the screens', 'r@r [all] the repair', 'q@b Look again'), /in full: the half "\[all: server\]" is missing/);
+  const job = (description, prompt) => toolItem({ id: '1', name: 'Agent', input: { subagent_type: 'qa', description, prompt } }).job; assert.equal(job('QA one', '[all: server] Test the data'), '[all: server] QA one'); assert.equal(job('[Orders] x', '[all: server] y'), '[Orders] x'); assert.equal(job('QA one', 'Read [all: server] first'), 'QA one');
+});
 test('the name of a half: the fixed form and what is near to it, and a name that nobody knows is never the whole', () => {
   const m = { sure: ['Orders', 'Stock'], more: [], cut: true }, both = null;
   for (const [job, half, scope] of [['[all: server] x', 'server', both], ['[all: screens]', 'screens', both], ['[ALL:Screens] x', 'screens', both], ['[all - screens] x', 'screens', both], ['[all screens] x', 'screens', both], ['[whole product: backend] x', 'server', both], ['[all: server and rights] x', 'server', both], ['[all] server', 'server', both], ['[all] Server: data, not the screens', 'server', both], ['[all] test the screens', 'screens', both],

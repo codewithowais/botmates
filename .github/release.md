@@ -4,11 +4,11 @@
 - **One request, two or three ways.** Not sure how something should be done? Several teams do the same request, each with its own approach. Compare the results side by side, with QA's pictures, and keep the one you like.
 - **Failed checks are repaired by themselves,** if you switch it on for a pull request. The team repairs what failed on GitHub and the fix is sent without another press, at most three times. It stops and says why when a reviewer or tester has not said yes, when the same check fails in the same way again, or when the fix touches files that start programs.
 - **Explain the changes.** One button on a finished task tells you in plain words, in your language, what is different now, which files it is about, and what to look at before you add it.
-
-### New in 0.38
-
 - **BotMates on your phone.** Switch it on under Settings, Phone, and scan the QR code with your camera. You see what every team does, answer its questions, say yes or no to a command, write to a task, begin a new one or stop one. In your own Wi-Fi, or from anywhere over your own Tailscale network. BotMates needs no account and no server of its own for it.
 - **Safe by design.** It is off until you switch it on. The QR code works once and for ten minutes, everything the phone sends and gets is encrypted, and you can remove a phone at any time. A phone cannot add work to a project, change settings, allow more than one step, or see your files. The page itself comes without https, so use it at home or over Tailscale, not in a café.
+
+- **Half a test no longer passes for a whole one.** When the manager named its two testers in its own words, such as "QA server", BotMates did not see that each looked at one half, and could finish a step although one half had not seen the last repair.
+- **The hidden browser of the agents is cleared on Windows too when it is slow to let go:** BotMates tries again a few seconds later, not only at the next picture.
 
 ### New in 0.37
 

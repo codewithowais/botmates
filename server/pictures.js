@@ -70,7 +70,7 @@ export class Pictures {
       if (job.command || guess(still)) throw new Error('This app has a start command, so it needs a program of its own, and BotMates runs none for a picture. Start it yourself, inside your sandbox: Bash with run_in_background: true, PORT set to a free number, and test data only. Wait until it answers, then call this tool again with that number as "port".');
       if (!pageIn(still)) throw new Error('There is no index.html, so there is no page to show.');
       s = await pages(still); go(); return kept(await shootAt(s.port, { first: s.url }));
-    } finally { s?.end(); clear(own); if (!fs.existsSync(own)) cleared(); }
+    } finally { s?.end(); clear(own); if (!fs.existsSync(own)) cleared(); else for (const s of [5, 20, 60]) setTimeout(() => { if (fs.existsSync(own)) clear(own); }, s * 1000).unref(); }   /* Windows holds the files of a browser that has just ended for a while */
   }
   /* A server that was started a moment ago may not listen yet. */
   async first(port, job, go) { for (const till = Date.now() + 3000; ; await new Promise(r => setTimeout(r, 200))) try { return await this.whose(port, job.pid, job.env); } catch (e) { if (!e.nobody || Date.now() > till) throw e; go(); } }

@@ -199,9 +199,11 @@ function noticed(text, tools, items) {
 /* A long report keeps its end too: there stands what it comes to. Cut at the end of a line on both sides, so that no key in it is cut in half. */
 export const fit = (s, n = 12000, end = 3000) => { s = String(s ?? ''); if (s.length <= n) return s; const a = s.slice(0, n - end), b = s.slice(-end), i = b.indexOf('\n'), k = a.lastIndexOf('\n'); return i < 0 || k < 1 ? cut(s, n) : `${a.slice(0, k)}\n\u2026\n${b.slice(i + 1)}`; };
 
+/* A half of a look is named in the description. Some managers write it only in the order itself, at its start: it counts there too, or half a test would pass for a whole one. */
+const named = i => { const d = String(i?.description || ''), head = /^\s*(\[all\s*:\s*[^\]\n]{1,40}\])/i.exec(String(i?.prompt || ''))?.[1]; return head && !/^\s*\[/.test(d) ? `${head} ${d}` : d; };
 export const toolItem = b => ({ kind: 'tool', id: b.id, name: b.name, summary: describeTool(b.name, b.input), detail: toolDetail(b.name, b.input), status: 'running',
   /* work given to another agent */
-  ...(b.name === 'Agent' || b.name === 'Task' ? { who: b.input?.subagent_type || 'helper', job: cut(b.input?.description, 140), detail: cut(b.input?.prompt, 6000), ...(b.input?.name ? { called: cut(b.input.name, 64) } : {}) } : {}) });
+  ...(b.name === 'Agent' || b.name === 'Task' ? { who: b.input?.subagent_type || 'helper', job: cut(named(b.input), 140), detail: cut(b.input?.prompt, 6000), ...(b.input?.name ? { called: cut(b.input.name, 64) } : {}) } : {}) });
 /* Newer Claude Code hands the report over on its own way and leaves only this note in its place. The report itself is in the agent's last step. */
 /* Two notes stand where a report could be: that it went another way, and only that the agent has finished. The report itself is in the agent's own chat. */
 const ELSEWHERE = /^\s*This agent's report was delivered to you as a message|^\s*Agent "[^\n]*" (finished|completed)\.?\s*$/;

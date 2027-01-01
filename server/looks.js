@@ -10,7 +10,7 @@ const work = s => ALL.test(s) || low(s).split(/[^\p{L}\p{N}]+/u).every(w => !w |
 export const HALVES = ['server', 'screens']; const HALF = { server: /(?<![\p{L}\p{N}])(servers?|backend|back-end|api)(?![\p{L}\p{N}])/iu, screens: /(?<![\p{L}\p{N}])(screens?|frontend|front-end|ui)(?![\p{L}\p{N}])/iu };
 const halfIn = text => { const h = HALVES.filter(k => HALF[k].test(text)); return LESS.test(text) || !h.length ? '?' : h.length > 1 ? '' : h[0]; };
 /* it begins with the name of one half: "server", "the screens: every size". "The repair of the screens" is about the repair. */
-const begun = text => { const t = low(text).split(/[:.,;(\n\u2013\u2014]/)[0], h = halfIn(t), w = t.split(/[^\p{L}\p{N}-]+/u).find(w => w && !/^(an?|all|and|at|again|every|final|for|full|last|look|check|review|second|test|tests|testing|of|on|the|whole)$/.test(w)) || ''; return HALVES.includes(h) && HALF[h].test(w) ? h : ''; };
+const begun = text => { const t = low(text).split(/[:.,;(\n\u2013\u2014]/)[0], h = halfIn(t), w = t.split(/[^\p{L}\p{N}-]+/u).find(w => w && !/^(an?|all|and|at|again|every|final|for|full|last|look|check|review|second|test|tests|testing|of|on|the|whole|qa|tester|phase|re-?(check|test|view)|\d+)$/.test(w)) || ''; return HALVES.includes(h) && HALF[h].test(w) ? h : ''; };
 /* The fixed form is "[Orders] the screens", "[all] last look" for everything, and "[all: server]" or "[all: screens]" for half of it. "Orders: the screens" is understood too. */
 export function headOf(job) {
   job = String(job || ''); const m = /^\s*\[([^\]\n]{1,80})\]\s*:?\s*/.exec(job), rest = m && job.slice(m[0].length), [, left = '', right] = m && (/^([^:]+):(.*)$/.exec(m[1]) || /^\s*(all|everything)\s*[,;(\u2013\u2014-]+(.+)$/iu.exec(m[1])) || [], every = ALL.test(left.trim());
