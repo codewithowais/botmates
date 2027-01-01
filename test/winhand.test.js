@@ -19,11 +19,13 @@ test('steps go in as data, answers find their question, and a stopped program is
   p.stdout.write('{"id":2,"see":true}\r\n{"id":1,"er'); p.stdout.write('ror":"A password field is active."}\r\n'); assert.equal((await b).see, true); await assert.rejects(a, /password field/);
   const c = h.run(['check']); p.stderr.write('blocked'); await new Promise(r => setTimeout(r, 20)); p.emit('exit', 1); await assert.rejects(c, /stopped. blocked/); const d = h.run(['check']); assert.equal(made.length, 2); await new Promise(r => setTimeout(r, 20)); made[1].stdout.write('{"id":4}\n'); await d; const over = h.close(); made[1].emit('exit', 0); await over;
 });
-test('the real mouse, keyboard and screen of Windows', { skip: process.platform !== 'win32' && 'needs Windows', timeout: 100000 }, async t => {
+test('the real mouse, keyboard and screen of Windows', { skip: process.platform !== 'win32' && 'needs Windows', timeout: 200000 }, async t => {
   t.after(() => windows.close());
   const s = await windows.access(); console.log('screen', JSON.stringify(s)); assert.ok(s.see && s.width > 300 && s.height > 200, JSON.stringify(s));
   const p = await windows.look(), b = Buffer.from(p.data, 'base64'); assert.deepEqual([b[0], b[1]], [0xff, 0xd8]); assert.ok(b.length > 2000, String(b.length));
-  const r = await windows.practice(); assert.deepEqual(r, { ok: true, why: '' }); await assert.rejects(windows.open('no such app at all'), /Start menu/); await assert.rejects(windows.run(['click', 99999, 5]), /outside/);
+  /* a window of the system may come to the front meanwhile: then it is right to stop, and it is tried again. Every other reason counts at once. */
+  let r; for (let n = 1; n <= 3; n++) { r = await windows.practice(); if (r.ok || !/^Another window came to the front/.test(r.why)) break; console.log(`try ${n}: ${r.why}`); await new Promise(f => setTimeout(f, 2000)); }
+  assert.deepEqual(r, { ok: true, why: '' }); await assert.rejects(windows.open('no such app at all'), /Start menu/); await assert.rejects(windows.run(['click', 99999, 5]), /outside/);
   const from = Date.now(); await windows.access(); assert.ok(Date.now() - from < 1500, 'a step takes no new start');
 });
 test('trying the mouse and keyboard waits for its window, also when that comes late', async () => {
