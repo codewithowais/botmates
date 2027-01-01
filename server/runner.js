@@ -21,6 +21,7 @@ import { BUILDERS, managerPrompt, rulesFor, rulesBeside, CARDS, COMPUTER } from 
 import { codeRules, screenRules, screenPlan, mayRead, ownFolders, skillIn, unseen } from './skills.js';
 import { fence } from './fence.js';
 import { taskNote, isLooking } from './tasks.js';
+import { wayNote } from './tries.js';
 import { computerServer, computer as own } from './computer.js';
 import { Pictures, pictureServer } from './pictures.js';
 import { Leftovers } from './leftovers.js';
@@ -274,7 +275,7 @@ export class Runner {
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
       if (way.codex && linked) throw new UserError('Tasks for linked projects need Claude Code for now. Choose another model.');
-      if (way.codex) return this.startCodex(l, project, dir, way, note);
+      if (way.codex) return this.startCodex(l, project, dir, way, [note, wayNote(chat.way)].filter(Boolean).join('\n\n'));
       const newest = linked ? {} : renewed(dir), crew = linked ? linked.team(chat) : this.store.agents(project).map(a => Object.hasOwn(newest, a.name) ? { ...a, instructions: newest[a.name].prompt } : a), looks = this.looksFile(chat, project), team = crew.map(a => a.was || a.name);
       /* an agent of linked projects may carry the name of its project in front ("web-backend-engineer"), so its own name counts */
       const how = name => { if (!linked) return codeRules(name, dir); const a = crew.find(a => a.name === name); return a ? codeRules(a.was || name, linked.one(chat, a.from[0]).dir) : ''; };
@@ -295,7 +296,7 @@ export class Runner {
         /* a studio app is one file: no commands, so nothing waits for a yes */
         disallowedTools: project.studio ? ['Bash', 'Agent', 'Task', ...UNUSED] : UNUSED, settings: { ...brief(), ...(walls ? { sandbox: walls } : {}) },
         /* the words stand behind the agent's own instructions; a hook at the start of a session is not called for it */
-        ...(chat.agent ? { agent: chat.agent } : {}), systemPrompt: { type: 'preset', preset: 'claude_code', append: [chat.agent ? '' : project.studio ? STUDIO : managerPrompt(crew, this.store.hasSkill(project, 'build-feature')), linked?.prompt(chat), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, chat.agent && !project.personal && rulesBeside(crew.find(a => a.name === chat.agent), chat.agent, this.proofDir(project)), chat.agent ? [screens(chat.agent), !project.personal && how(chat.agent)].filter(Boolean).join('\n\n') : project.personal ? '' : crew.length ? screenPlan(crew) : linked ? '' : project.studio ? screens('engineer') : [screens('engineer'), how('engineer')].join('\n\n'), taught, note].filter(Boolean).join('\n\n') },
+        ...(chat.agent ? { agent: chat.agent } : {}), systemPrompt: { type: 'preset', preset: 'claude_code', append: [chat.agent ? '' : project.studio ? STUDIO : managerPrompt(crew, this.store.hasSkill(project, 'build-feature')), linked?.prompt(chat), CARDS, `Your proof folder: ${this.proofDir(project)}`, computer && COMPUTER, chat.agent && !project.personal && rulesBeside(crew.find(a => a.name === chat.agent), chat.agent, this.proofDir(project)), chat.agent ? [screens(chat.agent), !project.personal && how(chat.agent)].filter(Boolean).join('\n\n') : project.personal ? '' : crew.length ? screenPlan(crew) : linked ? '' : project.studio ? screens('engineer') : [screens('engineer'), how('engineer')].join('\n\n'), taught, note, !chat.agent && wayNote(chat.way)].filter(Boolean).join('\n\n') },
         ...(chat.sessionId ? { resume: chat.sessionId } : chat.copyOf ? { resume: chat.copyOf, forkSession: true } : {}),
       };
       if (linked) { const light = this.light(way) && !!way.claude, w = light && this.wants(l.items, project, text); if (light) l.thin = { project, key: w.key }; linked.options(chat, project, options, light, !light || w.services || /mcp__claude_ai/.test(crew.map(a => a.instructions || '').join('\n'))); }

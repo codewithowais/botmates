@@ -25,6 +25,7 @@ import { resumeCommand } from './elsewhere.js';
 import { connectSteps } from './apps.js';
 import { WIN, MAC, goTo, openTerminal, quote, reveal, script, scriptName, steps, git as gitProgram } from './platform.js';
 import { Desk } from './desk.js';
+import { Tries } from './tries.js';
 import { Market } from './market.js';
 import { Dashboard, Shelf, Studio, templates } from './home.js';
 import { Limits, PlanWatch } from './limits.js';
@@ -59,7 +60,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art', 'journey'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art', 'journey', 'tries'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -126,6 +127,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   journeys = desk.journeys = new Journeys({ store, desk, runner, changed: projectId => send({ type: 'tasks', projectId }), resume: c => c.interrupted === 'budget' ? api['POST /api/budget/more']({ chatId: c.id, go: true }) : api['POST /api/continue']({ chatId: c.id }), ...(journeyPause === undefined ? {} : { delay: journeyPause }), ...(journeyPatience === undefined ? {} : { patience: journeyPatience }) }); runner.still = (...a) => journeys.still(...a); journeys.wake();
   const onComputer = new OnThisComputer(dataDir);
   const lessons = runner.lessons = desk.lessons = new Lessons({ store, runner });
+  const tries = new Tries(desk);
   const report = new Report({ desk, dataDir, within: (p, f) => within(p, f) }), finder = new Finder({ rows: () => api['GET /api/chats'](), read: r => runner.codexChats.has(r.sessionId) ? runner.codexChats.read(r.sessionId) : null, ...findOptions });
   const space = new Space({ store, desk, dataDir, kit: process.env.BOTMATES_KIT || path.join(os.homedir(), '.botmates', 'kit') });
   const backup = new Backup({ store, studio, connections: runner.connections, dataDir, version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, busy: c => runner.status(c.id) !== 'idle', changed: () => { for (const type of ['schedules', 'workflows', 'pins', 'connections', 'budget']) send({ type }); }, taught: list => lessons.saved(...list) });
@@ -316,7 +318,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (b.decision === 'auto') { const c = store.chat(b.chatId); if (!runner.requests(c.id).some(r => r.id === b.requestId)) throw new UserError('That request was already answered or has ended.'); await runner.setMode(c, 'auto'); b.decision = 'allow'; }
       runner.answer(b.chatId, b.requestId, b); return {};
     },
-    'POST /api/task': async b => { runner.connections.resolve(b.model); return chatView(await desk.create(b.projectId, b.text, b.mode, b.model || '')); },
+    'POST /api/task': async b => { runner.connections.resolve(b.model); return chatView(b.ways > 1 ? (await tries.create(b.projectId, b.text, b.mode, b.model || '', b.ways))[0] : await desk.create(b.projectId, b.text, b.mode, b.model || '')); },
+    'GET /api/task/ways': q => tries.compare(q.get('id')),
     'POST /api/model': async b => { return runner.setModel((await target(store.chat(b.chatId))).chat, b.model || ''); },
     'POST /api/models/refresh': b => newModels(b.now === true),
     'POST /api/upload': b => { const p = store.project(b.projectId); return { path: keepFile(path.join(runner.proofDir(p), 'added'), b.name, b.data) }; },
