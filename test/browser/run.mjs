@@ -341,6 +341,7 @@ await step('A new chat from a message', async () => {
   await p.click('#kin .kin1'); await p.wait('#kin', 'New chats from here:'); await p.wait('#thread .mine', 'SHORT and with a border'); await p.run(`[...document.querySelectorAll('#thread .mine')].at(-1).querySelector('.backto button').focus()`); await p.run(`document.activeElement.click()`); await p.wait('.backto .pop', 'Go back to before this message'); await look('from-here-menu'); await p.click('.backto .pop button', 'New chat from here'); await p.wait('#dlg', 'Your message has no answer in the new chat'); await p.click('#dlg .acts .quiet', 'Cancel');
   /* the whole chat on the clipboard */
   await p.run(`navigator.clipboard.writeText = async t => { window.copied = t; }`); await p.click('#cmore'); await p.click('#copychat', 'Copy as text'); await p.until('the copied chat', `/^# SHORT words[^]*## You\\n\\nSHORT and darker\\n\\n## Manager/.test(window.copied)`);
+  /* its line belongs to the chat and not to the page of the project */ await show({ page: id }, '.team2'); same('The line of the chat is gone', await p.run(`document.getElementById('kin').checkVisibility()`), false);
   for (const t of [n, c]) await o.desk.remove(t.id);
 });
 await step('A new agent from a ready expert', async () => {
