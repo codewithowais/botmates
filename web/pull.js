@@ -2,6 +2,7 @@
 import { icon } from '/icons.js';
 import { diffView } from '/diff.js';
 import { tr } from '/lang.js';
+import { repairSwitch } from '/repair.js';
 
 const STATES = { draft: 'Draft', open: 'Open', merged: 'Merged', closed: 'Closed' }, REVIEW = { APPROVED: 'Approved', CHANGES_REQUESTED: 'Changes requested', REVIEW_REQUIRED: 'Waiting for a review' }, INSTALL = 'https://cli.github.com';
 const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`, names = l => `${l.slice(0, 3).map(c => c.name).join(', ')}${l.length > 3 ? ` ${tr(`and ${l.length - 3} more`)}` : ''}`;
@@ -67,7 +68,8 @@ export function pulls({ el, api, post, guard, toast, live, dialog, field, close,
           (pr.review || pr.comments > 0) && el('li', { className: `check ${{ APPROVED: 'passed', CHANGES_REQUESTED: 'failed' }[pr.review] || 'none'}` }, [REVIEW[pr.review], pr.comments > 0 && some(pr.comments, 'comment')].filter(Boolean).map(tr).join(', ')),
           pr.clash && !over(pr) && el('li', { className: 'check failed' }, `It clashes with newer work in ${pr.base}. Bring your project up to date with ${pr.base}, use Update and test again under Add to project, then update the pull request.`),
           pr.error && el('li', { className: 'check failed' }, `Not up to date: ${pr.error}`)),
-        el('div', { className: 'acts' }, busy ? el('b', {}, `${tr(busy)}…`) : '', free && (pr.changed || pr.clash) && press('Update pull request', 'Asking GitHub…', () => open(t), true), free && !pr.changed && pr.checks.list.some(c => c.state === 'failed') && press('Let the team fix it', 'Reading the logs…', () => give(t, 'checks'), true), free && pr.comments > 0 && press('Give the comments to the team', 'Reading the comments…', () => give(t, 'comments')), out(pr.url, over(pr) ? 'See it on GitHub' : 'Review and merge on GitHub')));
+        over(pr) ? '' : repairSwitch({ el, post, guard, dialog, refresh }, t, free && !pr.changed),
+        el('div', { className: 'acts' }, busy ? el('b', {}, `${tr(busy)}…`) : '', free && (pr.changed || pr.clash) && press('Update pull request', 'Asking GitHub…', () => open(t), true), free && !pr.changed && !pr.repair?.on && pr.checks.list.some(c => c.state === 'failed') && press('Let the team fix it', 'Reading the logs…', () => give(t, 'checks'), true), free && pr.comments > 0 && press('Give the comments to the team', 'Reading the comments…', () => give(t, 'comments')), out(pr.url, over(pr) ? 'See it on GitHub' : 'Review and merge on GitHub')));
     },
   };
 }

@@ -112,7 +112,7 @@ export class Pulls {
 
   view(c) {
     if (!c.work?.dir || c.work.copies) return null; const p = c.work.pr, at = this.place(this.store.project(c.projectId)), some = !!(c.work.files || this.parts(c).length); if (!at?.repo && !at?.error && !p?.number) return null;
-    return { able: some && !!(at?.repo || at?.error), busy: this.busy.get(c.id) || '', pr: p?.number ? { number: p.number, url: p.url, repo: p.repo, title: p.title, base: p.base, branch: p.branch, state: p.state || 'open', checks: p.checks || { state: 'none', list: [] }, soon: this.young(p), review: p.review || '', comments: p.comments || 0, clash: !!p.clash, changed: !!p.changed, error: p.error || '', at: p.at || 0 } : null };
+    return { able: some && !!(at?.repo || at?.error), busy: this.busy.get(c.id) || '', pr: p?.number ? { number: p.number, url: p.url, repo: p.repo, title: p.title, base: p.base, branch: p.branch, state: p.state || 'open', checks: p.checks || { state: 'none', list: [] }, soon: this.young(p), review: p.review || '', comments: p.comments || 0, repair: this.repairs?.view(p) || null, clash: !!p.clash, changed: !!p.changed, error: p.error || '', at: p.at || 0 } : null };
   }
   young(p) { return !!p.pushedAt && Date.now() - p.pushedAt < 180000; }
 
@@ -240,7 +240,8 @@ export class Pulls {
   /* ---- the owner pressed the button ---- */
   one(id, words, job) { if (this.busy.has(id)) throw new UserError('This is being done right now. Wait a moment.'); const c = this.desk.settled(id); this.busy.set(id, words); this.desk.changed(c.projectId); return (async () => { try { return await this.line(id, () => job(this.desk.settled(id))); } finally { this.busy.delete(id); this.desk.changed(c.projectId); } })(); }
   save(c, now) { this.store.save(now); this.desk.changed(c.projectId); }
-  send(id, b) { return this.one(id, 'Sending to GitHub', c => { const p = c.work.pr; return p?.number && !['merged', 'closed'].includes(p.state) ? this.update(c, b) : this.open(c, b); }); }
+  /* may: asked right before the push when nobody pressed the button (server/repair.js). It never opens a new pull request. */
+  send(id, b, may) { return this.one(id, 'Sending to GitHub', c => { const p = c.work.pr; if (may) return this.update(c, b, may); return p?.number && !['merged', 'closed'].includes(p.state) ? this.update(c, b) : this.open(c, b); }); }
   async ready(c, b) {
     this.desk.solved(c);
     const project = this.store.project(c.projectId), { repo } = await this.sure(project); if (repo !== b.repo) throw new UserError(`This project now belongs to ${repo} on GitHub. Open this again to see the new state.`);
@@ -262,14 +263,14 @@ export class Pulls {
     const number = Number(said.match(/\/pull\/(\d+)/)?.[1]); if (!number) throw new UserError('GitHub did not say which number the pull request has. Press the button again.');
     Object.assign(pr, { number, url: `https://github.com/${repo}/pull/${number}`, title, state: b.draft ? 'draft' : 'open', changed: false }); this.save(c, true); await this.look(c.id).catch(() => {}); this.watch(c, true); return { number, url: pr.url, left: [...without] };
   }
-  async update(c, b) {
+  async update(c, b, may) {
     const pr = c.work.pr, message = line(b.title, 250) || 'More changes'; await this.look(c.id); if (['merged', 'closed'].includes(pr.state)) throw new UserError(`This pull request is ${pr.state} on GitHub, so nothing was sent.`);
     const { repo, who, room, all, files, without, allowed } = await this.ready(c, b); if (repo !== pr.repo) throw new UserError(`This pull request belongs to ${pr.repo}, but the project is on ${repo} now.`);
     /* it clashes with the base branch on GitHub: then the newest base comes in with this commit */
     const head = await this.fetch(room, repo, pr.branch), on = pr.clash ? await this.fetch(room, repo, pr.base) : pr.on, t = await this.build(c, room, all, on, without); if (t.conflicts.length) throw this.clash(t.conflicts, pr.base, repo); if (t.tree === pr.tree && on === pr.on) { pr.changed = false; this.save(c); throw new UserError('GitHub already has all changes of this task.'); }
     /* others may have added commits to the branch; they stay */
     const m = await this.merge(room, pr.mine, head, t.commit); if (m.conflicts.length) throw new UserError(`Nothing was sent. Somebody changed the same lines in this pull request on GitHub: ${few(m.conflicts)}.`);
-    await this.verify(room, m.tree, [head, on], files, without); const tip = await this.commit(room, who, m.tree, [head, ...(on !== pr.on ? [on] : [])], message); await this.push(room, repo, tip, pr.branch); Object.assign(pr, { on, mine: t.commit, tree: t.tree, tip, allowed, sent: this.ever(pr, allowed), pushedAt: Date.now(), changed: false, clash: false, checks: { state: 'none', list: [] } }); this.save(c, true); await this.look(c.id).catch(() => {}); this.watch(c, true); return { number: pr.number, url: pr.url, left: [...without] };
+    await this.verify(room, m.tree, [head, on], files, without); await may?.(room, head, m.tree); const tip = await this.commit(room, who, m.tree, [head, ...(on !== pr.on ? [on] : [])], message); await this.push(room, repo, tip, pr.branch); Object.assign(pr, { on, mine: t.commit, tree: t.tree, tip, allowed, sent: this.ever(pr, allowed), pushedAt: Date.now(), changed: false, clash: false, checks: { state: 'none', list: [] } }); this.save(c, true); await this.look(c.id).catch(() => {}); this.watch(c, true); return { number: pr.number, url: pr.url, left: [...without] };
   }
   /* The team has finished something: is there more to send now? Worked out here, without GitHub. */
   stale(c) {
@@ -285,18 +286,18 @@ export class Pulls {
     const c = this.desk.task(id), pr = c.work.pr; if (!pr?.number) throw new UserError('This task has no pull request yet.'); if (soft && Date.now() - (pr.at || 0) < 30000) { this.watch(c); return; }
     try {
       const d = JSON.parse(await this.gh(['pr', 'view', String(pr.number), `--repo=github.com/${pr.repo}`, '--json', 'number,title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,comments,reviews,headRefOid'])), inline = await this.inline(pr);
-      Object.assign(pr, { title: line(d.title, 250) || pr.title, state: d.state === 'MERGED' ? 'merged' : d.state === 'CLOSED' ? 'closed' : d.isDraft ? 'draft' : 'open', clash: d.mergeable === 'CONFLICTING', review: ['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(d.reviewDecision) ? d.reviewDecision : '', comments: (d.comments || []).length + (d.reviews || []).filter(r => r.body?.trim()).length + inline.length, at: Date.now(), error: '' });
+      Object.assign(pr, { title: line(d.title, 250) || pr.title, state: d.state === 'MERGED' ? 'merged' : d.state === 'CLOSED' ? 'closed' : d.isDraft ? 'draft' : 'open', clash: d.mergeable === 'CONFLICTING', review: ['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(d.reviewDecision) ? d.reviewDecision : '', comments: (d.comments || []).length + (d.reviews || []).filter(r => r.body?.trim()).length + inline.length, head: ID.test(d.headRefOid) ? d.headRefOid : '', at: Date.now(), error: '' });
       /* right after a push GitHub may still tell about the commit before it */
       if (!d.headRefOid || d.headRefOid === pr.tip || !this.young(pr)) pr.checks = checksOf(d.statusCheckRollup);
     } catch (e) { pr.error = e instanceof UserError ? e.message : 'The answer of GitHub could not be read.'; pr.at = Date.now(); this.save(c); if (soft) return; throw e; }
-    this.save(c); this.watch(c);
+    this.save(c); this.watch(c); this.repairs?.soon(c);
   }
   async inline(pr) { return JSON.parse(await this.gh(['api', '--hostname=github.com', `repos/${pr.repo}/pulls/${pr.number}/comments?per_page=100`])); }
-  waits(pr) { return !!pr?.number && !['merged', 'closed'].includes(pr.state) && (pr.checks?.state === 'running' || pr.checks?.state !== 'failed' && !pr.checks?.list.length && this.young(pr)); }
-  /* Looks again by itself only while checks run and a page is open, first after some seconds, later every five minutes, and never more than 40 times. */
+  waits(pr) { return !!pr?.number && !['merged', 'closed'].includes(pr.state) && (this.repairs?.looks(pr) || pr.checks?.state === 'running' || pr.checks?.state !== 'failed' && !pr.checks?.list.length && this.young(pr)); }
+  /* Looks again by itself only while checks run and a page is open, first after some seconds, later every five minutes, and never more than 40 times. While failed checks are repaired by themselves no page has to be open, and the times are counted across a restart. */
   watch(c, fresh = false) {
-    const w = this.watches.get(c.id) || { n: 0 }; clearTimeout(w.t); w.t = null; if (fresh) w.n = 0; this.watches.set(c.id, w); if (!this.waits(c.work?.pr)) { w.n = 0; return; } if (w.n >= 40 || !this.watched()) return;
-    w.t = setTimeout(() => { w.t = null; if (!this.watched() || !c.work?.dir || c.work.state === 'removed') return; w.n++; this.look(c.id).catch(() => this.watch(c)); }, Math.min(300, 10 * 1.3 ** w.n) * this.pace); w.t.unref();
+    const on = this.repairs?.of(c), w = this.watches.get(c.id) || { n: on?.looks || 0 }; clearTimeout(w.t); w.t = null; if (fresh) { w.n = 0; if (on) on.looks = 0; } this.watches.set(c.id, w); if (!this.waits(c.work?.pr)) { w.n = 0; return; } if (w.n >= 40) return void this.repairs?.tired(c); if (!on && !this.watched()) return;
+    w.t = setTimeout(() => { w.t = null; const on = this.repairs?.of(c); if (!on && !this.watched() || !c.work?.dir || c.work.state === 'removed') return; w.n++; if (on) on.looks = w.n; this.look(c.id).catch(e => this.repairs?.lost(c, e) || this.watch(c)); }, Math.min(300, 10 * 1.3 ** w.n) * this.pace); w.t.unref();
   }
   /* A page came back */
   back() { for (const c of this.store.data.chats) if (this.waits(c.work?.pr) && !this.watches.get(c.id)?.t) this.watch(c); }

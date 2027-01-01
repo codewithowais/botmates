@@ -22,6 +22,8 @@ const steering = f => STEERS.test(f) || f.split('/').some(n => n.startsWith('.')
 const SELF = ['preinstall', 'install', 'postinstall', 'prepublish', 'postpublish', 'preprepare', 'prepare', 'postprepare', 'predependencies', 'dependencies', 'postdependencies', 'pnpm:devPreinstall'];
 /* npm reads a file with a mark at its start too. A file that is there and cannot be read here is never taken for harmless. */
 const selfRun = (t, side) => { if (t === null) t = '{}'; try { const s = JSON.parse(t.replace(/^\uFEFF/, ''))?.scripts || {}; return JSON.stringify(SELF.map(k => s[k] || '')); } catch { return side; } };
+/* whether two texts of a package.json start the same by themselves; null: there is no such file */
+export const sameRuns = (a, b) => selfRun(a, 'a') === selfRun(b, 'b');
 const plain = f => { try { return fs.lstatSync(f).isFile() ? fs.readFileSync(f, 'utf8') : ''; } catch (e) { return e.code === 'ENOENT' ? null : ''; } };
 /* The files of a step that npm would run without being asked. Which files such a script reaches in the end cannot be said for certain by reading it (it may call others, build a name, start a tool with a setting of its own).
    So nothing is guessed: where a package.json has a script like that, each step waits for the owner with all its files. No name of a command is trusted either: a package can bring its own husky. read: gives a file as it was checked, or null. packages: every package.json that is there. */
@@ -134,6 +136,8 @@ export function halfAlone(all) {
   for (const at of [4, 3]) { const now = list.slice(build + 1).filter(x => x.at === at); if (!now.length || !now.every(x => HALVES.includes(x.half))) continue; const left = HALVES.filter(h => !now.some(x => x.half === h)); if (left.length === 1) return left[0]; }
   return '';
 }
+/* For work that belongs to no plan: who said no, was cut short or could try nothing, and was not answered since. Empty when nobody did. */
+export function saidNo(all) { const { list, m } = looksOf(settled(all)); return [...new Set(openIn(list, [], [...m.sure, ...m.more]).filter(x => ['no', 'none', 'cut'].includes(x.why)).flatMap(x => x.names))]; }
 export function missing(all, team = [], files = [], alone = false) {
   const items = settled(all), asked = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), has = n => team.some(a => stageOf(a) === n);
   /* "complete" with an exception is not complete */
