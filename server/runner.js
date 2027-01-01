@@ -670,6 +670,7 @@ export class Runner {
         plain: question ? null : inProject(plainAsk(name, input, { dir, cwd }), spot)?.map(([what, names]) => [what, names.map(visible)]) || null, kinds: question ? null : kindsOf(name, input, { dir, cwd }), unboxed: unboxed(name, input) };
       const finish = r => { if (!l.pending.delete(id)) return; l.seen = Date.now(); signal?.removeEventListener('abort', onAbort); resolve(r); this.emit({ type: 'requests', chatId: l.chat.id, requests: this.requests(l.chat.id) }); this.changed(l); };
       const onAbort = () => finish({ behavior: 'deny', message: 'Cancelled.' });
+      const no = !question && this.unheard?.(l.chat, view); if (no) return resolve({ behavior: 'deny', message: no });
       l.pending.set(id, { view, input, suggestions, finish });
       signal?.addEventListener('abort', onAbort);
       this.emit({ type: 'requests', chatId: l.chat.id, requests: this.requests(l.chat.id) });

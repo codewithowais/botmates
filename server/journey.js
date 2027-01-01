@@ -180,6 +180,7 @@ const files = (spare = []) => `Write the plan into these two files, and change n
 const ALONE = 'The owner gave this one request and wants the finished product. Nobody is there to answer, so ask no question and wait for no approval: choose what is best for the people who will use it, prefer what can be changed later, and write each decision down with its reason. What only the owner can give (an account, a key, a domain, a payment, a legal text) gets a stand-in that works on this computer and is named as one. Files that steer agents or run by themselves (.claude, CLAUDE.md, AGENTS.md, .github, nearly every other name that begins with a dot, Git hooks, install scripts of npm) always wait for the owner and stop everything until then, so do without them; what you would put there, a CI setup for example, goes into docs/ as a proposal.';
 const SKILL = path.join(SHELF, 'whole-product.md'), WAITS = '"PHASE: waits: what it is, `the command that starts it`"';
 /* said when the owner presses "Go on" */
+const UNHEARD = 'The owner is not here to allow this, so it was not allowed. Do not try to reach the same thing in a way that avoids the question. Find a way that needs no permission, or leave this part out, use a stand-in that is named as one, and say in the report what the owner has to allow or do.';
 export const begun = command => `The owner says that this runs now: \`${command}\`. See whether it answers, and go on where you stopped. If it does not answer, end with the same last line again.`;
 export const planText = (text, alone = false, spare = []) => `Plan a whole product
 
@@ -223,7 +224,7 @@ const LAST = { title: 'The whole product, with fresh eyes', goal: 'Somebody who 
 
 export class Journeys {
   /* resume: goes on with a task that was stopped. delay: after the last word of a task the reason of a stop is still written down */
-  constructor({ store, desk, runner, resume, changed = () => {}, delay = 1500, patience = 60000 }) { Object.assign(this, { store, desk, runner, resume, changed, delay, patience }); this.asked = new Map(); this.watch = setInterval(() => this.nobody(), Math.min(15000, patience / 4)).unref(); store.data.journeys ||= []; this.locks = new Map(); this.timers = new Map(); this.marks = new Map(); this.hold = 30000; }
+  constructor({ store, desk, runner, resume, changed = () => {}, delay = 1500, patience = 60000 }) { Object.assign(this, { store, desk, runner, resume, changed, delay, patience }); this.asked = new Map(); this.refused = new Map(); runner.unheard = (c, r) => this.again(c, r); this.watch = setInterval(() => this.nobody(), Math.min(15000, patience / 4)).unref(); store.data.journeys ||= []; this.locks = new Map(); this.timers = new Map(); this.marks = new Map(); this.hold = 30000; }
   get all() { return this.store.data.journeys; }
   one(id) { const j = this.all.find(j => j.id === id); if (!j) throw new UserError('This product plan is not there any more.'); return j; }
   of(projectId) { return this.all.findLast(j => j.projectId === projectId && j.state !== 'off'); }
@@ -340,12 +341,14 @@ export class Journeys {
   poke(projectId) { const j = this.of(projectId); if (!j || ['done', 'off'].includes(j.state) || this.timers.has(j.id)) return; this.timers.set(j.id, setTimeout(() => { this.timers.delete(j.id); const run = (this.locks.get(j.id) || Promise.resolve()).then(() => this.look(j)).catch(e => { console.error('A product plan could not go on:', e.message); if (j.state !== 'off') this.wait(j, 'error', e.message); }); this.locks.set(j.id, run); }, this.delay).unref()); }
   /* "Do it all, to the end": a request that nobody answers would hold everything for ever. After a minute the answer is no, never yes, and the team looks for another way.
      A question waits three times as long: the team is told to ask none, so one that comes anyway is worth reading for an owner who happens to be there. */
+  /* A program such as npm asks for the same address again and again. It was refused because nobody was there, so for ten minutes the next one gets the same no at once, and not after a minute each. After that the owner can be asked once more. */
+  again(c, r, now = Date.now()) { const at = r.tool === 'SandboxNetworkAccess' && this.refused.get(`${c.id} ${r.title}`); return at && now - at < 600000 ? UNHEARD : ''; }
   nobody(now = Date.now()) {
     const open = new Set(); for (const j of this.all) {
       if (!j.alone || !['planning', 'running'].includes(j.state)) continue; const c = this.chat(this.now(j)?.chatId || j.plan); if (!c) continue;
       for (const r of this.runner.requests(c.id)) {
         open.add(r.id); if (!this.asked.has(r.id)) this.asked.set(r.id, now); if (now - this.asked.get(r.id) < this.patience * (r.question ? 3 : 1)) continue;
-        try { this.runner.answer(c.id, r.id, { decision: 'deny', message: r.question ? 'The owner is not here to answer. Take the answer you would recommend, if it can be changed later, and write down what you decided and why.' : 'The owner is not here to allow this, so it was not allowed. Do not try to reach the same thing in a way that avoids the question. Find a way that needs no permission, or leave this part out, use a stand-in that is named as one, and say in the report what the owner has to allow or do.' }); this.desk.tell(c, r.question ? 'Nobody answered this question, so the team decides by itself.' : 'Nobody answered, so this was not allowed. The team goes on without it.'); } catch (e) { if (!(e instanceof UserError)) throw e; }
+        try { this.runner.answer(c.id, r.id, { decision: 'deny', message: r.question ? 'The owner is not here to answer. Take the answer you would recommend, if it can be changed later, and write down what you decided and why.' : UNHEARD }); if (r.tool === 'SandboxNetworkAccess') this.refused.set(`${c.id} ${r.title}`, now); this.desk.tell(c, r.question ? 'Nobody answered this question, so the team decides by itself.' : 'Nobody answered, so this was not allowed. The team goes on without it.'); } catch (e) { if (!(e instanceof UserError)) throw e; }
       }
     }
     for (const id of this.asked.keys()) if (!open.has(id)) this.asked.delete(id);

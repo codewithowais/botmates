@@ -14,11 +14,11 @@ const TEAM = ['product', 'architect', 'frontend', 'reviewer', 'qa'], until = asy
 const PLAN = (...titles) => JSON.stringify({ name: 'Clinic', about: 'Bookings', phases: titles.map(t => ({ title: t, goal: `${t} works`, checks: [`${t} is seen`] })) });
 /* does: what the team does with a message, (text, folder, times) => { say, build, review, test }. looks: { began(), ended() }, resolve when the state at the start, or at the end, of every review so far is taken. A fixed wait is no proof of that: with a slow Git a change came before it and was no change. */
 function crew(does, looks) {
-  const heard = [], answers = [];
-  return { heard, answers, query: ({ prompt, options }) => {
+  const heard = [], answers = [], waits = [];
+  return { heard, answers, waits, query: ({ prompt, options }) => {
     let stop, stopped; const again = () => { stopped = new Promise(r => { stop = r; }); }, says = content => ({ type: 'assistant', message: { model: 'claude-opus-5-6', content } }); again(); const own = options.resume || crypto.randomUUID();
     async function* run() { for await (const m of prompt) {
-      again(); const text = String(m.message.content), id = crypto.randomUUID().slice(0, 8); heard.push(text); yield { type: 'system', subtype: 'init', session_id: own }; const d = does(text, options.cwd, heard.length) || {}; if (d.ask) { const r = await options.canUseTool(...d.ask, { signal: new AbortController().signal, suggestions: [], toolUseID: `${id}-ask`, matchedAskRule: { source: 'userSettings', toolName: d.ask[0] } }); answers.push(r); } if (d.hold) { await stopped; yield { type: 'result', subtype: 'success' }; continue; }
+      again(); const text = String(m.message.content), id = crypto.randomUUID().slice(0, 8); heard.push(text); yield { type: 'system', subtype: 'init', session_id: own }; const d = does(text, options.cwd, heard.length) || {}; if (d.ask) for (let n = d.times || 1; n; n--) { const from = Date.now(), r = await options.canUseTool(...d.ask, { signal: new AbortController().signal, suggestions: [], toolUseID: `${id}-ask`, matchedAskRule: { source: 'userSettings', toolName: d.ask[0] } }); answers.push(r); waits.push(Date.now() - from); } if (d.hold) { await stopped; yield { type: 'result', subtype: 'success' }; continue; }
       for (const who of [d.build && 'frontend', d.review && 'reviewer', d.test && 'qa'].filter(Boolean)) { const a = `${id}-${who}`; yield says([{ type: 'tool_use', id: a, name: 'Agent', input: { subagent_type: who, description: who, prompt: 'Do it' } }]); yield { type: 'system', subtype: 'task_started', task_id: `${a}k`, tool_use_id: a }; if (who === 'reviewer') await d.first?.(options); if (who === 'reviewer' && d.during) { await looks.began(); d.during(); } yield { type: 'system', subtype: 'task_notification', task_id: `${a}k`, tool_use_id: a, status: 'completed', summary: who === 'qa' ? `Fine.\nPASS\nTESTED: ${d.test}` : who === 'reviewer' ? d.verdict ?? 'APPROVED' : 'Fine.' }; }
       /* several at once: [[who, what they do, what they report], ...] in groups that follow each other */
       for (const g of d.groups || []) { const n = crypto.randomUUID().slice(0, 8); for (const [i, [who]] of g.entries()) { yield says([{ type: 'tool_use', id: `${n}${i}`, name: 'Agent', input: { subagent_type: who, description: who, prompt: 'x' } }]); yield { type: 'system', subtype: 'task_started', task_id: `${n}${i}k`, tool_use_id: `${n}${i}` }; } await looks.began(); for (const [i, [who, act, report]] of g.entries()) { act?.(); yield { type: 'system', subtype: 'task_notification', task_id: `${n}${i}k`, tool_use_id: `${n}${i}`, status: 'completed', summary: report || (who === 'qa' ? 'PASS\nTESTED: yes' : who === 'reviewer' ? 'APPROVED' : 'Fine.') }; await looks.ended(); } }
@@ -235,7 +235,18 @@ test('nobody is there: a request for a yes ends as a no after a while, and only 
   const o = await place(team, { journeyPatience: 300 }); try {
     await o.begin({ alone: true }); await o.wait('the end', j => j.state === 'done'); assert.deepEqual(o.team.answers.map(a => a.behavior), ['deny', 'deny']); assert.match(o.team.answers[0].message, /was not allowed/); assert.match(o.team.answers[1].message, /you would recommend/);
   } finally { await o.close(); }
+  /* the same address three times: one wait and not three */
+  const net = await place((t, dir) => plans(t) ? void put(dir, 'docs/product/phases.json', PLAN('One')) : (put(dir, `src/p${phase(t)}.js`, ''), { ...GOOD, ask: ['SandboxNetworkAccess', { host: 'a.example' }], times: 3 }), { journeyPatience: 2000 }); try { await net.begin({ alone: true }); await net.wait('the end', j => j.state === 'done'); assert.ok(net.team.answers.length >= 3); assert.ok(net.team.answers.every(a => a.behavior === 'deny' && /was not allowed/.test(a.message))); assert.equal(net.team.waits.filter(ms => ms > 1000).length, net.team.waits.length / 3, `${net.team.waits}`); } finally { await net.close(); }
   const x = await place(team, { journeyPatience: 100 }); try { await x.begin(); const { id } = await x.wait('the plan', j => j.state === 'agree' && j); await x.post('journey/agree', { id, auto: true }); await x.wait('the question', j => j.asks); await new Promise(r => setTimeout(r, 500)); assert.equal(x.j().asks, true, 'an owner who is there is waited for'); } finally { await x.close(); }
+});
+
+test('an address that was refused because nobody was there is refused at once when a program asks again, for ten minutes and in this chat only', () => {
+  const at = (id, title, tool = 'SandboxNetworkAccess') => ({ id, title, tool }); let open = [at('1', 'Connect to a.example?'), at('2', 'Run x', 'Bash')]; const t = 1e12, c = { id: 'c', work: { state: 'ready' } }, runner = { requests: () => open, answer: () => {} }, j = new Journeys({ store: { data: { chats: [c], journeys: [{ id: 'j', alone: true, state: 'planning', plan: 'c' }] } }, desk: { tell: () => {} }, runner });
+  try {
+    assert.equal(j.again(c, open[0], t), '', 'the first one waits for the owner'); j.nobody(t); j.nobody(t + 60000); assert.match(j.again(c, at('3', 'Connect to a.example?'), t + 61000), /was not allowed/);
+    assert.equal(j.again(c, at('4', 'Connect to b.example?'), t + 61000), ''); assert.equal(j.again({ id: 'd' }, at('5', 'Connect to a.example?'), t + 61000), ''); assert.equal(j.again(c, at('6', 'Run x', 'Bash'), t + 61000), '', 'a command may be another one'); assert.equal(j.again(c, at('7', 'Connect to a.example?'), t + 660001), '', 'then the owner is asked once more');
+    assert.equal(typeof runner.unheard, 'function');
+  } finally { j.close(); }
 });
 
 test('a permission waits one minute, a question three', () => {
