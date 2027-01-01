@@ -8,6 +8,7 @@ import path from 'node:path';
 import { again, hooks, Journeys, missing, phasesIn, phaseText, planText, scriptsIn, scriptsNow, startsOf, steers, waitsFor } from '../server/journey.js';
 import { toItems } from '../server/messages.js';
 import { ROLES, instructionsFor } from '../server/library.js';
+import { titled } from '../web/role.js';
 import { office, temp } from './browser/office.mjs';
 
 const TEAM = ['product', 'architect', 'frontend', 'reviewer', 'qa'], until = async (what, f, ms = 60000) => { const end = Date.now() + ms; for (;;) { const r = await f(); if (r) return r; if (Date.now() > end) throw new Error(`not seen: ${what}`); await new Promise(r => setTimeout(r, 15)); } };
@@ -156,6 +157,14 @@ test('an expert that the plan names joins the team by itself, in the words of Bo
     const text = fs.readFileSync(path.join(mine(o), 'data-engineer.md'), 'utf8'), r = ROLES.find(r => r.name === 'data-engineer'); assert.ok(text.includes(instructionsFor(r))); const asked = o.team.heard.filter(t => phase(t)); assert.match(asked[0], /lets it join after this one: [^\n]*data-engineer/); assert.doesNotMatch(asked[0], /after this one: [^\n]*queue-engineer/); assert.doesNotMatch(asked.at(-1), /lets it join/);
     assert.ok(o.store.data.chats.some(c => c.work?.notes?.some(n => n.text === 'Queue Engineer joined the team, because the plan needs this work.')));
   } finally { await o.close(); }
+});
+test('a plan that named nobody gets the experts that the words of a step ask for, before that step begins, and once', async () => {
+  const there = {}, steps = [['Ground', 'People can sign in', ['It works']], ['Running it', 'The operator can deploy and roll back', ['A load test with 50 users passes', 'A backup is restored']], ['The phone app', 'Agents work in an app on iPhone and Android.', ['It opens']]], plan = more => JSON.stringify({ name: 'Shop', about: 'x', phases: steps.map(([title, goal, checks]) => ({ title, goal, checks })), ...more });
+  const run = async (more, begin) => { const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', plan(more)); const n = phase(t); there[n] = fs.readdirSync(path.join(dir, '.claude/agents')).map(f => f.slice(0, -3)).filter(f => /^(devops|performance|mobile)-/.test(f)).sort(); if (n === 2) fs.rmSync(path.join(o.shop, '.claude/agents/devops-engineer.md'), { force: true }); put(dir, `src/p${n}.js`, `export default ${n};\n`); return GOOD; });
+    try { await begin(o); await o.wait('the end', j => j.state === 'done'); return o.store.data.chats.flatMap(c => (c.work?.notes || []).filter(n => /joined the team/.test(n.text)).map(n => `${c.title}: ${n.text}`)); } finally { await o.close(); } }, alone = o => o.begin({ alone: true });
+  const told = await run({}, alone); assert.deepEqual(there[1], []); assert.deepEqual(there[2], ['devops-engineer', 'performance-engineer'], 'in the copy of that very step'); assert.deepEqual(there[3], ['mobile-engineer', 'performance-engineer'], 'who was taken out does not come back'); assert.deepEqual(told.sort(), ['2. Running it: DevOps Engineer, Performance Engineer joined the team, because the plan needs this work.', '3. The phone app: Mobile Engineer joined the team, because the plan needs this work.'].map(t => t.replace('DevOps', titled('devops-engineer').split(' ')[0])));
+  await run({ team: ['queue-engineer'] }, alone); assert.deepEqual(there[3], [], 'a plan that named its experts is left as it is');
+  await run({}, async o => { await o.begin(); const { id } = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id, auto: true }); }); assert.deepEqual(there[3], [], 'who agreed to a team is asked, not surprised');
 });
 test('the owner reads which experts would join before the yes, and nobody joins without it', async () => {
   const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', JSON.stringify({ ...JSON.parse(PLAN('Ground')), team: ['queue-engineer', 'ai-engineer'] })); return { hold: true }; }), file = n => fs.existsSync(path.join(o.shop, `.claude/agents/${n}.md`));

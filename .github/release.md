@@ -1,3 +1,7 @@
+### New in 0.45
+
+- **The right expert is there when a step begins.** In a whole product that runs without you, BotMates now reads what the next step is about. A phone app brings a mobile engineer, putting it into production a DevOps engineer, and a load test a performance engineer. They join before the step starts, also in plans made with an older version. A plan that names its own experts is left as it is, and an expert you removed does not come back.
+
 ### New in 0.44
 
 - **One missing program no longer stops a whole phase.** Only the part that needs it waits, and the team builds everything else first. With the plan you now read which programs this computer lacks, and the command for each.

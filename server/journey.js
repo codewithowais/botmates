@@ -10,6 +10,7 @@ import { builds as builder, settled, stageOf, triedOf } from './progress.js';
 import { role, titled } from '../web/role.js';
 import { ROLES, fingerprint, instructionsFor } from './library.js';
 import { HALVES, halfAgain, halfAt, halfOf, looksAgain, looksAt, modulesOf, openIn, partOf, touches, touchesAgain } from './looks.js';
+import { expertsFor } from './parts.js';
 import { mustTrust } from './access.js';
 
 const MOST = 12, MORE = 3, TRIES = 2, FILE = 'docs/product/phases.json';
@@ -261,8 +262,9 @@ export class Journeys {
   join(j, names, c) {
     const may = this.spare(j.projectId, j), fields = this.store.agents(this.store.project(j.projectId)).map(a => fingerprint(a.instructions)?.field.split('\n\n')[0]).filter(Boolean), domain = fields.find((f, i) => fields.indexOf(f) !== i), came = [];
     for (const n of names.filter(n => may.includes(n))) { const r = ROLES.find(r => r.name === n); try { this.store.createAgent(j.projectId, { name: n, title: r.title, tools: r.tools, instructions: instructionsFor(r, { domain }) }); came.push(n); } catch (e) { console.error(`${n} could not join the team:`, e.message); } }
-    if (!came.length) return; (j.joined ||= []).push(...came); this.runner.reload(j.projectId); const who = came.map(titled).join(', '); this.desk.tell(c, `${who} joined the team, because the plan needs this work.`);
+    if (!came.length) return came; (j.joined ||= []).push(...came); this.runner.reload(j.projectId); if (c) this.came(c, came); return came;
   }
+  came(c, names) { this.desk.tell(c, `${names.map(titled).join(', ')} joined the team, because the plan needs this work.`); }
   /* the plan as one short name: the owner agrees to what the page showed */
   mark(j) { return createHash('sha256').update(JSON.stringify(j.team?.length ? [j.phases, j.team] : j.phases)).digest('hex').slice(0, 16); }
   /* the limit after "allow more": the same amount again */
@@ -384,7 +386,9 @@ export class Journeys {
         if (j.paused) return this.wait(j, 'paused'); if (j.most && this.spent(j) >= j.most) return this.wait(j, 'money');
         /* steps the owner has not read: only who said "do it all" has agreed to them already */
         if (p.added && !j.alone && !j.moreOk) return this.wait(j, 'more', names(j.phases.filter(x => x.added).map(x => x.title)));
-        this.able(j.model); const n = j.phases.indexOf(p), c = await this.desk.create(j.projectId, phaseText(j, n, this.spare(j.projectId, j)), j.mode, j.model); if (this.over(j)) return this.unstart(c); c.title = `${n + 1}. ${p.title}`; c.phase = true; p.chatId = c.id; delete j.why; delete j.note; return this.save(j);
+        this.able(j.model);
+        /* before the copy is made, so that they are in it */
+        const more = j.alone && !j.team?.length ? this.join(j, expertsFor(p)) : [], n = j.phases.indexOf(p), c = await this.desk.create(j.projectId, phaseText(j, n, this.spare(j.projectId, j)), j.mode, j.model); if (this.over(j)) return this.unstart(c); c.title = `${n + 1}. ${p.title}`; c.phase = true; p.chatId = c.id; delete j.why; delete j.note; if (more.length) this.came(c, more); return this.save(j);
       }
       const c = this.chat(p.chatId), why = this.stands(c); if (why === null) { if (j.why) { delete j.why; delete j.note; this.save(j); } return; }
       /* Added by the owner on the task itself: then it is done, whatever the team said. But not what was added while the work was cut off or waited for the owner: that part is only a part, and the step goes on. */

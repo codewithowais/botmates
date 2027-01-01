@@ -34,3 +34,10 @@ export function unstarted(items, team, most) {
   const list = l => l.map(r => `"${r.part}" (${r.who})`).join(', ');
   return { id: design.id, text: `BotMates: in the table of the design ${due.length} parts can begin now, each with a builder of its own, and ${began.length === 1 ? 'only 1 builder' : `only ${began.length} builders`} began.${two ? ` One of them got both ${list(two)}.` : idle.size ? '' : ` Not begun: ${list([...left])}.`} Unless the plan was changed since, start the missing ones now, in one message${due.length > most ? `, at most ${most} at once` : ''}.` };
 }
+/* The experts that a phase needs by its own clear words. Only for a plan that named nobody: one from before plans could do that, or one where it was forgotten. Few words, and only such as leave no doubt: one expert too many is in the way, and whoever is missing here can still be named by the team. */
+const PHONE = /\b(?:phone|mobile|native|iphone|android|ios) apps?\b|\bapps? (?:on|for) (?:the )?(?:iphone|android|ios)\b|\breact native\b/i, NOT = /\b(?:no|not|without|never|later|instead)\b/i;
+const RUNS = [/\bdeploy/i, /\broll(?:s|ed|ing)?[ -]?back\b/i, /\b(?:docker|kubernetes|container files?)\b/i, /\bbackups?\b.*\brestor|\brestor.*\bbackups?\b/i], LOAD = /\b(?:load|stress)[ -]tests?\b/i;
+export function expertsFor({ title = '', goal = '', checks = [] }) {
+  const first = [title, ...goal.split(/(?<=[.;!?])\s+/)], all = [...first, ...checks], says = [];
+  if (first.some(t => PHONE.test(t) && !NOT.test(t))) says.push('mobile-engineer'); if (RUNS.filter(r => all.some(t => r.test(t))).length > 1) says.push('devops-engineer'); if (all.some(t => LOAD.test(t))) says.push('performance-engineer'); return says;
+}

@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Runner } from '../server/runner.js';
-import { tableIn, unstarted } from '../server/parts.js';
+import { expertsFor, tableIn, unstarted } from '../server/parts.js';
+import { ROLES } from '../server/library.js';
 import { missing } from '../server/journey.js';
 import { begins } from '../server/progress.js';
 import { BUILDERS, buildersFor, DIVIDED, managerPrompt, rulesFor } from '../server/standards.js';
@@ -67,4 +68,11 @@ test('the test of the server is shared by parts only when every part is in a nam
     const l = [['reviewer', '[all] the whole'], ...looks.map(j => ['qa-engineer', j])].map(([w, j]) => add(w, j)); for (const t of l) Object.assign(t, { status: 'done', result: t.who === 'reviewer' ? 'APPROVED' : 'PASS\nTESTED: yes' }); return missing([...items, { kind: 'text', text: 'PHASE: complete' }], TEAM, ['server/a.js']); };
   assert.equal(all('[all: server] x', '[all: screens] x'), ''); assert.equal(all('[Database, Keys, Screens: server] long checks', '[Delivery: server] x', '[all: screens] x'), '');
   assert.match(all('[Keys, Screens: server] x', '[Delivery: server] x', '[all: screens] x'), /tested the last change of Database in full/); assert.match(all('[Database, Keys, Screens: server] x', '[all: screens] x'), /Delivery/); assert.match(all('[Database, Keys, Screens: server] x', '[Delivery: server] x'), /screens/);
+});
+
+test('which experts a phase needs is read only from clear words', () => {
+  const of = (title, goal = '', ...checks) => expertsFor({ title, goal, checks }).join(' ');
+  for (const [want, ...p] of [['mobile-engineer', 'The phone app'], ['mobile-engineer', 'x', 'Agents do their work in an app on iPhone and Android, and can also use the web app.'], ['mobile-engineer', 'x', 'No notes yet. The native app needs its packages.'], ['', 'x', 'It works well on a phone.'], ['', 'x', 'There is no phone app.'], ['', 'x', 'The mobile app comes later.'], ['', 'x', 'y', 'Opens from the phone app of a customer'],
+    ['devops-engineer', 'x', 'The operator can deploy it', 'Rollback was tried'], ['devops-engineer', 'x', 'y', 'A backup is restored into a fresh database', 'container files exist'], ['', 'x', 'They deploy it'], ['', 'x', 'y', 'A deleted note can be restored', 'The text rolls back'], ['performance-engineer', 'x', 'y', 'Load test with 50 users: list under 300 ms'], ['', 'x', 'y', 'The list opens under 200 ms'], ['', 'The inbox']]) assert.equal(of(...p), want, p.join(' | '));
+  assert.ok(['mobile-engineer', 'devops-engineer', 'performance-engineer'].every(n => ROLES.some(r => r.name === n)));
 });
