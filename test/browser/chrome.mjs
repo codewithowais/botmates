@@ -41,8 +41,9 @@ export async function openBrowser(program = findBrowser()) {
 
 /* Runs in the page: the first thing you can see that fits, by selector and by the words in it */
 const FIND = `(sel, words) => [...document.querySelectorAll(sel)].find(n => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && n.checkVisibility({ visibilityProperty: true }) && (words == null || (n.innerText || n.getAttribute('aria-label') || '').includes(words)); })`;
-/* the page rests: it is drawn, the letters are there, and nothing moves that will come to an end. Loops, such as a bot that breathes, go on. */
-const STILL = `document.readyState === 'complete' && document.fonts.status === 'loaded' && !document.querySelector('.bones') && !document.getAnimations().some(a => a.playState === 'running' && a.timeline === document.timeline && a.effect?.getComputedTiming().endTime !== Infinity)`;
+/* the page rests: it is drawn, the letters are there, and nothing moves that will come to an end. Loops, such as a bot that breathes, go on.
+   Two things would only cost time. The line that shows how long a message stays is not waited for, so a message is looked at while it is there. A friend that waves or points, and confetti, are set to the end of it: the picture is the same. */
+const STILL = `(() => { if (document.readyState !== 'complete' || document.fonts.status !== 'loaded' || document.querySelector('.bones')) return false; let moves = false; for (const a of document.getAnimations()) { if (a.playState !== 'running' || a.timeline !== document.timeline || a.effect?.getComputedTiming().endTime === Infinity || a.animationName === 'runsout') continue; const n = a.effect?.target; if (n?.closest('.burst') || a.animationName && n?.closest('.seal')) a.finish(); else moves = true; } return !moves; })()`;
 
 class Page {
   constructor(send) { this.send = send; this.wrong = []; this.asked = new Map(); this.wide = 1280; this.presses = []; }
@@ -59,6 +60,8 @@ class Page {
   async run(code) { const r = await this.send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; }
   until(what, code, ms) { return until(what, () => this.run(code), ms); }
   still() { return this.until('the page to rest', STILL); }
+  /* what was just changed is on the screen, and what moves because of it has begun */
+  drawn() { return this.run('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))'); }
   async open(url) { await this.send('Page.navigate', { url }); await this.until('the page to open', `document.readyState === 'complete' && !!document.querySelector('#rail') && !document.querySelector('#boot')`); await this.still(); }
   async reload() { await this.run('window.before = true'); await this.send('Page.reload'); await this.until('the page to load again', `!window.before && document.readyState === 'complete' && !!document.querySelector('#rail') && !document.querySelector('#boot')`); await this.still(); }
   async size(width, height, phone = false) { this.wide = width; await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: Number(process.env.BROWSER_SCALE) || 1, mobile: phone }); }
