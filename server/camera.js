@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { clearAfter, discard, findProgram, guard, pin } from './platform.js';
 import { act, calmed, othersIn, picturesIn, waitsIn } from './hands.js';
+import { measure, measured } from './measure.js';
 
 const there = f => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 /* Only the usual places. No setting names another program. */
@@ -108,7 +109,7 @@ export async function snap({ browser, home, port, host, url, first = '', width, 
       const quiet = async most => { const till = Date.now() + most; for (let left; (left = till - Date.now()) > 0;) { let still = false; try { still = await Promise.race([alone(calmed, 80, left), rest(left)]); } catch { /* another page is coming */ } if (still === true && !busy.size) return; await rest(Math.min(20, left)); } };
       /* Another size: most pages are ready at once. One that listens for it itself, or that draws, may answer later, and gets the whole time. */
       const slowly = async () => { try { const { result } = await ask('Runtime.evaluate', { expression: 'window' }), { listeners } = await ask('DOMDebugger.getEventListeners', { objectId: result.objectId }); return listeners.some(l => l.type === 'resize') || await alone(function () { return !!document.querySelector('canvas,iframe,video'); }); } catch { return true; } };
-      let now = {}; const usual = { width, height, dark };
+      let now = {}, known; const usual = { width, height, dark };
       const fit = async (to, wait) => {
         const size = to.width !== now.width || to.height !== now.height, light = !!to.dark !== !!now.dark; if (!size && !light) return; now = to;
         if (size) await ask('Emulation.setDeviceMetricsOverride', { width: to.width, height: to.height, deviceScaleFactor: 1, mobile: to.width < 600 });
@@ -124,11 +125,13 @@ export async function snap({ browser, home, port, host, url, first = '', width, 
       const shoot = async ({ width, height, dark, from }) => {
         /* the part of a long page that begins so far down, or its end */
         const at = new URL(await where()), tall = from && (await ask('Page.getLayoutMetrics')).cssContentSize.height, y = Math.max(0, Math.min(from, tall - height));
+        /* What is wrong with its layout. Errors and the focus are only looked at in the size in which something was pressed; the page had no chance to show them in another one. Whatever goes wrong here, there is a picture. */
+        let faults = []; try { faults = measured(await Promise.race([alone(measure, { width, height, ...(known && width === usual.width && height === usual.height ? { known } : {}) }), rest(2000)])); } catch { /* nothing is said then */ }
         const { data } = await ask('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!y, ...(y ? { clip: { x: 0, y, width, height, scale: 1 } } : {}) });
-        await where(); pictures.push({ png: Buffer.from(data, 'base64'), status, at: at.pathname + at.search + at.hash, width, height, dark, from, ...(as ? { as } : {}) });
+        await where(); pictures.push({ png: Buffer.from(data, 'base64'), status, at: at.pathname + at.search + at.hash, width, height, dark, from, faults, ...(as ? { as } : {}) });
       };
       const look = async (s, width) => { const to = { ...s, width }; await Promise.all([fit(to, true), still()]); await shoot(to); return pictures.at(-1).at; };
-      return { ask, check: where, again, open: to => go(`http://localhost:${port}${to}`), answer: v => { yes = v; }, look, usual: wait => fit(usual, wait), quiet, cut: async v => { off = v; if (!v) way.cut(false); await ask('Network.emulateNetworkConditions', { offline: v, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); if (v) way.cut(true); }, last: async () => { await fit(usual, true); await shoot({ ...usual, from }); } };
+      return { ask, check: where, again, open: to => go(`http://localhost:${port}${to}`), answer: v => { yes = v; }, look, usual: wait => fit(usual, wait), quiet, before: async () => { try { known = await alone(measure, { width, height, errors: true }); } catch { known = undefined; } }, cut: async v => { off = v; if (!v) way.cut(false); await ask('Network.emulateNetworkConditions', { offline: v, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); if (v) way.cut(true); }, last: async () => { await fit(usual, true); await shoot({ ...usual, from }); } };
     };
     const job = async () => {
       const all = new Map(), turn = async as => { if (!all.has(as)) all.set(as, await person(as)); return who = all.get(as); }; let who; const { ask, ...page } = await turn('');

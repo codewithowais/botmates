@@ -80,14 +80,14 @@ function words() {
   return `${short(document.body?.innerText).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 2500)}${fields.length ? `\n${fields.join(' ')}` : ''}`;
 }
 const rest = ms => new Promise(r => setTimeout(r, ms));
-/* ask: speaks to this page. check(): throws when the page has left the app. look(step, width): takes a picture and says of which page. usual(wait): back to the size of the call, where the other steps happen. quiet(most): waits until nothing moves or loads any more, at most so long. begin(name): which step is next. cut(off): takes the server away from this page, or gives it back. turn(as): the same things for the page of another person, when a step belongs to one. Gives back a line for each step; the first one that fails ends them, because the next ones build on it. */
+/* ask: speaks to this page. check(): throws when the page has left the app. look(step, width): takes a picture and says of which page. usual(wait): back to the size of the call, where the other steps happen. quiet(most): waits until nothing moves or loads any more, at most so long. begin(name): which step is next. cut(off): takes the server away from this page, or gives it back. before(): notes which errors stand on the page before something is pressed. turn(as): the same things for the page of another person, when a step belongs to one. Gives back a line for each step; the first one that fails ends them, because the next ones build on it. */
 /* Between two steps nothing sleeps longer than the page needs. But a page may do something after a moment that nobody can see coming, such as a search that begins when the writing stops: so a picture, a reading and the end come "settle" after the last step at the earliest, and so does what follows a writing. */
-export async function act(ask, steps, { check, again, open, answer, look, usual = () => {}, begin = () => {}, quiet = rest, settle = 300, cut, turn }) {
+export async function act(ask, steps, { check, again, open, answer, look, usual = () => {}, begin = () => {}, quiet = rest, settle = 300, cut, turn, before = () => {} }) {
   const inside = async (f, ...args) => { const { frameTree } = await ask('Page.getFrameTree'), { executionContextId } = await ask('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'botmates' }), r = await ask('Runtime.callFunctionOn', { functionDeclaration: String(f), executionContextId, returnByValue: true, arguments: args.map(value => ({ value })) }); if (r.exceptionDetails) throw new Error('The page could not be read.'); return r.result.value; };
   let since = Date.now(); const calm = async whole => { since = Date.now(); if (whole) await rest(settle); else await quiet(settle); for (let i = 0; i < 40; i++) { try { if (await inside(function () { return document.readyState; }) === 'complete') break; } catch { /* the page is changing */ } await rest(100); } await check(); };
   const out = []; let failed = false, now = '';
   for (const [i, s] of steps.entries()) {
-    begin(`${i + 1} (${s.do})`); if ((s.as || '') !== now) { answer(false); ({ ask, check, again, open, answer, look, usual, quiet, cut } = await turn(now = s.as || '')); since = Date.now(); }
+    begin(`${i + 1} (${s.do})`); if ((s.as || '') !== now) { answer(false); ({ ask, check, again, open, answer, look, usual, quiet, cut, before = () => {} } = await turn(now = s.as || '')); since = Date.now(); }
     const name = `${i + 1}. ${s.do}${s.on ? ` "${s.on.slice(0, 80)}"` : ''}${s.text ? `: ${s.text.slice(0, 80)}` : ''}${now ? ` as ${now}` : ''}`, no = (why, more = '') => { out.push(`${name} - FAILED, it ${why}.${more ? ` ${more}.` : ''}`); failed = true; }; let secret = false; answer(s.ok);
     if (s.do === 'picture') { let at; for (const w of s.widths) at = await look(s, w); out.push(`${name} of ${at.slice(0, 80)}, ${s.widths.join(', ')} wide - done`); continue; }
     await usual(!['open', 'reload'].includes(s.do));
@@ -100,12 +100,12 @@ export async function act(ask, steps, { check, again, open, answer, look, usual 
     if (s.do === 'reload') await again();
     else if (s.do === 'open') await open(s.text);
     else if (s.do === 'offline' || s.do === 'online') await cut(s.do === 'offline');
-    else if (s.do === 'press') { const { text, ...k } = keyOf(s.text); await ask('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...k, ...(text ? { text } : {}) }); await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); }
+    else if (s.do === 'press') { await before(); const { text, ...k } = keyOf(s.text); await ask('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...k, ...(text ? { text } : {}) }); await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); }
     else {
       let at = await inside(find, s.on, s.do); while (at.no && Date.now() - since < (/not found|cannot be seen/.test(at.no) ? 5 : 1) * settle) { await rest(50); await check(); at = await inside(find, s.on, s.do); }   /* it may just be coming */ if (at.no) { no(at.no, [/>>|:has-text|:text|^(text|role|xpath)=/.test(s.on) && 'Give the words on it or a plain CSS selector, nothing of Playwright', at.there?.length && `There is: ${at.there.join(', ')}`].filter(Boolean).join('. ')); break; } secret = at.secret;   /* nothing searches while a password is written */
       if (at.choose) { let why; do { if (why) await rest(50); why = await inside(put, s.on, s.text, 'choose'); } while (/^(has no choice|was not found)/.test(why) && Date.now() - since < 5 * settle); /* the choices may just be loading */ if (why) { no(why); break; } }
       else {
-        const mouse = (type, more) => ask('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, ...more });
+        if (s.do === 'click') await before(); const mouse = (type, more) => ask('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, ...more });
         if (!at.special) { await mouse('mouseMoved'); await mouse('mousePressed', { button: 'left', clickCount: 1 }); await mouse('mouseReleased', { button: 'left', clickCount: 1 }); }
         if (s.do === 'write') { if (at.special) { const why = await inside(put, s.on, s.text, 'value'); if (why) { no(why); break; } } else { await inside(put, s.on, '', 'all'); if (s.text) await ask('Input.insertText', { text: s.text }); else await ask('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 }); } }
       }
