@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { again, hooks, Journeys, missing, phasesIn, phaseText, planText, scriptsIn, scriptsNow, startsOf, steers, waitsFor } from '../server/journey.js';
 import { toItems } from '../server/messages.js';
+import { ROLES, instructionsFor } from '../server/library.js';
 import { office, temp } from './browser/office.mjs';
 
 const TEAM = ['product', 'architect', 'frontend', 'reviewer', 'qa'], until = async (what, f, ms = 60000) => { const end = Date.now() + ms; for (;;) { const r = await f(); if (r) return r; if (Date.now() > end) throw new Error(`not seen: ${what}`); await new Promise(r => setTimeout(r, 15)); } };
@@ -144,6 +145,24 @@ test('the line that waits: one command that can be shown whole, and only what wa
   assert.equal(of('PHASE: waits: x, `a`').command, waitsFor([user, say('PHASE: waits: x, `a`'), user, say('It is Postgres.')]).command, 'a question of the owner in between changes nothing');
   assert.match(missing([user, say('PHASE: waits: the database')], []), /one command of at most 200 signs/);
   for (const t of [planText('x'), planText('x', true), phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), again('x')]) assert.ok(of(t.match(/PHASE: waits: [^`]*`[^`]+`/)[0]), 'what the team is told is what is read');
+});
+
+test('an expert that the plan names joins the team by itself, in the words of BotMates, and is there for the next step', async () => {
+  const plan = (team, ...t) => JSON.stringify({ ...JSON.parse(PLAN(...t)), team }), BAD = ['queue-engineer', '../../evil', 'my-own-agent', { name: 'x' }, 'reviewer', 'QUEUE-ENGINEER'], mine = o => path.join(o.shop, '.claude/agents'); let there = [];
+  const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', plan(BAD, 'Ground', 'Mail')); const n = phase(t); if (n === 1) { there = fs.readdirSync(path.join(dir, '.claude/agents')); fs.rmSync(path.join(mine(o), 'queue-engineer.md')); put(dir, 'docs/product/phases.json', plan(['queue-engineer', 'data-engineer'], 'Ground', 'Mail')); } put(dir, `src/p${n}.js`, `export default ${n};\n`); return GOOD; });
+  try {
+    await o.begin({ alone: true }); assert.match((await until('the request', () => o.team.heard[0])), /"team": the experts[^\n]*queue-engineer, [^\n]*They join with the plan/); assert.doesNotMatch(o.team.heard[0], /these names, or \[\]:[^\n]*[ ,]reviewer[,.]/, 'who is there is not offered');
+    await o.wait('the end', j => j.state === 'done'); assert.ok(there.includes('queue-engineer.md'), 'the copy of the first step has it'); const now = fs.readdirSync(mine(o)); assert.ok(now.includes('data-engineer.md'), 'named by a step, for the next one'); assert.ok(!now.includes('queue-engineer.md'), 'taken out again: it does not come back'); assert.ok(!now.some(f => /evil|my-own/.test(f)));
+    const text = fs.readFileSync(path.join(mine(o), 'data-engineer.md'), 'utf8'), r = ROLES.find(r => r.name === 'data-engineer'); assert.ok(text.includes(instructionsFor(r))); const asked = o.team.heard.filter(t => phase(t)); assert.match(asked[0], /lets it join after this one: [^\n]*data-engineer/); assert.doesNotMatch(asked[0], /after this one: [^\n]*queue-engineer/); assert.doesNotMatch(asked.at(-1), /lets it join/);
+    assert.ok(o.store.data.chats.some(c => c.work?.notes?.some(n => n.text === 'Queue Engineer joined the team, because the plan needs this work.')));
+  } finally { await o.close(); }
+});
+test('the owner reads which experts would join before the yes, and nobody joins without it', async () => {
+  const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', JSON.stringify({ ...JSON.parse(PLAN('Ground')), team: ['queue-engineer', 'ai-engineer'] })); return { hold: true }; }), file = n => fs.existsSync(path.join(o.shop, `.claude/agents/${n}.md`));
+  try {
+    o.store.project(o.p.id).noNeed = ['ai-engineer']; await o.begin(); const j = await o.wait('the plan', j => j.state === 'agree' && j); assert.deepEqual(j.joins, ['Queue Engineer'], 'not whom the owner does not need'); assert.equal(file('queue-engineer'), false);
+    await o.post('journey/agree', { id: j.id, seen: j.seen }); assert.equal(file('queue-engineer'), true); assert.equal(file('ai-engineer'), false); await o.wait('the step', j => j.works); assert.deepEqual(o.j().joins, []);
+  } finally { await o.close(); }
 });
 
 test('without "go on by itself" each step waits, a pause and a limit hold the next one, and files that steer agents always wait', async () => {

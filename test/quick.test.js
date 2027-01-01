@@ -20,9 +20,9 @@ test('the manager has a short way for small changes, and risky work keeps the fu
 test('one review and one test of the whole, one round of repairs, and only what breaks something asked for opens it', () => {
   for (const skill of [true, false]) {
     const m = managerPrompt(TEAM, skill), last = m.slice(m.indexOf('- When code changed, somebody')).split('\n')[0]; assert.match(last, /one review and one test of the whole, when everything is built/); assert.match(last, /each finding to the builder whose file it is, these builders at the same time; then the same reviewer reads the fix and the same QA repeats what it touches/); assert.match(last, /is not repaired, only reported\. Code that changes after the last look, even one line, is looked at again/);
-    assert.match(m, /addresses and fields between server and screens, tables and names of functions between database and server\), start all these builders in one message[^\n]*do not wait for each other[^\n]*tried with the real other ones/); assert.match(m, /Product check, on the full way, once: [^\n]*after a repair, at the same time as the second look\.[^\n]*only when it is ACCEPTED and the second look has passed/);
-    /* what only very large work needs stands in a file of its own */
-    assert.match(m, /four or more separate parts/); assert.ok(m.includes(DIVIDED)); assert.doesNotMatch(m, /in brackets|\[all|two testers|finished module/); assert.ok(m.length < 9000, String(m.length));
+    assert.match(m, /Build by the table that ends the design[^\n]*each row has its own builder, the expert named there, all started in one message, at most \d at once; only a row that needs another part waits[^\n]*tried with the real other ones/); assert.match(m, /Product check, on the full way, once: [^\n]*after a repair, at the same time as the second look\.[^\n]*only when it is ACCEPTED and the second look has passed/);
+    /* what only several builders on one side need stands in a file of its own */
+    assert.match(m, /When several build the server or the screens, read /); assert.doesNotMatch(m, /four or more/); assert.ok(m.includes(DIVIDED)); assert.doesNotMatch(m, /in brackets|\[all|two testers|finished module/); assert.ok(m.length < 9000, String(m.length));
   }
   const far = fs.readFileSync(DIVIDED, 'utf8'); assert.equal(headOf(far.match(/"(\[Orders\][^"]*)"/)[1]).part, 'Orders'); assert.equal(headOf(`${far.match(/review of the whole, "(\[all\])"/)[1]} x`).all, true);
   /* the longest step is shared by two, only where there is much of both, and each knows that its half is enough */
