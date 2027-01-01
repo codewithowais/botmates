@@ -24,6 +24,8 @@ export class CodexChats {
   file(id) { return path.join(this.dir, `${id}.jsonl`); }
   has(id) { return /^[0-9a-f-]{36}$/i.test(id || '') && fs.existsSync(this.file(id)); }
   read(id) { return fs.readFileSync(this.file(id), 'utf8').split('\n').flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } }); }
+  /* a part of another chat, as it was said there */
+  copy(id, messages) { fs.mkdirSync(this.dir, { recursive: true }); fs.writeFileSync(this.file(id), messages.map(m => JSON.stringify(m) + '\n').join(''), { mode: 0o600 }); }
   keep(id, m) { fs.mkdirSync(this.dir, { recursive: true }); fs.appendFileSync(this.file(id), JSON.stringify({ uuid: randomUUID(), timestamp: new Date().toISOString(), ...m }) + '\n', { mode: 0o600 }); }
 }
 

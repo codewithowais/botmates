@@ -195,7 +195,7 @@ export class Desk {
     const free = await this.hold(c.id), w = c.work; if (w.copies) try { await this.linked.mend(c); await this.linked.ready(c); } catch (e) { free(); throw e; }
     const n = (w.points?.at(-1)?.n || 0) + 1, parts = this.parts(c); let kept = false;
     if (w.copies) try { kept = await this.linked.keep(c, n); } catch (e) { console.error('Could not keep the files as they were:', e.message); }
-    else if (w.dir && fs.existsSync(w.dir)) try { await this.copies.point(w.dir, `point/${n}`, !w.points && !c.sessionId); kept = true; } catch (e) { console.error('Could not keep the files as they were:', e.message); }
+    else if (w.dir && fs.existsSync(w.dir)) try { await this.copies.point(w.dir, `point/${n}`, !w.points && !c.sessionId && !c.kin /* it did not begin with the files of the project */); kept = true; } catch (e) { console.error('Could not keep the files as they were:', e.message); }
     return { free, wanted: () => w.state !== 'removed', point: kept ? n : 0, note: w.back ? `The owner has set the files in this folder back to how they were ${w.back.said}. What you remember about later changes is not true any more: read a file again before you rely on it.` : this.clashes(this.undecided(c).filter(x => !String(shown).includes(x.file))).trim(),
       sent: () => {
         if (kept) { w.points = [...(w.points || []), { n, key: keyOf(shown), at: Date.now(), parts }]; for (const p of w.points.splice(0, Math.max(0, w.points.length - POINTS))) this.forget(w, `point/${p.n}`).catch(() => {}); }

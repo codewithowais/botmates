@@ -27,6 +27,7 @@ import { connectSteps } from './apps.js';
 import { WIN, MAC, goTo, openTerminal, quote, reveal, script, scriptName, steps, git as gitProgram } from './platform.js';
 import { Desk } from './desk.js';
 import { Tries } from './tries.js';
+import { FromHere, asText } from './fromhere.js';
 import { Market } from './market.js';
 import { Dashboard, Shelf, Studio, templates } from './home.js';
 import { Limits, PlanWatch } from './limits.js';
@@ -66,7 +67,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'opinion', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'wait', 'fold', 'about', 'art', 'journey', 'tries', 'alerts'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'opinion', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'wait', 'fold', 'about', 'art', 'journey', 'tries', 'alerts', 'fromhere'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   ...Object.fromEntries(['phone.html', 'phone.js', 'phone.css', 'phones.js', 'locks.js'].map(n => [`/${n}`, web(n)])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
@@ -139,7 +140,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   alerts = new Alerts({ dataDir, store, runner, desk, journeys, translate: code => { const l = LANGUAGES.find(l => l.code === code); return l ? l.look ||= reader(flat(JSON.parse(fs.readFileSync(l.file, 'utf8')))) : s => s; }, ...alertOptions }); alerts.look();
   const onComputer = new OnThisComputer(dataDir);
   const lessons = runner.lessons = desk.lessons = new Lessons({ store, runner });
-  const tries = new Tries(desk);
+  const tries = new Tries(desk), fromHere = new FromHere({ store, desk, runner });
   const report = new Report({ desk, dataDir, within: (p, f) => within(p, f) }), finder = new Finder({ rows: () => api['GET /api/chats'](), read: r => runner.codexChats.has(r.sessionId) ? runner.codexChats.read(r.sessionId) : null, ...findOptions });
   const space = new Space({ store, desk, dataDir, kit: process.env.BOTMATES_KIT || path.join(os.homedir(), '.botmates', 'kit') });
   const backup = new Backup({ store, studio, connections: runner.connections, dataDir, version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, busy: c => runner.status(c.id) !== 'idle', changed: () => { for (const type of ['schedules', 'workflows', 'pins', 'connections', 'budget']) send({ type }); }, taught: list => lessons.saved(...list) });
@@ -232,7 +233,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
         via = !!await runner.runFor(m, c.agent, c.since); if (via) { mode = m.mode; model = m.model; }
       }
       all = desk.marked(c, all); const n = q.get('all') ? all.length : 120;
-      return { ...chatView(c), mode: mode || null, model: model || '', via, copyOf: !!c.copyOf, items: all.slice(-n), hidden: Math.max(0, all.length - n), requests, line: line.view(c) };
+      return { ...chatView(c), mode: mode || null, model: model || '', via, copyOf: !!c.copyOf, ...fromHere.view(c), items: all.slice(-n), hidden: Math.max(0, all.length - n), requests, line: line.view(c) };
     },
     'POST /api/projects': b => store.addProject(b.path, b.name, !!b.make),
     /* The owner has read what the project would run. The version makes sure it is still the same. */
@@ -314,6 +315,10 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/lessons/fix': b => lessons.fix(b.projectId, b, { desk, line }),
     'GET /api/find': q => finder.find(q.get('q')),
     'POST /api/mode': async b => { await runner.setMode((await target(store.chat(b.chatId))).chat, b.mode); return {}; },
+    /* a new chat that begins at a message of this one: first only what it would be, then the chat itself */
+    'POST /api/fromhere/look': b => fromHere.look(b),
+    'POST /api/fromhere': async b => { const c = await fromHere.make(b); return c.again ? c : chatView(c); },
+    'GET /api/chat/text': async q => { const c = store.chat(q.get('id')), { items } = await api['GET /api/chat'](new URLSearchParams({ id: c.id, all: '1' })); return asText(items, { agent: c.agent, title: c.title }); },
     'POST /api/copy': b => { const c = store.chat(b.chatId); if (c.work || c.dir) throw new UserError('This chat works in a folder of its own, so it has no copy. Close it in the other place, then go on here.'); if (runner.connections.who(c.model) === 'codex') throw new UserError('A Codex chat cannot be copied. Start a new chat.'); return chatView(store.newChat(c.projectId, c.agent, { copyOf: c.sessionId, ...(c.before?.length ? { before: c.before, ...(c.handover ? { handover: true } : {}) } : {}), title: c.title, ...carried(c), mode: c.mode, since: c.since, ...(c.model ? { model: c.model } : {}) })); },
     /* Hands the chat back to Claude Code. The process here ends first, so only one side writes to it. */
     'POST /api/handover': async b => {
