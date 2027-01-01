@@ -34,14 +34,16 @@ const trouble = (last, all) => /not logged in|log ?in again|codex login|please l
     : last ? `Codex stopped: ${last.slice(0, 400)}` : 'Codex stopped in the middle of this. What was done so far is saved. Send a message and it goes on.';
 const said = i => i.aggregated_output || i.error?.message || (typeof i.result === 'string' ? i.result : i.result ? JSON.stringify(i.result) : i.status || 'done');
 
-/* prompt: the owner's messages as they come. write: may it change files? */
-export function codexQuery({ prompt, chats, sessionId, thread, onThread = () => {}, dir, extra = [], write, model, rules, env, used, file = find() }) {
-  const id = sessionId || randomUUID(), total = { inputTokens: used?.input || 0, outputTokens: used?.output || 0 }; let child = null, last, stopped = false;
+/* For somebody who only looks (server/opinion.js): no search on the web, no instructions from the files that are looked at, and nothing of the owner's own setup, where tools of other services may be. An older Codex stops at a flag it does not know, so its help is asked first. */
+const alone1 = file => new Promise(done => ask(file, ['exec', '--help'], (e, out) => done(['-c', 'web_search="disabled"', '-c', 'project_doc_max_bytes=0', ...['--ignore-user-config', '--ephemeral'].filter(f => String(out || '').includes(f))])));
+/* prompt: the owner's messages as they come. write: may it change files? alone: only a look, see above */
+export function codexQuery({ prompt, chats, sessionId, thread, onThread = () => {}, dir, extra = [], write, alone, model, rules, env, used, file = find() }) {
+  const id = sessionId || randomUUID(), total = { inputTokens: used?.input || 0, outputTokens: used?.output || 0 }; let child = null, last, stopped = false, off = false;
   async function* turn(text) {
     const own = m => { chats.keep(id, m); return m; }, fail = result => ({ type: 'result', subtype: 'error_during_execution', is_error: true, result });
     own({ type: 'user', message: { content: cleanUserText(text) || text } });
     if (!file) return yield fail('Codex is not installed on this computer.');
-    const flags = ['--json', '--skip-git-repo-check', '--sandbox', write() ? 'workspace-write' : 'read-only', '-C', dir, ...extra.flatMap(d => ['--add-dir', d]), ...(model ? ['-m', model] : [])];
+    const flags = ['--json', '--skip-git-repo-check', '--sandbox', write() ? 'workspace-write' : 'read-only', '-C', dir, ...extra.flatMap(d => ['--add-dir', d]), ...(model ? ['-m', model] : []), ...(alone ? await alone1(file) : [])]; if (alone && off) return;   /* stopped while its help was asked */
     const [cmd, first, more] = start(file); child = spawn(cmd, [...first, 'exec', ...flags, ...(thread ? ['resume', thread, '-'] : ['-'])], { cwd: dir, env: { ...env, ...more }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); last = child.pid; guard(child);
     let err = '', bad = '', ended = null; const over = new Promise(r => { child.on('error', e => { err ||= e.message; r(1); }); child.on('close', r); });
     child.stderr.on('data', d => { err = (err + d).slice(-2000); }); child.stdin.on('error', () => {}); child.stdin.end(thread ? text : `${rules}\n\nThe owner's request:\n${text}`);
@@ -69,5 +71,5 @@ export function codexQuery({ prompt, chats, sessionId, thread, onThread = () => 
   }
   const run = (async function* () { let first = true; for await (const m of prompt) { if (first) { first = false; yield { type: 'system', subtype: 'init', session_id: id }; } yield* turn(String(m.message.content)); } })();
   const end = () => { if (child) { stopped = true; child.kill('SIGINT'); const c = child; setTimeout(() => { if (c.exitCode === null) c.kill('SIGKILL'); }, 3000).unref(); } };
-  return Object.assign(run, { pid: () => last, interrupt: async () => end(), close: end, setPermissionMode: async () => {}, setModel: async m => { model = m; } });
+  return Object.assign(run, { pid: () => last, interrupt: async () => end(), close: () => { off = true; end(); }, setPermissionMode: async () => {}, setModel: async m => { model = m; } });
 }

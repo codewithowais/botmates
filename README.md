@@ -117,6 +117,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. When the internet or Claude is gone for a while, it tries again after 1, 5, 15, 30 and 60 minutes. Switch it off under Settings, General.
 - **The cost of each task**, in tokens and as Claude Code's own estimate.
 - **A light start** (Settings, General; on from the beginning) leaves out what a task does not need: your own plugins, skills and commands, the tools of Slack, Jira or Calendar, and the list of all other agents. The same small task with the whole team took 0.54 instead of 1.22 million tokens and 188 instead of 277 seconds in our test. Name a skill or a service in your message and it comes along. Your other settings and permission rules stay as they are.
+- **A second opinion.** Let another model look at the finished work of a task: another Claude model, Codex, or one of a service you connected. It only reads, says in a few lines what it found, and you choose what the team gets.
 - **Review it now.** If the team left out the review or the test, or changed something after it, the task says so, with a button to make up for it.
 - **Long chats stay readable.** The steps between two answers stand behind one line that opens.
 - **Schedules you can see.** Each one shows a small clock that fills until its next run.

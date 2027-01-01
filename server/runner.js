@@ -668,7 +668,7 @@ export class Runner {
     for (const l of resting.slice(keep)) { clearTimeout(l.idle); this.close(l.chat.id); }
   }
   /* resolves when what the agents left running is tidied too */
-  closeAll() { for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); return Promise.all(this.running.values()); }
+  closeAll() { this.opinions?.closeAll(); for (const id of [...this.live.keys()]) this.close(id); this.pictures.closeAll(); return Promise.all(this.running.values()); }
 
   /* Why it stopped or failed. It stays in the chat, also after BotMates was closed. Claude Code may have sent the same words as an answer just before: then that line becomes the notice. */
   say(l, text) {

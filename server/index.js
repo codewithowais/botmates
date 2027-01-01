@@ -40,6 +40,7 @@ import { Previews } from './preview.js';
 import { Pulls } from './pulls.js';
 import { Repairs } from './repair.js';
 import { explain } from './explain.js';
+import { Opinions } from './opinion.js';
 import { Resume } from './resume.js';
 import { crewFor, lacking } from './crew.js';
 import { Journeys, scriptsIn } from './journey.js';
@@ -63,7 +64,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'wait', 'fold', 'about', 'art', 'journey', 'tries'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'opinion', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'wait', 'fold', 'about', 'art', 'journey', 'tries'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   ...Object.fromEntries(['phone.html', 'phone.js', 'phone.css', 'phones.js', 'locks.js'].map(n => [`/${n}`, web(n)])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
@@ -97,7 +98,7 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
 const needs = (files, first, all = []) => { all.push(first); for (const [, u] of String(files.get(first)).matchAll(/^import\s[^'"]*['"](\/[\w./-]+)['"]/gm)) if (files.has(u) && !all.includes(u)) needs(files, u, all); return all; };
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, linePause, phoneOptions = {}, journeyPatience, journeyPause } = {}) {
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, opinionOptions = {}, linePause, phoneOptions = {}, journeyPatience, journeyPause } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
@@ -114,6 +115,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const claude = new ClaudeModels(dataDir, async () => (await kit(), askClaude)(runner.query, { cwd: dataDir, env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }), () => send({ type: 'connections' }));
   /* new models show up by themselves: at the start, and when somebody looks at the list. A press on the button asks at once. */
   let looked = 0; const newModels = async (now = false) => { const soon = !now && Date.now() - looked < 10 * 60000; if (!soon) looked = Date.now(); const [a, b] = await Promise.allSettled([claude.refresh(now), soon ? false : runner.connections.refresh()]); if (b.value) send({ type: 'connections' }); if (a.reason) console.error('The list of Claude models could not be read:', a.reason.message); return { claude: a.status === 'fulfilled' }; };
+  /* another model that looks at finished work, beside the work itself */
+  const opinions = desk.opinions = runner.opinions = new Opinions({ desk, models: () => claude.list, changed: projectId => send({ type: 'tasks', projectId }), say: (c, title) => send({ type: 'nudge', title, text: c.title || '', chatId: c.id, projectId: c.projectId, card: true }), ...opinionOptions });
   const budget = runner.budget = desk.budget = new Budget({ store, runner, changed: c => { if (c) { journeys?.poke(c.projectId); return send({ type: 'tasks', projectId: c.projectId }); } send({ type: 'budget' }); desk.next(); }, tell: (c, title) => send({ type: 'nudge', title, text: c.title || '', chatId: c.id, projectId: c.projectId }) });
   store.onTrouble = why => send({ type: 'trouble', why });
   const schedules = new Schedules(store, s => desk.create(s.projectId, s.text, s.mode), () => send({ type: 'schedules' }));
@@ -144,7 +147,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       for (const c of store.data.chats) { if (!by.has(c.projectId)) continue; const s = runner.status(c.id), x = { id: c.id, projectId: c.projectId, project: by.get(c.projectId), title: c.title || 'Untitled', said: nameForModel(c), since: c.updatedAt }; if (s === 'waiting') out.waiting.push(x); else if (s === 'idle' && c.work && !['removed', 'added', 'queued', 'copying', 'cloud'].includes(c.work.state)) { if (c.work.state === 'failed' || c.interrupted) out.stuck.push({ ...x, note: c.work.error || '' }); else if (c.work.files) out.ready.push({ ...x, note: `${c.work.files} changed files` }); } }
       return out;
     } });
-  const updates = new Updates({ root, dataDir, send: v => send({ type: 'update', ...v }), busy: () => store.data.chats.filter(c => runner.status(c.id) !== 'idle').length + desk.jobs.size, leave: on => { desk.closing = on; if (!on) desk.next(); }, ...updateOptions });
+  const updates = new Updates({ root, dataDir, send: v => send({ type: 'update', ...v }), busy: () => store.data.chats.filter(c => runner.status(c.id) !== 'idle').length + desk.jobs.size + opinions.jobs.size, leave: on => { desk.closing = on; if (!on) desk.next(); }, ...updateOptions });
   /* A page made by an agent is opened with a word that is only good for that one file, because the page can read its own address. */
   const papers = new Map(), paper = f => { for (const [id, p] of papers) if (p === f) return `/api/paper?id=${id}`; if (papers.size > 3000) papers.delete(papers.keys().next().value); const id = randomBytes(24).toString('hex'); papers.set(id, f); return `/api/paper?id=${id}`; };
   const mac = c => ({ ...c, ...(c.file && PAPERS[path.extname(c.file).toLowerCase()] ? { url: paper(c.file) } : {}) });
@@ -237,7 +240,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/projects/remove': b => {
       for (const c of store.data.chats) if ((c.projectId === b.id || desk.linked.uses(c, b.id)) && runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.');
       if (store.project(b.id).linked && store.data.chats.some(c => c.projectId === b.id && c.work?.copies)) throw new UserError('These linked projects still have tasks with copies. Remove those tasks first.');
-      for (const c of store.data.chats) if (desk.linked.uses(c, b.id)) runner.close(c.id); for (const c of store.data.chats) if (c.projectId === b.id) { desk.cancel(c.id); runner.close(c.id); }   /* what waits must not begin for a project that is gone */
+      for (const c of store.data.chats) if (desk.linked.uses(c, b.id)) runner.close(c.id); for (const c of store.data.chats) if (c.projectId === b.id) { desk.cancel(c.id); opinions.gone(c); runner.close(c.id); }   /* what waits must not begin for a project that is gone */
       store.removeProject(b.id); return {};
     },
     'POST /api/projects/edit': b => { store.editProject(b.id, b); return {}; },
@@ -347,7 +350,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/connections/models': b => runner.connections.models(b),
     'POST /api/connections': b => { const r = runner.connections.add(b); send({ type: 'connections' }); return r; },
     'POST /api/connections/test': b => runner.connections.test(b.id, b.model),
-    'POST /api/connections/remove': b => { if (store.data.chats.some(c => runner.connections.who(c.model) === b.id && runner.status(c.id) !== 'idle')) throw new UserError('An agent is using this right now. Stop it first.'); runner.connections.remove(b.id); for (const c of store.data.chats) if (runner.connections.who(c.model) === b.id) runner.close(c.id);   /* no program goes on with a key that was taken away */ send({ type: 'connections' }); return {}; },
+    'POST /api/connections/remove': b => { if (opinions.uses(b.id) || store.data.chats.some(c => runner.connections.who(c.model) === b.id && runner.status(c.id) !== 'idle')) throw new UserError('An agent is using this right now. Stop it first.'); runner.connections.remove(b.id); for (const c of store.data.chats) if (runner.connections.who(c.model) === b.id) runner.close(c.id);   /* no program goes on with a key that was taken away */ send({ type: 'connections' }); return {}; },
     'POST /api/usual': b => { runner.connections.resolve(b.model); if (b.model) store.data.usual = b.model; else delete store.data.usual; store.save(); send({ type: 'connections' }); return {}; },
     'POST /api/look': b => { setLook(store, b); return {}; },
     'GET /api/pins': () => board.list(),
@@ -423,6 +426,11 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/task/pull/give': b => pulls.give(b.id, b.kind === 'comments' ? 'comments' : 'checks', b.ids, b.word),
     'POST /api/task/pull/repair': b => repairs.set(b.id, b.on === true),
     'POST /api/task/explain': b => explain(desk, b.id, LANGUAGES.find(l => l.code === b.lang)?.name),
+    'GET /api/task/opinion': q => opinions.offer(q.get('id')),
+    'POST /api/task/opinion': b => opinions.start(b.id, b.model, LANGUAGES.find(l => l.code === b.lang)?.name),
+    'POST /api/task/opinion/stop': b => opinions.stop(b.id),
+    'POST /api/task/opinion/close': b => opinions.close(b.id),
+    'POST /api/task/opinion/give': b => opinions.give(b.id, b.at, b.picks),
     'POST /api/github/login': () => { terminal('github', 'gh auth login'); return {}; },
     'POST /api/task/try/stop': async b => { await previews.stop(b.id); return {}; },
     'POST /api/task/retry': async b => { await desk.retry(b.id); return {}; },
@@ -536,7 +544,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}), ...(e.missing ? { missing: true } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, repairs, updates, budget, backup, line, newModels, issues, report, finder, lessons, phones };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, repairs, opinions, updates, budget, backup, line, newModels, issues, report, finder, lessons, phones };
 }
 
 /* The servers and browsers that agents left running end with BotMates: nobody knows when it is opened again. Claude Code needs about a second to end. The windows wait three seconds for this program, so what takes longer waits for the next start. */
