@@ -36,6 +36,8 @@ import { accessKey, sameKey, hasKey, maySee, proves, Tickets, cookieName, mustTr
 import { execFile } from 'node:child_process';
 import { Previews } from './preview.js';
 import { Pulls } from './pulls.js';
+import { Repairs } from './repair.js';
+import { explain } from './explain.js';
 import { Resume } from './resume.js';
 import { crewFor, lacking } from './crew.js';
 import { Journeys, scriptsIn } from './journey.js';
@@ -59,7 +61,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art', 'journey'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'wait', 'fold', 'about', 'art', 'journey'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
   '/lib/font.woff2': nm('@fontsource-variable/familjen-grotesk/files/familjen-grotesk-latin-wght-normal.woff2'),
@@ -121,7 +123,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const resume = new Resume({ store, limits: () => limits.get(true), busy: c => runner.status(c.id) !== 'idle', changed: c => { send({ type: 'tasks', projectId: c.projectId }); journeys?.poke(c.projectId); }, go: c => api['POST /api/continue']({ chatId: c.id }), room: () => desk.busy() < desk.atOnce }); runner.full = (c, text) => resume.hit(c, text); runner.finished = c => resume.clear(c, true); runner.lost = c => resume.lost(c);
   /* messages that wait behind the work of a chat */
   const line = desk.line = new Line({ store, runner, closing: () => desk.closing, ...(linePause === undefined ? {} : { pause: linePause }), changed: c => { send({ type: 'line', chatId: c.id, line: line.view(c) }); if (c.work) { desk.tick(c.id); journeys?.poke(c.projectId); } },
-    send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => { if (c.work && !c.agent) { if (why === 'circle') c.circle = true; else delete c.circle; } if (desk.linked.goes(c, why)) return; if (why === 'stopped' && !c.agent) desk.halted(c); line.over(c, why); if (!why) resume.settled(c); };   /* Stop comes back before the last word of Claude: only now it has ended */
+    send: (c, text, take) => { if (c.dir && runner.status(c.id) === 'idle' && store.project(c.projectId).studio) studio.version(c); return runner.send(c, text, c.mode || 'default', false, take); } }); runner.over = (c, why) => { if (c.work && !c.agent) { if (why === 'circle') c.circle = true; else delete c.circle; } if (desk.linked.goes(c, why)) return; if (why === 'stopped' && !c.agent) desk.halted(c); line.over(c, why); if (!why) resume.settled(c); repairs.soon(c); };   /* Stop comes back before the last word of Claude: only now it has ended */
+  const repairs = new Repairs({ desk, pulls, say: (c, title) => send({ type: 'nudge', title, text: c.title || '', chatId: c.id, projectId: c.projectId }) });
   const issues = new Issues({ pulls, store, flows: workflows, create: (projectId, text, mode, model) => { runner.connections.resolve(model); return desk.create(projectId, text, mode, model || ''); } });
   journeys = desk.journeys = new Journeys({ store, desk, runner, changed: projectId => send({ type: 'tasks', projectId }), resume: c => c.interrupted === 'budget' ? api['POST /api/budget/more']({ chatId: c.id, go: true }) : api['POST /api/continue']({ chatId: c.id }), ...(journeyPause === undefined ? {} : { delay: journeyPause }), ...(journeyPatience === undefined ? {} : { patience: journeyPatience }) }); runner.still = (...a) => journeys.still(...a); journeys.wake();
   const onComputer = new OnThisComputer(dataDir);
@@ -399,13 +402,15 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/task': q => desk.look(q.get('id')),
     'GET /api/task/try': q => desk.trying(q.get('id')),
     'POST /api/task/try': async b => { await desk.try(b.id, b.command, b.own !== false); return {}; },
-    /* Pull requests on GitHub: looking never sends anything, only the button in the dialog does. */
+    /* Pull requests on GitHub: looking never sends anything, only the button in the dialog does, or the switch for failed checks (server/repair.js). */
     'GET /api/task/pull': q => pulls.prepare(q.get('id')),
     'GET /api/task/pull/diff': q => pulls.diff(q.get('id'), q.get('file')),
     'POST /api/task/pull': b => pulls.send(b.id, b),
     'POST /api/task/pull/look': async b => { await pulls.look(b.id, { soft: !!b.soft }); if (!b.soft) pulls.watch(desk.task(b.id), true); return {}; },
     'GET /api/task/pull/news': q => pulls.news(q.get('id'), q.get('kind') === 'comments' ? 'comments' : 'checks'),
     'POST /api/task/pull/give': b => pulls.give(b.id, b.kind === 'comments' ? 'comments' : 'checks', b.ids, b.word),
+    'POST /api/task/pull/repair': b => repairs.set(b.id, b.on === true),
+    'POST /api/task/explain': b => explain(desk, b.id, LANGUAGES.find(l => l.code === b.lang)?.name),
     'POST /api/github/login': () => { terminal('github', 'gh auth login'); return {}; },
     'POST /api/task/try/stop': async b => { await previews.stop(b.id); return {}; },
     'POST /api/task/retry': async b => { await desk.retry(b.id); return {}; },
@@ -515,7 +520,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}), ...(e.missing ? { missing: true } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, updates, budget, backup, line, newModels, issues, report, finder, lessons };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, repairs, updates, budget, backup, line, newModels, issues, report, finder, lessons };
 }
 
 /* The servers and browsers that agents left running end with BotMates: nobody knows when it is opened again. Claude Code needs about a second to end. The windows wait three seconds for this program, so what takes longer waits for the next start. */
@@ -527,12 +532,12 @@ export function endWell({ runner, desk, previews, updates }) {
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
   await pathReady(path.join(dataDir, 'path'));
-  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels } = createApp({ dataDir });
+  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels, repairs } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
   await runner.connections.across(); const begun = Date.now(); setTimeout(() => { try { runner.pictures.tidy(); } catch (e) { console.error(e); } runner.leftovers.tidy(begun).catch(e => console.error(e)); }, 1000).unref();   /* after a BotMates that was killed */
   /* The first start of a new version proves that all of it can be read, before it says "open": else the helper of the update brings the old one back. */
   if (process.env.BOTMATES_PACKED && !mark.proven) await kit();
-  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
+  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => repairs.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
   endWell({ runner, desk, previews, updates });
 }

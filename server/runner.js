@@ -8,6 +8,7 @@ import path from 'node:path';
 import { wholeSession } from './whole.js';
 import { kit, sdk } from './kit.js';
 import { keepNotice, withNotices } from './notices.js';
+import { explains, ONLY, READS } from './explain.js';
 import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, unended, both, serves, VERDICT, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
@@ -248,7 +249,7 @@ export class Runner {
       this.add(l, { kind: 'user', id: randomUUID(), text: shown, ...(kept?.point ? { point: kept.point } : {}) }); kept?.sent();
       chat.title ||= wordsOf(shown).slice(0, 80);
       this.note(chat, 'You: ' + wordsOf(shown));
-      l.count = { agents: 0, over: 0, steps: new Map() };
+      l.count = { agents: 0, over: 0, steps: new Map() }; l.explains = this.status(chat.id) === 'idle' && explains(text);   /* only for this question, never for work that is going on */
       this.busy(l); if (chat.handover) { delete chat.handover; this.store.save(); }
       l.inbox.push(notes ? withNote(text, notes) : text);
     } finally { kept?.free(); }
@@ -286,7 +287,7 @@ export class Runner {
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }, { matcher: 'Agent|Task|SendMessage', hooks: [async i => this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }],
-          PreToolUse: [{ hooks: [async (i, _, o) => { if (i.agent_id) await this.still?.(chat.id, i.agent_type, o?.signal); l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); const no = this.limit(l, i); return no.hookSpecificOutput ? no : this.warned(l, i); }] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.mayRun(l, i, dir)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l), async i => this.holds(l, i, dir)] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
+          PreToolUse: [{ hooks: [async (i, _, o) => { if (l.explains && !READS.test(i.tool_name)) return this.no(ONLY); if (i.agent_id) await this.still?.(chat.id, i.agent_type, o?.signal); l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); const no = this.limit(l, i); return no.hookSpecificOutput ? no : this.warned(l, i); }] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.mayRun(l, i, dir)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l), async i => this.holds(l, i, dir)] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
@@ -321,7 +322,7 @@ export class Runner {
     const { chat } = l; const screens = !project.personal && screenRules(project, chat.agent || 'engineer', { dir, looks: this.looksFile(chat, project) }); if (chat.copyOf) throw new UserError('Codex cannot go on with a chat from Claude Code. Start a new chat.');
     const own = project.studio ? STUDIO : chat.agent ? readProfile(project, chat.agent).instructions : 'You do the whole request yourself: understand it, build it, review your own diff, and test it.';
     const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), !project.studio && this.lessons?.give(chat, project, chat.agent || '', !chat.agent), screens, note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
-    const may = () => ['acceptEdits', 'auto'].includes(l.mode) && !Object.keys(this.taken(l)).length;
+    const may = () => !l.explains && ['acceptEdits', 'auto'].includes(l.mode) && !Object.keys(this.taken(l)).length;
     if (!may()) this.add(l, { kind: 'notice', id: randomUUID(), text: 'Codex cannot ask you in the middle of its work. With this permission it only reads. Choose "May change files" to let it change files in this folder.' });
     l.resumed = false; l.query = this.codex({ prompt: l.inbox, chats: this.codexChats, sessionId: chat.sessionId, thread: chat.thread, onThread: t => { chat.thread = t; this.store.save(); }, dir, extra: [this.proofDir(project)], write: may, model: way.model, rules, env: { ...childEnv(), ...this.marked(l, dir) }, used: chat.used });
     this.live.set(chat.id, l); this.read(l); return l;

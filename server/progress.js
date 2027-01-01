@@ -1,12 +1,14 @@
 import { headOf, samePart } from './looks.js';
 import { role, stageOf } from '../web/role.js'; export { stageOf };
+import { explains } from './explain.js';
 /* Where a request is in the team's process, from the manager chat's own items. */
 export const STAGES = ['Plan', 'Design', 'Build', 'Review', 'Test', 'Final check'];
 /* A question that was only answered changes nothing, so what was built, reviewed and tested still holds. A command may change files: after it nothing old is claimed. */
 const LOOKS = /^(Read|Grep|Glob|LS|WebFetch|WebSearch|ToolSearch|TaskList|TaskGet|AskUserQuestion|Skill)$/, asks = i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text);
 export function settled(items, busy = false) {
   const out = []; let turn = [];
-  const close = last => { if (!out.length || last && busy || turn.some(i => i.who || i.kind === 'tool' && !LOOKS.test(i.name || ''))) out.push(...turn); };
+  /* "Explain the changes" may only read (server/runner.js): what was tried in it and refused is no work */
+  const close = last => { const calm = explains(turn[0]?.text); if (!out.length || last && busy || turn.some(i => (i.who || i.kind === 'tool' && !LOOKS.test(i.name || '')) && !(calm && i.status === 'failed'))) out.push(...turn); };
   for (const i of items) { if (asks(i) && turn.length) { close(false); turn = []; } turn.push(i); }
   close(true); return out;
 }

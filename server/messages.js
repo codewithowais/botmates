@@ -2,6 +2,7 @@
    {kind:'user'|'text'|'tool'|'notice', id, ...} */
 import { skillIn } from './skills.js';
 import { begins, ended } from './progress.js';
+import { explains, SAID } from './explain.js';
 import { sameAgent } from '../web/role.js';
 const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + '…' : s; };
@@ -117,6 +118,7 @@ export function saidSoFar(items, most = 24000) {
 export const withNote = (text, note) => { const n = `<system-reminder>\nBotMates: ${note}\n</system-reminder>`; return text.startsWith('/') ? `${text}\n\n${n}` : `${n}\n\n${text}`; };
 export function cleanUserText(text) {
   let t = String(text ?? '').replace(/\s*<system-reminder>\nBotMates: [\s\S]*?\n<\/system-reminder>\s*/g, '');
+  if (explains(t)) return SAID;
   const relay = t.match(RELAY); if (relay) return `To ${relay[1]}: ${t.slice(relay[0].length)}`;
   const passed = t.match(/^The coordinator sent a message while you were working:\n([\s\S]*?)\n\nAddress this before completing your current task\.\s*$/); if (passed) t = passed[1];
   const cmd = t.match(/<command-name>\s*([^<]+?)\s*<\/command-name>/);

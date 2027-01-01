@@ -103,7 +103,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **A report of a task** as one page for a client or your boss: the request, the steps, QA's pictures and the changes. You see it first. Paths of your computer and the keys BotMates recognises are taken out.
 - **Search inside chats.** Search also finds words in your chats and opens them at that place.
 - **Begin with nothing.** BotMates makes the folder, asks what you want to build, and suggests the team for it.
-- **Pull requests and checks.** Open a pull request from a finished task. It holds only the changes of that task, never your other unsaved work, and nothing is sent before you press the button. The checks and comments of GitHub appear on the task; one button gives them to the team, another sends the fix. Merging stays with you. Needs the GitHub CLI (`gh`), which keeps your sign-in.
+- **Pull requests and checks.** Open a pull request from a finished task. It holds only the changes of that task, never your other unsaved work, and nothing is sent before you press the button. The checks and comments of GitHub appear on the task; one button gives them to the team, another sends the fix. If you want, switch on "Repair failed checks by itself" for one pull request: then the team gets failed checks and the fix is sent without a press each time, at most three times, and it stops with a reason when something needs you. Merging stays with you. Needs the GitHub CLI (`gh`), which keeps your sign-in.
 
   ![A pull request on its task, with a failed check and a button for the team](docs/pull.webp)
 - **Go back.** Set the files of a task back to before any of your last 30 messages, and undo that if you change your mind.
