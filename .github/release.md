@@ -1,3 +1,11 @@
+### New in 0.42
+
+- **The manager staffs the work like a real lead.** The design now ends with a table: which part, which expert, which files, what it waits for and how much there is to write. Each part gets its own builder and all start at once. The longest part is shared by two when it really can be divided, and not when only its tests take long.
+- **Missing experts join by themselves in a whole product.** When the plan needs, for example, a queue or a phone expert whom the team lacks, they join from BotMates' own library. You read their names before you say yes.
+- **Designs with a look of their own.** The design experts begin with one idea from your subject and one design system, show the real product on the start page, build quiet and dense work tools, and check that all screens belong together. They know what makes a page look old or machine-made, and avoid it.
+- **Repairs begin as soon as the first reviewer or tester finds something.** The builders prepare while the other tests finish. BotMates holds their changes until then, so nothing counts as tested that was not.
+- **A test that hangs is asked why.** Agents try a large test with a little data and a short limit first, and do not simply start it again.
+
 ### New in 0.41
 
 - **Needs you: one list for all projects.** All work now begins with everything that waits for you: questions, yes or no to a command, finished work, stopped work and plans. Answer on the spot and the next one opens. Put something off until later, or mark it as urgent. On a keyboard, J and K go through the list, Enter opens, L puts off.
