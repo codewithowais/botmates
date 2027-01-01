@@ -89,5 +89,5 @@ export async function office({ port = 0, pace = 0, ...more } = {}) {
   /* the proof folder is known once the page has added the project */
   const known = () => { const p = o.store.data.projects.find(p => p.path === shop); if (!p) return; proof = o.runner.proofDir(p); fs.mkdirSync(proof, { recursive: true }); fs.copyFileSync(path.join(root, 'docs/shot-1.png'), path.join(proof, 'shot-1.png')); return p; };
   return { ...o, dir, shop, dataDir, known, url: `http://localhost:${o.server.address().port}/?key=${o.key}`, read: f => fs.readFileSync(path.join(shop, f), 'utf8'), has: f => fs.existsSync(path.join(shop, f)),
-    async close() { o.runner.closeAll(); o.store.save(true); o.previews.closeAll(); o.server.closeAllConnections(); await new Promise(r => o.server.close(r)); try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* it lies among the temporary files */ } } };
+    async close() { o.runner.closeAll(); o.store.save(true); o.store.save = () => {}; /* what still ends now has no folder any more */ o.previews.closeAll(); o.server.closeAllConnections(); await new Promise(r => o.server.close(r)); try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* it lies among the temporary files */ } } };
 }
