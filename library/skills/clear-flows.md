@@ -36,7 +36,7 @@ An existing product keeps its ways: same place, same words.
 - Dates, money and numbers as people there write them: "Rs 1,250", "Tue 14 May, 4:30 pm".
 
 ## Phone, keyboard, other directions
-- 390 px: one column, the main button within reach, targets of 44 px, letters of 16 px in fields so the phone does not zoom, nothing only on hover.
+- 375 px: one column, the main button within reach, targets of 44 px, letters of 16 px in fields so the phone does not zoom, nothing only on hover.
 - Everything works with Tab, Enter and Escape in the order it is read. Focus is always seen, goes into a dialog and comes back. Real buttons, links, labels and tables. What is dragged also works by pressing. State is never only a colour.
 - Right to left: use start and end instead of left and right in styles, turn arrows that mean "next", keep phone numbers and codes left to right, and set `dir="auto"` on what people wrote.
 

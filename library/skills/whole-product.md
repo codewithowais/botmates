@@ -20,7 +20,7 @@ One request can make a screen. A product is made in phases, and each phase leave
 
 ## The order that works
 
-1. **The ground.** The data and what keeps customers apart, sign-in, rights, the frame of the pages, the look, example data, one command that starts everything, tests. Nothing is built on it before it was reviewed.
+1. **The ground.** The data and what keeps customers apart, sign-in, rights, the frame of the pages, example data, one command that starts everything, tests. And the design system: values, parts with their states and one page that shows them, before the first screen, by the UX designer (`modern-interface/system.md` beside this file); every later screen is put together from it. Nothing is built on it before it was reviewed.
 2. **The one thing people come for,** from the first click to the result, before anything beside it.
 3. **What makes it complete:** work in the background, messages, search, files, settings, reports, connections to other services.
 4. **The business:** plans and limits, payments behind a port with a local stand-in, help for the people who run it.
@@ -47,7 +47,7 @@ Go through this list when you plan and again at the end. For each line: which ph
 - **Nothing is lost:** changes and their jobs together, jobs that may run twice, a list of what failed, a way back after a mistake.
 - **Who did what:** a log nobody can change.
 - **Privacy:** export and deletion of a customer's data, how long things are kept, no private content in logs.
-- **People:** first use, empty, loading, error and no-rights states, phone, keyboard, light and dark, plain words.
+- **People:** first use, empty, loading, error and no-rights states, phone, keyboard, light and dark, plain words. All screens looked at side by side every third phase and at the end (`design-check/new-look.md`), so that they belong together.
 - **Speed:** measured with many customers and a lot of data, with the numbers written down.
 - **Running it:** health check, logs with a request number, settings explained, start refused with example secrets, deploy and rollback written down and tried.
 - **Honest limits:** what is not done, not tested or needs an account, a key or a lawyer. A stand-in is called a stand-in.

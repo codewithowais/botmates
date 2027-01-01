@@ -19,14 +19,20 @@ test('only those who make or judge screens hear of the design skills', () => {
   assert.deepEqual(ROLES.filter(r => says(r.name)).map(r => r.name), ['ux-designer', 'software-engineer', 'frontend-engineer', 'mobile-engineer', 'reviewer', 'security-reviewer', 'qa-engineer'].filter(n => ROLES.some(r => r.name === n)));
   for (const n of ['backend', 'api-developer', 'database-engineer', 'devops', 'product', 'architect', 'tech-writer', '']) assert.equal(says(n), '', n);
   for (const [n, eye] of [['frontend', 'build'], ['engineer', 'build'], ['fullstack-developer', 'build'], ['designer', 'design'], ['qa', 'check']]) assert.equal(eyeOf(n), eye, n);
-  assert.match(says('frontend'), /modern-interface\.md for its look/); assert.match(says('ux-designer'), /clear-flows\.md for the way/); assert.match(says('qa'), /design-check\.md/);
+  assert.match(says('frontend'), /modern-interface\.md for its look/); assert.match(says('ux-designer'), /clear-flows\.md for the way/); assert.match(says('qa'), /design-check\.md/); assert.match(says('ux-designer'), /modern-interface\/system\.md: you make it, before the first screen/); assert.doesNotMatch(says('frontend'), /system\.md/);
   /* the pictures are judged once: by QA, and by the reviewer only when there is no QA */
   assert.equal(says('reviewer', ['reviewer', 'qa']), ''); assert.match(says('reviewer', ['reviewer']), /design-check\.md/);
-  assert.equal(screenPlan([{ name: 'backend' }, { name: 'qa' }]), ''); assert.match(screenPlan([{ name: 'frontend' }, { name: 'ux-designer' }]), /ux-designer makes one file with three looks/);
+  assert.equal(screenPlan([{ name: 'backend' }, { name: 'qa' }]), ''); assert.match(screenPlan([{ name: 'frontend' }, { name: 'ux-designer' }]), /ux-designer makes one file with three looks/); assert.match(screenPlan([{ name: 'frontend' }, { name: 'ux-designer' }]), /ux-designer makes the design system once/);
 });
 
 test('every file the agents are sent to is there', () => {
-  for (const f of ['modern-interface.md', 'clear-flows.md', 'motion-with-meaning.md', 'design-check.md', 'modern-interface/looks.md', 'modern-interface/craft.md']) assert.ok(fs.statSync(path.join(SHELF, f)).size > 500, f);
+  for (const f of ['modern-interface.md', 'clear-flows.md', 'motion-with-meaning.md', 'design-check.md', 'design-check/new-look.md', ...['looks', 'system', 'selling', 'tools', 'phone'].map(n => `modern-interface/${n}.md`)]) assert.ok(fs.statSync(path.join(SHELF, f)).size > 500, f);
+  /* every file that a skill or a role names is there, and no other is left over */
+  const text = f => fs.readFileSync(path.join(SHELF, f), 'utf8'), main = text('modern-interface.md'); for (const n of ['system', 'selling', 'tools', 'phone']) assert.ok(main.includes(`\`${n}.md\``), n);
+  for (const d of ['modern-interface', 'design-check']) for (const f of fs.readdirSync(path.join(SHELF, d))) { const t = text(`${d}/${f}`); for (const [, n] of t.matchAll(/`([\w-]+\.md)`/g)) assert.ok(fs.existsSync(path.join(SHELF, d, n)) || fs.existsSync(path.join(SHELF, n)) || n === 'DESIGN.md', `${f} names ${n}`); assert.ok(f === 'looks.md' || ['modern-interface.md', 'design-check.md'].some(m => text(m).includes(f)), `nobody is sent to ${f}`); }
+  assert.match(text('design-check.md'), /`design-check\/new-look\.md`/); assert.match(text('whole-product.md'), /`modern-interface\/system\.md`[\s\S]*`design-check\/new-look\.md`/);
+  /* paid for with every screen: the main files stay short, the rest is read only when it is needed */
+  for (const [f, most] of [['modern-interface.md', 5656], ['design-check.md', 3000], ...['system', 'selling', 'tools', 'phone', 'looks'].map(n => [`modern-interface/${n}.md`, 6000]), ['motion-with-meaning.md', 3600], ['design-check/new-look.md', 2600]]) assert.ok(text(f).length <= most, `${f} is ${text(f).length} letters long`);
   for (const n of ['modern-interface', 'clear-flows', 'motion-with-meaning', 'design-check']) assert.ok(ownSkills().some(s => s.name === n), n);
 });
 
@@ -44,7 +50,7 @@ test('design skills of the project come first, then the owner\u2019s, and a chan
 test('a skill may be read without a question, and nothing else', async () => {
   const home = temp(), project = { path: temp() }, own = skill(home, 'frontend-design', 'Makes user interfaces'), may = mayRead(ownFolders(project, home)), ok = async (file_path, tool_name = 'Read') => (await may({ tool_name, tool_input: { file_path } })).hookSpecificOutput?.permissionDecision === 'allow';
   const secret = put(path.join(home, 'secret.md'), 'x'), other = skill(home, 'kubernetes', 'Runs clusters');
-  assert.ok(await ok(path.join(SHELF, 'modern-interface', 'craft.md'))); assert.ok(await ok(own));
+  assert.ok(await ok(path.join(SHELF, 'modern-interface', 'tools.md'))); assert.ok(await ok(own));
   for (const f of [secret, other, path.join(SHELF, '..', '..', 'package.json'), `${SHELF}/../../README.md`, path.join(path.dirname(own), 'key.txt'), 'library/skills/clear-flows.md', undefined, 7]) assert.equal(await ok(f), false, String(f));
   assert.equal(await ok(path.join(SHELF, 'clear-flows.md'), 'Write'), false);
   if (process.platform !== 'win32') { const link = path.join(path.dirname(own), 'more.md'); fs.symlinkSync(secret, link); assert.equal(await ok(link), false, 'a link leads out'); }
@@ -57,7 +63,7 @@ test('QA can ask for a picture in dark', async () => {
 });
 
 test('the step and the task say which skill it was', async () => {
-  assert.equal(skillIn('Read', { file_path: path.join(SHELF, 'clear-flows.md') }), 'Clear flows'); assert.equal(skillIn('Read', { file_path: path.join(SHELF, 'modern-interface', 'craft.md') }), 'Modern interface');
+  assert.equal(skillIn('Read', { file_path: path.join(SHELF, 'clear-flows.md') }), 'Clear flows'); assert.equal(skillIn('Read', { file_path: path.join(SHELF, 'modern-interface', 'tools.md') }), 'Modern interface');
   assert.equal(skillIn('Read', { file_path: 'C:\\x\\.claude\\skills\\house-style\\SKILL.md' }), 'house-style'); assert.equal(skillIn('Skill', { skill: 'botmates:design-check' }), 'Design check');
   for (const x of [['Read', { file_path: '/p/README.md' }], ['Read', {}], ['Skill', { skill: '<b>' }], ['Bash', { command: 'cat x.md' }]]) assert.equal(skillIn(...x), '');
   assert.equal(describeTool('Read', { file_path: path.join(SHELF, 'design-check.md') }), 'Read the skill Design check'); assert.equal(describeTool('Read', { file_path: '/p/a.js' }), 'Read a.js');
