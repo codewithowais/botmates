@@ -127,8 +127,6 @@ export function writes(command, cwd, scripts = new Map(), win = WIN) {
   }
   return { sure, maybe: [...maybe] };
 }
-/* Nothing but waiting: "sleep 5", also with a word after it */
-export function onlyWaits(command) { const all = parts(command, path.sep).map(p => p.w); return all.some(w => /^(sleep|start-sleep)$/i.test(w[0])) && all.every(w => !w.to && /^(sleep|start-sleep|echo|printf|true|:|date|for|done)$/i.test(w[0])); }
 /* A check of the whole, such as "npm test" or "npx vitest run": the words of it. Empty for a part of it, when a file, a folder or the name of a test is given. */
 export function wholeCheck(command) {
   for (const { w } of parts(command, path.sep)) {
@@ -136,6 +134,12 @@ export function wholeCheck(command) {
     if (rest.some(x => /[/\\]|\.(c|m)?[jt]sx?$|\.py$|^-t$|^-k$|^--(test-name-pattern|testNamePattern|grep)/.test(x) && !/^-.*=/.test(x) || /^--(test-name-pattern|grep)/.test(x))) continue;
     if (/^(npm|pnpm|yarn|bun)$/.test(name) ? /^(t|test|tests|prove|check|verify|ci|e2e|mutations?|load)([:-][\w:-]+)?$/.test(word) : name === 'npx' ? /^(vitest|jest|mocha)$/.test(word) || word === 'playwright' && rest.includes('test') : name === 'node' ? rest.includes('--test') : true) return rest.length ? `${name} ${rest.filter(x => x !== 'run' && !/^--(reporter|output)/.test(x)).join(' ')}` : name;
   } return '';
+}
+/* Nothing but waiting: "sleep 5", also with a word after it, and a command that does nothing at all: "true", "echo waiting", "# No-op". What it asks another command for, or where it goes, is something. */
+export function onlyWaits(command) {
+  if (String(command ?? '').split('\n').every(l => /^\s*(#|$)/.test(l))) return true; const all = parts(command, path.sep).map(p => p.w);
+  if (!/\b(cd|pushd|popd)\b/.test(command) && all.length && all.every(w => !w.to && /^(echo|printf|true|:|wait)$/i.test(w[0]) && !w.some(dark))) return true;
+  return all.some(w => /^(sleep|start-sleep)$/i.test(w[0])) && all.every(w => !w.to && /^(sleep|start-sleep|echo|printf|true|:|date|for|done)$/i.test(w[0]));
 }
 /* What a file looks like from outside: cheap, also for fifty of them */
 const isFolder = f => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };

@@ -13,7 +13,7 @@ import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, re
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
-import { begins, builds, cutOff, ended, looker, stageOf } from './progress.js';
+import { begins, builds, cutOff, ended, looker, stageOf, told } from './progress.js';
 import { installs, onlyWaits, sameNumber, seen, takesBack, wholeCheck, writes } from './beside.js';
 import { visible } from '../web/diff.js'; import { sameAgent } from '../web/role.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
@@ -34,7 +34,7 @@ import { Connections } from './connections.js';
 import { CodexChats, codexQuery } from './codex.js';
 import { readProfile, skillsFor } from './profile.js';
 import { UserError, isFresh } from './store.js';
-import { halfAlone } from './journey.js';
+import { halfAlone, testsBefore } from './journey.js';
 import { childEnv } from './shell.js';
 export { childEnv, terminalPath } from './shell.js';
 
@@ -52,9 +52,9 @@ const IDLE_CLOSE_MS = 8 * 60 * 1000, FLOW = 40;
 /* Hard stops, so that work can never go round for ever. All of them count from the owner's last message.
    agents: how often agents may be started or sent back; phase: the same for a step of a whole product, which is many parts of work with a review each. same: how often one agent may repeat the very same step without changing a file.
    repeat: the same step in total, also with changes in between. quiet: minutes without any sign of life before the owner is told. builders: how many build at the same time in one task (server/standards.js).
-   wait: minutes an agent may wait for a command of its own. wake: seconds after the end of that command in which Claude Code must have woken it. */
+   wait: minutes an agent may wait for a command of its own. wake: seconds after the end of that command in which Claude Code must have woken it. tested: minutes the first change of a repair waits for a test that still runs. */
 export const SIGNED_OUT = 'Claude Code is signed out on this computer. Sign in, then send your message again.';
-const LIMITS = { builders: BUILDERS, agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500, wait: 60, wake: 30, whole: 60000 };
+const LIMITS = { builders: BUILDERS, agents: 25, phase: 100, same: 8, repeat: 25, quiet: 15, pause: 1500, wait: 60, wake: 30, whole: 60000, tested: 45 };
 /* With several projects a name alone does not say which one is meant */
 const inProject = (says, spot) => !spot || !says ? says : says.every(([, names]) => names.length) ? says.map(([what, names]) => [what, names.map(n => `${spot.key}/${n}`)]) : null;
 const nameOf = i => `${i.who}${i.part ? ` (${i.part})` : ''}`;
@@ -291,7 +291,7 @@ export class Runner {
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }, { matcher: 'Agent|Task|SendMessage', hooks: [async i => this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }],
-          PreToolUse: [{ hooks: [async (i, _, o) => { if (l.explains && !READS.test(i.tool_name)) return this.no(ONLY); if (i.agent_id) await this.still?.(chat.id, i.agent_type, o?.signal); l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); const no = this.limit(l, i); return no.hookSpecificOutput ? no : this.warned(l, i); }] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.mayRun(l, i, dir)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l), async i => this.holds(l, i, dir)] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
+          PreToolUse: [{ hooks: [async (i, _, o) => { if (l.explains && !READS.test(i.tool_name)) return this.no(ONLY); if (i.agent_id) await this.still?.(chat.id, i.agent_type, o?.signal); l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); const no = this.limit(l, i); return no.hookSpecificOutput ? no : this.warned(l, i); }] }, { matcher: 'Bash|PowerShell', timeout: this.limits.tested * 60 + 60, hooks: [async (i, _, o) => this.untilTested(l, i, dir, o?.signal, () => this.mayRun(l, i, dir))] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', timeout: this.limits.tested * 60 + 60, hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l), async (i, _, o) => this.untilTested(l, i, dir, o?.signal, () => this.holds(l, i, dir))] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
@@ -351,6 +351,23 @@ export class Runner {
     if (mine && i.tool_name === 'Write') { const why = this.numberTaken(l, i.agent_id, f); if (why) return no(why); }
     return {};
   }
+  /* A repair begins as soon as one look has found something, while a test may still run (testsBefore in journey.js says which). Its builder reads, thinks and tries things outside the project meanwhile; its first change of a file here waits until the test has ended, and then all goes on without another word of the manager.
+     It waits and is not refused: a refusal costs a turn each time, and the agent would look for another way. A test never waits for a builder, so the two cannot block each other. After limits.tested minutes it goes on all the same: then the test may find what is no fault, but it counts for nothing that the repair touches (openIn in looks.js).
+     What a command changes without naming it is not seen here, as in mayRun. */
+  async untilTested(l, i, dir, signal, then) {
+    const run = this.runOf(l, i.agent_id), on = () => run.status === 'running' && !l.stopping && !signal?.aborted && this.live.get(l.chat.id) === l && testsBefore(l.items, run).length; if (!run || !on() || !this.changes(l, i, dir)) return then();
+    const end = Date.now() + this.limits.tested * 60000, show = now => { run.now = now; this.emit({ type: 'item', chatId: l.chat.id, item: run }); }; show('Ready to repair, waits until the test has ended');
+    while (on() && Date.now() < end) await new Promise(r => setTimeout(r, 200)); if (run.status === 'running') show('');
+    if (l.stopping || signal?.aborted) return this.no('this was stopped.');
+    /* all who waited go on in the same moment, so the file is theirs from here and not only when it is written */
+    const said = then(); if (isEdit(i.tool_name) && !said.hookSpecificOutput) this.wrote(l, i, dir); return said;
+  }
+  /* whether a step plainly changes files of the project */
+  changes(l, i, dir) {
+    const tops = (l.chat.work?.copies?.map(k => k.dir) || [dir]).map(d => placeOf(d)), here = f => tops.some(top => f === top || f.startsWith(top + path.sep)); if (isEdit(i.tool_name)) return !this.faraway(i, dir) && here(this.fileOf(i, dir));
+    const cwd = i.cwd || dir, command = i.tool_name === 'PowerShell' ? String(i.tool_input?.command || '').replace(/\\/g, '/') : i.tool_input?.command, does = writes(command, cwd, new Map(l.scripts?.get(i.agent_id)));
+    return here(installs(command, cwd)) || does.sure.some(s => here(placeOf(s.path))) || does.maybe.some(f => here(placeOf(f)));
+  }
   no(why) { return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why}` } }; }
   heldWords(run, file, mine) { const who = nameOf(run); return `${who} is at work and has written ${file}, so you would write over each other. Do not change it in another way either, such as with a command. ${mine ? 'Go on with your own files, and try once more when all else is done. If it is refused then too, write into your report what must change in this one and why: whoever joins the parts does it.' : `Send ${who} what must change, or wait until its report is there.`}`; }
   numberTaken(l, id, f) { if (!fs.existsSync(f) && !l.numbers?.has(f)) for (const [g, x] of l.wrote || []) if (x.run.agentId !== id && sameNumber(f, g) && fs.existsSync(g)) { (l.numbers ||= new Set()).add(f); return `${nameOf(x.run)} has written ${path.basename(g)} meanwhile, so this number is taken. Look at the folder again and take the next free one.`; } return ''; }
@@ -361,7 +378,9 @@ export class Runner {
   /* Commands that cost somebody else's work are refused while somebody else is at work, and it is noted how the files of the others and those that it names look before the command (server/beside.js).
      Who works alone is noted too, for somebody may join him, but nothing is refused then. */
   mayRun(l, i, dir) {
-    if (!i.agent_id && l.items.some(x => x.who && x.agentId && x.status === 'running') && onlyWaits(i.tool_input?.command)) return this.no('your agents are at work, and waiting with a command only costs. End your turn now: you are told when they finish.');
+    if (!i.agent_id && l.items.some(x => x.who && x.agentId && x.status === 'running') && onlyWaits(i.tool_input?.command)) {
+      /* said once; who does it again while nobody has begun or ended rests at once, without another answer */
+      const now = l.items.filter(x => x.who && x.status === 'running').map(x => x.id).join(), again = l.idled === now; l.idled = now; return { ...(again ? { continue: false, stopReason: 'The agents are at work.' } : {}), ...this.no('your agents are at work, and waiting with a command only costs. End your turn now: you are told when they finish.') }; }
     const more = this.others(l, i.agent_id), mine = this.runOf(l, i.agent_id); if (!more || !more.length && !mine) return {}; const cwd = i.cwd || dir, command = i.tool_name === 'PowerShell' ? String(i.tool_input?.command || '').replace(/\\/g, '/') : i.tool_input?.command, names = [...new Set(more.map(nameOf))].join(', '), tops = (l.chat.work?.copies?.map(k => k.dir) || [dir]).map(d => placeOf(d)), under = (f, d) => f === d || f.startsWith(d + path.sep), no = this.no;
     const held = [...l.wrote || []].filter(([, x]) => x.run.agentId !== i.agent_id && x.run.status === 'running');
     if (more.length) for (const { path: p, all, fits } of takesBack(command, cwd)) { const at = placeOf(p); if (all ? tops.some(top => under(at, top) || under(top, at)) : held.some(([f]) => fits ? fits(f) : under(f, at))) return no(`${names} ${more.length > 1 ? 'are' : 'is'} at work in the same files, and this would take back their changes too. To see how it was before, use a copy in a new temporary folder (mktemp -d "\${TMPDIR:-/tmp}/bm.XXXXXX"). To take back something of your own, name only your files.`); }
@@ -541,7 +560,7 @@ export class Runner {
           this.note(chat, b.text); this.heard?.(chat, b.text);
         } else if (b.type === 'tool_use') { const t = toolItem(b); if (STARTS.test(b.name)) l.ran = true; if (b.input?.run_in_background) { l.kept = true; if (b.name === 'Bash') l.serves = true; } l.tools.set(b.id, t); if (t.who) { t.who = sameAgent(t.who, this.names(chat)); /* who has a look begun takes the builders for ready */ if ([3, 4].includes(stageOf(t.who))) for (const x of l.items) if (x.waits && builds(x)) this.rested(l, x); begins(l.items, t); } this.add(l, t); this.skilled(l, chat.agent || '', b);
           if (t.who) { this.addWork(l, t.who, { kind: 'task', id: 'task-' + t.id, job: t.job, text: String(b.input?.prompt || '') }); this.changed(l); }
-          if (b.name === 'SendMessage') { const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }
+          if (b.name === 'SendMessage') { told(l.items, b.input?.to); const who = this.nameOf(l, b.input?.to), text = String(b.input?.message || ''); if (who && !(chat.relays || []).some(r => text.includes(r.text))) this.addWork(l, who, { kind: 'task', id: 'task-' + t.id, job: '', text }); }
         }
       }
       this.busy(l);
