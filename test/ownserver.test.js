@@ -1,5 +1,6 @@
 /* QA looks at an app that has a server of its own: the agent starts it inside its sandbox, BotMates only opens the locked browser on it (server/listens.js, server/pictures.js). */
 import './tidy.mjs';
+import { away } from './room.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +17,6 @@ import { SHELF, codeRules } from '../server/skills.js';
 
 const MAC = process.platform === 'darwin', PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(8)]), SHOT = { png: PNG, status: 200, at: '/', refused: [] };
 const place = () => { const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-srv-')), dir = path.join(root, 'task', 'app'); fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(path.join(root, 'proof')); fs.writeFileSync(path.join(dir, 'package.json'), '{"scripts":{"dev":"node x.js"}}'); return { root, dir, job: { id: 'c1', dir, root: path.join(root, 'proof'), project: 'p1', pid: 10 } }; };
-const away = d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 /* a server in a program of its own; through: started by a shell in between, as an agent does it */
 const app = async (code, host = '127.0.0.1') => { const c = spawn('/bin/sh', ['-c', '"$0" -e "$1"; true', process.execPath, `require('http').createServer((q,a)=>{${code}}).listen(0,'${host}',function(){console.log(this.address().port)})`], { stdio: ['ignore', 'pipe', 'inherit'], detached: true }); const port = Number(await new Promise(r => c.stdout.once('data', d => r(String(d))))); return { pid: c.pid, port, end: () => { try { process.kill(-c.pid, 'SIGKILL'); } catch { /* it has ended */ } } }; };
 

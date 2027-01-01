@@ -9,6 +9,9 @@ import { WIN, clearAfter, ownerless } from '../server/platform.js';
 export const outside = os.tmpdir();
 /* A test may take the right to open a folder away; a link is never followed. */
 const open = d => { fs.chmodSync(d, 0o700); for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) open(path.join(d, e.name)); };
+/* A browser that is just ending still writes into its profile. The retries of rmSync ask only for the same folder again and never see a file that came meanwhile (ENOTEMPTY to the end), so here each try looks at everything anew. What is left all the same goes with the room. */
+const nap = new Int32Array(new SharedArrayBuffer(4));
+export const away = (d, tries = 12) => { for (let n = 1; ; n++) try { return fs.rmSync(d, { recursive: true, force: true }); } catch { if (n >= tries) return; Atomics.wait(nap, 0, 0, 200); } };
 /* No test fails because of this: what Windows still holds goes at the next run, elsewhere the helper of clearAfter() goes on a little. */
 const clear = d => { const go = () => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); try { go(); } catch { try { open(d); go(); } catch { /* later */ } } return !fs.existsSync(d); };
 

@@ -1,5 +1,6 @@
 /* What agents leave running, and everything that must be left alone (server/leftovers.js). */
 import './tidy.mjs';
+import { away } from './room.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +17,7 @@ import { Store } from '../server/store.js';
 
 const WINDOWS = process.platform === 'win32', MAC = process.platform === 'darwin', skip = WINDOWS && 'nothing is ended on Windows', rest = ms => new Promise(r => setTimeout(r, ms));
 const lives = pid => { try { process.kill(pid, 0); return true; } catch { return false; } }, within = async (f, ms = 8000) => { for (const end = Date.now() + ms; !f() && Date.now() < end;) await rest(50); return f(); }, stop = pid => { try { process.kill(pid, 'SIGKILL'); } catch { /* it has ended */ } };
-const place = () => { const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bm-left-'))), dir = path.join(root, 'copies', 'task1'), room = path.join(root, 'started'); fs.mkdirSync(dir, { recursive: true }); return { root, dir, room, away: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) }; };
+const place = () => { const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bm-left-'))), dir = path.join(root, 'copies', 'task1'), room = path.join(root, 'started'); fs.mkdirSync(dir, { recursive: true }); return { root, dir, room, away: () => away(root) }; };
 /* as an agent does it: a shell starts something with "&" and ends, so that nobody holds it any more. Gives its number. */
 const leave = async (cwd, env, program, args = []) => { const c = spawn('/bin/sh', ['-c', '"$@" >/dev/null 2>&1 & echo $!', 'sh', program, ...args], { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] }); let t = ''; c.stdout.on('data', d => { t += d; }); await new Promise(r => c.once('close', r)); return Number(t); };
 /* the program of the chat itself, which has ended when its leftovers are looked for */
