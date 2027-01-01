@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { notHere, shopWithRemote, until2 } from './shop.mjs';
-import { messageFor, onlyHere, Opinions, questionFor, readAnswer, requestOf, rulesFor } from '../server/opinion.js';
+import { riskIn } from '../server/pulls.js';
+import { messageFor, onlyHere, Opinions, questionFor, readAnswer, requestOf, rulesFor, SHUT } from '../server/opinion.js';
 import { Runner } from '../server/runner.js';
 import { Store } from '../server/store.js';
 import { Desk } from '../server/desk.js';
-import { codexQuery } from '../server/codex.js';
 import { question } from '../server/explain.js';
 
 const ANSWER = JSON.stringify({ good: 'The coupon is counted once.', findings: [{ file: 'src/coupon.js', line: 2, what: 'An empty code takes ten percent off.', who: 'The shop loses money' }, { file: 'src/coupon.js', line: null, what: 'Small letters are refused.', who: '' }] });
@@ -21,7 +21,7 @@ async function shop(act = async () => ANSWER, more = {}) {
   const query = ({ prompt, options }) => { let stop; const off = new Promise(r => { stop = r; }), look = { options, closed: 0 }; seen.push(look);
     return Object.assign((async function* () { for await (const m of prompt) { look.text = m.message.content; yield { type: 'system', subtype: 'init', session_id: 'x' }; const a = await Promise.race([act(look, seen.length), off.then(() => null)]); if (a === null) return; if (a?.type) { yield a; continue; } yield { type: 'assistant', message: { content: [{ type: 'text', text: a }] } }; yield { type: 'result', subtype: 'success', result: a, total_cost_usd: 0.02, modelUsage: { x: { inputTokens: 10, outputTokens: 5 } } }; } })(), { close() { look.closed++; stop(); } }); };
   const runner = s.desk.runner = new Runner(s.store, () => {}, { query, readSession: async () => [], readHelper: async () => [], elsewhere: () => null, device: { available: () => false }, ...more.runner }); runner.items = async () => SAID; runner.send = async (_, text) => { s.sent.push(text); return {}; };
-  const o = s.desk.opinions = new Opinions({ desk: s.desk, models: () => MODELS, codex: async () => 'missing', say: (_, t) => news.push(t), ...more.opinions }), over = () => until2(() => c.opinion && c.opinion.state !== 'looking' && !o.has(c.id)); return { ...s, runner, c, o, seen, news, over };
+  const o = s.desk.opinions = new Opinions({ desk: s.desk, models: () => MODELS, say: (_, t) => news.push(t), ...more.opinions }), over = () => until2(() => c.opinion && c.opinion.state !== 'looking' && !o.has(c.id)); return { ...s, runner, c, o, seen, news, over };
 }
 
 test('the answer counts only in exactly the asked form, and everything else is plain text', () => {
@@ -39,10 +39,15 @@ test('the question holds the request and the changes as material, and nothing in
 test('it may only open files inside the copy, and none that is there for keys', notHere, async () => {
   const s = await shopWithRemote(), c = await s.task(), dir = c.work.dir, may = onlyHere(dir), ok = async (tool_name, tool_input) => !(await may({ tool_name, tool_input })).hookSpecificOutput; fs.symlinkSync('/etc', path.join(dir, 'way')); s.put(dir, 'src/a.js', '');
   for (const [n, x] of [['Read', { file_path: path.join(dir, 'src/a.js') }], ['Read', { file_path: 'src/a.js' }], ['Grep', { pattern: 'x' }], ['Grep', { pattern: '../x', path: dir, glob: '*.{js,ts}' }], ['Glob', { pattern: 'src/**/*.js' }], ['Read', { file_path: '.env.example' }]]) assert.ok(await ok(n, x), JSON.stringify(x));
-  for (const [n, x] of [['Read', { file_path: '/etc/passwd' }], ['Read', { file_path: `${dir}/../x` }], ['Read', { file_path: 'way/passwd' }], ['Read', { file_path: '~/.ssh/id_rsa' }], ['Read', { file_path: '.env' }], ['Read', { file_path: 'certs/a.pem' }], ['Read', { file_path: '.git/config' }], ['Grep', { pattern: 'x', path: '/' }], ['Grep', { pattern: 'x', path: '.env' }], ['Grep', { pattern: 'x', glob: '../**' }], ['Glob', { pattern: '/etc/*' }], ['Glob', { pattern: '{src,/etc}/*' }], ['Glob', { pattern: 'a/../../*' }], ['Bash', { command: 'ls' }], ['Edit', { file_path: 'src/a.js' }], ['Write', {}], ['WebFetch', {}], ['Agent', {}], ['mcp__x__y', {}]]) assert.ok(!await ok(n, x), `${n} ${JSON.stringify(x)}`);
+  for (const [n, x] of [['Read', { file_path: '/etc/passwd' }], ['Read', { file_path: `${dir}/../x` }], ['Read', { file_path: 'way/passwd' }], ['Read', { file_path: '~/.ssh/id_rsa' }], ['Read', { file_path: '.env' }], ['Read', { file_path: 'certs/a.pem' }], ['Read', { file_path: '.git/config' }], ['Grep', { pattern: 'x', output_mode: 'content' }], ['Grep', { pattern: 'x', output_mode: 'count' }], ['Grep', { pattern: 'x', path: '/' }], ['Grep', { pattern: 'x', path: '.env' }], ['Grep', { pattern: 'x', glob: '../**' }], ['Glob', { pattern: '/etc/*' }], ['Glob', { pattern: '{src,/etc}/*' }], ['Glob', { pattern: 'a/../../*' }], ['Bash', { command: 'ls' }], ['Edit', { file_path: 'src/a.js' }], ['Write', {}], ['WebFetch', {}], ['Agent', {}], ['mcp__x__y', {}]]) assert.ok(!await ok(n, x), `${n} ${JSON.stringify(x)}`);
+});
+test('a search passes over every kind of file that is closed by its name', () => {
+  const shut = SHUT.map(r => new RegExp(`^${r.slice(8, -1).replace(/[.]/g, '\\.').replace(/\*+/g, '.*')}$`));
+  for (const n of ['.env', '.ENV.local', 'a.pem', 'A.PEM', 'x.pfx', 'x.p8', 'x.jks', 'x.tfvars', 'x.tfstate', 'id_ecdsa', '.pypirc', '.git-credentials', 'credentials.json', 'secrets.yml', 'Secret.toml', 'google-services.json', 'service_account-1.json', '_netrc', '.htpasswd']) { assert.ok(riskIn(n), n); assert.ok(shut.some(r => r.test(n)), n); }
+  assert.ok(!shut.some(r => r.test('cart.js') || r.test('keys.js') || r.test('package.json')));
 });
 test('another model looks, read only and beside the work, and the chosen findings go to the team', notHere, async () => {
-  const s = await shop(), { c, o } = s, before = JSON.stringify({ ...s.desk.view(c), opinion: 0, files: 0, pull: 0 }); let d = await o.offer(c.id); assert.deepEqual([d.did, d.by, d.propose, d.codex], ['opus', 'claude', 'sonnet', false]);
+  const s = await shop(), { c, o } = s, before = JSON.stringify({ ...s.desk.view(c), opinion: 0, files: 0, pull: 0 }); let d = await o.offer(c.id); assert.deepEqual([d.did, d.by, d.propose], ['opus', 'claude', 'sonnet']);
   await o.start(c.id, 'sonnet', 'Roman Urdu'); assert.equal(c.opinion.state, 'looking'); assert.equal(s.runner.status(c.id), 'idle', 'the task itself does not work'); await assert.rejects(o.start(c.id, 'fable'), /looking at this task already/); await s.over();
   const { options, text, closed } = s.seen[0]; assert.equal(closed, 1, 'its program is closed'); assert.deepEqual([options.model, options.permissionMode, options.tools.join(), options.settingSources.length, options.strictMcpConfig, options.persistSession, options.cwd], ['sonnet', 'dontAsk', 'Read,Grep,Glob', 0, true, false, c.work.dir]); assert.equal(options.canUseTool, undefined); assert.match(options.systemPrompt, /Roman Urdu/); assert.equal((await options.hooks.PreToolUse[0].hooks[0]({ tool_name: 'Bash', tool_input: {} })).hookSpecificOutput.permissionDecision, 'deny');
   assert.match(text, /Add coupons to the cart/); assert.match(text, /\+export const off/); assert.doesNotMatch(text, /@\/etc|\u202e|sk-abcdef|never-shown/); assert.match(text, /U\+202E/); assert.match(text, /a key was left out/);
@@ -64,14 +69,9 @@ test('a stop, a failure and a restart leave the opinion from before, and a new o
   wait = true; await o.start(c.id, 'fable'); await until2(() => s.seen.at(-1).text && s.seen.length === 6); await s.desk.remove(c.id); assert.ok(!o.has(c.id)); assert.equal(c.opinion, undefined); assert.ok(s.seen.at(-1).closed);
 });
 test('it is only for finished work with changes, a model that is there, and not for ever', notHere, async () => {
-  const s = await shop(() => new Promise(() => {}), { opinions: { patience: 0.0005 } }), { c, o } = s; await assert.rejects(o.start(c.id, 'nonsense'), /Choose one of the models/); await assert.rejects(o.start(c.id, 'codex'), /Codex is not ready/); assert.ok(!o.has(c.id)); assert.equal(c.opinion, undefined);
+  const s = await shop(() => new Promise(() => {}), { opinions: { patience: 0.0005 } }), { c, o } = s; await assert.rejects(o.start(c.id, 'nonsense'), /Choose one of the models/); await assert.rejects(o.start(c.id, 'codex'), /could read files outside this task/); assert.ok(!o.has(c.id)); assert.equal(c.opinion, undefined);
   c.interrupted = 'stopped'; await assert.rejects(o.start(c.id, 'sonnet'), /not finished/); delete c.interrupted; await o.start(c.id, 'sonnet'); await s.over(); assert.match(c.opinion.why, /took too long/); assert.ok(s.seen[0]?.closed ?? true);
   for (const f of ['src/coupon.js', '.env']) fs.rmSync(path.join(c.work.dir, f)); await assert.rejects(o.start(c.id, 'sonnet'), /changed no files/); assert.ok(!o.has(c.id));
   /* who works with another service gets its second model first, and hears what the service says about learning */
   s.runner.connections.all = [{ id: 'k1', kind: 'kilo', name: 'Kilo', base: 'https://x.example', key: '', models: ['a/one', 'a/two', 'a/old'], gone: ['a/old'] }]; c.model = 'c:k1:a/one'; const d = await o.offer(c.id); assert.deepEqual([d.by, d.did, d.propose], ['k1', 'c:k1:a/one', 'c:k1:a/two']); assert.match(d.notes.k1, /private code/); assert.equal(o.name('c:k1:a/two'), 'two, Kilo'); await assert.rejects(o.start(c.id, 'c:k1:a/old'), /not there any more/); assert.ok(!o.uses('k1'));
-});
-test('Codex looks in its own sandbox that only reads, without the web and without the setup of the owner', notHere, async () => {
-  const s = await shop(undefined, { runner: { codex: o => codexQuery({ ...o, file: bin }) }, opinions: { codex: async () => 'ready' } }), bin = path.join(s.dir, 'codex'), log = path.join(s.dir, 'log'), lines = [{ type: 'thread.started', thread_id: 't1' }, { type: 'item.completed', item: { id: 'i', type: 'agent_message', text: ANSWER } }, { type: 'turn.completed', usage: { input_tokens: 9, output_tokens: 4 } }];
-  fs.writeFileSync(bin, `#!${process.execPath}\nconst fs = require('fs'), a = process.argv.slice(2); if (a.includes('--help')) { console.log('--ignore-user-config'); process.exit(); }\nconst text = fs.readFileSync(0, 'utf8'); fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify({ a, text })); for (const l of ${JSON.stringify(lines)}) console.log(JSON.stringify(l));\n`, { mode: 0o755 });
-  await s.o.start(s.c.id, 'codex', 'English'); await s.over(); assert.equal(s.c.opinion.findings?.length, 2, s.c.opinion.why); assert.equal(s.desk.view(s.c).opinion.model, 'Codex'); const { a, text } = JSON.parse(fs.readFileSync(log, 'utf8')); assert.equal(a[a.indexOf('--sandbox') + 1], 'read-only'); assert.ok(a.includes('web_search="disabled"') && a.includes('--ignore-user-config') && !a.includes('--ephemeral') && !a.includes('--add-dir')); assert.match(text, /You only read/); assert.match(text, /\+export const off/); assert.equal(s.c.thread, undefined); assert.ok(!fs.existsSync(path.join(s.dir, 'data/codex')), 'no chat is kept of it');
 });

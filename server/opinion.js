@@ -6,7 +6,6 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { UserError } from './store.js';
 import { KINDS } from './connections.js';
-import { codexState } from './codex.js';
 import { modelName } from './claudemodels.js';
 import { countAside } from './extras.js';
 import { explains } from './explain.js';
@@ -22,7 +21,8 @@ import { visible } from '../web/diff.js';
 /* findings: how many are kept. text: an answer that is not in the asked form. diff: signs of all changes together, for a model that holds much. */
 const MOST = { findings: 12, answer: 60000, good: 300, file: 200, what: 600, who: 300, text: 4000, why: 400, diff: 120000, files: 200, request: 12000, atOnce: 3 }, READS = ['Read', 'Grep', 'Glob'];
 /* a search goes through many files at once, so here the files for keys are closed by name; each file that is opened is looked at below (onlyHere) */
-const SHUT = ['.env*', '*.pem', '*.key', '*.p12', 'id_rsa*', 'id_ed25519*', '.npmrc', '.netrc', '.git/**'].map(f => `Read(**/${f})`);
+export const SHUT = ['.env*', '*.pem', '*.key', '*.p8', '*.p12', '*.pfx', '*.jks', '*.ppk', '*.keystore', '*.kdbx', '*.ovpn', '*.tfstate', '*.tfvars', 'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*', '.npmrc', '.netrc', '_netrc', '.pypirc', '.git-credentials', '.htpasswd', 'credentials', 'credentials.json', '*service*.json', '*account*.json', 'secret.*', 'secrets.*', '.git/**']
+  .map(f => `Read(**/${f.replace(/[a-z]/g, l => `[${l}${l.toUpperCase()}]`)})`);   /* in small and large letters */
 const ASKED = 'I asked another AI model for a second opinion on the finished work of this task';
 
 /* ---- what the looking model is told ---- */
@@ -78,6 +78,7 @@ export function onlyHere(dir) {
     const named = String((i.tool_name === 'Read' ? x.file_path : x.path) || dir), full = path.resolve(dir, named); if (named.startsWith('~') || foreign(full, [dir])) return no('only files in this folder can be read.');
     const at = placeOf(full); if (at !== root && !at.startsWith(root + path.sep)) return no('only files in this folder can be read.');
     const pattern = String((i.tool_name === 'Glob' ? x.pattern : x.glob) || ''); if (/(^|[{,/\\])\.\.([/\\},]|$)|(^|[{,])([/\\~]|[a-z]:)/i.test(pattern)) return no('write the pattern without a place outside this folder, such as "src/**/*.js".');
+    /* a search would show lines of many files at once, and only a file that is opened is looked at here by its name */ if (i.tool_name === 'Grep' && (x.output_mode || 'files_with_matches') !== 'files_with_matches') return no('search with output_mode "files_with_matches", and then read the files that fit.');
     const inner = path.relative(root, at).split(path.sep).join('/'); if (/^\.git(\/|$)/i.test(inner) || inner && riskIn(inner)) return no('this kind of file often holds keys, so it stays closed.'); return {};
   };
 }
@@ -105,8 +106,8 @@ These findings are from ${line(name, 80)}.`;
 
 export class Opinions {
   /* models: the Claude models of the plan. say: tells the owner that it is there. patience: minutes until a look is given up */
-  constructor({ desk, models = () => [], changed = () => {}, say = () => {}, codex = codexState, patience = 20 }) {
-    Object.assign(this, { desk, models, changed, say, codex, patience }); this.jobs = new Map();
+  constructor({ desk, models = () => [], changed = () => {}, say = () => {}, patience = 20 }) {
+    Object.assign(this, { desk, models, changed, say, patience }); this.jobs = new Map();
     for (const c of desk.store.data.chats) if (c.opinion?.state === 'looking') Object.assign(c.opinion, { state: 'failed', why: 'BotMates was closed before the look was finished.' });
   }
   get runner() { return this.desk.runner; }
@@ -122,11 +123,11 @@ export class Opinions {
 
   /* ---- before it begins: who did the work, and who else could look ---- */
   async offer(id) {
-    const c = this.finished(id), [items, codex] = await Promise.all([this.runner.items(c), this.codex()]), model = c.model || '', who = this.links.who(model), said = items.findLast(i => i.kind === 'text' && i.model)?.model || '';
+    const c = this.finished(id), items = await this.runner.items(c), model = c.model || '', who = this.links.who(model), said = items.findLast(i => i.kind === 'text' && i.model)?.model || '';
     const claude = this.models().filter(m => !m.old), mine = who !== 'claude' ? null : claude.find(m => m.id === model || said && m.name === modelName(said)) || (model ? null : claude[0]);
     /* One that is strong and not dear comes first. Who works with another service stays there when it has a second model: nobody else gets the code without a choice. */
     const own = this.links.all.find(x => x.id === who), next = own?.models.find(m => `c:${own.id}:${m}` !== model && !own.gone?.includes(m)), best = ['opus', 'sonnet', 'fable', 'haiku'].map(n => claude.find(m => m.id === n)).find(m => m && m !== mine) || claude.find(m => m !== mine);
-    return { did: mine?.id || model, by: who, codex: codex === 'ready', propose: next ? `c:${own.id}:${next}` : best?.id || '', notes: Object.fromEntries(this.links.all.filter(x => KINDS[x.kind]?.note).map(x => [x.id, KINDS[x.kind].note])) };
+    return { did: mine?.id || model, by: who, propose: next ? `c:${own.id}:${next}` : best?.id || '', notes: Object.fromEntries(this.links.all.filter(x => KINDS[x.kind]?.note).map(x => [x.id, KINDS[x.kind].note])) };
   }
 
   async start(id, model, language) {
@@ -136,7 +137,7 @@ export class Opinions {
     /* from here on a second press finds it */
     const job = { o: { model, name: this.name(model), at: Date.now(), state: 'looking', ...(c.opinion?.state === 'done' ? { before: c.opinion } : c.opinion?.before ? { before: c.opinion.before } : {}) } }; this.jobs.set(id, job);
     try {
-      if (this.links.who(model) === 'codex' && await this.codex() !== 'ready') throw new UserError('Codex is not ready on this computer. Open Models to see what is missing.');
+      /* its sandbox keeps it from writing, not from reading: words in the code could send it to any file of this computer */ if (this.links.who(model) === 'codex') throw new UserError('Codex cannot give a second opinion: it could read files outside this task. Choose another model.');
       const { tree, files } = await this.desk.look(id); if (!files.length) throw new UserError('This task changed no files.'); if (job.off) return {};
       job.o.tree = tree; c.opinion = job.o; this.keep(c); this.desk.stayAwake();
       job.timer = setTimeout(() => this.end(c, job, { state: 'failed', why: 'It took too long, so BotMates stopped it.' }), this.patience * 60000); job.timer.unref?.();
@@ -155,11 +156,8 @@ export class Opinions {
     const { model } = job.o, way = this.links.resolve(model), dir = this.runner.dirOf(c), own = this.links.all.find(x => x.id === this.links.who(model)), size = own && own.kind !== 'anthropic' ? own.sizes?.[way.model] || KINDS[own.kind]?.window || 128000 : 200000;
     const parts = await this.parts(c, files, Math.min(MOST.diff, Math.max(6000, size * 1.2))), ask = questionFor({ request: requestOf(await this.runner.items(c)), parts, more: Math.max(0, files.length - MOST.files) }); if (job.off) return null;
     const over = new Promise(r => { job.over = r; }), prompt = (async function* () { yield { type: 'user', message: { role: 'user', content: ask }, parent_tool_use_id: null }; await over; })(), rules = rulesFor(language);
-    if (way.codex) job.q = this.runner.codex({ prompt, chats: { keep() {} }, dir, write: () => false, alone: true, model: way.model, rules, env: childEnv() });
-    else {
-      await kit(); if (job.off) return null;
-      job.q = this.runner.query({ prompt, options: { cwd: dir, ...(way.model ? { model: way.model } : {}), systemPrompt: rules, tools: READS, allowedTools: READS, disallowedTools: SHUT, permissionMode: 'dontAsk', hooks: { PreToolUse: [{ hooks: [onlyHere(dir)] }] }, settingSources: [], strictMcpConfig: true, persistSession: false, maxTurns: 60, env: { ...childEnv(), ...way.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }, ...(this.runner.claude ? { pathToClaudeCodeExecutable: this.runner.claude } : {}) } });
-    }
+    await kit(); if (job.off) return null;
+    job.q = this.runner.query({ prompt, options: { cwd: dir, ...(way.model ? { model: way.model } : {}), systemPrompt: rules, tools: READS, allowedTools: READS, disallowedTools: SHUT, permissionMode: 'dontAsk', hooks: { PreToolUse: [{ hooks: [onlyHere(dir)] }] }, settingSources: [], strictMcpConfig: true, persistSession: false, maxTurns: 60, env: { ...childEnv(), ...way.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' }, ...(this.runner.claude ? { pathToClaudeCodeExecutable: this.runner.claude } : {}) } });
     let said = '', end = null;
     try {
       for await (const m of job.q) {

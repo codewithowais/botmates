@@ -8,15 +8,15 @@ export function opinions({ el, api, post, guard, once, toast, field, dialog, mod
   const whoOf = v => /^codex/.test(v) ? 'codex' : /^c:/.test(v) ? v.split(':')[1] : 'claude', service = v => state().connections?.find(c => c.id === whoOf(v));
   /* what happens to the changes, and what it uses: said before anything is sent */
   function means(v, d) {
-    const c = service(v), name = c?.name || (whoOf(v) === 'codex' ? 'OpenAI' : 'Anthropic'), other = whoOf(v) !== d.by;
+    const c = service(v), name = c?.name || 'Anthropic', other = whoOf(v) !== d.by;
     return [v === d.did && 'This model did the work itself. Another one sees more.',
       c?.local ? 'This model runs on this computer, so the changes stay here.' : other ? `The request and the changes of this task go to ${name}, with the files it opens. That is not the service that did the work.` : `The request and the changes go to ${name}, the service that did the work.`,
-      c?.local ? 'It costs nothing.' : c ? `It uses your account at ${name} and can cost money there.` : whoOf(v) === 'codex' ? 'It uses your ChatGPT plan.' : 'It uses your Claude plan.', d.notes[whoOf(v)]].filter(Boolean);
+      c?.local ? 'It costs nothing.' : c ? `It uses your account at ${name} and can cost money there.` : 'It uses your Claude plan.', d.notes[whoOf(v)]].filter(Boolean);
   }
   async function ask(t) {
     const d = await api('GET', `/api/task/opinion?id=${t.id}`), pick = el('select'), says = el('div', { className: 'goes2' }); says.setAttribute('role', 'status');
-    /* only what can be used now: no model that is gone, and Codex when it is ready */
-    models.fill(pick, d.propose, { add: false }); for (const o of [...pick.options]) if (!o.value || o.dataset.gone || o.value === 'codex' && !d.codex) o.remove(); for (const g of [...pick.querySelectorAll('optgroup')]) if (!g.children.length) g.remove(); if (pick.selectedIndex < 0) pick.selectedIndex = 0;
+    /* only what can be used now: no model that is gone, and not Codex, which could read files outside this task */
+    models.fill(pick, d.propose, { add: false }); for (const o of [...pick.options]) if (!o.value || o.dataset.gone || whoOf(o.value) === 'codex') o.remove(); for (const g of [...pick.querySelectorAll('optgroup')]) if (!g.children.length) g.remove(); if (pick.selectedIndex < 0) pick.selectedIndex = 0;
     const tell = () => { const w = means(pick.value, d); says.className = `goes2${whoOf(pick.value) !== d.by && !service(pick.value)?.local ? ' away' : ''}`; says.replaceChildren(...w.map(x => el('p', {}, x))); }; pick.addEventListener('change', tell); tell();
     dialog('Second opinion', 'Another AI model looks at the finished work with fresh eyes. It only reads: nothing is changed, and the review and the test of your team still count.', [field('Who looks', models.choice(pick, openModels)), says, t.opinion?.state === 'done' && el('p', { className: 'fine' }, 'The new opinion takes the place of the one you have.')].filter(Boolean), 'Ask for it', async () => { await post('/api/task/opinion', { id: t.id, model: pick.value, lang: language() }); await refresh(); show(t); });
   }

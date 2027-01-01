@@ -1617,7 +1617,7 @@
       "The request and the changes go to {name}, the service that did the work.": "Darkhwast aur tabdeeliyan {name} ko jayengi, jis service ne yeh kaam kiya tha.",
       "It costs nothing.": "Is ka koi kharcha nahi.",
       "It uses your account at {name} and can cost money there.": "Yeh {name} par aap ka account istemal karta hai aur wahan paise lag sakte hain.",
-      "It uses your ChatGPT plan.": "Yeh aap ka ChatGPT plan istemal karta hai.",
+      "Codex cannot give a second opinion: it could read files outside this task. Choose another model.": "Codex doosri rai nahi de sakta: wo is kaam se bahar ki files parh sakta hai. Koi aur model chunein.",
       "It uses your Claude plan.": "Yeh aap ka Claude plan istemal karta hai.",
       "Another model looks at the changes": "Ek aur model tabdeeliyan dekh raha hai",
       "This takes a few minutes. You can go on meanwhile.": "Is mein kuch minute lagte hain. Aap is dauran apna kaam jari rakh sakte hain.",
@@ -1641,7 +1641,6 @@
       "Only finished work can get a second opinion.": "Sirf mukammal kaam par doosri raaye li ja sakti hai.",
       "Another model is looking at this task already.": "Ek aur model pehle hi yeh kaam dekh raha hai.",
       "Three second opinions are being made right now. Wait until one is finished.": "Is waqt teen kaamon par doosri raaye ban rahi hai. Ek ke mukammal hone ka intezar karein.",
-      "Codex is not ready on this computer. Open Models to see what is missing.": "Codex is computer par tayyar nahi hai. Kya kami hai, yeh dekhne ke liye Models kholein.",
       "That model is not there any more. Choose another one.": "Woh model ab nahi raha. Koi aur chunein.",
       "There is a newer opinion. Look at it first.": "Ek nayi raaye aa chuki hai. Pehle use dekhein."
     },
