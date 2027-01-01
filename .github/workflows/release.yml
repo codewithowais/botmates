@@ -86,9 +86,13 @@ jobs:
         run: |
           set -o pipefail; node windows/build.mjs node-dl/node.exe 2>&1 | tee build.txt || { grep -E 'error|Error' build.txt | sort -u | head -12 | sed 's/^/::error::/'; exit 1; }
           cd desktop; npm run dist:windows 2>&1 | tail -25; node ../windows/small.mjs 2>&1 | tail -25; ls -la dist; echo "::notice title=size::$(du -sm win-app | cut -f1) MB installed, $(du -k dist/BotMates-windows-x64.exe | cut -f1) KB to download"
+      # into a file and not through a pipe: what an app that hangs has started keeps a pipe open, and then its limit of time ends nothing
       - name: Open it once
+        timeout-minutes: 8
         run: |
-          mkdir -p shots; export BOTMATES_SMOKE=$(cygpath -w "$PWD/shots"); (timeout 300 desktop/win-app/BotMates.exe 2>&1 || true) | sed 's/key=.*/key=/' | tee open.txt | tail -30; echo "::notice title=open::$(tail -12 open.txt | tr '\n' '|')"
+          mkdir -p shots; export BOTMATES_SMOKE=$(cygpath -w "$PWD/shots"); code=0; timeout -k 10 300 desktop/win-app/BotMates.exe > open.raw 2>&1 || code=$?
+          sed 's/key=.*/key=/' open.raw > open.txt; tail -30 open.txt; echo "::notice title=open::ended with $code|$(tail -12 open.txt | tr '\n' '|')"
+          [ $code != 124 ] && [ $code != 137 ] || { echo "::error title=the app did not end::$(tasklist //FO CSV //NH | grep -iE 'botmates|node|webview' | tr '\n' '|')"; ls -la shots; exit 1; }
           ls -la shots; node .github/show.mjs shots windows; [ -s shots/window.jpg ]; [ -s shots/edge.jpg ]; grep -q '^smoke: open, 2 side' open.txt
       - uses: actions/upload-artifact@v4
         with: { name: windows-latest, path: "desktop/dist/BotMates-*.*", if-no-files-found: error }
