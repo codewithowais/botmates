@@ -1,5 +1,6 @@
 /* What a beginner met who started with an empty folder. */
 import './tidy.mjs';
+import { away } from './room.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ import { execFileSync, execSync } from 'node:child_process';
 import { Copies, looking, patience, roomOf, taskNote } from '../server/tasks.js';
 import { WIN } from '../server/platform.js';
 
-const place = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bm-new-')), away = d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+const place = () => fs.mkdtempSync(path.join(os.tmpdir(), 'bm-new-'));
 /* the very commands that the team is given */
 const told = (project, dir) => { for (const c of looking(dir)) assert.ok(taskNote(project, dir).includes(c)); return looking(dir).map(c => execSync(c, { cwd: dir, encoding: 'utf8', ...(process.platform === 'win32' ? { shell: 'bash' } : {}) }).replace(/\r/g, '')); };
 test('the team sees what its task changed, also when nothing in the project was ever committed', async () => {

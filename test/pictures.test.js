@@ -1,5 +1,6 @@
 /* Pictures for QA, and everything an agent or a page could try with them (server/pictures.js, server/camera.js). */
 import './tidy.mjs';
+import { away } from './room.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -24,7 +25,6 @@ import { Store } from '../server/store.js';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.alloc(8)]);
 const place = () => { const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-pic-')), dir = path.join(root, 'task', 'app'); fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(path.join(root, 'proof')); return { root, dir, proof: path.join(root, 'proof') }; };
-const away = d => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 const serve = async f => { const s = http.createServer(f); await new Promise(r => s.listen(0, '127.0.0.1', r)); return { port: s.address().port, end: () => { s.close(); s.closeAllConnections(); } }; };
 const job = (p, more = {}) => ({ id: 'c1', dir: p.dir, root: p.proof, project: 'p1', ...more }), room = p => path.join(p.root, 'room'), SHOT = { png: PNG, status: 200, at: '/', refused: [] };
 const get = (o, at) => new Promise((ok, no) => http.get({ host: 'localhost', port: o.port, path: at, headers: { cookie: `botmates-try-${o.port}=${new URL(o.first).searchParams.get('try')}` } }, r => { let t = ''; r.on('data', d => { t += d; }); r.on('end', () => ok([r.statusCode, t])); }).on('error', no));
