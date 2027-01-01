@@ -59,8 +59,8 @@ jobs:
       - name: Open it once
         working-directory: desktop
         run: |
-          mkdir -p shots; ls -la dist; export BOTMATES_SMOKE="$PWD/shots"; sudo apt-get install -y -qq xvfb >/dev/null; timeout 150 xvfb-run -a -s '-screen 0 1440x900x24' "./${{ matrix.app }}" --no-sandbox 2>&1 | sed 's/key=.*/key=/' | tail -30
-          ls -la shots; [ -s shots/window.jpg ]; node ../.github/show.mjs shots ${{ matrix.os }}
+          mkdir -p shots; ls -la dist; export BOTMATES_SMOKE="$PWD/shots"; sudo apt-get install -y -qq xvfb >/dev/null; timeout 150 xvfb-run -a -s '-screen 0 1440x900x24' "./${{ matrix.app }}" --no-sandbox 2>&1 | sed 's/key=.*/key=/' | tee open.txt | tail -30
+          ls -la shots; [ -s shots/window.jpg ] || { echo "::error title=no picture of the window::$(tail -12 open.txt | tr '\n' '|')"; exit 1; }; node ../.github/show.mjs shots ${{ matrix.os }}
       - name: Update it once
         timeout-minutes: 8
         run: xvfb-run -a node .github/try-update.mjs
