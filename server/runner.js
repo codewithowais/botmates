@@ -14,7 +14,7 @@ import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
 import { begins, builds, cutOff, ended, looker, stageOf, told } from './progress.js';
-import { installs, onlyWaits, sameNumber, seen, takesBack, wholeCheck, writes } from './beside.js';
+import { installs, onlyWaits, patches, sameNumber, seen, takesBack, wholeCheck, writes } from './beside.js';
 import { visible } from '../web/diff.js'; import { sameAgent } from '../web/role.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
@@ -375,7 +375,7 @@ export class Runner {
   changes(l, i, dir) {
     const tops = (l.chat.work?.copies?.map(k => k.dir) || [dir]).map(d => placeOf(d)), here = f => tops.some(top => f === top || f.startsWith(top + path.sep)); if (isEdit(i.tool_name)) return !this.faraway(i, dir) && here(this.fileOf(i, dir));
     const cwd = i.cwd || dir, command = i.tool_name === 'PowerShell' ? String(i.tool_input?.command || '').replace(/\\/g, '/') : i.tool_input?.command, does = writes(command, cwd, new Map(l.scripts?.get(i.agent_id)));
-    return here(installs(command, cwd)) || does.sure.some(s => here(placeOf(s.path))) || does.maybe.some(f => here(placeOf(f)));
+    return here(installs(command, cwd)) || patches(command, cwd).some(p => here(placeOf(p))) || does.sure.some(s => here(placeOf(s.path))) || does.maybe.some(f => here(placeOf(f)));
   }
   no(why) { return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `BotMates: ${why}` } }; }
   heldWords(run, file, mine) { const who = nameOf(run); return `${who} is at work and has written ${file}, so you would write over each other. Do not change it in another way either, such as with a command. ${mine ? 'Go on with your own files, and try once more when all else is done. If it is refused then too, write into your report what must change in this one and why: whoever joins the parts does it.' : `Send ${who} what must change, or wait until its report is there.`}`; }

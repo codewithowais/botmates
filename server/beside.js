@@ -127,6 +127,11 @@ export function writes(command, cwd, scripts = new Map(), win = WIN) {
   }
   return { sure, maybe: [...maybe] };
 }
+/* The folders in which a patch is put into the files. Its words do not say which files those are. */
+export function patches(command, cwd) {
+  return parts(command, cwd).flatMap(({ at, w }) => { if (w[0] === 'patch') return w.includes('--dry-run') ? [] : [at]; if (w[0] !== 'git') return []; let i = 1; for (; w[i]?.startsWith('-'); i++) if (w[i] === '-C') { if (!w[i + 1] || dark(w[i + 1])) return []; at = path.resolve(at, drive(w[++i])); } else if (w[i] === '-c') i++;
+    return /^(apply|am)$/.test(w[i]) && !w.some(x => /^--(check|stat|numstat|summary)$/.test(x)) ? [at] : []; });
+}
 /* A check of the whole, such as "npm test" or "npx vitest run": the words of it. Empty for a part of it, when a file, a folder or the name of a test is given. */
 export function wholeCheck(command) {
   for (const { w } of parts(command, path.sep)) {

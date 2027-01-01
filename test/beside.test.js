@@ -10,7 +10,7 @@ import { mayRead } from '../server/skills.js';
 import { Runner } from '../server/runner.js';
 import { elsewhere, foreign, placeNamed } from '../server/platform.js';
 import { toItems, serves, unended } from '../server/messages.js';
-import { drive, installs, onlyWaits, sameNumber, takesBack, wholeCheck, writes } from '../server/beside.js';
+import { drive, installs, onlyWaits, patches, sameNumber, takesBack, wholeCheck, writes } from '../server/beside.js';
 import { builds, progress, stageOf } from '../server/progress.js';
 import { kindOf, managerPrompt, rolesRules } from '../server/standards.js';
 import { codeRules, eyeOf } from '../server/skills.js';
@@ -259,6 +259,9 @@ test('read again after a restart, an agent that was waiting is only done when it
   assert.equal((await read([...start, note(W, 'APPROVED')], own([]))).status, 'done', 'its verdict was given'); assert.ok(toItems([...start, note(W, 'x')]).every(i => !i.waits));
 });
 
+test('a patch that is put into the files is a change of them', () => {
+  for (const [c, at] of [['git apply x.patch', '/p'], ['cd web && git apply --3way x', '/p/web'], ['git -C sub am < x', '/p/sub'], ['patch -p1 < x', '/p'], ['git apply --check x', ''], ['git apply --stat x', ''], ['patch --dry-run < x', ''], ['git diff', ''], ['echo git apply x', '']]) assert.deepEqual(patches(c, path.resolve('/p')), at ? [path.resolve(at)] : [], c);
+});
 test('a long check of the whole is not started again by a builder, and a part of it always may', async () => {
   for (const [c, whole] of [['npm test', 'npm test'], ['cd web && npm run prove', 'npm prove'], ['PORT=1 npx vitest run --project server --reporter=dot', 'npx vitest --project server'], ['node --test', 'node --test'], ['npm test > out.txt 2>&1', 'npm test'], ['npx playwright test', 'npx playwright test'], ['npx playwright install', ''], ['npx vitest run tests/a.test.ts', ''], ['npm test -- tests/a.test.ts', ''], ['npx vitest run -t "one"', ''], ['node --test test/a.test.js', ''], ['npm run build', ''], ['npm run dev', ''], ['npm install', ''], ['echo npm test', '']]) assert.equal(wholeCheck(c), whole, c);
   const t = await team(); t.r.limits.whole = -1; t.go('q', 'qa-engineer', 'x'); assert.equal(await t.run('q', 'true; npm test'), ''); t.go('a', 'backend-engineer', 'y');
