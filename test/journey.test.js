@@ -305,6 +305,8 @@ test('what counts as finished, and which files always wait for the owner', async
   } finally { fs.rmSync(b, { recursive: true, force: true }); }
   assert.deepEqual(steers(['.claude/agents/a.md', 'src/a.js', 'app/CLAUDE.md', '.github/workflows/x.yml', 'docs/claude.txt'].map(file => ({ file }))), ['.claude/agents/a.md', 'app/CLAUDE.md', '.github/workflows/x.yml']);
   assert.ok(fs.existsSync(planText('x').match(/Read (\S+whole-product\.md)/)[1])); assert.match(phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), /PHASE: complete/);
+  /* the whole product is looked at side by side in every third step and in the last one */
+  const four = { name: 'A', text: 'b', phases: [1, 2, 3, 4].map(k => ({ title: `S${k}`, goal: 'g', checks: ['c'], last: k === 4 })) }; for (const [n, yes] of [[0, false], [1, false], [2, true], [3, true]]) { const f = phaseText(four, n).match(/second part of (\S+new-look\.md)/)?.[1]; assert.equal(!!f, yes, `step ${n + 1}`); if (f) assert.ok(fs.existsSync(f)); }
 });
 
 const DONE = 'PHASE: complete', building = (dir, f) => ['frontend', () => put(dir, f, crypto.randomUUID())];

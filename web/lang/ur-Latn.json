@@ -1395,7 +1395,7 @@
       "Before you ship": "Release se pehle",
       "A calm last check: go, or not yet": "Itminan se aakhri check: bhejein, ya abhi nahi",
       "Modern interface": "Naya, modern design",
-      "Screens that look polished, calm and up to date, in light and dark": "Aisi screens jo saaf, pursukoon aur naye zamane ki lagein, light aur dark dono mein",
+      "Screens with a current look and a character of their own, in light and dark": "Aisi screens jo aaj ke zamane ki lagein aur apni alag pehchan rakhein, light aur dark dono mein",
       "Clear flows": "Aasan raasta",
       "People get through the main task without thinking, also when something goes wrong": "Log asal kaam bina soche kar lein, us waqt bhi jab kuch ghalat ho jaye",
       "Motion with meaning": "Harkat ka maqsad",
@@ -1408,7 +1408,7 @@
     "Marketplace: agents": {
       "user needs, scope and clear acceptance criteria": "users ki zaroorat, kaam ki hadd aur saaf shartein",
       "design, technology choices and risky changes": "design, technology ka chunao aur risky tabdeeliyan",
-      "flows, wording, accessibility and visual consistency": "flows, alfaaz, accessibility aur aik jaisa look",
+      "the look, the design system, flows and wording": "look, design system, raasta aur alfaaz",
       "screens, state, accessibility and speed": "screens, state, accessibility aur speed",
       "APIs, business rules and access control": "APIs, business rules aur access control",
       "structure, queries, indexes and safe migrations": "structure, queries, indexes aur mehfooz migrations",

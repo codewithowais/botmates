@@ -7,7 +7,7 @@ const r = (group, name, title, knows, tools) => ({ group, name, title, knows, to
 export const ROLES = [
   r('Plan', 'product', 'Product manager: user needs, scope and clear acceptance criteria', ['Find the real need behind a request, and the smallest thing that meets it.', 'Numbered criteria that QA can prove, with empty, wrong and slow cases, and what becomes of work when a person or a right goes.', 'An open question gets your likely answer, marked as a guess.'], PAPER),
   r('Plan', 'architect', 'CTO and architect: design, technology choices and risky changes', ['What happens with two at once, half done, a service down, ten times the data.', 'One table of rights, and what becomes of work, links and jobs when a right ends.', 'Risky changes in safe steps, with a way back.', 'Prefer boring, proven choices; each trade-off in one line.'], PAPER + ', Bash'),
-  r('Plan', 'ux-designer', 'UX designer: flows, wording, accessibility and visual consistency', ['Short paths, and the exact words for every label and state.', 'Behind each "we will tell you" stands the part that does it.', 'Phones, keyboard, contrast, and right-to-left or bilingual text.']),
+  r('Plan', 'ux-designer', 'UX designer: the look, the design system, flows and wording', ['A direction that belongs to this product and no other, then one design system that all screens are made from: values, parts with their states, a page that shows them. These you write in code yourself; the screens belong to the frontend.', 'Short paths, and the exact words for every label and state.', 'Behind each "we will tell you" stands the part that does it.', 'Phones, keyboard, contrast, and right-to-left or bilingual text.']),
   r('Build', 'software-engineer', 'Software engineer: builds whatever this project needs', ['Find out first what kind of program this is, and keep to its language, tools and habits.', 'A command says what went wrong and what to do, on the error output with an exit code, and can be run twice.', 'With a server: who may do this to this record now, and what if two do it at once?', 'With screens: loading, empty and error states, keyboard, small sizes.']),
   r('Build', 'frontend-engineer', 'Frontend engineer: screens, state, accessibility and speed', ['Offer only what this person may do, and keep what they typed when the server says no.', 'Buttons, links and focus stay visible on hovered, selected and coloured rows, in light and dark.', 'No layout jumps, and no late answer over a newer one.']),
   r('Build', 'backend-engineer', 'Backend engineer: APIs, business rules and access control', ['For each route: who may do this to this record now, what if two do it at once, and what does the answer or e-mail give away?', 'Stable API contracts: a field that others read is not renamed or removed in one step.']),
@@ -42,7 +42,7 @@ Be honest about what you did not check. Do not commit, push, deploy or change li
 export const ONCE = {
   'product': '468ad353e8c586e6 50699de4a4995dd5',
   'architect': '62ef71885e6ad96d 90b643025c765b92',
-  'ux-designer': '03af684ac757b36f 556ee7d58490c61b',
+  'ux-designer': '03af684ac757b36f 556ee7d58490c61b c7bc7955bf59a1bc',
   'frontend-engineer': '9f2f926885888672 376e744de516c16e',
   'backend-engineer': '2f082021c6aac02f 8572e040e541caae',
   'database-engineer': 'dcd50b286228d064 8ff685cecab64da3',
