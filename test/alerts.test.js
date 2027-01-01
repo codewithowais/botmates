@@ -41,7 +41,7 @@ test('a question, a request for a yes, and only what still waits', async () => {
 test('a finished task is told, but not one that the owner has added, stopped or sent on', async () => {
   const o = await office(), run = async (c, end) => { o.set(c, 'working'); await pause(10); end(); await pause(200); }; try {
     o.alerts.add({ kind: 'other', address: `${o.s.at}/hook` }); const n = () => o.s.got.length, last = () => o.s.got.at(-1).body.text, c = o.task();
-    await run(c, () => o.set(c, 'idle')); assert.equal(n(), 1); assert.equal(last(), 'A task in shop is finished'); await run(c, () => o.set(c, 'idle')); assert.equal(n(), 2, 'finished once more after a new message');
+    await run(c, () => o.set(c, 'idle')); await until('the first', () => n() === 1); assert.equal(last(), 'A task in shop is finished'); await run(c, () => o.set(c, 'idle')); await until('finished once more after a new message', () => n() === 2);
     await run(c, () => { o.set(c, 'idle'); setTimeout(() => { c.work.state = 'added'; c.work.undo = { after: 'x' }; o.poke(c.id); }, 25); }); assert.equal(n(), 2, 'added at once');
     await run(c, () => { c.interrupted = 'stopped'; o.set(c, 'idle'); }); assert.equal(n(), 2, 'the owner stopped it'); o.set(c, 'working'); delete c.interrupted;
     const d = o.task(); await run(d, () => { d.interrupted = 'limit'; d.goOnAt = Date.now() + 1e6; o.set(d, 'idle'); }); assert.equal(n(), 2, 'it goes on by itself'); delete d.goOnAt; o.poke(d.id); await until('that it does not go on', () => n() === 3); assert.equal(last(), 'A task in shop has stopped'); delete d.interrupted;
@@ -65,9 +65,9 @@ test('a whole product speaks for all of its steps', async () => {
   } finally { o.close(); }
 });
 test('several within a short time are one message, and a full hour holds the rest back', async () => {
-  const o = await office(), all = [1, 2, 3].map(() => o.task()); try {
+  const o = await office({ gather: 400 }), all = [1, 2, 3].map(() => o.task()); try {
     o.alerts.add({ kind: 'slack', address: SLACK }); for (const c of all) { o.set(c, 'working'); } o.ask(all[2], yes()); await pause(10); o.set(all[0], 'idle'); o.set(all[1], 'idle'); await until('a message', () => o.s.got.length === 1); await pause(150); assert.equal(o.s.got.length, 1); assert.deepEqual(o.s.got[0].body.text.split('\n').sort(), ['2 tasks in shop are finished', 'A team in shop asks for your yes']);
-    const p = o.alerts.data.places[0]; p.sent = Array.from({ length: 30 }, () => Date.now() - 3600000 + 250); for (const c of all.slice(0, 2)) o.ask(c, question(c.id)); await pause(150); assert.equal(o.s.got.length, 1, '30 went there already'); await assert.rejects(o.alerts.test(p.id), /30 messages/); await until('room again', () => o.s.got.length === 2); assert.equal(o.s.got[1].body.text, '2 teams in shop have a question');
+    const p = o.alerts.data.places[0]; p.sent = Array.from({ length: 30 }, () => Date.now() - 3600000 + 1500); for (const c of all.slice(0, 2)) o.ask(c, question(c.id)); await pause(700); assert.equal(o.s.got.length, 1, '30 went there already'); await assert.rejects(o.alerts.test(p.id), /30 messages/); await until('room again', () => o.s.got.length === 2); assert.equal(o.s.got[1].body.text, '2 teams in shop have a question');
   } finally { o.close(); }
 });
 test('the title comes along only when it is switched on, and names from people cannot give orders', async () => {
