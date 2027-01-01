@@ -630,7 +630,7 @@ export class Runner {
       const report = at >= 0 && !l.items.slice(at + 1).some(i => i.kind === 'text' && i.text.length > 250) ? { who: l.items[at].who, text: l.items[at].result } : null;
       /* "the plan above" is in the chat; the board shows only the question, so the text comes with it */
       const from = l.items.findLastIndex(i => i.kind === 'user'), said = question && !agentID ? l.items.slice(from + 1).findLast(i => i.kind === 'text')?.text || '' : '';
-      const view = { id, chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null, part: visible(agentID && l.helpers.get(agentID)?.part || ''),
+      const view = { id, at: Date.now(), chatId: l.chat.id, report, said, tool: name, question, title: visible(askTitle(name, input) || title || describeTool(name, input)), words: ownWords(name, input), reason: decisionReason || '', helper: agentID ? l.helpers.get(agentID)?.who || 'helper' : null, part: visible(agentID && l.helpers.get(agentID)?.part || ''),
         detail: question ? restOfQuestion(input) : visible(toolDetail(name, input, Infinity)), questions: question ? input.questions : null, canRemember: !question && suggestions.length > 0,
         /* what it is about in fixed words (web/asks.js), or null when that is not certain. The hook before each step says where the agent's shell stands. */
         plain: question ? null : inProject(plainAsk(name, input, { dir, cwd }), spot)?.map(([what, names]) => [what, names.map(visible)]) || null, kinds: question ? null : kindsOf(name, input, { dir, cwd }), unboxed: unboxed(name, input) };

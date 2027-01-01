@@ -46,5 +46,5 @@ export function products({ el, icon, api, post, guard, toast, seal, money, dialo
     /* the way in never pushes work down that waits for the owner */
     if (low) { old?.remove(); work.append(n); } else if (old && !work.contains(old)) old.replaceWith(n); else { old?.remove(); work.before(n); } if (had) (n.querySelector('.acts button') || n).focus({ preventScroll: true });
   }
-  return { draw };
+  return { draw, say, card: (p, j) => { const n = card(p, j); if (j.why === 'waits') again(n, p.id); return n; } };
 }

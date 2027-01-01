@@ -1,5 +1,5 @@
 /* Which waiting task begins next. Tasks begin in the order they were made; the owner can put one first, and a task from a list can wait for the one before it.
-   Everything stands on the task itself, so a restart loses nothing: work.after (the task before it), work.past (that one is out of the way), work.first (put first, the highest number wins). */
+   Everything stands on the task itself, so a restart loses nothing: work.after (the task before it), work.past (that one is out of the way), work.first (put first, the highest number wins), and urgent on the chat: urgent ones go before all others. */
 import { UserError } from './store.js';
 import { titleFrom } from './messages.js';
 
@@ -13,7 +13,7 @@ export class Order {
   behind(c) { return this.chats.filter(o => o.work?.after === c.id && ['queued', 'copying', 'failed'].includes(o.work.state)); }
   /* the waiting tasks, the next one first. One that waits for another stands behind it */
   list() {
-    const all = this.chats.filter(c => c.work?.state === 'queued').map((c, i) => [c, i]).sort((a, b) => (b[0].work.first || 0) - (a[0].work.first || 0) || a[1] - b[1]).map(x => x[0]), out = new Set(), seen = new Set();
+    const all = this.chats.filter(c => c.work?.state === 'queued').map((c, i) => [c, i]).sort((a, b) => !!b[0].urgent - !!a[0].urgent || (b[0].work.first || 0) - (a[0].work.first || 0) || a[1] - b[1]).map(x => x[0]), out = new Set(), seen = new Set();
     const put = c => { if (seen.has(c)) return; seen.add(c); const a = this.before(c); if (a && all.includes(a)) put(a); out.add(c); }; all.forEach(put); return [...out];
   }
   /* Its work ended by itself, and nothing more goes out to it. */
@@ -25,7 +25,7 @@ export class Order {
     return this.quiet(a) && (a.work.files > 0 || this.blind.has(a.id)) || !a.work.dir ? 'add' : 'works';
   }
   view(c) {
-    const list = this.list(), i = list.indexOf(c), why = this.why(c), a = this.before(c), first = a?.work.state === 'queued' && !c.work.past || !why && list.slice(0, i).some(o => !this.why(o));
+    const list = this.list(), i = list.indexOf(c), why = this.why(c), a = this.before(c), first = a?.work.state === 'queued' && !c.work.past || !why && list.slice(0, i).some(o => !!o.urgent === !!c.urgent && !this.why(o));
     return { turn: i + 1, ...(first ? { canFirst: true } : {}), ...(why ? { behind: { why, of: a?.title || '' } } : {}) };
   }
 
@@ -36,10 +36,13 @@ export class Order {
   /* In a list where one waits for the other it changes places: it stands before the first one that has not begun, and the rest closes up. */
   first(id) {
     const c = this.waiting(id); let t = c; for (let a; (a = this.before(t)) && a.work.state === 'queued' && !t.work.past;) t = a;
-    if (t !== c) { this.move(c); this.copy(t, c); t.work.after = c.id; delete t.work.past; } this.top(c); this.saved(c);
+    if (t !== c) { this.move(c); this.copy(t, c); t.work.after = c.id; delete t.work.past; } this.top(c); this.saved(c); return this.afterUrgent(c);
   }
+  /* whether urgent tasks still start before this one */
+  afterUrgent(c) { const l = this.list(); return !c.urgent && l.slice(0, Math.max(0, l.indexOf(c))).some(o => o.urgent) ? { urgent: true } : {}; }
+  urgent(id, on) { const c = this.desk.task(id); if (on) c.urgent = true; else delete c.urgent; this.saved(c); }
   /* now, from the project as it is, without waiting for the one before */
-  now(id) { const c = this.waiting(id); delete c.work.after; delete c.work.past; this.top(c); this.saved(c); return { began: c.work.state !== 'queued' }; }
+  now(id) { const c = this.waiting(id); delete c.work.after; delete c.work.past; this.top(c); this.saved(c); return { began: c.work.state !== 'queued', ...this.afterUrgent(c) }; }
   copy(from, to) { for (const k of ['after', 'past']) if (from.work[k]) to.work[k] = from.work[k]; else delete to.work[k]; }
   move(c) { for (const o of this.behind(c)) this.copy(c, o); }
 

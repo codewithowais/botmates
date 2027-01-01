@@ -43,6 +43,6 @@ export function several({ area, post, toast, turned }) {
 }
 /* What can be pressed on a task that waits. loud: only the next step of one that would not go on by itself; otherwise the rest, which stands with the other buttons. */
 export function waiting(t, loud, { act, post, toast }) {
-  const stuck = ['failed', 'stopped', 'gone'].includes(t.behind?.why), now = t.behind && stuck === loud && act('Start now', async () => { const r = await post('/api/task/now', { id: t.id }); toast(r.began ? 'It starts from the project as it is now, without the work of the task before it.' : 'It is first in line and starts as soon as there is room, without waiting for the task before it.'); }, stuck);
-  return [now, !loud && t.canFirst && act('Put first', async () => { await post('/api/task/first', { id: t.id }); toast('It is the next one to start.'); })].filter(Boolean);
+  const stuck = ['failed', 'stopped', 'gone'].includes(t.behind?.why), now = t.behind && stuck === loud && act('Start now', async () => { const r = await post('/api/task/now', { id: t.id }); toast(r.began ? 'It starts from the project as it is now, without the work of the task before it.' : r.urgent ? 'It starts after the urgent tasks, without waiting for the task before it.' : 'It is first in line and starts as soon as there is room, without waiting for the task before it.'); }, stuck);
+  return [now, !loud && t.canFirst && act('Put first', async () => { const r = await post('/api/task/first', { id: t.id }); toast(r.urgent ? 'It starts after the urgent tasks.' : 'It is the next one to start.'); })].filter(Boolean);
 }

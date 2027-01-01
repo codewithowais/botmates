@@ -63,7 +63,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'wait', 'fold', 'about', 'art', 'journey', 'tries'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'needs', 'wait', 'fold', 'about', 'art', 'journey', 'tries'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   ...Object.fromEntries(['phone.html', 'phone.js', 'phone.css', 'phones.js', 'locks.js'].map(n => [`/${n}`, web(n)])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
@@ -163,7 +163,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
     projects: store.data.projects.filter(p => !p.studio && (!only || only.has(p.id))).map(p => {
       const missing = !fs.existsSync(p.path);
-      return { ...p, missing, fresh: !missing && !p.linked && isFresh(p.path), tasks: desk.list(p.id), journey: journeys.view(p.id), ...(p.linked && !missing ? { left: desk.linked.left(p) } : {}),
+      return { ...p, missing, fresh: !missing && !p.linked && isFresh(p.path), ...(l => ({ tasks: l, asking: desk.needs.asking(p.id, new Set(l.map(t => t.id))) }))(desk.list(p.id)), journey: journeys.view(p.id), ...(p.linked && !missing ? { left: desk.linked.left(p) } : {}),
         agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(({ instructions, file, ...a }) => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
     }),
   });
@@ -324,7 +324,9 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       runner.answer(b.chatId, b.requestId, b); return {};
     },
     'POST /api/tasks': async b => { runner.connections.resolve(b.model); return desk.order.many(b); },
-    'POST /api/task/first': b => { desk.order.first(b.id); return {}; },
+    'POST /api/task/first': b => desk.order.first(b.id),
+    'POST /api/task/urgent': b => { desk.order.urgent(b.id, b.on === true); return {}; },
+    'POST /api/later': b => desk.needs.put(b),
     'POST /api/task/now': b => desk.order.now(b.id),
     'POST /api/task': async b => { runner.connections.resolve(b.model); return chatView(b.ways > 1 ? (await tries.create(b.projectId, b.text, b.mode, b.model || '', b.ways))[0] : await desk.create(b.projectId, b.text, b.mode, b.model || '')); },
     'GET /api/task/ways': q => tries.compare(q.get('id')),
