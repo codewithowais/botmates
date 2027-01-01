@@ -2452,6 +2452,8 @@
       "The team is making the plan.": "Team plan bana rahi hai.",
       "Each step that is reviewed and tested is added to your project, and the next one starts. You can undo a step on its task. Without this, BotMates waits for you after each step.": "Jo marhala review aur test ho jaye wo project mein add hota hai aur agla shuru hota hai. Marhale ko uske kaam par Undo kar sakte hain. Is ke baghair BotMates har marhale ke baad aap ka intezar karta hai.",
       "The plan": "Plan",
+      "The plan needs more experts. They join your team when you agree: {names}": "Plan ko aur maahir chahiye. Aap ki manzoori par yeh team mein aa jayenge: {names}",
+      "{names} joined the team, because the plan needs this work.": "{names} team mein aa gaye, kyun ke plan ko is kaam ki zaroorat hai.",
       "At the end the team looks at the whole product again with fresh eyes. The full plan is in the task.": "Aakhir mein team poore product ko nayi nazar se dobara dekhti hai. Poora plan kaam ke andar hai.",
       "Limit in dollars for all of it": "Is poore kaam ki dollar mein limit",
       "Change the limit": "Limit badlein",

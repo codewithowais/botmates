@@ -18,7 +18,7 @@ import { installs, onlyWaits, sameNumber, seen, takesBack, wholeCheck, writes } 
 import { visible } from '../web/diff.js'; import { sameAgent } from '../web/role.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
-import { BUILDERS, managerPrompt, rulesFor, rulesBeside, CARDS, COMPUTER } from './standards.js';
+import { BUILDERS, buildersFor, managerPrompt, rulesFor, rulesBeside, CARDS, COMPUTER } from './standards.js';
 import { codeRules, screenRules, screenPlan, mayRead, ownFolders, skillIn, unseen } from './skills.js';
 import { fence } from './fence.js';
 import { taskNote, isLooking } from './tasks.js';
@@ -35,6 +35,7 @@ import { CodexChats, codexQuery } from './codex.js';
 import { readProfile, skillsFor } from './profile.js';
 import { UserError, isFresh } from './store.js';
 import { halfAlone, testsBefore } from './journey.js';
+import { unstarted } from './parts.js';
 import { childEnv } from './shell.js';
 export { childEnv, terminalPath } from './shell.js';
 
@@ -289,8 +290,8 @@ export class Runner {
       const options = {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, /* a task's copy is a folder for once: notes that Claude Code keeps for a folder would never be read again */ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...(chat.work ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {}), ...childEnv(), ...way.env, ...this.marked(l, dir) },
         additionalDirectories: [this.proofDir(project)],
-        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
-          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }, { matcher: 'Agent|Task|SendMessage', hooks: [async i => this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }],
+        hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), buildersFor(i.agent_type, crew.map(a => a.name), this.limits.builders), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
+          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }, { matcher: 'Agent|Task|SendMessage', hooks: [async i => await this.short(l, i) || this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }],
           PreToolUse: [{ hooks: [async (i, _, o) => { if (l.explains && !READS.test(i.tool_name)) return this.no(ONLY); if (i.agent_id) await this.still?.(chat.id, i.agent_type, o?.signal); l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); const no = this.limit(l, i); return no.hookSpecificOutput ? no : this.warned(l, i); }] }, { matcher: 'Bash|PowerShell', timeout: this.limits.tested * 60 + 60, hooks: [async (i, _, o) => this.untilTested(l, i, dir, o?.signal, () => this.mayRun(l, i, dir))] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', timeout: this.limits.tested * 60 + 60, hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l), async (i, _, o) => this.untilTested(l, i, dir, o?.signal, () => this.holds(l, i, dir))] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
@@ -332,6 +333,14 @@ export class Runner {
     this.live.set(chat.id, l); this.read(l); return l;
   }
 
+  /* The table of the design names more builders than the manager has started: said once, at that moment (server/parts.js). An agent begins while the manager still writes the order of the next one, so this waits for the end of its message.
+     All that began in the same message give the turn back with it, or the sentence would be read only when the first report is there. */
+  async short(l, i) {
+    if (l.chat.agent || i.agent_id || l.stopping || !isAgentCall(i.tool_name) || i.tool_name === 'SendMessage') return null; const look = () => unstarted(l.items || [], this.names(l.chat), this.limits.builders);
+    if (l.tableTold?.with.includes(i.tool_use_id)) return {}; if (!look()) return null; for (let n = 0; l.writes; n++) { if (n > 400 || l.closed || l.stopping) return null; await new Promise(r => setTimeout(r, 100)); }
+    if (l.tableTold?.with.includes(i.tool_use_id)) return {}; const is = look(); if (!is || l.tableTold?.id === is.id) return null;
+    l.tableTold = { id: is.id, with: l.items.filter(x => x.who && x.status === 'running').map(x => x.id) }; return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: is.text } };
+  }
   /* An agent works in the background now, and the manager is called again when it is done. Without this it is asked once more at once, reads its whole chat again and only says that it waits.
      Not when it has something else to read first: another tool of the same moment, or an agent whose report is already there. */
   rests(l, i) {
@@ -544,7 +553,7 @@ export class Runner {
       return;
     }
     if (m.type === 'stream_event') {
-      const e = m.event; if (e.type === 'message_start') { l.speaks = e.message?.model; if (l.streaming) l.streaming.text = ''; }   /* the answer was cut off in the middle and begins again */
+      const e = m.event; if (/^message_st(art|op)$/.test(e.type)) l.writes = e.type === 'message_start'; if (e.type === 'message_start') { l.speaks = e.message?.model; if (l.streaming) l.streaming.text = ''; }   /* the answer was cut off in the middle and begins again */
       if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
         if (!l.streaming) { l.streaming = { kind: 'text', id: randomUUID(), text: '', at: Date.now(), ...(l.speaks ? { model: l.speaks } : {}) }; l.items.push(l.streaming); }
         l.streaming.text += e.delta.text; l.unsent = true; if (!l.flow) this.pour(l);

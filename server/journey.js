@@ -7,7 +7,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { UserError } from './store.js';
 import { SHELF } from './skills.js';
 import { builds as builder, settled, stageOf, triedOf } from './progress.js';
-import { role } from '../web/role.js';
+import { role, titled } from '../web/role.js';
+import { ROLES, fingerprint, instructionsFor } from './library.js';
 import { HALVES, halfAgain, halfAt, halfOf, looksAgain, looksAt, modulesOf, openIn, partOf, touches, touchesAgain } from './looks.js';
 import { mustTrust } from './access.js';
 
@@ -82,12 +83,14 @@ export function phasesIn(dir, file = FILE) {
   try { if (path.relative(fs.realpathSync(dir), fs.realpathSync(f)) !== path.normalize(file) || fs.statSync(f).size > 200000) throw new Error('not here'); raw = fs.readFileSync(f, 'utf8'); } catch { raw = null; }
   return phasesOf(raw, file);
 }
+/* The experts that the plan asks for. Only names of the ready ones in BotMates count: what such an agent is told comes from server/library.js, never from a file of the project. */
+const teamOf = raw => [...new Set((Array.isArray(raw?.team) ? raw.team : []).filter(n => ROLES.some(r => r.name === n)))].slice(0, 8);
 export function phasesOf(text, file = FILE) {
   let raw; try { if (text === null || text.length > 200000) throw new Error('not here'); raw = JSON.parse(text); } catch { throw new UserError(`The plan has no list of phases that can be read (${file}).`); }
   const list = (Array.isArray(raw?.phases) ? raw.phases : []).map(p => ({ title: line(p?.title, 90), goal: line(p?.goal, 600), checks: (Array.isArray(p?.checks) ? p.checks : []).map(c => line(c, 300)).filter(Boolean).slice(0, 20) })).filter(p => p.title && p.goal);
   if (!list.length) throw new UserError(`The plan names no phase with a title and a goal (${file}).`); if (list.length > MOST) throw new UserError(`The plan has ${list.length} phases. ${MOST} are the most.`);
   const thin = list.find(p => !p.checks.length); if (thin) throw new UserError(`The phase "${thin.title}" does not say how it is checked (${file}).`);
-  return { name: line(raw.name, 60), about: line(raw.about, 400), phases: list };
+  return { name: line(raw.name, 60), about: line(raw.about, 400), phases: list, team: teamOf(raw) };
 }
 /* Whether a phase is really finished: its own last word, and the review and the test after the last change, looked for in the whole task. '' means yes. */
 /* the last word of a report, on a line of its own beginning. "Types: PASS" and "PASS tests/a.test.js" are about one thing only, not the verdict. */
@@ -171,14 +174,14 @@ const messageOf = (i, start) => { if (start && !i.detail) return ''; try { const
 /* What a look came to. A tester who says in the fixed line that nothing was tried was held up, also when the report says FAIL, and another one may try. Words about it somewhere in the report take no clear FAIL away. */
 const saidBy = i => { if (i.status === 'failed') return 'cut'; const tried = stageOf(i.who) === 4 ? triedOf(i.result) : '', w = verdict(i); return tried === 'none' && !(NO.test(w) && !/^[\s>*_`#-]*TESTED[*_`]*\s*:/im.test(i.result)) ? 'none' : NO.test(w) ? 'no' : tried || (w ? 'yes' : 'mute'); };
 
-const FILES = `Write the plan into these two files, and change nothing else in the project:
+const files = (spare = []) => `Write the plan into these two files, and change nothing else in the project:
 - docs/product/PLAN.md: who it is for, what is there already, how it is built, the rules that are never broken, and the phases.
-- ${FILE}: {"name": "...", "about": "one sentence", "phases": [{"title": "a few words", "goal": "what somebody can do after it, in one or two sentences", "checks": ["how one sees that it works", "..."]}]}. One to ${MOST} phases, only those that are still to be done, in the order they are built.`;
+- ${FILE}: {"name": "...", "about": "one sentence", "phases": [{"title": "a few words", "goal": "what somebody can do after it, in one or two sentences", "checks": ["how one sees that it works", "..."]}]}. One to ${MOST} phases, only those that are still to be done, in the order they are built.${spare.length ? ` Beside "phases" stands "team": the experts that these phases really need and the team does not have, in exactly these names, or []: ${spare.join(', ')}. They join with the plan.` : ''}`;
 const ALONE = 'The owner gave this one request and wants the finished product. Nobody is there to answer, so ask no question and wait for no approval: choose what is best for the people who will use it, prefer what can be changed later, and write each decision down with its reason. What only the owner can give (an account, a key, a domain, a payment, a legal text) gets a stand-in that works on this computer and is named as one. Files that steer agents or run by themselves (.claude, CLAUDE.md, AGENTS.md, .github, nearly every other name that begins with a dot, Git hooks, install scripts of npm) always wait for the owner and stop everything until then, so do without them; what you would put there, a CI setup for example, goes into docs/ as a proposal.';
 const SKILL = path.join(SHELF, 'whole-product.md'), WAITS = '"PHASE: waits: what it is, `the command that starts it`"';
 /* said when the owner presses "Go on" */
 export const begun = command => `The owner says that this runs now: \`${command}\`. See whether it answers, and go on where you stopped. If it does not answer, end with the same last line again.`;
-export const planText = (text, alone = false) => `Plan a whole product
+export const planText = (text, alone = false, spare = []) => `Plan a whole product
 
 ${text}
 
@@ -186,9 +189,9 @@ This is the plan for a whole product, not the product itself. Build nothing yet.
 The folder may be empty, or hold a product that is already begun or in use. Look first at what is really there, run its tests (if the sandbox stops their database, end at once with the line ${WAITS}: the owner starts it), and plan from there to a product that real customers can use. What works stays.
 Let the product manager say who it is for and what each phase must show, and the architect how it is built and in which order. Then let the reviewer (the one for security too, if there is one) look for what is missing, too large or in the wrong order, and correct it. For screens with a new look, the plan says in a few lines how it looks and feels; show no looks to choose from now.
 ${alone ? ALONE : 'Ask the owner only what would change the plan and what nobody else can decide, all at once, at most four questions, each with your recommendation first. Decide the rest yourself and write it down.'}
-${FILES}
+${files(spare)}
 Then tell the owner in short, plain words: what they will have at the end, the phases, what you decided for them, and what only they can give (accounts, keys, a domain, legal texts).`;
-export const phaseText = (j, n) => { const p = j.phases[n], last = p.last; return `${p.title}
+export const phaseText = (j, n, spare = []) => { const p = j.phases[n], last = p.last; return `${p.title}
 
 This is phase ${n + 1} of ${j.phases.length} of "${j.name}". ${p.added ? 'The last look at the whole product added this phase to the plan.' : j.alone ? 'The owner asked for the whole product in one request, and the team made the plan.' : 'The owner has agreed to the plan.'} Do not ask for approval of it again. Read docs/product/PLAN.md, docs/product/PROGRESS.md if it is there, and ${SKILL} (its path is for your agents too). What PROGRESS.md names as weak and could show data to the wrong person or lose work is repaired first.
 What the owner asked for: ${line(j.text, 3000)}
@@ -208,12 +211,12 @@ How to work:
 - Everything from before must still work: QA runs all its tests and long checks once, at the end, and after a later repair only what that touches. Data from before must survive.
 - ${j.alone ? ALONE : 'Decide small things yourself and write them down. Ask the owner only when nobody else can decide and the work cannot go on without it.'}
 - At the end write into docs/product/PROGRESS.md, in short: what works now, how it was checked, what was decided, what is weak or not checked, also every risk that you name to the owner: the next phase knows only what stands there. In at most eight lines for the whole product: which kinds of fault were sent back, and what prevents each from now on. Every builder gets these lines. Write it yourself: an agent that builds anything after the last review and test makes both of them out of date.
-The very last line of your answer to the owner is exactly "PHASE: complete" when every point above was seen working, or "PHASE: open: " and what is missing.`; };
+${j.alone && spare.length && !last ? `- Does a later phase need an expert whom the team lacks? Its name in "team" in ${FILE} lets it join after this one: ${spare.join(', ')}.\n` : ''}The very last line of your answer to the owner is exactly "PHASE: complete" when every point above was seen working, or "PHASE: open: " and what is missing.`; };
 /* when only the look at the last change is missing, only that is asked for: everything else was seen already */
 const SMALL = /^(Nobody has (reviewed|tested) the last change|These files were changed after the review|These files changed while the review ran|The last report of .* has no verdict|.* was stopped before the report)/;
 export const again = why => `This phase is not finished yet: ${why}\n${SMALL.test(why) && !/ still says that it is not right|The test could not be done|Only a part of it was tested/.test(why) ? 'Now that nobody builds, have what changed last, and what it touches, reviewed and tested, both at the same time and while the files stand still, with descriptions that begin with "[all]", and repair what they find. What was seen working before does not have to be tried again.' : 'Go on with exactly that: repair or build what is missing, have the last change reviewed and tested, and look at every point of the phase again.'}${why.includes(PART) ? ' Try the part that was not tested in another way. If this computer cannot do it at all, the tester names in its last line which part and why: "TESTED: partly (...)".' : ''} If something cannot be done here at all, say what and why, and what the owner would have to do. End with the line "PHASE: complete" or "PHASE: open: " and what is missing, or ${WAITS}.`;
 const ofPlan = f => f === FILE || /^docs\/.*\.md$/.test(f);
-const badPlan = why => `The plan cannot be used yet: ${why}\n${FILES}`;
+const badPlan = (why, spare) => `The plan cannot be used yet: ${why}\n${files(spare)}`;
 const LAST = { title: 'The whole product, with fresh eyes', goal: 'Somebody who did not build it uses the whole product, finds what is wrong or missing, and it is repaired.', checks: ['It starts from a clean copy the way the README says', 'Each kind of user can do their work from beginning to end', 'Every line of "ready for real customers" is done, or named as not done with its reason', 'All tests pass'], last: true };
 
 export class Journeys {
@@ -232,7 +235,7 @@ export class Journeys {
     const j = this.of(projectId); if (!j) return null; const p = this.now(j), c = this.chat(p ? p.chatId : j.plan), s = c ? this.runner.status(c.id) : 'idle';
     return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, ...(this.desk.needs ? this.desk.needs.view(j, this.desk.needs.ofPlan(j, s === 'idle')) : {}), urgent: !!c?.urgent, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder, ...startsOf(j.command, j.folder, j.began, this.store.project(projectId).path) } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
       /* it goes on without the owner, but nobody works right now */
-      rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
+      rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', joins: j.state === 'agree' ? (j.team || []).filter(n => this.spare(j.projectId, j).includes(n)).map(titled) : [], asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
       phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
   }
 
@@ -243,14 +246,22 @@ export class Journeys {
     if (!this.store.agents(p).length) throw new UserError('A whole product needs a team. Add agents to this project first.');
     if (alone && [3, 4].some(n => !this.store.agents(p).some(a => stageOf(a.name) === n))) throw new UserError('To do it all without you, the team needs a reviewer and a tester. Add them to this project first.');
     this.able(model); if (mode === 'plan') mode = 'default';   /* "Plan only" may write no file, not even the plan */
-    most = this.dollars(most); const began = scriptsNow(p.path), c = await this.desk.create(projectId, planText(text, !!alone), mode, model || ''); c.title = 'Plan a whole product';
+    most = this.dollars(most); const began = scriptsNow(p.path), c = await this.desk.create(projectId, planText(text, !!alone, this.spare(projectId)), mode, model || ''); c.title = 'Plan a whole product';
     const j = { id: randomUUID(), projectId, text, alone: !!alone, auto: !!alone, most, mode: mode || 'default', model: model || '', state: 'planning', plan: c.id, phases: [], at: Date.now(), began };
     this.store.data.journeys = this.all.filter(x => x.projectId !== projectId); this.all.push(j); this.save(j); return this.view(projectId);
   }
   /* Codex does everything alone, so no step would ever have a review. The usual model may also change while a plan runs. */
   able(model) { if (this.runner.connections.who(model || this.store.data.usual || '') === 'codex') throw new UserError('A whole product needs a team with a reviewer, and Codex works alone. Choose another model.'); }
+  /* The ready experts that a plan may still ask for: not who is there, not whom the owner does not need, and not one that came with this plan and was taken out again. */
+  spare(projectId, j) { const p = this.store.project(projectId), have = new Set(this.store.agents(p).map(a => role(a.name))); return ROLES.map(r => r.name).filter(n => !have.has(n) && !p.noNeed?.includes(n) && !j?.joined?.includes(n)); }
+  /* They get the words of BotMates, and what the others were told about the field of the project. The next step starts with them. */
+  join(j, names, c) {
+    const may = this.spare(j.projectId, j), fields = this.store.agents(this.store.project(j.projectId)).map(a => fingerprint(a.instructions)?.field.split('\n\n')[0]).filter(Boolean), domain = fields.find((f, i) => fields.indexOf(f) !== i), came = [];
+    for (const n of names.filter(n => may.includes(n))) { const r = ROLES.find(r => r.name === n); try { this.store.createAgent(j.projectId, { name: n, title: r.title, tools: r.tools, instructions: instructionsFor(r, { domain }) }); came.push(n); } catch (e) { console.error(`${n} could not join the team:`, e.message); } }
+    if (!came.length) return; (j.joined ||= []).push(...came); this.runner.reload(j.projectId); const who = came.map(titled).join(', '); this.desk.tell(c, `${who} joined the team, because the plan needs this work.`);
+  }
   /* the plan as one short name: the owner agrees to what the page showed */
-  mark(j) { return createHash('sha256').update(JSON.stringify(j.phases)).digest('hex').slice(0, 16); }
+  mark(j) { return createHash('sha256').update(JSON.stringify(j.team?.length ? [j.phases, j.team] : j.phases)).digest('hex').slice(0, 16); }
   /* the limit after "allow more": the same amount again */
   next(j) { return Math.ceil(this.spent(j)) + (j.step || j.most || 10); }
   async files(c) {
@@ -263,8 +274,8 @@ export class Journeys {
   agree(id, { auto, most, seen } = {}) { return this.alone(this.one(id), j => { if (seen && j.state === 'agree' && seen !== this.mark(j)) throw new UserError('The plan has changed since you read it. Look at it again.'); if (auto !== undefined) j.auto = !!auto; if (most !== undefined) j.most = this.dollars(most); return this.take(j); }); }
   async take(j) {
     if (j.state !== 'agree') throw new UserError('This plan is not ready to agree to.'); const c = this.chat(j.plan); if (!c?.work?.dir) throw new UserError('The task with the plan is gone. Make a new plan.');
-    this.desk.settled(c.id); const { tree, files: all, read } = await this.files(c), plan = phasesOf(await read(FILE)), other = all.map(f => f.file).filter(f => !ofPlan(f) || steering(f)); if (this.over(j)) return; if (JSON.stringify(plan.phases) !== JSON.stringify(j.phases)) throw new UserError('The plan has changed since you read it. Look at it again.'); if (other.length) throw new UserError(`The plan also changed other files (${names(other)}). Open its task, look at them, and add it there first.`);
-    if (all.length) this.fits(await this.desk.add(c.id, tree)); if (this.over(j)) return; Object.assign(j, { name: plan.name || this.store.project(j.projectId).name, about: plan.about, phases: [...plan.phases, { ...LAST }], state: 'running' }); delete j.why; delete j.note; this.save(j);
+    this.desk.settled(c.id); const { tree, files: all, read } = await this.files(c), plan = phasesOf(await read(FILE)), other = all.map(f => f.file).filter(f => !ofPlan(f) || steering(f)); if (this.over(j)) return; if (JSON.stringify([plan.phases, plan.team]) !== JSON.stringify([j.phases, j.team || []])) throw new UserError('The plan has changed since you read it. Look at it again.'); if (other.length) throw new UserError(`The plan also changed other files (${names(other)}). Open its task, look at them, and add it there first.`);
+    if (all.length) this.fits(await this.desk.add(c.id, tree)); if (this.over(j)) return; Object.assign(j, { name: plan.name || this.store.project(j.projectId).name, about: plan.about, phases: [...plan.phases, { ...LAST }], state: 'running' }); delete j.why; delete j.note; this.join(j, plan.team, c); this.save(j);
   }
   /* whether the list of phases was in what the owner added from the task of the plan itself: then its copy has nothing new any more */
   async gave(c) { for (const u of this.desk.parts(c)) if ((await this.desk.copies.between(c.work.dir, u.before, u.after)).includes(FILE)) return true; return false; }
@@ -286,7 +297,7 @@ export class Journeys {
       else if (why === 'undone') for (const x of j.phases) delete x.undone;
       else if (why === 'circle' && c) { delete c.circle; await this.resume(c); }
       else if (why === 'budget' && c && c.interrupted !== 'budget') this.desk.budget.allow(c);
-      else if (why === 'gone' && !p) { const n = await this.desk.create(j.projectId, planText(j.text, j.alone), j.mode, j.model); n.title = 'Plan a whole product'; (j.plans ||= []).push(j.plan); Object.assign(j, { plan: n.id, state: 'planning', phases: [] }); }
+      else if (why === 'gone' && !p) { const n = await this.desk.create(j.projectId, planText(j.text, j.alone, this.spare(j.projectId)), j.mode, j.model); n.title = 'Plan a whole product'; (j.plans ||= []).push(j.plan); Object.assign(j, { plan: n.id, state: 'planning', phases: [] }); }
       else if (why === 'gone' && p) { (p.old ||= []).push(p.chatId); delete p.chatId; delete p.tries; }
       else if (why === 'failed' && c) await this.desk.retry(c.id);
       else if (c?.interrupted) await this.resume(c);
@@ -357,8 +368,8 @@ export class Journeys {
         if (!all.includes(FILE) && !await this.gave(c)) throw new UserError(`${FILE} is still the one from before this request. Look what is done already and what this request needs, then write it anew, also with "request": "${j.id.slice(0, 8)}" in it.`);
         plan = phasesOf(await read(FILE)); const stray = j.alone && !all.some(steering) ? all.filter(f => !ofPlan(f)) : [];   /* with one that steers agents it is the owner who looks */
         if (stray.length) throw new UserError(`These files do not belong to a plan: ${names(stray)}. Put them back as they were, or remove them when they are new.`);
-      } catch (e) { if (!(e instanceof UserError)) throw e; j.state = 'planning'; return this.push(j, j, c, badPlan(e.message), e.message); }
-      const was = JSON.stringify([j.state, j.name, j.phases]); Object.assign(j, plan, { state: 'agree' }); delete j.why; delete j.note; delete j.tries; if (JSON.stringify([j.state, j.name, j.phases]) !== was) { j.since = Date.now(); this.save(j); }
+      } catch (e) { if (!(e instanceof UserError)) throw e; j.state = 'planning'; return this.push(j, j, c, badPlan(e.message, this.spare(j.projectId)), e.message); }
+      const was = JSON.stringify([j.state, j.name, j.phases, j.team]); Object.assign(j, plan, { state: 'agree' }); delete j.why; delete j.note; delete j.tries; if (JSON.stringify([j.state, j.name, j.phases, j.team]) !== was) { j.since = Date.now(); this.save(j); }
       if (!j.alone) return; try { await this.take(j); } catch (e) { if (!(e instanceof UserError)) throw e; return this.wait(j, 'error', e.message); }
     }
     for (;;) {
@@ -368,7 +379,7 @@ export class Journeys {
         if (j.paused) return this.wait(j, 'paused'); if (j.most && this.spent(j) >= j.most) return this.wait(j, 'money');
         /* steps the owner has not read: only who said "do it all" has agreed to them already */
         if (p.added && !j.alone && !j.moreOk) return this.wait(j, 'more', names(j.phases.filter(x => x.added).map(x => x.title)));
-        this.able(j.model); const n = j.phases.indexOf(p), c = await this.desk.create(j.projectId, phaseText(j, n), j.mode, j.model); if (this.over(j)) return this.unstart(c); c.title = `${n + 1}. ${p.title}`; c.phase = true; p.chatId = c.id; delete j.why; delete j.note; return this.save(j);
+        this.able(j.model); const n = j.phases.indexOf(p), c = await this.desk.create(j.projectId, phaseText(j, n, this.spare(j.projectId, j)), j.mode, j.model); if (this.over(j)) return this.unstart(c); c.title = `${n + 1}. ${p.title}`; c.phase = true; p.chatId = c.id; delete j.why; delete j.note; return this.save(j);
       }
       const c = this.chat(p.chatId), why = this.stands(c); if (why === null) { if (j.why) { delete j.why; delete j.note; this.save(j); } return; }
       /* Added by the owner on the task itself: then it is done, whatever the team said. But not what was added while the work was cut off or waited for the owner: that part is only a part, and the step goes on. */
@@ -398,6 +409,8 @@ export class Journeys {
   }
   finish(j, p) {
     p.done = Date.now(); delete j.why; delete j.note;
+    /* with "do it all" a step may ask for an expert that a later one needs; otherwise the owner has agreed to a team and adds the rest */
+    const c = this.chat(p.chatId); if (j.alone && c) { let t = null; try { t = phasesIn(this.store.project(j.projectId).path).team; } catch { /* no list that can be read */ } if (t) this.join(j, t, c); }
     /* the look at the whole may find that something large is missing. Once: a plan that never ends helps nobody */
     if (p.last && !j.more) { j.more = true; try { const known = new Set(j.phases.map(x => x.title)), add = phasesIn(this.store.project(j.projectId).path).phases.filter(x => !known.has(x.title)).slice(0, MORE); if (add.length) j.phases.push(...add.map(x => ({ ...x, added: true })), { ...LAST, title: 'The whole product, once more', added: true }); } catch (e) { if (!(e instanceof UserError)) throw e; } }
     this.save(j);

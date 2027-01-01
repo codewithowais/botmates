@@ -15,7 +15,7 @@ const REPORT = `The coupon works in the cart.
 -const total = sum(items);
 +const total = applyCoupon(sum(items), code);
 \`\`\``;
-export const PRODUCT = { name: 'Clinic Desk', about: 'Bookings for many clinics, each one with its own patients.', phases: [{ title: 'Clinics, sign-in and rights', goal: 'A clinic signs up, invites its people, and nobody sees another clinic.', checks: ['Reception cannot open the settings', 'Clinic A gets "not found" for a patient of clinic B'] }, { title: 'Appointments for each day', goal: 'Reception books, moves and cancels an appointment.', checks: ['Two bookings for the same time are refused'] }] };
+export const PRODUCT = { name: 'Clinic Desk', about: 'Bookings for many clinics, each one with its own patients.', team: ['queue-engineer'], phases: [{ title: 'Clinics, sign-in and rights', goal: 'A clinic signs up, invites its people, and nobody sees another clinic.', checks: ['Reception cannot open the settings', 'Clinic A gets "not found" for a patient of clinic B'] }, { title: 'Appointments for each day', goal: 'Reception books, moves and cancels an appointment.', checks: ['Two bookings for the same time are refused'] }] };
 export const LINKED = 'orderNote', QUESTION = 'Which coupons should work?', CHOICE = 'One coupon for each order';
 
 export const ASKS = [
