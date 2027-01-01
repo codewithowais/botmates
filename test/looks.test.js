@@ -3,7 +3,7 @@ import './tidy.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { halfAgain, halfAt, HALVES, headOf, looksAt, modulesOf, openIn, touches } from '../server/looks.js';
-import { again, missing } from '../server/journey.js';
+import { again, halfAlone, missing } from '../server/journey.js';
 import { begins, cutOff } from '../server/progress.js';
 import { toItems } from '../server/messages.js';
 
@@ -177,4 +177,16 @@ test('after a stop the manager hears of each agent that was cut off, not of one 
   const at = (id, part, status, more) => ({ kind: 'tool', who: 'frontend', id, agentId: id, part, job: `${part ? `${part}: ` : ''}screens`, status, ...more }), say = (...x) => cutOff([{ kind: 'user', text: 'Build' }, ...x]);
   assert.match(say(at('a', 'Orders', 'failed'), at('b', 'Stock', 'failed'), at('c', 'Mail', 'done')), /report: frontend \(Orders: screens\), frontend \(Stock: screens\)\. That/); assert.equal(say(at('a', 'Orders', 'failed'), at('b', 'Orders', 'done')), '', 'done again'); assert.match(say(at('a', 'Orders', 'failed'), at('b', 'Stock', 'done')), /Orders/);
   assert.equal(say(at('a', 'Orders', 'failed'), at('c', 'Orders', 'done', { agentId: 'a', job: 'Continue with a new message' })), ''); assert.match(say(at('a', 'Orders', 'done'), at('c', 'Orders', 'failed', { agentId: 'a', job: 'Continue with a new message' })), /Orders: Continue/); assert.match(say(at('a', '', 'failed'), at('b', '', 'done', { beside: ['a'] })), /stopped/);
+});
+
+/* In a trial the manager had only one half look after a repair, twice. It was told at the end of the phase, and the other half then took an hour of its own. */
+test('the half that nobody has begun is named while the other one is at work', async () => {
+  const { Runner } = await import('../server/runner.js'), item = (id, who, job, status = 'done', more = {}) => ({ kind: 'tool', name: 'Agent', id, agentId: `a-${id}`, who, job, status, result: YES[who] || 'done', ...headOf(job).half ? { half: headOf(job).half } : {}, ...more }), call = (id, to, message, more = {}) => ({ kind: 'tool', name: 'SendMessage', id, detail: JSON.stringify({ to, message }), status: 'running', ...more });
+  const build = item('f', 'frontend', 'Build'), S = item('s', 'qa', '[all: server] data'), C = item('c', 'qa', '[all: screens] sizes'), fix = item('g', 'frontend', 'Repair'), run = x => ({ ...x, status: 'running', result: undefined });
+  for (const [want, ...items] of [['screens', build, run(S)], ['server', build, run(C)], ['', build, run(S), run(C)], ['', build, S, C], ['screens', build, S, C, fix, { ...run(S), id: 's2' }], ['screens', build, S, C, fix, call('m', 'a-s', 'Look again')], ['', build, S, C, fix, call('m', 'a-s', 'Look again'), call('n', 'a-c', 'Look again')],
+    ['', build, run(item('q', 'qa', '[all] everything'))], ['', build, S, C, run(fix), call('m', 'a-s', 'Look again')], ['', run(S)], ['', build, item('r', 'reviewer', '[all] x')], ['', build, S, C, fix, call('m', 'nobody', 'Look again')], ['', build, S, C, fix, call('m', 'a-s', 'Look again', { status: 'failed' })]]) assert.equal(halfAlone(items), want, JSON.stringify(items.map(i => [i.job || i.detail, i.status])));
+  /* the manager reads it before it rests, once for each repair, and only in a phase of a product */
+  const rests = Runner.prototype.rests, l = (items, more = {}) => ({ chat: { phase: true }, items, tools: new Map(items.filter(i => i.status === 'running').map(i => [i.id, i])), ...more }), started = { tool_name: 'Agent', tool_use_id: 's', tool_input: { run_in_background: true } }, woke = { tool_name: 'SendMessage', tool_use_id: 'm', tool_input: {} };
+  const a = l([build, run(S)]); assert.match(rests(a, started).hookSpecificOutput.additionalContext, /Start "\[all: screens\]" now as well/); assert.equal(rests(a, started).continue, false, 'said once'); assert.equal(rests(l([build, run(S)], { chat: {} }), started).continue, false); assert.equal(rests(l([build, run(S), run(C)]), started).continue, false);
+  const b = l([build, S, C, fix, call('m', 'a-s', 'Look again')]); assert.match(rests(b, woke).hookSpecificOutput.additionalContext, /all: screens/); assert.deepEqual(rests(b, woke), {}); assert.deepEqual(rests(l([build, S, C, fix, call('m', 'a-s', 'x'), call('n', 'a-c', 'x')]), woke), {}, 'the other message is still on its way');
 });

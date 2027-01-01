@@ -30,6 +30,9 @@ test('one review and one test of the whole, one round of repairs, and only what 
   assert.match(phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), /one review and one test of the whole at the same time/);
   assert.match(rulesFor('qa', '/p'), /a port, a database and a new temporary folder of your own/); assert.match(rulesFor('architect'), /fix each address between them, the fields sent and answered/); assert.match(rulesFor('engineer'), /no stand-in server, and are tried on the real one/); assert.match(rulesFor('product'), /NOT ACCEPTED is only for what the owner asked for/);
 });
+test('what the user cannot see is a fault, and both halves look again after any repair', () => {
+  assert.match(rulesFor('qa', '/p'), /when the user cannot see what it says, such as an error outside the visible part of a phone\. The rest is a note/); assert.match(phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), /both look again at the same time, each at its half, also when the repair touched only one half/);
+});
 test('two that work side by side do not touch the files of the project', () => {
   assert.match(rulesFor('reviewer'), /Change no file of the project/); assert.match(rulesFor('qa', '/p'), /Never put an older version into the project's files/);
 });

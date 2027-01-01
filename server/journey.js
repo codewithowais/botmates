@@ -8,7 +8,7 @@ import { UserError } from './store.js';
 import { SHELF } from './skills.js';
 import { builds as builder, settled, stageOf, triedOf } from './progress.js';
 import { role } from '../web/role.js';
-import { halfAgain, halfAt, halfOf, looksAgain, looksAt, modulesOf, openIn, partOf, touches, touchesAgain } from './looks.js';
+import { HALVES, halfAgain, halfAt, halfOf, looksAgain, looksAt, modulesOf, openIn, partOf, touches, touchesAgain } from './looks.js';
 import { mustTrust } from './access.js';
 
 const MOST = 12, MORE = 3, TRIES = 2, FILE = 'docs/product/phases.json';
@@ -111,13 +111,8 @@ const PART = 'Only a part of it was tested.', untried = i => line([...String(i.r
 /* With "do it all" the team is asked for that part once more. When the test passed again and the tester still names what cannot be tried on this computer, another round changes nothing: the step is finished, and the owner reads what is left to try. */
 const askedAgain = items => { const k = items.findIndex(i => i.kind === 'user' && String(i.text || '').startsWith('This phase is not finished yet: ') && i.text.includes(PART)); return i => k >= 0 && items.indexOf(i) > k && stageOf(i.who) === 4 && saidBy(i) === 'part' && verdict(i) === 'PASS' && /\p{L}{3}/u.test(untried(i)); };
 export function leftToTry(all) { const items = settled(all), late = askedAgain(items); return [...new Set(items.filter((i, k) => i.who && late(i) && !items.slice(k + 1).some(x => x.who === i.who && x.agentId === i.agentId && stageOf(x.who) === 4)).map(untried))]; }
-export function missing(all, team = [], files = [], alone = false) {
-  const items = settled(all), asked = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), has = n => team.some(a => stageOf(a) === n);
-  /* "complete" with an exception is not complete */
-  const said = lastWord(items, asked);
-  if (!said) return 'The last line does not say whether the phase is complete.'; const more = said[2].replace(/^[\s*_`:.,\u2013-]+|[\s*_`]+$/g, '');
-  if (said[1].toLowerCase() === 'waits') return `Nobody can see what the owner has to start. The line is ${WAITS}, with one command of at most 200 signs in backquotes.`;
-  if (said[1].toLowerCase() === 'open' || more) return line(more, 600) || 'The team says that the phase is not complete.';
+/* The builders and the looks of a phase in the order they began, each look with what it is about */
+function looksOf(items, alone = false) {
   /* work that changes files. Code that a writer of papers changes is still seen, because the files are compared with what the reviewer saw */
   const builds = i => i.who ? builder(i) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || ''));
   const first = i => i.agentId && items.find(x => x.who && x.agentId === i.agentId) || i, looked = i => [3, 4].includes(stageOf(i.who)) && (i.status === 'done' || i.status === 'failed' && i.agentId);
@@ -128,6 +123,25 @@ export function missing(all, team = [], files = [], alone = false) {
   /* two share one look: one of them has the fixed name of a half, or two at the same time begin with one each. Then such a beginning counts as a half everywhere */
   const shared = at => { const l = list.filter(x => x.at === at); return l.some(x => halfAt(first(x.of)) || x.of !== first(x.of) && halfAgain({}, messageOf(x.of, true) || '') || l.some(y => x.beside?.includes(y.id) && halfOf(x.of) && halfOf(y.of) && halfOf(x.of) !== halfOf(y.of))); }, halved = { 3: shared(3), 4: shared(4) };
   for (const x of list) if (x.at) { const f = first(x.of); x.half = f === x.of ? halfAt(f, halved[x.at]) : halfAgain(f, messageOf(x.of, true) || '', halved[x.at]); }
+  return { list, m, first };
+}
+/* Which half of a look nobody has begun since the last work, while the other half is at work: said at once, both look at the same time; said at the end of the phase, one waits for the other.
+   Called when everything the manager sends at one moment has begun. A look that is at work counts as done here, and so does one that is just being woken (to: the agent it goes to). */
+export function halfAlone(all) {
+  const busy = i => i.status === 'running', to = i => { if (i.who || i.name !== 'SendMessage' || i.status === 'failed') return null; try { const id = String(JSON.parse(i.detail).to || ''); return all.findLast(x => x !== i && x.who && (x.agentId === id || x.called === id || x.who === id)); } catch { return null; } };
+  const items = all.map(i => { const of = to(i), x = of ? { ...i, who: of.who, agentId: of.agentId, status: 'running' } : i; return x.who && busy(x) && [3, 4].includes(stageOf(x.who)) ? { ...x, status: 'done', result: 'PASS' } : x; }); if (items.some(i => i.who && busy(i) && builder(i))) return '';
+  const { list } = looksOf(items), build = list.findLastIndex(x => x.build); if (build < 0) return '';
+  for (const at of [4, 3]) { const now = list.slice(build + 1).filter(x => x.at === at); if (!now.length || !now.every(x => HALVES.includes(x.half))) continue; const left = HALVES.filter(h => !now.some(x => x.half === h)); if (left.length === 1) return left[0]; }
+  return '';
+}
+export function missing(all, team = [], files = [], alone = false) {
+  const items = settled(all), asked = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), has = n => team.some(a => stageOf(a) === n);
+  /* "complete" with an exception is not complete */
+  const said = lastWord(items, asked);
+  if (!said) return 'The last line does not say whether the phase is complete.'; const more = said[2].replace(/^[\s*_`:.,\u2013-]+|[\s*_`]+$/g, '');
+  if (said[1].toLowerCase() === 'waits') return `Nobody can see what the owner has to start. The line is ${WAITS}, with one command of at most 200 signs in backquotes.`;
+  if (said[1].toLowerCase() === 'open' || more) return line(more, 600) || 'The team says that the phase is not complete.';
+  const { list, m, first } = looksOf(items, alone);
   /* work under no name that may touch everything: with two modules each of them is looked at again, otherwise it needs a look at everything */
   const parts = [...m.sure, ...m.more, ...(m.sure.length < 2 && list.some(x => x.build && !x.scope && !(x.of.who && !first(x.of).all && partOf(first(x.of).job))) ? [''] : [])];
   const changed = list.some(x => x.build) || files.some(f => code(String(f?.file ?? f))), open = openIn(list, [3, 4].filter(n => has(n) && (n === 4 || changed)), parts); if (!open.length) return '';
@@ -176,7 +190,7 @@ Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title
 `}
 How to work:
 - First see whether the database, or whatever else the tests need, answers. If the sandbox stops it, now or later, end at once with the line ${WAITS}: the owner starts it, and you go on.
-- Take the full way: design, build, one review and one test of the whole at the same time, product check. When server and screens both changed, two testers start together: "[all: server]" (data, rights, long checks) and "[all: screens]" (in the browser). After repairs both look again, each at its half.
+- Take the full way: design, build, one review and one test of the whole at the same time, product check. When server and screens both changed, two testers start together: "[all: server]" (data, rights, long checks) and "[all: screens]" (in the browser). After repairs both look again at the same time, each at its half, also when the repair touched only one half.
 - Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Nobody changes a file while the last review and the last test run: they count only for what they saw. Tests are written before them, and what a test run leaves behind is ignored by Git.
 - Everything from before must still work: QA runs all its tests and long checks once, at the end, and after a later repair only what that touches. Data from before must survive.
 - ${j.alone ? ALONE : 'Decide small things yourself and write them down. Ask the owner only when nobody else can decide and the work cannot go on without it.'}

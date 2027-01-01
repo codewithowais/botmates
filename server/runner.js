@@ -31,6 +31,7 @@ import { Connections } from './connections.js';
 import { CodexChats, codexQuery } from './codex.js';
 import { readProfile, skillsFor } from './profile.js';
 import { UserError, isFresh } from './store.js';
+import { halfAlone } from './journey.js';
 import { childEnv } from './shell.js';
 export { childEnv, terminalPath } from './shell.js';
 
@@ -284,7 +285,7 @@ export class Runner {
         ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, /* a task's copy is a folder for once: notes that Claude Code keeps for a folder would never be read again */ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...(chat.work ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {}), ...childEnv(), ...way.env, ...this.marked(l, dir) },
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
-          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }, { matcher: 'Agent|Task', hooks: [async i => this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }],
+          PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }, { matcher: 'Agent|Task|SendMessage', hooks: [async i => this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.commandOver(l, i)] }],
           PreToolUse: [{ hooks: [async (i, _, o) => { if (i.agent_id) await this.still?.(chat.id, i.agent_type, o?.signal); l.where.set(i.tool_use_id, i.cwd); if (l.where.size > 200) l.where.delete(l.where.keys().next().value); const no = this.limit(l, i); return no.hookSpecificOutput ? no : this.warned(l, i); }] }, { matcher: 'Bash|PowerShell', hooks: [async i => this.mayRun(l, i, dir)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.outside(l, i, project, dir), async () => this.taken(l), async i => this.holds(l, i, dir)] }, { matcher: 'Read', hooks: [unseen(() => this.connections.blind(chat.model), mayRead(ownFolders(linked ? { path: dir } : project)))] }] },
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
@@ -329,8 +330,11 @@ export class Runner {
   /* An agent works in the background now, and the manager is called again when it is done. Without this it is asked once more at once, reads its whole chat again and only says that it waits.
      Not when it has something else to read first: another tool of the same moment, or an agent whose report is already there. */
   rests(l, i) {
-    if (l.chat.agent || i.agent_id || !i.tool_input?.run_in_background || l.stopping) return {};
-    return [...l.tools.values()].some(t => t.status === 'running' && !t.who) ? {} : { continue: false, stopReason: 'The agent is at work.' };
+    if (l.chat.agent || i.agent_id || l.stopping) return {}; const sent = i.tool_name === 'SendMessage', more = [...l.tools.values()].some(t => t.status === 'running' && !t.who && !(sent && t.id === i.tool_use_id));
+    /* once for each half and each time somebody built */
+    const half = l.chat.phase && !more ? halfAlone(l.items || []) : '', mark = half && `${half} ${l.items.findLast(x => x.who && builds(x))?.id}`;
+    if (half && l.halfTold !== mark) { l.halfTold = mark; return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `BotMates: only one half of the look has begun since the last change. Start "[all: ${half}]" now as well, unless you have just done it, so that both run at the same time: the phase is complete only when both halves saw the last change, however small it was.` } }; }
+    return sent || !i.tool_input?.run_in_background || more ? {} : { continue: false, stopReason: 'The agent is at work.' };
   }
   /* Several agents build in one folder, each its own module. A file that one of them has written belongs to it until that piece of work ends, however it ends: the others would write over it without seeing it.
      Only an agent that is known to be at work holds a file, so nothing is locked for ever. A file that a command plainly writes is treated the same (mayRun); the rest of what commands do is noticed afterwards (commandOver). */

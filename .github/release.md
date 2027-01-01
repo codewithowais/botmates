@@ -1,3 +1,9 @@
+### New in 0.37
+
+- **After a repair both testers look again at the same time.** In large work one tester tries the server and one the screens. After a repair the manager sometimes sent only one of them, and the other half was asked for only at the end, twice in one phase of a real product. Now BotMates says it at once.
+- **A message the user cannot see fails the test.** A tester had seen that an error on a phone stood outside the visible part, and only noted it. It was repaired an hour and a half later than it could have been.
+- **Review and test do not wait for a measurement.** Who builds runs only the tests of its own change and reports. Long checks of the whole are left for QA, and speed is measured once.
+
 ### New in 0.36
 
 - **BotMates tells you how much of your Claude plan is used:** at 50%, and then at every 10%, for the session and for the week. The work goes on until the plan is used up, then it waits and goes on by itself.
