@@ -1,5 +1,5 @@
 @font-face{font-family:Familjen;src:url(font.woff2) format("woff2");font-weight:400 700;font-display:swap}
-:root{color-scheme:light dark;--ink:light-dark(#1b1e2b,#eef0f6);--soft:light-dark(#545b6e,#a9b0c2);--page:light-dark(#fff,#15171f);--sheet:light-dark(#fff,#1f222d);--tint:light-dark(#eef1ff,#1c2030);--line:light-dark(#dcdff0,#343949);--cobalt:#3444c8;--sun:#fbc540;--busy:light-dark(#3444c8,#9dabff);--good:light-dark(#1a7f5a,#5ccb9c)}
+:root{color-scheme:light dark;--ink:light-dark(#1b1e2b,#eef0f6);--soft:light-dark(#545b6e,#a9b0c2);--page:light-dark(#fff,#15171f);--sheet:light-dark(#fff,#1f222d);--tint:light-dark(#eef1ff,#1c2030);--line:light-dark(#dcdff0,#343949);--cobalt:#3444c8;--sun:#fbc540;--busy:light-dark(#3444c8,#9dabff);--good:light-dark(#14704d,#5ccb9c)}
 *{box-sizing:border-box}[hidden]{display:none!important}html{scroll-behavior:smooth;scroll-padding-top:20px}
 body{margin:0;background:var(--page);color:var(--ink);font:18px/1.55 Familjen,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0;padding:0}ul,ol{list-style:none}button,input{font:inherit;color:inherit}button{cursor:pointer}

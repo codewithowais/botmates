@@ -4,6 +4,7 @@
 - **Missing experts join by themselves in a whole product.** When the plan needs, for example, a queue or a phone expert whom the team lacks, they join from BotMates' own library. You read their names before you say yes.
 - **Designs with a look of their own.** The design experts begin with one idea from your subject and one design system, show the real product on the start page, build quiet and dense work tools, and check that all screens belong together. They know what makes a page look old or machine-made, and avoid it.
 - **Repairs begin as soon as the first reviewer or tester finds something.** The builders prepare while the other tests finish. BotMates holds their changes until then, so nothing counts as tested that was not.
+- **Every picture is measured too.** When an agent takes a picture of your app, BotMates also names what is cut off, covered, overlapping, too pale, too small for a finger or out of sight, with its place. The builder repairs it before it reports, and not a whole round later.
 - **A test that hangs is asked why.** Agents try a large test with a little data and a short limit first, and do not simply start it again.
 
 ### New in 0.41
