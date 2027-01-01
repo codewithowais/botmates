@@ -1,3 +1,10 @@
+### New in 0.44
+
+- **One missing program no longer stops a whole phase.** Only the part that needs it waits, and the team builds everything else first. With the plan you now read which programs this computer lacks, and the command for each.
+- **No more waiting for the same answer.** With "do it all", a program such as npm could ask for the same address again and again, and each time a minute went by. Now the same address gets the same no at once for ten minutes.
+- **Long tests run once.** A load test begins only when a small one ran without an error, one that passed is not repeated without a reason, and after a repair only what changed is timed.
+- **New versions of BotMates are checked faster.** The tests on Windows run in four parts, and a version that has passed is not tested a second time.
+
 ### New in 0.43
 
 - **New versions reach you sooner.** The browser test of BotMates now runs in three parts at the same time, with every step and check it had before.
