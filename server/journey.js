@@ -119,7 +119,7 @@ function looksOf(items, alone = false) {
   const builds = i => i.who ? builder(i) : /^(Edit|MultiEdit|Write|NotebookEdit)$/.test(i.name || '') && code(String(i.summary || ''));
   const first = i => i.agentId && items.find(x => x.who && x.agentId === i.agentId) || i, looked = i => [3, 4].includes(stageOf(i.who)) && (i.status === 'done' || i.status === 'failed' && i.agentId);
   /* a look that never began (refused, no agent) is none */
-  const late = alone ? askedAgain(items) : () => false, list = items.flatMap(i => builds(i) ? [{ build: true, of: i }] : i.who && looked(i) ? [{ of: i, at: stageOf(i.who), who: i.who, name: named(i), id: i.id, agent: i.agentId, said: late(i) ? 'yes' : saidBy(i), fine: /^(APPROVED|PASS)$/.test(verdict(i)), early: i.early, beside: i.beside }] : []);
+  const late = alone ? askedAgain(items) : () => false, list = items.flatMap(i => builds(i) ? [{ build: true, of: i, amid: i.amid }] : i.who && looked(i) ? [{ of: i, at: stageOf(i.who), who: i.who, name: named(i), id: i.id, agent: i.agentId, said: late(i) ? 'yes' : saidBy(i), fine: /^(APPROVED|PASS)$/.test(verdict(i)), early: i.early, beside: i.beside }] : []);
   const m = modulesOf(list.map(x => x.build ? { build: true, ...x.of.who ? first(x.of) : { job: '' } } : x));
   for (const x of list) { const i = x.of, f = i.who && first(i); x.scope = !f ? null : f === i ? (x.build ? touches : looksAt)(i, m) : (x.build ? touchesAgain : looksAgain)(f, messageOf(i, !x.build), m); }
   /* two share one look: one of them has the fixed name of a half, or two at the same time begin with one each. Then such a beginning counts as a half everywhere */
@@ -135,6 +135,13 @@ export function halfAlone(all) {
   const { list } = looksOf(items), build = list.findLastIndex(x => x.build); if (build < 0) return '';
   for (const at of [4, 3]) { const now = list.slice(build + 1).filter(x => x.at === at); if (!now.length || !now.every(x => HALVES.includes(x.half))) continue; const left = HALVES.filter(h => !now.some(x => x.half === h)); if (left.length === 1) return left[0]; }
   return '';
+}
+/* The tests that are at work and that this repair would spoil. The review, or one of two testers, has said what is wrong while another test still runs: the repair begins at once, but its first change waits for these (Runner.untilTested).
+   Only a test holds it: a suite or a browser on files that are half changed finds faults that are none. Who only reads runs nothing, and looks at the repair again anyway.
+   Only a repair is held: new work beside a look at a finished part goes on as before. And no test that began while somebody was building: for that one the files never stood still. */
+export function testsBefore(items, run) {
+  const at = items.indexOf(run), look = i => i.who && [3, 4].includes(stageOf(i.who)); if (at < 0 || !run.amid || !builder(run)) return [];
+  return items.filter((t, k) => k < at && run.amid.includes(t.id) && t.status === 'running' && stageOf(t.who) === 4 && !t.early && items.slice(items.findLastIndex((x, n) => n < k && x.who && builder(x)) + 1, at).some(x => look(x) && x.status === 'done' && saidBy(x) === 'no'));
 }
 /* For work that belongs to no plan: who said no, was cut short or could try nothing, and was not answered since. Empty when nobody did. */
 export function saidNo(all) { const { list, m } = looksOf(settled(all)); return [...new Set(openIn(list, [], [...m.sure, ...m.more]).filter(x => ['no', 'none', 'cut'].includes(x.why)).flatMap(x => x.names))]; }

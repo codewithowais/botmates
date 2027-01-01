@@ -31,6 +31,7 @@ async function team(names = []) {
   const fire = async (event, i) => { let said = ''; for (const m of hooks[event]) if (!m.matcher || new RegExp(`^(${m.matcher})$`).test(i.tool_name)) for (const f of m.hooks) { const o = (await f({ hook_event_name: event, cwd: app, ...i })).hookSpecificOutput; if (o?.permissionDecision === 'deny') return o.permissionDecisionReason; if (o?.additionalContext) said += `[${o.additionalContext}]`; } return said; };
   const write = (f, text) => { fs.mkdirSync(path.dirname(path.resolve(app, f)), { recursive: true }); fs.writeFileSync(path.resolve(app, f), text); };
   return { app, r, l, chat, write, read: f => fs.readFileSync(path.join(app, f), 'utf8'),
+    report(id, text) { l.items.find(i => i.id === id).result = text; this.over(id); },
     go(id, who, job) { r.handle(l, { type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { subagent_type: who, description: job, run_in_background: true } }] } }); r.handle(l, { type: 'system', subtype: 'task_started', task_id: `${id}k`, tool_use_id: id }); },
     wake(id, of) { r.handle(l, { type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'SendMessage', input: { to: `${of}k`, message: 'more' } }] } }); r.handle(l, { type: 'system', subtype: 'task_started', task_id: `${of}k`, tool_use_id: id }); },
     over(id, status = 'completed', agent = id) { r.handle(l, { type: 'system', subtype: 'task_notification', task_id: `${agent}k`, tool_use_id: id, status, summary: 'x' }); },
@@ -261,6 +262,26 @@ test('read again after a restart, an agent that was waiting is only done when it
 test('the manager does not wait with a command while its agents work', async () => {
   const t = await team(); assert.equal(await t.run('', 'sleep 5'), '', 'nobody is at work'); t.go('a', 'backend-engineer', 'x');
   for (const c of ['sleep 5', 'sleep 5 && echo ok', 'sleep 60; true', 'sleep 2m; sleep 3']) { assert.ok(onlyWaits(c), c); assert.match(await t.run('', c), /End your turn now: you are told when they finish/, c); assert.equal(await t.run('a', c), '', 'an agent may wait for its server'); }
-  for (const c of ['sleep 5 && cat out.txt', 'echo sleep 5', 'sleep 1; curl localhost:3000', 'npm test', 'sleep 1; echo x > a.txt']) assert.equal(onlyWaits(c), false, c);
-  t.over('a'); assert.equal(await t.run('', 'sleep 5'), ''); t.r.close(t.chat.id);
+  for (const c of ['sleep 5 && cat out.txt', 'echo x > a.txt', 'echo $(npm test)', 'true && npm test', 'echo `cat out.txt`', 'cd "$X" && npm test; true', 'date', 'sleep 1; curl localhost:3000', 'npm test', 'sleep 1; echo x > a.txt']) assert.equal(onlyWaits(c), false, c);
+  for (const c of ['true', ':', 'echo "No-op"', 'echo waiting; true', '# No-op', '', ' ', 'printf ok', 'wait', 'echo sleep 5']) { assert.ok(onlyWaits(c), c); assert.match(await t.run('', c), /End your turn now/, c); assert.equal(await t.run('a', c), '', c); }
+  /* said once, then its turn ends by itself, until somebody else is at work */
+  const ask = () => t.r.mayRun(t.l, { tool_name: 'Bash', tool_use_id: 'z', tool_input: { command: 'true' } }, t.app); assert.equal(ask().continue, false); t.go('b', 'qa-engineer', 'x'); assert.equal(ask().continue, undefined); assert.equal(ask().continue, false); t.over('b');
+  t.over('a'); for (const c of ['sleep 5', 'true']) assert.equal(await t.run('', c), ''); t.r.close(t.chat.id);
+});
+
+test('a repair begins while a test still runs: it reads and prepares, and its first change waits for the end of the test', async () => {
+  const soon = p => Promise.race([p.then(no => no || 'done'), new Promise(r => setTimeout(r, 450, 'waits'))]), begin = async (looks = [['r', 'reviewer', 'CHANGES NEEDED'], ['q', 'qa-engineer']]) => { const t = await team(); t.go('f', 'frontend-engineer', 'Build'); t.over('f'); for (const [id, who] of looks) t.go(id, who, 'x'); for (const [id, , said] of looks) if (said) t.report(id, said); return t; };
+  let t = await begin(); t.go('g', 'frontend-engineer', 'Repair'); t.go('h', 'backend-engineer', 'Repair');
+  const out = path.join(temp(), 'try.js'); assert.equal(await soon(t.edit('g', out)), 'done', 'outside the project it may try things'); assert.equal(await soon(t.run('g', 'npm test')), 'done'); assert.equal(await soon(t.run('g', `cat src/a.js > ${slash(out)}`)), 'done');
+  const all = [t.edit('g', 'src/a.js'), t.edit('h', 'src/b.js', 'Write'), t.run('h', "sed -i '' s/a/b/ src/c.js"), t.run('g', 'npm install x')]; for (const p of all) assert.equal(await soon(p), 'waits'); assert.ok(!fs.existsSync(path.join(t.app, 'src/a.js'))); assert.match(t.l.items.find(i => i.id === 'g').now, /waits until the test has ended/);
+  /* the end of the test lets all of them go on. Two who waited for one file do not write over each other */
+  const two = ['g', 'h'].map(id => t.begin(id, '', { file_path: 'src/e.js' }, 'Edit').then(x => x.no)); assert.equal(await soon(two[1]), 'waits'); t.report('q', 'PASS\nTESTED: yes'); assert.deepEqual(await Promise.all(all), ['', '', '', '']); const said = await Promise.all(two); assert.equal(said.filter(Boolean).length, 1, 'also when neither has written yet'); assert.match(said.join(''), /is at work and has written/); assert.equal(await t.edit('g', 'src/d.js'), ''); assert.match(await t.edit('h', 'src/d.js'), /is at work and has written/); t.r.close(t.chat.id);
+  /* nobody waits for who only reads, without a finding, or for a test that began while somebody built */
+  for (const looks of [[['q', 'qa-engineer', 'FAIL'], ['r', 'reviewer']], [['r', 'reviewer', 'APPROVED'], ['q', 'qa-engineer']], [['r', 'reviewer'], ['q', 'qa-engineer']]]) { t = await begin(looks); t.go('g', 'frontend-engineer', 'x'); assert.equal(await soon(t.edit('g', 'src/a.js')), 'done', JSON.stringify(looks)); t.r.close(t.chat.id); }
+  t = await begin([['r', 'reviewer', 'CHANGES NEEDED']]); t.go('g', 'frontend-engineer', 'x'); t.go('q', 'qa-engineer', 'x'); assert.equal(await soon(t.edit('g', 'src/a.js')), 'done'); t.r.close(t.chat.id);
+  /* one of two testers, a builder that was woken, a test that was cut off */
+  t = await begin([['s', 'qa-engineer', 'FAIL'], ['q', 'qa-engineer']]); t.wake('w', 'f'); let p = t.edit('f', 'src/a.js'); assert.equal(await soon(p), 'waits'); t.over('q', 'failed'); assert.equal(await p, ''); t.r.close(t.chat.id);
+  /* never for ever: after the limit it goes on, and a stop ends it */
+  t = await begin(); t.r.limits.tested = 0.005; t.go('g', 'frontend-engineer', 'x'); assert.equal(await t.edit('g', 'src/a.js'), ''); t.r.close(t.chat.id);
+  t = await begin(); t.go('g', 'frontend-engineer', 'x'); p = t.edit('g', 'src/a.js'); assert.equal(await soon(p), 'waits'); t.l.stopping = true; assert.match(await p, /stopped/); t.r.close(t.chat.id);
 });

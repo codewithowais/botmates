@@ -68,9 +68,12 @@ export const halfAgain = (was, text, shared) => { const h = headOf(text); return
 export const looksAgain = (was, text, m) => { const h = text === null ? null : headOf(text); return !h ? [] : h.all || h.fixed ? looksAt(h, m) : looksAt(was, m); };
 
 /* What is still open at the end of a phase. One rule: each module, or simply everything when there are none, needs a yes of each kind after the last work on it, and everybody who did not say yes must be answered.
-   list, in the order things began: { build: true, scope } for work that changes files, or { at: 3 review or 4 test, who, id, agent, scope, half, said, early, beside, fine } for a look. half: one of HALVES, or anything else for the whole; everything is looked at when both halves were.
+   list, in the order things began: { build: true, scope, amid } for work that changes files, or { at: 3 review or 4 test, who, id, agent, scope, half, said, early, beside, fine } for a look. half: one of HALVES, or anything else for the whole; everything is looked at when both halves were.
    fine: a report with PASS, also when only a part was tested: it takes back an earlier no, and what was not tested stays open by itself.
    said: 'yes', 'no', 'mute' (a report without a verdict), 'cut' (stopped before the report), 'none' or 'part' (not or only partly tested). early: somebody was still building. beside: the ids of those with the same name who ran at the same time.
+   amid: the ids of the looks that were at work when this work began. A repair may begin before every report is there, and then nothing may pass for seen that was not:
+   - A look counts by its beginning. What began before a repair is no yes for what the repair touches, whenever its report comes.
+   - A no is repaired only by work that began after it was said, or whose builder was told of it while at work (told in progress.js). Otherwise somebody fresh could say yes over a finding that nobody had heard of.
    modules: every part that needs its look; '' is the rest of the work, which only a look at everything covers.
    need: which kinds of looks are asked for. Gives back [{ at, why: 'never' | 'half' (then with half: the one that is missing) | what was said, names: modules or who }], the first one first. */
 export function openIn(list, need, modules = []) {
@@ -80,7 +83,7 @@ export function openIn(list, need, modules = []) {
     const last = u => list.findLastIndex(x => x.build && about(x, u)), part = (x, h) => !HALVES.includes(x.half) || x.half === h, names = a => a.scope?.some(u => units.includes(u)) ? a.scope : units;
     const twins = (a, b) => a.beside?.includes(b.id) || b.beside?.includes(a.id);
     /* a later yes about the same. The same agent speaks for itself. Another one with the same name (a tester for any tester, unless it was a no) does when they did not run at once; after a no only when somebody repaired it in between. */
-    const answers = (a, b) => b.k > a.k && (b.said === 'yes' || a.said === 'no' && b.said === 'part' && b.fine) && !b.early && (!!a.agent && a.agent === b.agent || (a.who === b.who || at === 4 && a.said !== 'no') && !twins(a, b) && (a.said !== 'no' || list.slice(a.k + 1, b.k).some(x => x.build && names(a).some(u => about(x, u)))));
+    const answers = (a, b) => b.k > a.k && (b.said === 'yes' || a.said === 'no' && b.said === 'part' && b.fine) && !b.early && (!!a.agent && a.agent === b.agent || (a.who === b.who || at === 4 && a.said !== 'no') && !twins(a, b) && (a.said !== 'no' || list.slice(a.k + 1, b.k).some(x => x.build && !x.amid?.includes(a.id) && names(a).some(u => about(x, u)))));
     if (need.includes(at)) { const none = HALVES.map(h => units.filter(u => !looks.some(x => x.k > last(u) && !x.early && about(x, u) && part(x, h)))), never = none[0].filter(u => none[1].includes(u)), put = (why, us, more) => { if (us.length) out.push({ at, why, ...more, names: us.map(u => modules.find(m => low(m) === u) || u).filter(Boolean) }); }; put('never', never); HALVES.forEach((half, n) => put('half', none[n].filter(u => !never.includes(u)), { half })); }
     /* what was not finished before the last work on it is looked at again anyway; a no stays */
     for (const a of looks) { if (a.said === 'yes' || a.early && a.said !== 'no') continue; const left = names(a).filter(u => a.said === 'no' || a.k > last(u)); if (left.some(u => HALVES.some(h => part(a, h) && !looks.some(b => answers(a, b) && about(b, u) && part(b, h))))) out.push({ at, why: a.said, names: [a.name || a.who] }); }

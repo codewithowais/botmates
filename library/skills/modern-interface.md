@@ -50,7 +50,7 @@ Write what this owner would say about their real things. Example names and price
 
 ## 6. Look at it and repair it, before you report
 
-A page that needs no server stays plain files with an index.html, without package.json: then the picture tool and "Try it" show it. Take pictures at 1280 and 390 of the whole page (a long one in parts, with `from`), and one in dark. Open them and answer in words:
+A page that needs no server stays plain files with an index.html, without package.json: then the picture tool and "Try it" show it. Take pictures at 1280 and 375 of the whole page (a long one in parts, with `from`), and one in dark. Open them and answer in words:
 
 - What do I see first? Can a stranger say what this is and what to do next?
 - Is a part of the first screen empty? Does something end before the line it should reach? Is anything small, cut off, covered, or open that should be closed?

@@ -1,7 +1,7 @@
 /* Turns Claude Code messages into the simple items the screen shows:
    {kind:'user'|'text'|'tool'|'notice', id, ...} */
 import { skillIn } from './skills.js';
-import { begins, ended } from './progress.js';
+import { begins, ended, told } from './progress.js';
 import { explains, SAID } from './explain.js';
 import { sameAgent } from '../web/role.js';
 const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
@@ -162,7 +162,7 @@ export function toItems(messages, helper = false, team = []) {
         if (b.type === 'text' && (signedOut(b.text) || m.message.model === '<synthetic>' && b.text.trim() === 'No response requested.')) continue;   /* written by the program after a stop, not by an agent */
         if (b.type === 'text' && b.text.trim()) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.text, ...(m.message.model === '<synthetic>' ? { program: true } : m.message.model ? { model: m.message.model } : {}) });
         else if (b.type === 'tool_use' && b.name === 'SubagentHandback') { if (b.input?.message && !handback(items, b.input.message)) items.push({ kind: 'text', id: `${m.uuid}:${items.length}`, text: b.input.message }); }
-        else if (b.type === 'tool_use') { const t = toolItem(b); if (t.who) { t.who = sameAgent(t.who, team); begins(recent(items), t); } tools.set(b.id, t); items.push(t); }
+        else if (b.type === 'tool_use') { const t = toolItem(b); if (t.who) { t.who = sameAgent(t.who, team); begins(recent(items), t); } if (b.name === 'SendMessage') told(items, b.input?.to); tools.set(b.id, t); items.push(t); }
       }
     }
     for (const i of items.slice(from)) i.at = at;

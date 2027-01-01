@@ -127,8 +127,12 @@ export function writes(command, cwd, scripts = new Map(), win = WIN) {
   }
   return { sure, maybe: [...maybe] };
 }
-/* Nothing but waiting: "sleep 5", also with a word after it */
-export function onlyWaits(command) { const all = parts(command, path.sep).map(p => p.w); return all.some(w => /^(sleep|start-sleep)$/i.test(w[0])) && all.every(w => !w.to && /^(sleep|start-sleep|echo|printf|true|:|date|for|done)$/i.test(w[0])); }
+/* Nothing but waiting: "sleep 5", also with a word after it, and a command that does nothing at all: "true", "echo waiting", "# No-op". What it asks another command for, or where it goes, is something. */
+export function onlyWaits(command) {
+  if (String(command ?? '').split('\n').every(l => /^\s*(#|$)/.test(l))) return true; const all = parts(command, path.sep).map(p => p.w);
+  if (!/\b(cd|pushd|popd)\b/.test(command) && all.length && all.every(w => !w.to && /^(echo|printf|true|:|wait)$/i.test(w[0]) && !w.some(dark))) return true;
+  return all.some(w => /^(sleep|start-sleep)$/i.test(w[0])) && all.every(w => !w.to && /^(sleep|start-sleep|echo|printf|true|:|date|for|done)$/i.test(w[0]));
+}
 /* What a file looks like from outside: cheap, also for fifty of them */
 const isFolder = f => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
 export const seen = f => { try { const s = fs.statSync(f); return `${s.mtimeMs} ${s.size} ${s.ino}`; } catch { return 'gone'; } };

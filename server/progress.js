@@ -15,11 +15,14 @@ export function settled(items, busy = false) {
 /* Claude Code's own helpers that only read */
 export const looker = who => /^(explore|plan|claude-code-guide)$/.test(role(who));
 /* A review or a test may begin on a finished part while another is still being built. Then it says nothing about the last change, and that is written down when it begins: later nobody can see it.
+   amid: the looks that were at work when a builder began. Their reports were not there yet, so this work repairs nothing of what they find (openIn in looks.js).
    beside: who of the same name was at work then. Several with one name each have a module, so the yes of one is not the yes of the other. was: the piece of work this one goes on with. */
 export function begins(items, t, was) {
   const on = items.filter(i => i !== t && i.who && i.status === 'running'), h = was || headOf(t.job); if (!was) t.job = h.job; for (const k of ['part', 'fixed', 'all', 'half']) if (h[k]) t[k] = h[k];
-  if ([3, 4].includes(stageOf(t.who)) && on.some(builds)) t.early = true; const same = on.filter(i => i.who === t.who).map(i => i.id); if (same.length) t.beside = same; return t;
+  if ([3, 4].includes(stageOf(t.who)) && on.some(builds)) t.early = true; const looks = builds(t) ? on.filter(i => [3, 4].includes(stageOf(i.who))).map(i => i.id) : []; if (looks.length) t.amid = looks; const same = on.filter(i => i.who === t.who).map(i => i.id); if (same.length) t.beside = same; return t;
 }
+/* A builder at work gets a message: from now on it knows the reports that are there, so its work can answer them too. */
+export function told(items, to) { const r = to && items.findLast(i => i.who && builds(i) && i.status === 'running' && (i.agentId === to || i.who === to)); if (r?.amid) r.amid = r.amid.filter(id => items.some(i => i.id === id && i.status === 'running')); }
 /* who only reads, and who writes the papers */
 const PAPERS = /(^|-)((tech|technical|docs?)-writer|documentation(-\w+)?)$/; export const builds = i => stageOf(i.who) === 2 && !looker(i.who) && !PAPERS.test(role(i.who));
 /* QA says in the last line of its report whether it really tried the thing: the work of a tester who was stopped by a refused command is done, but nothing was tested. An older report has no such line; there only plain words count.
@@ -56,8 +59,8 @@ export function proofOf(whole, busy = false) {
   if (!all.length) for (const i of now.filter(i => i.who && stageOf(i.who) === 4 && i.status === 'done').slice(-1)) for (const m of String(i.result || '').matchAll(/(?<![\w.:/\\])((?:\/|[A-Za-z]:[\\/])[^\n`"'<>()]*?[\\/]proof[\\/][^\n`"'<>()\\/]+[\\/]([\w-]+)-(\d{3,4})-[0-9a-f]{8}\.png)/g)) all.push({ alt: `${m[2].replace(/-html$/, '').replace(/-/g, ' ')}, ${m[3]}`, path: m[1] });
   return [...new Map(all.map(p => [p.path, p])).values()].slice(0, 8);
 }
-/* A builder's work came to its end: whoever began to look, or to work under the same name, before that did so beside it. For a saved chat, where only the end tells that somebody was still at work. */
-export function ended(items, t) { for (const i of items.slice(items.indexOf(t) + 1)) if (i.who) { if (builds(t) && [3, 4].includes(stageOf(i.who))) i.early = true; if (i.who === t.who && !i.beside?.includes(t.id)) (i.beside ||= []).push(t.id); } }
+/* A builder's work came to its end: whoever began to look, or to work under the same name, before that did so beside it. The same for a look: who began to build before its end did not know its report. For a saved chat, where only the end tells that somebody was still at work. */
+export function ended(items, t) { for (const i of items.slice(items.indexOf(t) + 1)) if (i.who) { if (builds(t) && [3, 4].includes(stageOf(i.who))) i.early = true; if (builds(i) && [3, 4].includes(stageOf(t.who)) && !i.amid?.includes(t.id)) (i.amid ||= []).push(t.id); if (i.who === t.who && !i.beside?.includes(t.id)) (i.beside ||= []).push(t.id); } }
 /* After a stop: whose work was cut off. Without this the manager may go on as if a review had been done. Each agent by itself, because several may have one name; what somebody did again since then is left out. */
 export function cutOff(items) {
   const own = items.slice(Math.max(0, items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: |^The (owner stopped|limit in dollars|usage limit)|^(Claude Code stopped|BotMates was closed)/.test(i.text)))).filter(i => i.who);
