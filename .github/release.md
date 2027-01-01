@@ -1,3 +1,9 @@
+### New in 0.43
+
+- **New versions reach you sooner.** The browser test of BotMates now runs in three parts at the same time, with every step and check it had before.
+- **A patch waits for a running test too.** When a builder puts a patch into the files while QA tests them, BotMates holds it like any other change, so nothing counts as tested that was not.
+- **The website is easier to use on a phone:** its links are large enough for a finger.
+
 ### New in 0.42
 
 - **The manager staffs the work like a real lead.** The design now ends with a table: which part, which expert, which files, what it waits for and how much there is to write. Each part gets its own builder and all start at once. The longest part is shared by two when it really can be divided, and not when only its tests take long.
