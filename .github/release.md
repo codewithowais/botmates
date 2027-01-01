@@ -1,3 +1,8 @@
+### New in 0.40
+
+- **BotMates tells you outside this computer** when a team needs you or is done: on your phone with the free app ntfy, in Slack, in Discord, or at an address of your own. Turn it on in Settings, Notifications. A message names only what happened and the project, never code or questions. After you add a place, press "Send a test": it was tried with stand-ins, not yet with the real services.
+- **Second opinion.** Let another Claude model, or one of a service you connected, look at the finished work of a task. It only reads, says in a few lines what it found, and you choose what your team gets. Codex cannot do this, because it could read files outside the task.
+
 ### New in 0.39
 
 - **Many tasks from one list.** Paste a list, and every line becomes a task of its own, up to 20. They work at the same time, or one after the other: then the next begins when you have added the one before. Any waiting task can be put first.
