@@ -25,6 +25,7 @@ import { pulls } from '/pull.js';
 import { explaining } from '/explain.js';
 import { opinions } from '/opinion.js';
 import { points } from '/points.js';
+import { fromHere } from '/fromhere.js';
 import { budgetActions, askBudget } from '/budget.js';
 import { diffView } from '/diff.js';
 import { guide, guiding, begin } from '/guide.js';
@@ -142,7 +143,8 @@ const press = i => { i.tabIndex = 0; i.setAttribute('role', 'button'); return i;
 const picture = f => pictureOf(chat?.projectId || projectId, f);
 /* ---------- artifacts, beside the chat ---------- */
 let paper = null;
-const goBack = points({ el, api, post, guard, toast, dialog: (...a) => dialog(...a), chat: () => chat, again: async id => { await refresh(); if (chat?.id === id) await showChat(chat); } });
+const onward = fromHere({ el, post, guard, toast, dialog: (...a) => dialog(...a), chat: () => chat, open: async c => { await refresh([c.projectId]); await ways.open(c); } });
+const goBack = points({ el, api, post, guard, toast, dialog: (...a) => dialog(...a), onward, chat: () => chat, again: async id => { await refresh(); if (chat?.id === id) await showChat(chat); } });
 const openPaper = guard(async (file, name, from) => {
   const want = { file, name, projectId: from || chat?.projectId || projectId }, { url } = await post('/api/paper', { projectId: want.projectId, path: file }), r = await fetch(url); if (!r.ok) throw new Error((await r.json()).error); paper = want;
   $('papername').textContent = name || file.split(/[\\/]/).pop(); $('paper').hidden = false; document.body.classList.add('withpaper');
@@ -637,7 +639,7 @@ function drawHead() {
   if ($('cseal').dataset.who !== `${chat.agent}`) { $('cseal').replaceChildren(seal(chat.agent)); $('cseal').dataset.who = `${chat.agent}`; } $('cseal').className = s; act($('cseal').firstChild, s, s === 'working' ? nowWords() : '');
   $('cname').textContent = whose(chat.agent); drawTask();
   $('ctitle').textContent = chat.copyOf ? tr(`Copy of: ${own(chat.title)}`) : (chat.task || studioIs(chat.projectId)) && !chat.agent && chat.status === 'idle' ? several.title(chat.task) + chat.title : chat.taskTitle ? tr(`${s === 'waiting' ? 'Needs your answer' : s === 'working' ? 'Working' : 'Worked'} on: ${own(chat.taskTitle)}`) : s === 'waiting' ? tr('Needs your answer') : s === 'working' ? tr(chat.status === 'idle' ? 'Working for the manager…' : 'Working…') : a?.name ? jobOf(a.name, a.title) : a?.title || '';
-  drawNow(); queue.draw();
+  drawNow(); queue.draw(); onward.line($('kin'));
   $('handover').hidden = !chat.saved || chat.via || s !== 'idle';
   $('profile').hidden = !chat.agent;
   $('feedback').hidden = $('learned').hidden = studioIs(chat.projectId);
@@ -727,7 +729,7 @@ function draw(item) {
   if (item.kind === 'user') n = goBack.mark(el('div', { className: 'mine', dir: 'auto', lang: script({}, sent.text).lang || '' }, sent.text, sent.files.length > 0 && extra.sentFiles(sent.files, chat.projectId)), item);
   else if (item.kind === 'text') {
     n = say(el('div', { className: 'reply', dir: 'auto' }), item.text, item); /* several of this name were at work, each on a module */ if (item.part) n.prepend(el('small', { className: 'part', dir: 'auto' }, item.part));
-    if (chat?.id && item.text.length > 40) { const loud = el('button', { type: 'button', className: 'icon', title: 'Read aloud', ariaLabel: 'Read aloud', onclick: () => read(item.text, loud, toast) }, icon('sound')); n.append(el('div', { className: 'after' }, el('button', { type: 'button', className: 'icon', title: 'Copy this answer', ariaLabel: 'Copy this answer', onclick: guard(async e => { const b = e.currentTarget; await navigator.clipboard.writeText(item.text); done1(b); toast('Copied.'); }) }, icon('copy')), loud)); }
+    if (chat?.id && (item.text.length > 40 || onward.can())) { const long = item.text.length > 40, loud = el('button', { type: 'button', className: 'icon', title: 'Read aloud', ariaLabel: 'Read aloud', onclick: () => read(item.text, loud, toast) }, icon('sound')); n.append(el('div', { className: 'after' }, long && el('button', { type: 'button', className: 'icon', title: 'Copy this answer', ariaLabel: 'Copy this answer', onclick: guard(async e => { const b = e.currentTarget; await navigator.clipboard.writeText(item.text); done1(b); toast('Copied.'); }) }, icon('copy')), long && loud, onward.can() && onward.button(item))); }
   }
   else if (item.who) {
     const words = el('small', { dir: 'auto' }, item.status === 'running' && tr(item.now) || item.job), who = seal(item.who, item.status, item.now || item.job);
@@ -915,7 +917,7 @@ $('model').onchange = guard(async () => {
   const c = chat; try { const r = await post('/api/model', { chatId: c.id, model: v }); c.model = v; if (v) toast(r.switched ? `${models.nameOf(v).split(', ')[0]} goes on here. It is told what was said so far.` : `${models.nameOf(v).split(', ')[0]} answers from now on.`); else toast('Your usual model answers from now on.'); }
   catch (e) { if (chat === c) { $('model').value = c.model || ''; $('model').paint(); } throw e; }
 });
-$('copychat').onclick = guard(async () => { const c = await api('GET', `/api/chat?id=${chat.id}&all=1`); await navigator.clipboard.writeText(c.items.map(i => i.kind === 'user' ? `## You\n\n${i.text}` : i.kind === 'text' ? `## ${label(c.agent)}\n\n${i.text}` : i.who ? `## ${label(i.who)}\n\n${i.job}${i.result ? `\n\n${i.result}` : ''}` : '').filter(Boolean).join('\n\n')); toast('Copied. Paste it anywhere.'); });
+$('copychat').onclick = guard(async () => { const { text, keys } = await api('GET', `/api/chat/text?id=${chat.id}`); await navigator.clipboard.writeText(text); toast(keys ? `Copied. ${keys} ${keys === 1 ? 'key was' : 'keys were'} left out.` : 'Copied. Paste it anywhere.'); });
 $('look').onclick = () => {
   const name = chat.agent || '', p = dressing(el, lookOf(name));
   dialog(`The look of ${label(name)}`, 'It looks like this in every project.', [...p.parts, el('button', { type: 'button', className: 'quiet', onclick: guard(async () => { await post('/api/look', { name, reset: true }); $('dlg').close(); await refresh(); if (chat?.id) drawThread(); }) }, 'Use the normal look')], 'Save look', async () => { await post('/api/look', { name, ...p.pick }); await refresh(); if (chat?.id) drawThread(); });

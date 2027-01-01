@@ -111,6 +111,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 
   ![A pull request on its task, with a failed check and a button for the team](docs/pull.webp)
 - **Go back.** Set the files of a task back to before any of your last 30 messages, and undo that if you change your mind.
+- **New chat from here.** Press it on any message or answer: a new chat goes on from that place and knows nothing of what came later, and the old one stays as it is. From a task it is a task of its own, with the files of that moment where BotMates kept them.
 - **A limit in dollars** for one task or one day. The team finishes its step, stops and asks you. The price is an estimate, so it can go a little over.
 - **Updates inside the app.** The downloaded app looks for a new version once a day and tells you. You decide when to install it, and it never restarts while an agent works. From 0.29 on, the Mac and Windows apps usually download only what changed: 1 to 2 MB instead of 28. On a Mac and with the AppImage the old version comes back by itself if the new one does not start. Version 0.5.0 and older cannot do this yet: download the next version once.
 - **Backup** of what you made in one file, without keys and sign-ins. Restore only the parts you choose, and read each lesson of your agents before it comes back.

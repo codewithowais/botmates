@@ -329,6 +329,24 @@ export class Copies {
     } catch (e) { fs.rmSync(home, { recursive: true, force: true }); throw e; }
   }
 
+  /* A second task that begins with the files of this one: as they are now, or as they were at one of its points. This one is only looked at. What Git ignores (packages, .env) comes along as it is now. */
+  async twin(from, id, name = '') {
+    const home = path.join(this.root, id), dir = path.join(home, path.basename(from)), was = await snapshot(from, from); was.done();
+    fs.rmSync(home, { recursive: true, force: true }); fs.mkdirSync(home, { recursive: true });
+    try {
+      await copyFolder(from, dir, false, true); if (fs.lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })?.isSymbolicLink()) throw new UserError('The Git folder of this task is a link to another place, so it cannot be copied safely.');
+      const old = roomOf(from), base = await rev(from, `${BASE}^{commit}`), to = name && await rev(from, `${point(name)}^{commit}`);
+      await build(dir, base.length === 64 ? 'sha256' : 'sha1', async half => {
+        for (const f of ['config', CODED, SEEN, 'info/exclude', 'info/attributes']) { const t = plainFile(path.join(old, f)); if (t) fs.writeFileSync(path.join(half, f), t); } takeIndex(path.join(old, 'index'), path.join(half, 'index'));
+        for (const f of ['objects', 'lfs/objects']) { fs.mkdirSync(path.dirname(path.join(half, f)), { recursive: true }); await inTurn(from, () => gatherAll(path.join(old, f), path.join(half, f), ['info'])); }
+        fs.mkdirSync(path.join(half, 'objects', 'info'), { recursive: true }); const lent = plainFile(path.join(old, 'objects', 'info', 'alternates')); if (lent) fs.writeFileSync(path.join(half, 'objects', 'info', 'alternates'), lent);
+        for (const [n, c] of [[BASE, base], ...(to ? [[point('begin'), to]] : [])]) await run(program(), [...CALM, 'update-ref', n, c], { cwd: dir, env: { ...around(dir, dir), GIT_DIR: half } });
+      });
+      const now = await snapshot(dir, dir); now.done(); if (now.tree !== was.tree) throw new UserError('The files of this task were changing while they were copied. Try again in a moment.');
+      if (to) { await this.back(dir, 'begin', now.tree, ''); await this.forget(dir, 'begin'); } return { dir, files: (await this.changes(dir)).length };
+    } catch (e) { this.remove(id); throw e; }
+  }
+
   /* The Git folder of a new task. No agent has seen the copy yet, so a few plain values may come from the project's settings; programs, included files and hooks do not. */
   async room(dir, theirs, from = dir, rows = null) {
     const g = path.join(dir, '.git'), set = new Map((await run(program(), ['config', '--file', path.join(g, 'config'), '--no-includes', '-z', '--get-regexp', '^(core\\.(filemode|ignorecase|precomposeunicode|symlinks|excludesfile)|extensions\\.objectformat)$'], { ok: [1] })).out.split('\0').filter(Boolean).map(l => l.split('\n')));
