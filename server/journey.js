@@ -190,7 +190,7 @@ The folder may be empty, or hold a product that is already begun or in use. Look
 Let the product manager say who it is for and what each phase must show, and the architect how it is built and in which order. Then let the reviewer (the one for security too, if there is one) look for what is missing, too large or in the wrong order, and correct it. For screens with a new look, the plan says in a few lines how it looks and feels, and the design system is made before the first screen; show no looks to choose from now.
 ${alone ? ALONE : 'Ask the owner only what would change the plan and what nobody else can decide, all at once, at most four questions, each with your recommendation first. Decide the rest yourself and write it down.'}
 ${files(spare)}
-Then tell the owner in short, plain words: what they will have at the end, the phases, what you decided for them, and what only they can give (accounts, keys, a domain, legal texts).`;
+Then tell the owner in short, plain words: what they will have at the end, the phases, what you decided for them, and what only they can give (accounts, keys, a domain, legal texts). See now which programs of the whole plan this computer lacks, and name each with the command that installs it and the phase that needs it: later it stops the work.`;
 export const phaseText = (j, n, spare = []) => { const p = j.phases[n], last = p.last; return `${p.title}
 
 This is phase ${n + 1} of ${j.phases.length} of "${j.name}". ${p.added ? 'The last look at the whole product added this phase to the plan.' : j.alone ? 'The owner asked for the whole product in one request, and the team made the plan.' : 'The owner has agreed to the plan.'} Do not ask for approval of it again. Read docs/product/PLAN.md, docs/product/PROGRESS.md if it is there, and ${SKILL} (its path is for your agents too). What PROGRESS.md names as weak and could show data to the wrong person or lose work is repaired first.
@@ -205,7 +205,8 @@ Look at the whole product with fresh eyes, as if somebody else had made it. Star
 Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title).join('; ') || 'none'}. Leave the way open for them.
 `}
 How to work:
-- First see whether the database, or whatever else the tests need, answers. If the sandbox stops it, now or later, end at once with the line ${WAITS}: the owner starts it, and you go on.
+- First see whether the database, or whatever else nearly all tests need, answers. If the sandbox stops it, now or later, end at once with the line ${WAITS}: the owner starts it, and you go on.
+- Is something missing that only a part of this phase needs, such as a program to install? Then that part alone waits: build and test everything else first, write also what needs it, and end with that line only when nothing else is left to do.
 - Take the full way: design, build, one review and one test of the whole at the same time, product check. When server and screens both changed, two testers start together: "[all: server]" (data, rights, long checks) and "[all: screens]" (in the browser). After repairs both look again at the same time, each at its half, also when the repair touched only one half.
 ${last || n % 3 === 2 ? `- If people see screens, whoever tests them also looks at all important screens side by side, once: the second part of ${path.join(SHELF, 'design-check', 'new-look.md')}.
 ` : ''}- Each reviewer ends the report with a line APPROVED or CHANGES NEEDED, each tester has a line PASS or FAIL. Nobody changes a file while the last review and the last test run: they count only for what they saw. Tests are written before them, and what a test run leaves behind is ignored by Git.

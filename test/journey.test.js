@@ -324,6 +324,8 @@ test('what counts as finished, and which files always wait for the owner', async
   } finally { fs.rmSync(b, { recursive: true, force: true }); }
   assert.deepEqual(steers(['.claude/agents/a.md', 'src/a.js', 'app/CLAUDE.md', '.github/workflows/x.yml', 'docs/claude.txt'].map(file => ({ file }))), ['.claude/agents/a.md', 'app/CLAUDE.md', '.github/workflows/x.yml']);
   assert.ok(fs.existsSync(planText('x').match(/Read (\S+whole-product\.md)/)[1])); assert.match(phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), /PHASE: complete/);
+  /* one missing program stops only the part that needs it, and the owner hears of it with the plan */
+  assert.match(phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), /that part alone waits: build and test everything else first/); assert.match(planText('x'), /which programs of the whole plan this computer lacks/);
   /* the whole product is looked at side by side in every third step and in the last one */
   const four = { name: 'A', text: 'b', phases: [1, 2, 3, 4].map(k => ({ title: `S${k}`, goal: 'g', checks: ['c'], last: k === 4 })) }; for (const [n, yes] of [[0, false], [1, false], [2, true], [3, true]]) { const f = phaseText(four, n).match(/second part of (\S+new-look\.md)/)?.[1]; assert.equal(!!f, yes, `step ${n + 1}`); if (f) assert.ok(fs.existsSync(f)); }
 });
