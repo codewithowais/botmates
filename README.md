@@ -99,6 +99,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **Messages in line.** Write the next requests while the team works. They wait under the message box and go out one after another; change, move or remove them until then.
 - **Continue all.** When several tasks stopped in the middle, one button takes them all up again, as many at once as there is room for.
 - **Your own work is safe.** Adding a task is all or nothing, also when the computer goes off in the middle. Undo takes out exactly what the task brought and keeps what you wrote since.
+- **Several tasks from one list.** Paste a list under More options, "Several tasks": each line becomes a task of its own, up to 20. They work at the same time, or one after the other: then the next one begins when you have added the work of the one before. A waiting task can be put first.
 - **Issues become tasks.** Bring in open issues from GitHub, read them first, and start a task for each. A pull request from it says which issue it closes.
 - **A report of a task** as one page for a client or your boss: the request, the steps, QA's pictures and the changes. You see it first. Paths of your computer and the keys BotMates recognises are taken out.
 - **Search inside chats.** Search also finds words in your chats and opens them at that place.

@@ -1,5 +1,6 @@
 /* The work board: one line for each request, the same six desks for all. The one at work is marked. */
 import { tr } from './lang.js';
+import { waits } from './tasklist.js';
 const STAGES = ['Plan', 'Design', 'Build', 'Review', 'Test', 'Final check'];
 export const ago = ms => { const m = Math.floor(ms / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
 /* the desk that has the file: a running one, else the last one that did something */
@@ -15,7 +16,7 @@ const named = (l, label) => `${l.slice(0, -1).map(x => full(x, label)).join(', '
 export function says(t, label) {
   const at = deskOf(t), files = `${t.files} ${t.files === 1 ? 'file' : 'files'}`;
   switch (t.state) {
-    case 'queued': return t.budget ? 'Waiting, the limit for today is reached' : 'Waiting for a free place';
+    case 'queued': return t.behind ? waits(t) : t.budget ? 'Waiting, the limit for today is reached' : 'Waiting for a free place';
     case 'copying': return t.linked ? 'Making its own copies of the projects…' : 'Making its own copy of the project…';
     case 'waiting': return 'Needs your answer';
     case 'working': return together(t) ? 'Review and test at the same time' : crowd(t).length > 3 ? `${crowd(t).length} agents are at work together` : crowd(t).length > 1 ? `At work together: ${named(crowd(t), label)}` : t.now?.who ? `${STAGES[at]}: ${full(t.now, label)}` : 'Manager is working';

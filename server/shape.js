@@ -1,7 +1,7 @@
 /* What a request may look like. Checked in one place, so the code behind it can trust what kind of thing it gets. */
 import { UserError } from './store.js';
 
-const LISTS = new Set(['ids', 'roles', 'steps', 'skills', 'models', 'topics', 'allow', 'parts', 'picks', 'names', 'members']), GROUPS = new Set(['groups', 'knowledge', 'answers', 'page']);
+const LISTS = new Set(['ids', 'roles', 'steps', 'skills', 'models', 'topics', 'allow', 'parts', 'picks', 'names', 'members', 'texts']), GROUPS = new Set(['groups', 'knowledge', 'answers', 'page']);
 const plain = v => !!v && typeof v === 'object' && !Array.isArray(v), word = v => v === null || typeof v !== 'object';
 const flat = (o, may = word) => Object.fromEntries(Object.entries(o).filter(([, v]) => may(v)));
 const item = v => word(v) ? v : plain(v) ? flat(v) : null;
