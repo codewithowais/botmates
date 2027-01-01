@@ -138,6 +138,8 @@ export function halfAlone(all) {
 }
 /* For work that belongs to no plan: who said no, was cut short or could try nothing, and was not answered since. Empty when nobody did. */
 export function saidNo(all) { const { list, m } = looksOf(settled(all)); return [...new Set(openIn(list, [], [...m.sure, ...m.more]).filter(x => ['no', 'none', 'cut'].includes(x.why)).flatMap(x => x.names))]; }
+/* whether the newest work still waits for a yes of somebody in the team: silence is no yes */
+export function unseen(all, team = []) { const { list, m } = looksOf(settled(all)); return openIn(list, [3, 4].filter(n => team.some(a => stageOf(a) === n)), [...m.sure, ...m.more]).length > 0; }
 export function missing(all, team = [], files = [], alone = false) {
   const items = settled(all), asked = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), has = n => team.some(a => stageOf(a) === n);
   /* "complete" with an exception is not complete */

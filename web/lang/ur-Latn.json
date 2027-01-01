@@ -1595,6 +1595,8 @@
       "The chat of this task could not be read.": "Is kaam ki chat parhi nahi ja saki.",
       "You wrote to the team during the repair, so you decide when the changes are sent.": "Aap ne theek hone ke dauran team ko likha, is liye tabdeeliyan kab bhejni hain yeh aap tay karein.",
       "The review or the test did not accept the repair.": "Review ya test ne is theek kiye hue kaam ko qubool nahi kiya.",
+      "Nobody in the team has said yes to the last change, in the review or in the test.": "Team mein kisi ne review ya test mein aakhri tabdeeli ko haan nahi kaha.",
+      "The fix runs in the checks on GitHub before you have read it, with the keys those checks may use. Leave this off where that is too much.": "Theek kiya hua kaam aap ke parhne se pehle GitHub ke checks mein chalta hai, un keys ke sath jo wo checks istemal kar sakte hain. Jahan ye zyada lage, wahan ise off rakhein.",
       "These files may hold keys or passwords: {files}. Look at them before you send the repair.": "In files mein keys ya passwords ho sakte hain: {files}. Bhejne se pehle inhein dekh lein.",
       "The team changed nothing that could be sent.": "Team ne aisa kuch nahi badla jo bheja ja sake.",
       "You switched this off.": "Aap ne ise band kar diya.",

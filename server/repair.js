@@ -4,13 +4,18 @@
    Where it stands is kept with the pull request, so a restart goes on from there. Each try is counted before it begins, so it can never go round for ever. */
 import { createHash } from 'node:crypto';
 import { UserError } from './store.js';
-import { saidNo, sameRuns, steers } from './journey.js';
+import { saidNo, steers, unseen } from './journey.js';
 import { explains } from './explain.js';
 
 export const TRIES = 3;
 const over = p => ['merged', 'closed'].includes(p.state), few = l => `${l.slice(0, 3).join(', ')}${l.length > 3 ? ` and ${l.length - 3} more` : ''}`;
 /* the words of BotMates itself in this chat: forTeam in pulls.js, and Continue */
 const GIVEN = /^The automatic checks of pull request #\d+ failed on GitHub\./, GOES = /First check what is already done, then go on from there\.$/;
+/* What GitHub's computers or a package manager start by themselves, beside what steers agents. A list like this is never whole (a test is a program too), so it only keeps the plain ways shut: the team has read what others wrote, and nobody reads the fix before it runs there. */
+const STARTS = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-(lock|workspace)\.yaml|bun\.lockb?|(GNU)?makefile|[^/]+\.mk|justfile|taskfile\.ya?ml|rakefile|gemfile(\.lock)?|(docker|container)file[^/]*|[^/]+\.dockerfile|(docker-)?compose[^/]*\.ya?ml|action\.ya?ml|setup\.(py|cfg)|pyproject\.toml|conftest\.py|tox\.ini|noxfile\.py|(requirements|constraints)[^/]*\.txt|pipfile(\.lock)?|(poetry|uv|cargo|composer)\.lock|cargo\.toml|build\.rs|go\.(mod|sum)|composer\.json|pom\.xml|gradlew|mvnw|[^/]+\.(gradle|kts|sh|bash|zsh|ps1|bat|cmd)|[^/]+\.config\.[cm]?[jt]s)$/i;
+/* in a package.json only what names a program or a package counts */
+const KEYS = ['scripts', 'dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'bundleDependencies', 'bundledDependencies', 'overrides', 'resolutions', 'packageManager', 'workspaces', 'bin', 'pnpm', 'jest', 'husky', 'lint-staged', 'gypfile', 'engines', 'imports', 'exports', 'main', 'type'];
+export const starts = (t, side) => { if (t === null) t = '{}'; try { const p = JSON.parse(t.replace(/^\uFEFF/, '')); return JSON.stringify(KEYS.map(k => p?.[k] ?? null)); } catch { return side; } };
 /* The same failure looks a little different each time: how long it took, the time of day, a temporary folder, the number of a run. Other numbers stay, they may be what is wrong. */
 export const sameness = text => createHash('sha256').update(String(text || '').replace(/\d{4}-\d\d-\d\d[T ][\d:.]+Z?|\b\d\d:\d\d:\d\d(\.\d+)?\b/g, 'T').replace(/\b\d+(\.\d+)?\s?(ms|s|secs?|seconds?|m|min|minutes?)\b/gi, 'T').replace(/\b(duration_ms)\s+[\d.]+/g, '$1').replace(/\/(tmp|var\/folders)\/\S+/g, 'P').replace(/\b[0-9a-f]{7,64}\b/g, 'H')).digest('hex');
 const WHY = { stopped: 'You stopped the team.', budget: 'The limit in dollars was reached before the repair was finished.' };
@@ -83,6 +88,8 @@ export class Repairs {
     const items = await this.desk.runner.items(c), at = items.findLastIndex(i => i.kind === 'user' && GIVEN.test(i.text)); if (at < 0) throw new UserError('The chat of this task could not be read.');
     if (items.slice(at + 1).some(i => i.kind === 'user' && !explains(i.text) && !GOES.test(i.text))) throw new UserError('You wrote to the team during the repair, so you decide when the changes are sent.');
     if (saidNo(items.slice(at)).length) throw new UserError('The review or the test did not accept the repair.');
+    /* nobody looks at it before it goes out, so a team that has somebody for it must have said yes. A light task has no team, and there the owner chose that. */
+    if (!c.work.light && unseen(items.slice(at), this.desk.store.agents(this.desk.store.project(c.projectId)).map(a => a.name))) throw new UserError('Nobody in the team has said yes to the last change, in the review or in the test.');
     const d = await this.pulls.prepare(c.id); if (d.gh === 'offline' && (r.looks = (r.looks || 0) + 1) < 40) return;   /* the next tick tries again */ if (d.gh !== 'ready') throw new UserError(d.error); const keys = d.files.filter(f => f.risk && !d.allowed.includes(f.file) && !r.left?.includes(f.file)).map(f => f.file); if (keys.length) throw new UserError(`These files may hold keys or passwords: ${few(keys)}. Look at them before you send the repair.`);
     await this.pulls.stale(c); if (!p.changed) throw new UserError('The team changed nothing that could be sent.');
     await this.pulls.send(c.id, { ...d, title: 'Fix the failed checks', allow: d.allowed }, (...a) => this.may(c, r, ...a));
@@ -91,7 +98,7 @@ export class Repairs {
   async may(c, r, room, head, tree) {
     const p = c.work.pr; if (this.of(c) !== r) throw new UserError('You switched this off.'); this.alone(p, head);
     const d = await this.pulls.delta(room, head, tree), packs = d.filter(x => /(^|\/)package\.json$/i.test(x.file)), t = await this.pulls.texts(room, packs.flatMap(x => [x.was.id, x.is.id])), text = x => /^0+$/.test(x.id) ? null : String(t.get(x.id) ?? '');
-    const odd = [...new Set([...steers(d), ...packs.filter(x => !sameRuns(text(x.was), text(x.is))).map(x => x.file), ...d.filter(x => x.is.mode === '120000').map(x => x.file)])]; if (odd.length) throw new UserError(`The repair changes files that steer agents or run by themselves: ${few(odd)}. Look at them before you send the repair.`);
+    const odd = [...new Set([...steers(d), ...d.filter(x => STARTS.test(x.file)).map(x => x.file), ...packs.filter(x => starts(text(x.was), 'a') !== starts(text(x.is), 'b')).map(x => x.file), ...d.filter(x => x.is.mode === '120000').map(x => x.file)])]; if (odd.length) throw new UserError(`The repair changes files that steer agents or run by themselves: ${few(odd)}. Look at them before you send the repair.`);
     if (this.of(c) !== r) throw new UserError('You switched this off.'); Object.assign(r, { step: 'watch', looks: 0, fixed: true });
   }
 }
