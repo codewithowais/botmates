@@ -1,6 +1,9 @@
 name: Browser
 # The page in a real Chrome or Edge on each system, with a stand-in team. The walk is long, so three computers of each system share it, each with a part of its steps. The pictures of each page are kept with the run for five days.
-on: [push, pull_request]
+# A tag names a commit that has passed already on its branch, so it is not tested a second time.
+on:
+  push: { branches: ['**'] }
+  pull_request:
 permissions:
   contents: read
 jobs:

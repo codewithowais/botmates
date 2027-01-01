@@ -1,5 +1,8 @@
 name: Tests
-on: [push, pull_request]
+# A tag names a commit that has passed already on its branch, so it is not tested a second time.
+on:
+  push: { branches: ['**'] }
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -7,8 +10,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-        shard: [1, 2]
+        # Windows starts programs slowly, so it shares the files among four
+        part: [1/2, 2/2]
+        os: [macos-latest, ubuntu-latest]
+        include:
+          - { os: windows-latest, part: 1/4 }
+          - { os: windows-latest, part: 2/4 }
+          - { os: windows-latest, part: 3/4 }
+          - { os: windows-latest, part: 4/4 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults: { run: { shell: bash } }
@@ -17,4 +26,4 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: node --test --test-shard=${{ matrix.shard }}/2 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/report.js --test-reporter-destination=stdout "test/*.test.js"
+      - run: node --test --test-shard=${{ matrix.part }} --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/report.js --test-reporter-destination=stdout "test/*.test.js"
