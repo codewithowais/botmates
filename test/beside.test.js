@@ -301,6 +301,9 @@ test('a repair begins while a test still runs: it reads and prepares, and its fi
   t = await begin([['r', 'reviewer', 'CHANGES NEEDED']]); t.go('g', 'frontend-engineer', 'x'); t.go('q', 'qa-engineer', 'x'); assert.equal(await soon(t.edit('g', 'src/a.js')), 'done'); t.r.close(t.chat.id);
   /* one of two testers, a builder that was woken, a test that was cut off */
   t = await begin([['s', 'qa-engineer', 'FAIL'], ['q', 'qa-engineer']]); t.wake('w', 'f'); let p = t.edit('f', 'src/a.js'); assert.equal(await soon(p), 'waits'); t.over('q', 'failed'); assert.equal(await p, ''); t.r.close(t.chat.id);
+  /* the review approved and named small things: who is woken for them waits too, a fresh builder has new work, and while no look has ended nobody repairs */
+  t = await begin([['r', 'reviewer', 'APPROVED'], ['q', 'qa-engineer']]); t.wake('w', 'f'); p = t.edit('f', 'src/a.js'); assert.equal(await soon(p), 'waits'); t.report('q', 'PASS\nTESTED: yes'); assert.equal(await p, ''); t.r.close(t.chat.id);
+  t = await begin([['r', 'reviewer'], ['q', 'qa-engineer']]); t.wake('w', 'f'); assert.equal(await soon(t.edit('f', 'src/a.js')), 'done'); t.r.close(t.chat.id);
   /* never for ever: after the limit it goes on, and a stop ends it */
   t = await begin(); t.r.limits.tested = 0.005; t.go('g', 'frontend-engineer', 'x'); assert.equal(await t.edit('g', 'src/a.js'), ''); t.r.close(t.chat.id);
   t = await begin(); t.go('g', 'frontend-engineer', 'x'); p = t.edit('g', 'src/a.js'); assert.equal(await soon(p), 'waits'); t.l.stopping = true; assert.match(await p, /stopped/); t.r.close(t.chat.id);
