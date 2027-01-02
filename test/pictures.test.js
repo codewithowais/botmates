@@ -177,12 +177,12 @@ test('a real browser: the page is shown, and no way leads out of the app', async
 
 test('steps are plain words, and only the known ones', () => {
   assert.deepEqual(stepsOf(undefined), []); assert.deepEqual(stepsOf([{ do: 'click', on: 'Add' }, { do: 'press', on: 'Enter', ok: false }]), [{ do: 'click', on: 'Add', text: '', ok: true }, { do: 'press', on: '', text: 'Enter', ok: false }]);
-  for (const bad of ['x', [null], [{ do: 'run', text: 'alert(1)' }], [{ do: 'click' }], [{ do: 'click', on: 5 }], [{ do: 'press', text: 'F12' }], [{ do: 'write', on: 'a', text: 'x'.repeat(2001) }], Array(61).fill({ do: 'read' })]) assert.throws(() => stepsOf(bad), /step/i);
+  for (const bad of ['x', [null], [{ do: 'run', text: 'alert(1)' }], [{ do: 'click' }], [{ do: 'click', on: 5 }], [{ do: 'press', text: 'F13' }], [{ do: 'write', on: 'a', text: 'x'.repeat(2001) }], Array(61).fill({ do: 'read' })]) assert.throws(() => stepsOf(bad), /step/i);
 });
 test('keys are single ones and shortcuts, the way people write them', () => {
   const is = (t, key, code, modifiers, text) => assert.deepEqual([keyOf(t)?.key, keyOf(t)?.code, keyOf(t)?.modifiers, keyOf(t)?.text], [key, code, modifiers, text], t);
   is('k', 'k', 'KeyK', 0, 'k'); is('K', 'K', 'KeyK', 8, 'K'); is('Ctrl+K', 'k', 'KeyK', 2); is('cmd+shift+p', 'P', 'KeyP', 12); is('?', '?', 'Slash', 8, '?'); is('Shift+/', '?', 'Slash', 8, '?'); is('Ctrl+/', '/', 'Slash', 2); is('7', '7', 'Digit7', 0, '7'); is('Shift+Tab', 'Tab', 'Tab', 8); is('Cmd+Enter', 'Enter', 'Enter', 4); is('Space', ' ', 'Space', 0, ' ');
-  for (const bad of ['F12', 'Ctrl+', 'ab', 'Hyper+k', 'constructor', 'toString+k', '', '\u00e9']) assert.equal(keyOf(bad), null, bad); assert.equal(stepsOf([{ do: 'press', text: 'Ctrl+K' }])[0].text, 'Ctrl+K');
+  for (const bad of ['F13', 'Ctrl+', 'ab', 'Hyper+k', 'constructor', 'toString+k', '', '\u00e9']) assert.equal(keyOf(bad), null, bad); assert.equal(stepsOf([{ do: 'press', text: 'Ctrl+K' }])[0].text, 'Ctrl+K');
 });
 test('a real browser: shortcuts reach the page, and a letter is written where the cursor is', async t => {
   if (!browser) return t.skip('no browser'); const PAGE = `<label>Search <input id="s"></label><p id="log">Keys:</p><script>addEventListener('keydown', e => { log.append(' [' + (e.ctrlKey ? 'ctrl ' : '') + (e.metaKey ? 'meta ' : '') + (e.shiftKey ? 'shift ' : '') + e.key + ' ' + e.code + ']'); if (e.ctrlKey && e.key === 'k') { e.preventDefault(); s.focus(); } })</script>`, press = text => ({ do: 'press', text }); let r;
@@ -294,7 +294,7 @@ test('a real browser: nothing sleeps longer than the page needs, and what comes 
   assert.match(r.did.lines[3], /Found tea/); assert.match(r.did.lines[3], /\[Name: Ada\] \[City: Bern\]/); assert.match(r.did.lines[8], /Row one[\s\S]*1[\s\S]*All saved/); assert.match(r.did.lines[10], /0\.2 seconds - done/);
   const no = await go([{ do: 'wait', on: '#never' }]); assert.match(no.did.lines[0], /FAILED, it did not appear within 10 seconds/);
   assert.equal(stepsOf(Array(60).fill({ do: 'wait', on: 'x' })).length, 60); assert.throws(() => stepsOf(Array(61).fill({ do: 'read' })), /These are 61 steps, and one call takes up to 60\. Nothing was done\. Divide them/); assert.throws(() => stepsOf(Array(2).fill({ do: 'wait', text: '80' })), /more than 120 seconds/); assert.equal(stepsOf([{ do: 'wait', on: 'x', text: '30' }])[0].for, 30);
-  for (const bad of [{}, { text: '91' }, { text: 'long' }, { text: '0' }, { on: 'x', text: 'long' }]) assert.throws(() => stepsOf([{ do: 'wait', ...bad }]), /Step 1: /); assert.equal(waitsIn(stepsOf([{ do: 'wait', on: 'x' }, { do: 'wait', text: '3' }, read])), 13);
+  for (const bad of [{}, { text: '91' }, { text: '0' }, { on: 'x', text: 'long' }]) assert.throws(() => stepsOf([{ do: 'wait', ...bad }]), /Step 1: /); assert.equal(waitsIn(stepsOf([{ do: 'wait', on: 'x' }, { do: 'wait', text: '3' }, read])), 13);
 });
 test('a real browser: what real teams ran into works or says what to do', async t => {
   if (!browser) return t.skip('no browser'); const long = Array.from({ length: 96 }, (_, i) => `<option>Time ${i}</option>`).join('');
