@@ -202,6 +202,7 @@ const SKILL = path.join(SHELF, 'whole-product.md'), WAITS = '"PHASE: waits: what
 /* said when the owner presses "Go on" */
 const UNHEARD = 'The owner is not here to allow this, so it was not allowed. Do not try to reach the same thing in a way that avoids the question. Find a way that needs no permission, or leave this part out, use a stand-in that is named as one, and say in the report what the owner has to allow or do.';
 export const begun = command => `The owner says that this runs now: \`${command}\`. See whether it answers, and go on where you stopped. If it does not answer, end with the same last line again.`;
+const FETCHES = /\b(?:npm|pnpm|yarn)\b[^;|]*?\s(?:i|ci|install|add)\b/, FETCH = 'The owner now lets this team fetch packages from npm by itself, here in the sandbox and without a question. Nothing was started by hand. Fetch what the plan names and go on where you stopped. What still needs the owner, such as a database program, holds up only the part that needs it.';
 export const planText = (text, alone = false, spare = []) => `Plan a whole product
 
 ${text}
@@ -275,29 +276,29 @@ export class Journeys {
   /* Its turn again. What was not good enough gets new tries once, with what was built meanwhile in its copy. */
   async comeBack(j, p) {
     const { why, ran, command } = p.aside, c = this.chat(p.chatId); delete p.aside; p.late = true; const fresh = why === 'open' && !p.again; if (fresh) { p.again = true; delete p.tries; } this.save(j); if (!c || this.stands(c) !== '') return false;
-    if (ran) { await this.push(j, p, c, begun(command), '', true); return true; }
+    if (ran) { await this.push(j, p, c, ran === FETCH ? FETCH : begun(command), '', true); return true; }
     if (fresh) try { await this.desk.refresh(c.id); return true; } catch (e) { if (!(e instanceof UserError)) throw e; }
     return false;
   }
   spent(j) { return [j.plan, ...(j.plans || []), ...(j.phases || []).flatMap(p => [p.chatId, ...(p.old || [])])].reduce((n, id) => { const c = this.store.data.chats.find(c => c.id === id); return n + (!c ? 0 : this.desk.budget ? this.desk.budget.spent(c) : c.spent ?? c.used?.cost ?? 0); }, 0); }
   view(projectId) {
     const j = this.of(projectId); if (!j) return null; const p = this.now(j), c = this.chat(p ? p.chatId : j.plan), s = c ? this.runner.status(c.id) : 'idle';
-    return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, ...(this.desk.needs ? this.desk.needs.view(j, this.desk.needs.ofPlan(j, s === 'idle')) : {}), urgent: !!c?.urgent, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder, ...startsOf(j.command, j.folder, j.began, this.store.project(projectId).path) } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
+    return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, npm: !!j.npm, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, ...(this.desk.needs ? this.desk.needs.view(j, this.desk.needs.ofPlan(j, s === 'idle')) : {}), urgent: !!c?.urgent, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder, ...startsOf(j.command, j.folder, j.began, this.store.project(projectId).path) } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
       /* it goes on without the owner, but nobody works right now */
       rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', joins: j.state === 'agree' ? (j.team || []).filter(n => this.spare(j.projectId, j).includes(n)).map(titled) : [], asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
       ...(j.state === 'agree' && j.asked?.length ? { asked: j.asked.map((t, i) => ({ text: t, steps: j.phases.flatMap((x, k) => x.covers?.includes(i + 1) ? [k + 1] : []) })) } : {}),
       phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), ...(x.aside ? { aside: x.aside.why, asideNote: x.aside.note || '', ...(x.aside.ready ? { ready: true } : x.aside.command ? { start: { command: x.aside.command, folder: x.aside.folder, ...startsOf(x.aside.command, x.aside.folder, j.began, this.store.project(projectId).path) } } : {}) } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
   }
 
-  async start({ projectId, text, alone, most, mode, model }) {
+  async start({ projectId, text, alone, most, mode, model, npm }) {
     const p = this.store.project(projectId), old = this.of(projectId); text = String(text || '').trim();
     if (p.personal || p.studio) throw new UserError('A whole product needs a project of its own.'); if (p.linked) throw new UserError('This does not work for linked projects yet.');
     if (old && old.state !== 'done') throw new UserError('This project has a product plan already. End it first.'); if (!text) throw new UserError('Write what the product should be, or how it should go on.'); if (text.length > 30000) throw new UserError('This text is too long. Put it into a file of the project and name the file here.');
     if (!this.store.agents(p).length) throw new UserError('A whole product needs a team. Add agents to this project first.');
     if (alone && [3, 4].some(n => !this.store.agents(p).some(a => stageOf(a.name) === n))) throw new UserError('To do it all without you, the team needs a reviewer and a tester. Add them to this project first.');
     this.able(model); if (mode === 'plan') mode = 'default';   /* "Plan only" may write no file, not even the plan */
-    most = this.dollars(most); const began = scriptsNow(p.path), c = await this.desk.create(projectId, planText(text, !!alone, this.spare(projectId)), mode, model || ''); c.title = 'Plan a whole product';
-    const j = { id: randomUUID(), projectId, text, alone: !!alone, auto: !!alone, most, mode: mode || 'default', model: model || '', state: 'planning', plan: c.id, phases: [], at: Date.now(), began };
+    most = this.dollars(most); const began = scriptsNow(p.path), c = await this.desk.create(projectId, planText(text, !!alone, this.spare(projectId)), mode, model || '', npm === true ? { npm: true } : {}); c.title = 'Plan a whole product';
+    const j = { id: randomUUID(), projectId, text, alone: !!alone, auto: !!alone, ...(npm === true ? { npm: true } : {}), most, mode: mode || 'default', model: model || '', state: 'planning', plan: c.id, phases: [], at: Date.now(), began };
     this.store.data.journeys = this.all.filter(x => x.projectId !== projectId); this.all.push(j); this.save(j); return this.view(projectId);
   }
   /* Codex does everything alone, so no step would ever have a review. The usual model may also change while a plan runs. */
@@ -333,6 +334,17 @@ export class Journeys {
   /* ended, or its project was removed: nothing more is added, started or written down */
   over(j) { return j.state === 'off' || !this.all.includes(j); }
   fits(r) { if (r.moved) throw new UserError('The files changed since you looked at them. Look at them again.'); if (r.conflicts?.length) throw new UserError(`These files were changed in the project meanwhile: ${r.conflicts.slice(0, 5).join(', ')}. Open the task and bring in the changes first.`); }
+  /* May the team fetch packages from npm (server/npmdoor.js)? The owner says so for the whole product, never an agent, and each of its tasks carries it. */
+  /* Who works at this moment goes on as before; everybody gets it with their next start. */
+  async npm(id, on) {
+    const j = this.one(id); if (!['running', 'planning', 'agree'].includes(j.state)) throw new UserError('Nothing is being built right now.'); if (!!j.npm === on) return; if (on) j.npm = true; else delete j.npm;
+    for (const c of [j.plan, ...j.phases.filter(p => !p.done).map(p => p.chatId)].map(x => this.chat(x)).filter(Boolean)) { if (on) c.work.npm = true; else delete c.work.npm; if (this.runner.status(c.id) === 'idle') this.runner.close(c.id); } this.save(j); if (!on) return;
+    /* a step that stands still, or aside, because it asked the owner to fetch packages by hand goes on by itself */
+    return this.alone(j, async () => {
+      if (j.state !== 'running') return; for (const x of j.phases) if (!x.done && x.aside?.why === 'waits' && FETCHES.test(x.aside.command)) { x.aside.ready = true; x.aside.ran = FETCH; } this.save(j);
+      const p = this.now(j), c = this.chat(p?.chatId); if (!j.paused && j.why === 'waits' && !p.aside && FETCHES.test(j.command) && c && this.runner.status(c.id) === 'idle') await this.push(j, p, c, FETCH, '', true);
+    });
+  }
   /* also while a step is being built: it counts from the next look on */
   limit(id, most) { const j = this.one(id); if (!['running', 'planning'].includes(j.state)) throw new UserError('Nothing is being built right now.'); j.most = this.dollars(most); delete j.step; this.save(j); if (j.why === 'money' && (!j.most || this.spent(j) < j.most)) { delete j.why; this.save(j); this.poke(j.projectId); } }
   pause(id) { const j = this.one(id); if (j.state !== 'running') throw new UserError('Nothing is being built right now.'); j.paused = true; this.save(j); }
@@ -370,7 +382,7 @@ export class Journeys {
       else if (why === 'undone') for (const x of j.phases) delete x.undone;
       else if (why === 'circle' && c) { delete c.circle; await this.resume(c); }
       else if (why === 'budget' && c && c.interrupted !== 'budget') this.desk.budget.allow(c);
-      else if (why === 'gone' && !p) { const n = await this.desk.create(j.projectId, planText(j.text, j.alone, this.spare(j.projectId)), j.mode, j.model); n.title = 'Plan a whole product'; (j.plans ||= []).push(j.plan); Object.assign(j, { plan: n.id, state: 'planning', phases: [] }); }
+      else if (why === 'gone' && !p) { const n = await this.desk.create(j.projectId, planText(j.text, j.alone, this.spare(j.projectId)), j.mode, j.model, j.npm ? { npm: true } : {}); n.title = 'Plan a whole product'; (j.plans ||= []).push(j.plan); Object.assign(j, { plan: n.id, state: 'planning', phases: [] }); }
       else if (why === 'gone' && p) { (p.old ||= []).push(p.chatId); delete p.chatId; delete p.tries; }
       else if (why === 'failed' && c) await this.desk.retry(c.id);
       else if (c?.interrupted) await this.resume(c);
@@ -459,7 +471,7 @@ export class Journeys {
         if (p.added && !j.alone && !j.moreOk) return this.wait(j, 'more', names(j.phases.filter(x => x.added).map(x => x.title)));
         this.able(j.model);
         /* before the copy is made, so that they are in it */
-        const more = j.alone && !j.team?.length ? this.join(j, expertsFor(p)) : [], n = j.phases.indexOf(p), c = await this.desk.create(j.projectId, phaseText(j, n, this.spare(j.projectId, j)), j.mode, j.model); if (this.over(j)) return this.unstart(c); c.title = `${n + 1}. ${p.title}`; c.phase = true; p.chatId = c.id; delete j.why; delete j.note; if (more.length) this.came(c, more); return this.save(j);
+        const more = j.alone && !j.team?.length ? this.join(j, expertsFor(p)) : [], n = j.phases.indexOf(p), c = await this.desk.create(j.projectId, phaseText(j, n, this.spare(j.projectId, j)), j.mode, j.model, j.npm ? { npm: true } : {}); if (this.over(j)) return this.unstart(c); c.title = `${n + 1}. ${p.title}`; c.phase = true; p.chatId = c.id; delete j.why; delete j.note; if (more.length) this.came(c, more); return this.save(j);
       }
       const c = this.chat(p.chatId), why = this.stands(c); if (why === null) { if (j.why) { delete j.why; delete j.note; this.save(j); } return; }
       /* Added by the owner on the task itself: then it is done, whatever the team said. But not what was added while the work was cut off or waited for the owner: that part is only a part, and the step goes on. */

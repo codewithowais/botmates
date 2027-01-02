@@ -33,7 +33,7 @@ A phase is what a team can build, review and test in one go: one clear result th
 
 - One codebase and one database until a number says otherwise. A second service, a queue server or a cache needs a reason in the plan. A queue in the database is enough for most products, and a change and its job are saved together.
 - What the project uses already wins. Otherwise choose what is well known, kept up to date and runs on the owner's computer with one command.
-- Ask for versions, licences and install scripts of all packages in one call of BotMates' tool mcp__app__packages. `npm view` needs the internet, which a sandbox stops.
+- Ask for versions, licences and install scripts of all packages in one call of BotMates' tool mcp__app__packages. `npm view` needs the internet, which a sandbox stops, unless your start words say that the owner lets the team fetch from npm.
 - Name every package of the whole plan in the first phase and install them there, so the owner is asked once.
 - Agents may work in a sandbox where a database server such as Postgres cannot start. Say in the plan how it is started, as a command for the owner, and let every test make and drop a database of its own.
 

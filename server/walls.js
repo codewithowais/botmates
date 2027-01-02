@@ -20,6 +20,8 @@ export function wallsFor(dir, data, home = HOME()) {
   if (own.some(b => !b || b.enabled === false || b.autoAllowBashIfSandboxed === false || b.filesystem?.disabled)) return null;
   return { enabled: true, ...(MAC ? { failIfUnavailable: true } : {}), autoAllowBashIfSandboxed: true, network: { allowLocalBinding: true }, filesystem: { denyRead: [data], allowRead: [dir, ...['proof', 'pictures', 'studio'].map(f => path.join(data, f))] } };
 }
+/* While a team may fetch from npm by itself, its commands cannot read the owner's keys either: no task needs them, and a package it runs must not find them. */
+export const withoutKeys = (walls, home = os.homedir()) => ({ ...walls, filesystem: { ...walls.filesystem, denyRead: [...walls.filesystem.denyRead, ...['.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker', '.netrc', '.git-credentials', '.config/gcloud', '.config/gh'].map(f => path.join(home, f))] } });
 /* Claude Code asks about a command it cannot take apart (a quote behind a brace is enough), also inside the sandbox. There the walls do the work, so BotMates says yes itself, but only when they stand for certain:
    on a Mac, where the sandbox is a part of the system, and when nobody made a rule that such a command could slip past, or an exception from the sandbox. The Claude Code of this computer may also be an older one that does not know the sandbox; only from the version on that was tried here it counts. */
 const TRIED = [2, 1, 358];

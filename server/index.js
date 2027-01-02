@@ -357,6 +357,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'GET /api/journey/scripts': q => ({ scripts: scriptsIn(store.project(q.get('project')).path) }),
     'POST /api/journey/start': b => { runner.connections.resolve(b.model); return journeys.start(b); },
     'POST /api/journey/agree': async b => { await journeys.agree(b.id, { auto: b.auto === true, most: b.most, seen: b.seen }); return {}; },
+    'POST /api/journey/npm': async b => { await journeys.npm(b.id, b.on === true); return {}; },
     'POST /api/journey/limit': b => { journeys.limit(b.id, b.most); return {}; },
     'POST /api/journey/go': async b => { await journeys.go(b.id, b.seen); return {}; },
     'POST /api/journey/pause': b => { journeys.pause(b.id); return {}; },

@@ -12,7 +12,8 @@ import { explains, ONLY, READS } from './explain.js';
 import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, unended, both, serves, VERDICT, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
-import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
+import { NpmDoor, doorEnv, doorNote, ownRegistry } from './npmdoor.js';
+import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold, withoutKeys } from './walls.js';
 import { begins, builds, cutOff, ended, looker, stageOf, told } from './progress.js';
 import { howItEnded, installs, onlyWaits, patches, sameNumber, seen, takesBack, waitsLong, wholeCheck, wholeIn, writes } from './beside.js';
 import { visible } from '../web/diff.js'; import { sameAgent } from '../web/role.js';
@@ -96,7 +97,7 @@ export class Runner {
     this.limits = { ...LIMITS, ...limits };
     if (store?.file) for (const old of ['light', 'light.json']) fs.rmSync(path.join(path.dirname(store.file), old), { recursive: true, force: true });   /* left over when the computer was switched off */
     this.store = store; this.emit = emit; this.warm = Number(process.env.BOTMATES_OPEN) || warm(); this.query = query; this.readSession = async id => this.codexChats.has(id) ? this.codexChats.read(id) : readSession(id); this.readHelper = readHelper; this.elsewhere = elsewhere;
-    this.proofRoot = path.join(path.dirname(store.file), 'proof');   /* screenshots, outside the project's own files */
+    this.door = new NpmDoor(); this.proofRoot = path.join(path.dirname(store.file), 'proof');   /* screenshots, outside the project's own files */
     this.live = new Map();
   }
   status(id) { const l = this.live.get(id); return !l ? 'idle' : l.pending.size ? 'waiting' : l.working ? 'working' : 'idle'; }
@@ -281,7 +282,8 @@ export class Runner {
       there(); if (linked) await linked.trust(chat, there); else await mustTrust(project, dir, chat.id); there();   /* it may have been removed during the check */
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
-      const note = linked ? linked.note(chat) : chat.work ? taskNote(project, dir, chat.work.from) : '', computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio && (!linked || chat.work.copies.length > 0);
+      let walls = !way.codex && ownCopy(chat) && wallsFor(dir, path.dirname(this.store.file)); const npm = walls && chat.work.npm && !ownRegistry(dir) ? await this.door.open(chat.id, () => !!chat.work?.npm && ownCopy(chat)).catch(() => '') : ''; there(); if (npm) walls = withoutKeys(walls);
+      const note = [linked ? linked.note(chat) : chat.work ? taskNote(project, dir, chat.work.from) : '', doorNote(npm)].filter(Boolean).join('\n\n'), computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio && (!linked || chat.work.copies.length > 0);
       const l = { chat, mode, way: JSON.stringify(way), kind: this.kindOf(chat.model), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), where: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });
@@ -292,9 +294,9 @@ export class Runner {
       const how = name => { if (!linked) return codeRules(name, dir); const a = crew.find(a => a.name === name); return a ? codeRules(a.was || name, linked.one(chat, a.from[0]).dir) : ''; };
       const screens = name => { if (!linked) return screenRules(project, name, { team, dir, looks }); const a = crew.find(a => a.name === name); if (!a) return ''; const dirs = a.from.map(k => linked.one(chat, k).dir);
         return screenRules(project, a.was || name, { team, dir: dirs[0], looks, list: dirs.flatMap(d => skillsFor({ path: d })).filter((x, i, all) => all.findIndex(y => y.name === x.name) === i) }); };
-      const atFence = fence(), walls = ownCopy(chat) && wallsFor(dir, path.dirname(this.store.file)), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
+      const atFence = fence(), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
       const options = {
-        ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, /* a task's copy is a folder for once: notes that Claude Code keeps for a folder would never be read again */ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...(chat.work ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {}), ...childEnv(), ...way.env, ...this.marked(l, dir) },
+        ...(way.model ? { model: way.model } : {}), cwd: dir, permissionMode: this.modeFor(chat, mode), includePartialMessages: true, forwardSubagentText: true, /* a task's copy is a folder for once: notes that Claude Code keeps for a folder would never be read again */ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: ROOMY, ...(chat.work ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : {}), ...childEnv(), ...doorEnv(npm), ...way.env, ...this.marked(l, dir) },
         additionalDirectories: [this.proofDir(project)],
         hooks: { SubagentStart: [{ hooks: [async i => { const additionalContext = [rulesBeside(crew.find(a => a.name === i.agent_type), i.agent_type, this.proofDir(project)), buildersFor(i.agent_type, crew.map(a => a.name), this.limits.builders), screens(i.agent_type), how(i.agent_type), this.lessons?.give(chat, project, i.agent_type), linked?.lessons(chat, i.agent_type), note].filter(Boolean).join('\n\n'); return additionalContext ? { hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } } : {}; }] }],
           PostToolUse: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => { this.proven(l, i, dir); return this.commandOver(l, i); }] }, { matcher: 'Agent|Task|SendMessage', hooks: [async i => await this.short(l, i) || this.rests(l, i)] }, { matcher: 'Edit|Write|MultiEdit|NotebookEdit', hooks: [async i => this.wrote(l, i, dir)] }], PostToolUseFailure: [{ matcher: 'Bash', hooks: [atFence] }, { matcher: 'Bash|PowerShell', hooks: [async i => { this.proven(l, i, dir); return this.commandOver(l, i); }] }],
