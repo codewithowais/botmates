@@ -84,3 +84,8 @@ test('a product plan that waits can be put aside too, and comes back when it say
   const o = office(t), j = { id: 'plan1', projectId: o.project.id, state: 'running', why: 'money', since: 5, plan: null, phases: [] }; o.store.data.journeys = [j]; o.desk.journeys = { idle: () => true };
   const seen = o.desk.needs.view(j, o.desk.needs.ofPlan(j, true)).need.seen; o.desk.needs.put({ plan: 'plan1', when: 'hour', seen }); const now = () => o.desk.needs.view(j, o.desk.needs.ofPlan(j, true)); assert.ok(now().later); j.why = 'look'; j.since = 6; assert.equal(now().later, 0); assert.equal(o.desk.needs.view(j, o.desk.needs.ofPlan(j, false)).need, null); assert.throws(() => o.desk.needs.put({ plan: 'gone', when: 'hour', seen }), /not there any more/);
 });
+test('a step that stands aside is no finished work to add: the plan speaks for each step that it has begun', t => {
+  const o = office(t), step = more => o.store.newChat(o.project.id, null, { work: { state: 'ready', files: 3 }, ...more }), first = step(), second = step(), now = step({ interrupted: 'limit' }), own = step(), of = c => o.desk.needs.of(c, o.desk.view(c))?.kind || '';
+  o.store.data.journeys = [{ id: 'plan1', projectId: o.project.id, state: 'running', plan: null, phases: [{ title: 'Phone', chatId: first.id, aside: { why: 'waits' } }, { title: 'Mail', chatId: second.id, aside: { why: 'open' } }, { title: 'Reports', chatId: now.id }, { title: 'Last' }] }];
+  assert.deepEqual([first, second, now, own].map(of), ['', '', '', 'finished']);
+});

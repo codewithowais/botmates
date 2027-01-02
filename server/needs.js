@@ -10,8 +10,8 @@ export class Needs {
   constructor(desk) { this.desk = desk; this.arm(); }
   get chats() { return this.desk.store.data.chats; }
   get plans() { return this.desk.store.data.journeys || []; }
-  /* The task that a plan works on right now: the plan speaks for it, so the same thing is not said twice. */
-  planned(c) { return this.plans.some(j => !['done', 'off'].includes(j.state) && ((j.state === 'running' && j.phases.find(p => !p.done)?.chatId) || j.plan) === c.id); }
+  /* A task of a plan that is not done: the plan speaks for it, so the same thing is not said twice. Also for a step that stands aside: its files look finished, and are not. */
+  planned(c) { return this.plans.some(j => { if (['done', 'off'].includes(j.state)) return false; const steps = j.state === 'running' ? j.phases.filter(p => !p.done && p.chatId) : []; return steps.length ? steps.some(p => p.chatId === c.id) : j.plan === c.id; }); }
   /* v: the task as the page sees it. "is" stays here, the page gets one word for it. */
   of(c, v) {
     const at = Math.max(c.ended || 0, c.updatedAt || 0), end = c.ended || 0;
