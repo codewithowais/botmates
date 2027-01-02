@@ -12,10 +12,10 @@ import { Copies } from '../server/tasks.js';
 import { inOrder, laterAt, split } from '../web/needs.js';
 
 const HOUR = 36e5, temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
-const until = async (f, what = '') => { for (let i = 0; i < 2000; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out ' + what); };
+const until = async (f, what = '') => { for (let i = 0; i < 2000; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out ' + (typeof what === 'function' ? what() : what)); };
 /* the stand-in: "ASK" asks a question, "MAY" asks for a yes, "TWICE" asks for a second yes after the first, "HOLD" works until it is stopped, "file x" writes a file */
 function office(t, { atOnce = 9 } = {}) {
-  const dir = temp(), ran = []; fs.mkdirSync(path.join(dir, 'app')); fs.writeFileSync(path.join(dir, 'app', 'a.txt'), 'a\n');
+  const dir = temp(), ran = [], began = Date.now(); fs.mkdirSync(path.join(dir, 'app')); fs.writeFileSync(path.join(dir, 'app', 'a.txt'), 'a\n');
   const make = store => {
     let desk; const runner = new Runner(store, e => { if (e.type === 'status') desk?.status(e.chatId, e.status); }, { elsewhere: () => null, query: ({ prompt, options }) => { let stop; const stopped = new Promise(r => { stop = r; }); return Object.assign((async function* () {
       for await (const m of prompt) {
@@ -27,7 +27,7 @@ function office(t, { atOnce = 9 } = {}) {
     desk = new Desk({ store, runner, dataDir: dir, changed: () => {}, atOnce, copies: new Copies(path.join(dir, 'copies')), awake: false }); desk.order.pause = 20; runner.over = (c, why) => { if (why === 'stopped') desk.halted(c); }; t.after(() => { desk.closing = true; runner.closeAll(); clearTimeout(desk.needs.timer); }); return { desk, runner, store };
   };
   const o = { ...make(new Store(path.join(dir, 'data'))), dir, ran }; o.project = o.store.addProject(path.join(dir, 'app')); o.again = () => { o.store.save(true); return make(new Store(path.join(dir, 'data'))); };
-  o.task = async (text, project = o.project) => o.desk.create(project.id, text, 'default'); o.need = c => o.desk.view(c).need; o.kind = (c, k) => until(() => o.need(c)?.kind === k, `${k}: ${c.title}`); o.later = (c, when = 'hour', seen = o.need(c)?.seen) => o.desk.needs.put({ id: c.id, when, seen }); return o;
+  o.task = async (text, project = o.project) => o.desk.create(project.id, text, 'default'); o.need = c => o.desk.view(c).need; o.kind = (c, k) => until(() => o.need(c)?.kind === k, () => `${k}: ${c.title}; it is ${JSON.stringify({ state: o.desk.view(c).state, work: c.work, runs: o.runner.status(c.id), need: o.need(c), asked: ran.length, since: Date.now() - began })}`); o.later = (c, when = 'hour', seen = o.need(c)?.seen) => o.desk.needs.put({ id: c.id, when, seen }); return o;
 }
 
 test('each kind of waiting is found, with what it needs and since when; work that goes on needs nobody', async t => {
