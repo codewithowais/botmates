@@ -13,8 +13,13 @@ import { planAdd, planUndo, carryOut, backOut, readNote } from './together.js';
 
 /* No Git command may hold a project for ever, for example because a pipe lies where a file should be. First asked to end, so it can tidy up. */
 export const patience = { ms: 5 * 60e3 };
+/* A new Windows computer has no Git, and a new Mac only a stand-in that asks for it. The system's own words ("spawn git ENOENT") help nobody. A folder that is gone gives the same code, so that is looked at first. */
+export function noGit(e, err = '', cwd = '', mac = MAC) {
+  if (e.code === 'ENOENT' && (!cwd || fs.existsSync(cwd))) return 'BotMates needs Git for tasks, and it is not on this computer yet. Get it from git-scm.com/downloads, install it, and try again.';
+  return mac && /xcode-select|xcrun: error: invalid active developer path/.test(err) ? 'Git on this Mac is not ready yet. Open Terminal, run xcode-select --install, press Install, and try again when it is finished.' : '';
+}
 const run = (cmd, args, opt = {}) => new Promise((resolve, reject) => {
-  let late = null; const p = execFile(cmd, args, { maxBuffer: 256 << 20, windowsHide: true, ...opt }, (e, out, err) => { clearTimeout(t); clearTimeout(late); if (late) reject(new UserError('Git took too long and was stopped. Something in the files of this task may block it, for example a pipe where a file should be.')); else if (e && !opt.ok?.includes(e.code)) reject(Object.assign(new Error((err || e.message).trim().slice(0, 600)), { code: e.code })); else resolve({ out, code: e ? e.code : 0 }); });
+  let late = null; const p = execFile(cmd, args, { maxBuffer: 256 << 20, windowsHide: true, ...opt }, (e, out, err) => { clearTimeout(t); clearTimeout(late); if (late) reject(new UserError('Git took too long and was stopped. Something in the files of this task may block it, for example a pipe where a file should be.')); else if (e && noGit(e, err, opt.cwd)) reject(new UserError(noGit(e, err, opt.cwd))); else if (e && !opt.ok?.includes(e.code)) reject(Object.assign(new Error((err || e.message).trim().slice(0, 600)), { code: e.code })); else resolve({ out, code: e ? e.code : 0 }); });
   const t = setTimeout(() => { late = setTimeout(() => p.kill('SIGKILL'), 3000); p.kill(); }, patience.ms); if (opt.input !== undefined) { p.stdin.on('error', () => {}); p.stdin.end(opt.input); }
   if (opt.begun) opt.begun(p.pid);
 });
@@ -304,6 +309,7 @@ export class Copies {
     const home = path.join(this.root, id), dir = path.join(home, plainName(path.basename(project.path)));
     fs.rmSync(home, { recursive: true, force: true }); fs.mkdirSync(home, { recursive: true });   /* what a crash may have left */
     try {
+      await run(program(), ['--version']);   /* without Git the long copy would be for nothing */
       const from = project.path; await copyFolder(from, dir);   /* whether it is complete is checked below */
       const g = path.join(dir, '.git');
       if (fs.lstatSync(g, { throwIfNoEntry: false })?.isSymbolicLink()) throw new UserError('The Git folder of this project is a link to another place, so it cannot be copied safely. Clone the project into its own folder and add that one.');

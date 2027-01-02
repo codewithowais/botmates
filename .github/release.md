@@ -1,3 +1,12 @@
+### New in 0.47
+
+- **BotMates never works twice on the same data.** If a second one was started with the same chats and tasks, for example from the code while it was open already, it took the running tasks for broken off ones and could delete a copy that was being made. Now the second one says where the first is open, and touches nothing.
+- **Your list of projects, chats and tasks is copied every hour.** Before, a damaged file brought back the state of the last start, which can be weeks ago. Now the newest good copy comes back: BotMates keeps the last six, and one for each of the last seven days.
+- **Report a problem.** Errors can still be read after a restart. Settings, Privacy, "Report a problem" shows the version, your system and the last errors as a text that you read and copy yourself. Nothing is sent, and paths and the keys that BotMates recognises are taken out.
+- **No Git on the computer?** A task now says so, and where to get it, before it copies anything. On Windows and after an installation you do not have to restart BotMates.
+- **A release only after its tests.** GitHub publishes a version only when all tests have passed for exactly that commit.
+- **Two new guides on the website:** running Claude Code agents in parallel, and using Claude Code with Ollama or LM Studio.
+
 ### New in 0.46
 
 - **A long chat is read to its first word.** When Claude had shortened the memory of a long chat, BotMates could lose what stood before that after a restart, and could then ask for reviews and tests that were already done. Now the earlier part is found in that case too, in the chat and in the check of a phase.

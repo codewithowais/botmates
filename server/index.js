@@ -1,4 +1,6 @@
 import http from 'node:http';
+import { hindered, openAt } from './alone.js';
+import { Diary, troubleText } from './diary.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -397,6 +399,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/checkin/now': async () => { const c = assistant(); await checkin.send(checkin.text()); return chatView(c); },
     'GET /api/version': async () => ({ ...await versionNow(root), page: version }),
     'GET /api/update': () => updates.view(),
+    'GET /api/trouble': () => ({ text: troubleText({ version, diary: new Diary(dataDir), projects: [...store.data.projects.map(p => p.path), dataDir], counts: { projects: store.data.projects.length, chats: store.data.chats.length }, connections: [...new Set(runner.connections.list().map(c => c.kind))], claude: findClaude() ? 'installed' : runner.claude ? 'came with BotMates' : '' }) }),
     'POST /api/update/on': b => updates.turn(!!b.on),
     'POST /api/update/check': () => updates.check(),
     'POST /api/update/get': () => updates.start(),
@@ -572,12 +575,14 @@ export function endWell({ runner, desk, previews, updates }) {
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
   await pathReady(path.join(dataDir, 'path'));
+  const why = await hindered(dataDir, port); if (why) { if (process.env.BOTMATES_PACKED) console.log(`botmates-problem: ${why}`); else console.error(why); process.exit(1); }
+  const diary = new Diary(dataDir); diary.listen(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version);
   const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels, repairs, phones } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
-  server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `BotMates is already running, or port ${port} is in use. Open http://localhost:${port} or start with PORT=4748.` : e); process.exit(1); });
+  server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${port} was taken by another program at this moment. Start BotMates again.` : e); process.exit(1); });
   await runner.connections.across(); const begun = Date.now(); setTimeout(() => { try { runner.pictures.tidy(); } catch (e) { console.error(e); } runner.leftovers.tidy(begun).catch(e => console.error(e)); }, 1000).unref();   /* after a BotMates that was killed */
   /* The first start of a new version proves that all of it can be read, before it says "open": else the helper of the update brings the old one back. */
   if (process.env.BOTMATES_PACKED && !mark.proven) await kit();
-  server.listen(port, '127.0.0.1', () => { console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); phones.start(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => repairs.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
+  server.listen(port, '127.0.0.1', () => { openAt(dataDir, server.address().port); console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); phones.start(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => repairs.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
   endWell({ runner, desk, previews, updates });
 }

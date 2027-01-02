@@ -1,10 +1,10 @@
 {
   "name": "botmates",
-  "version": "0.46.0",
+  "version": "0.47.0",
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Your own team of AI coding agents on your computer. Works with Claude Code, Codex, API keys and open models",
+  "description": "Team of AI coding agents for Mac, Windows and Linux. They plan, build, review and test. Works with Claude Code, Codex, API keys and local models",
   "homepage": "https://codewithowais.github.io/botmates/",
   "repository": {
     "type": "git",
@@ -17,14 +17,23 @@
     "codex",
     "agent-orchestration",
     "local-first",
+    "ai-coding",
+    "ai-coding-agent",
+    "agentic-coding",
+    "parallel-agents",
+    "claude-code-gui",
+    "ai-code-review",
     "ollama",
+    "lm-studio",
     "openrouter",
     "deepseek",
     "coding-agent",
     "macos",
     "windows",
     "linux",
-    "developer-tools"
+    "desktop-app",
+    "developer-tools",
+    "open-source"
   ],
   "scripts": {
     "start": "node server/index.js",

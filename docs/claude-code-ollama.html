@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Use Claude Code with Ollama or LM Studio | BotMates</title>
+<meta name="description" content="Run a team of AI coding agents with a local model from Ollama or LM Studio, without a subscription. How to set it up, and where small models fail.">
+<link rel="canonical" href="https://codewithowais.github.io/botmates/claude-code-ollama.html">
+<meta property="og:type" content="website"><meta property="og:site_name" content="BotMates"><meta property="og:url" content="https://codewithowais.github.io/botmates/claude-code-ollama.html">
+<meta property="og:title" content="Use Claude Code with Ollama or LM Studio"><meta property="og:description" content="Run a team of AI coding agents with a local model from Ollama or LM Studio, without a subscription. How to set it up, and where small models fail.">
+<meta property="og:image" content="https://codewithowais.github.io/botmates/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A row of small, colourful BotMates characters">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://codewithowais.github.io/botmates/og.png">
+<meta name="theme-color" content="#3444c8">
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="font.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="site.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Use Claude Code with Ollama or LM Studio","description":"Run a team of AI coding agents with a local model from Ollama or LM Studio, without a subscription. How to set it up, and where small models fail.","url":"https://codewithowais.github.io/botmates/claude-code-ollama.html","inLanguage":"en"}</script>
+</head>
+<body class="guides">
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav"><a class="brand" href="./"><img src="icon.svg" alt="" width="34" height="34">BotMates</a><nav aria-label="Main"><a href="./#studio">App Studio</a><a href="./#compare">Compare</a><a href="./#download">Download</a><a class="git" href="https://github.com/codewithowais/botmates">GitHub</a></nav></header>
+<main id="main">
+<section class="hero short"><h1>Use Claude Code with Ollama or LM Studio</h1><p class="lead">Claude Code runs the team, and a model on your own computer does the thinking. It is free, and your code stays with you.</p></section>
+<section class="guide" id="setup"><h2>Set it up</h2><ol><li>Install <a href="https://ollama.com">Ollama</a> or <a href="https://lmstudio.ai">LM Studio</a>, and get a model there that can use tools.</li><li>Give the model a large context window there. An agent reads many files, and with a small window it forgets the beginning.</li><li>In BotMates open “More”, then “Models”, and add Ollama or LM Studio.</li><li>Press “Test”. It says whether the model answers.</li><li>Choose the model in a chat, or under “More options” when you start a task.</li></ol></section>
+<section class="guide" id="limits"><h2>What to expect</h2><p>This is experimental, and Anthropic does not support it. Small models often lose the thread in long tasks. Begin with a question or a tiny change, and read the changed lines before you add them. A larger model does better and needs more memory.</p></section>
+<section class="guide" id="mix"><h2>Mix local and other models</h2><p>Each agent, chat and task can have its own model. So a local model can answer small questions while a stronger one builds. What a model in the cloud works on goes to that service.</p></section>
+<section class="guide" id="else"><h2>No strong computer?</h2><p>BotMates also works with an API key, and with some services that have free models. Some of those learn from what you send, so do not use them for private code. The <a href="./#models">table of models</a> shows them all.</p><p class="tip"><a href="./#download">Download BotMates</a>. It is free and open source, for Mac, Windows and Linux.</p></section>
+</main>
+<footer><div class="wave" aria-hidden="true"></div><p><b>BotMates</b> is free and open source under the MIT license.</p><p><a href="guides.html">Guides</a> <a href="https://github.com/codewithowais/botmates/releases">What is new</a> <a href="https://github.com/codewithowais/botmates">GitHub</a> <a href="https://github.com/codewithowais/botmates/issues">Report a problem</a> <a href="https://github.com/codewithowais/botmates/blob/main/SECURITY.md">Security</a></p><p class="fine">An independent project. Not made or endorsed by Anthropic, OpenAI or the other services named here.</p></footer>
+<script type="module" src="wave.js"></script>
+</body></html>

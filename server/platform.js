@@ -19,7 +19,9 @@ export function intelOnly(f) { let fd; try { fd = fs.openSync(f, 'r'); const b =
 const answers = f => { try { return /^git version \d/.test(execFileSync(f, ['--version'], { timeout: 4000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); } catch { return false; } };
 /* Many Macs with an Apple chip still have a git for Intel first in line, from the computer before. Each call of it takes about twice as long, and a task makes many. If Homebrew has one made for this chip and it answers, that one is used. */
 export function quickGit({ arch = process.arch, usual = findProgram('git'), other = '/opt/homebrew/bin/git', check = answers } = {}) { return arch === 'arm64' && usual && intelOnly(usual) && works(other) && !intelOnly(other) && check(other) ? other : 'git'; }
-let found; export const git = () => found ||= WIN ? findProgram('git') || 'git' : MAC ? quickGit() : 'git';
+/* Who installs Git while BotMates is open does not have to open it again: a new program is not in the PATH of this one yet, so its usual places are looked at too, until there is one. */
+const GITS = WIN ? [process.env.ProgramFiles, process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean).map(d => path.join(d, 'Git', 'cmd', 'git.exe')) : [];
+let found; export const git = () => (found ||= WIN ? findProgram('git') || GITS.find(works) : MAC ? quickGit() : 'git') || 'git';
 
 /* ---- the text of a command, for the shell the terminal here uses: sh, or PowerShell on Windows ---- */
 export const quote = (s, win = WIN) => win ? `'${String(s).replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&').replace(/"/g, '\u201d')}'` : `'${String(s).replace(/'/g, `'\\''`)}'`;

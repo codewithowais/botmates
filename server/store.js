@@ -40,29 +40,44 @@ const guard = () => { if (guarded) return; guarded = true; process.on('exit', ()
 const KEPT = ['chats', 'schedules', 'workflows', 'lessons', 'pins', 'made'];
 export class Store {
   /* later: changes wait this many ms and are then written together, beside the work. 0 writes each one at once. */
-  constructor(dataDir, { later = 0 } = {}) {
+  constructor(dataDir, { later = 0, every = 36e5 } = {}) {
+    this.kept = path.join(dataDir, 'kept'); this.every = every; this.keptAt = Date.now();
     this.file = path.join(dataDir, 'state.json'); this.later = later; this.turn = 0; this.read = new Map();   /* agents by their file */
     for (const s of unsaved) if (s.file === this.file) s.save(true);
     fs.mkdirSync(dataDir, { recursive: true });
     this.data = { projects: [], chats: [], current: {} };
     if (fs.existsSync(this.file)) this.data = { ...this.data, ...this.load() };
   }
-  /* A file that cannot be read is put aside, never overwritten, and the copy from the last good start takes its place. */
+  /* A file that cannot be read is put aside, never overwritten, and the newest good copy takes its place: from the last good start, or one that was kept since. */
   load() {
     const good = this.file + '.last', read = f => { const d = JSON.parse(fs.readFileSync(f, 'utf8')); if (!d || !Array.isArray(d.projects ?? []) || !Array.isArray(d.chats ?? [])) throw new Error('not a state file'); d.projects = (d.projects || []).filter(p => p?.id && typeof p.path === 'string'); d.chats = (d.chats || []).filter(c => c?.id); if (!d.current || typeof d.current !== 'object') d.current = {}; return d; };
     try { const d = read(this.file); try { fs.copyFileSync(this.file, good + '.new'); fs.chmodSync(good + '.new', 0o600); fs.renameSync(good + '.new', good); } catch (e) { console.error('No copy of the state file could be made:', e.message); } return d; }
     catch (e) {
       if (['EACCES', 'EPERM', 'EIO', 'EMFILE'].includes(e.code)) throw e;   /* there, but not readable now: starting empty would hide everything */
       const at = Date.now(), aside = `${this.file}.broken-${at}`; fs.renameSync(this.file, aside); console.error(`The state file could not be read (${e.message}). It is kept as ${aside}.`);
-      try { const d = read(good); this.repaired = { from: 'last', at }; return d; } catch { this.repaired = { from: 'empty', at }; return {}; }
+      const age = f => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs || 0, copies = [good, ...this.copies().map(n => path.join(this.kept, n))].sort((a, b) => age(b) - age(a));
+      for (const f of copies) try { const d = read(f); this.repaired = { from: 'last', at }; return d; } catch { /* the next one */ }
+      this.repaired = { from: 'empty', at }; return {};
     }
+  }
+  copies() { return namesIn(this.kept).filter(n => /^state-\d{4}-\d\d-\d\d-\d\d\.json$/.test(n)); }
+  /* BotMates often stays open for weeks. So a copy is put aside once an hour when something was saved: the last six, and one of each of the last seven days. */
+  async keep(now = Date.now()) {
+    if (now < this.keptAt) this.keptAt = now; if (now - this.keptAt < this.every || this.keeping) return; this.keptAt = now; this.keeping = true;
+    const f = path.join(this.kept, `state-${new Date(now).toISOString().slice(0, 13).replace('T', '-')}.json`);
+    try {
+      await fs.promises.mkdir(this.kept, { recursive: true, mode: 0o700 }); await fs.promises.copyFile(this.file, f + '.new'); await fs.promises.chmod(f + '.new', 0o600); await fs.promises.rename(f + '.new', f);
+      const all = this.copies().reverse(), days = new Map(); for (const n of all) if (!days.has(n.slice(0, 16))) days.set(n.slice(0, 16), n);
+      const stay = new Set([...all.slice(0, 6), ...[...days.values()].slice(0, 7)]); for (const n of all) if (!stay.has(n)) await fs.promises.rm(path.join(this.kept, n), { force: true });
+    } catch (e) { console.error('No copy of the state file could be kept:', e.message); fs.promises.rm(f + '.new', { force: true }).catch(() => {}); }
+    this.keeping = false;
   }
   /* Everything stays in memory when the disk refuses, and it tries again. A full disk must not stop work or lose the old file.
      now: for a step that cannot be told from the files later, like work that was just added to a project */
   save(now = false) {
     if (this.later && !now) { this.fresh = true; if (!unsaved.has(this)) { unsaved.add(this); guard(); } if (!this.timer && !this.writing) this.timer = setTimeout(() => this.writeSoon(), this.later).unref(); return; }
     clearTimeout(this.timer); this.timer = null; this.turn++; this.fresh = false;
-    try { this.write(); unsaved.delete(this); this.fine(); } catch (e) { this.refused(e); }
+    try { this.write(); unsaved.delete(this); this.fine(); this.keep(); } catch (e) { this.refused(e); }
   }
   fine() { if (this.trouble) { this.trouble = ''; this.onTrouble?.(''); } }
   refused(e) {
@@ -76,7 +91,7 @@ export class Store {
     this.timer = null; this.fresh = false; const turn = ++this.turn, tmp = `${this.file}.next`; this.writing = true;
     try {
       await fs.promises.writeFile(tmp, JSON.stringify(this.data), { mode: 0o600, flush: true });
-      if (turn === this.turn) { fs.renameSync(tmp, this.file); if (!this.fresh) unsaved.delete(this); this.fine(); }   /* else a newer one was written meanwhile */
+      if (turn === this.turn) { fs.renameSync(tmp, this.file); if (!this.fresh) unsaved.delete(this); this.fine(); this.keep(); }   /* else a newer one was written meanwhile */
     } catch (e) { fs.promises.rm(tmp, { force: true }).catch(() => {}); if (turn === this.turn) this.refused(e); }
     this.writing = false; if (this.fresh) this.save();
   }

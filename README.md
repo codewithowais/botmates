@@ -1,10 +1,10 @@
 <p align="center"><img src="docs/bots.png" alt="Eight small, colourful BotMates characters" width="720"></p>
 <h1 align="center">BotMates</h1>
-<p align="center"><b>Your own team of AI agents, right on your computer.</b><br>Open source. Works with Claude Code, Codex, API keys and open models.</p>
+<p align="center"><b>Your own team of AI coding agents, right on your computer.</b><br>A free, open-source desktop app for Mac, Windows and Linux. Works with Claude Code, Codex, API keys and local models.</p>
 <p align="center"><a href="https://github.com/codewithowais/botmates/actions/workflows/test.yml"><img src="https://github.com/codewithowais/botmates/actions/workflows/test.yml/badge.svg" alt="Tests"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a> <img src="https://img.shields.io/badge/Mac%20%C2%B7%20Windows%20%C2%B7%20Linux-6f80ff" alt="Mac, Windows and Linux"></p>
 <p align="center"><a href="https://codewithowais.github.io/botmates/"><b>Website</b></a> &nbsp; <a href="https://codewithowais.github.io/botmates/#download"><b>Download</b></a> &nbsp; <a href="https://codewithowais.github.io/botmates/#studio"><b>Play with the apps</b></a></p>
 
-Give one request. A product owner, an architect, engineers, a reviewer and a tester plan it, build it, check it and hand it to you with screenshots. The work runs in the background with the AI you already have.
+Give one request. A product owner, an architect, engineers, a reviewer and a tester plan it, build it, check it and hand it to you with screenshots. The work runs in the background with the AI you already have. BotMates is local first: a GUI for Claude Code with multi-agent teamwork, and several tasks in parallel, each in its own copy of your project.
 
 ![A desktop with BotMates, the island at the top and the dock at the side](docs/desktop.webp)
 
@@ -115,6 +115,8 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 - **A limit in dollars** for one task or one day. The team finishes its step, stops and asks you. The price is an estimate, so it can go a little over.
 - **Updates inside the app.** The downloaded app looks for a new version once a day and tells you. You decide when to install it, and it never restarts while an agent works. From 0.29 on, the Mac and Windows apps usually download only what changed: 1 to 2 MB instead of 28. On a Mac and with the AppImage the old version comes back by itself if the new one does not start. Version 0.5.0 and older cannot do this yet: download the next version once.
 - **Backup** of what you made in one file, without keys and sign-ins. Restore only the parts you choose, and read each lesson of your agents before it comes back.
+- **Your notes are kept twice.** While BotMates is open, it puts a copy of its list of projects, chats and tasks aside every hour: the last six, and one for each of the last seven days. If the file is ever damaged, the newest good copy comes back by itself.
+- **Report a problem.** Settings, Privacy shows the version, your system and the last errors as a text. You read it and copy it yourself; nothing is sent.
 - **Storage** shows what BotMates keeps on your computer and makes room with one button. Chats stay, and work that is nowhere else is never offered.
 - **Goes on by itself.** If your Claude plan is used up in the middle of a task, the task continues when the plan is full again, up to three times. When the internet or Claude is gone for a while, it tries again after 1, 5, 15, 30 and 60 minutes. Switch it off under Settings, General.
 - **The cost of each task**, in tokens and as Claude Code's own estimate.

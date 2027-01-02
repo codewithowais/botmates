@@ -1086,6 +1086,14 @@
       "Projects, chats and settings stay on this computer. Text goes to the model you chose, and to nobody else. Only if you add a place under Notifications, short messages go there too.": "Projects, chats aur settings isi computer par rehti hain. Likhai sirf us model ko jati hai jo aap ne chuna, aur kisi ko nahi. Sirf agar aap Notifications mein koi jagah add karein to chhote messages wahan bhi jate hain.",
       "Browsers that were signed in": "Jin browsers mein sign in tha",
       "Sign all out": "Sab ko sign out karein",
+      "Help": "Madad",
+      "Report a problem": "Masla batayein",
+      "For a problem that comes again. You see the version, your system and the last errors, and copy them yourself. Nothing is sent. Paths, and keys that BotMates recognises, are taken out.": "Aisa masla jo baar baar aaye. Aap ko version, aap ka system aur aakhri errors nazar aate hain, aur aap khud copy karte hain. Kuch bheja nahi jata. Paths, aur wo keys jo BotMates pehchanta hai, nikaal di jati hain.",
+      "Read it before you send it to anybody. An error can name a file or a project.": "Kisi ko bhejne se pehle ise parh lein. Kisi error mein file ya project ka naam ho sakta hai.",
+      "What you can send": "Jo aap bhej sakte hain",
+      "Open the page for problems on GitHub": "GitHub par masail wala page kholein",
+      "BotMates needs Git for tasks, and it is not on this computer yet. Get it from git-scm.com/downloads, install it, and try again.": "Tasks ke liye BotMates ko Git chahiye, aur wo abhi is computer par nahi hai. git-scm.com/downloads se lein, install karein, aur dobara koshish karein.",
+      "Git on this Mac is not ready yet. Open Terminal, run xcode-select --install, press Install, and try again when it is finished.": "Is Mac par Git abhi tayyar nahi hai. Terminal kholein, xcode-select --install chalayein, Install dabayein, aur mukammal hone par dobara koshish karein.",
       "Every browser needs the link from npm start again. The desktop app signs in by itself.": "Har browser ko npm start wala link dobara chahiye hoga. Desktop app khud sign in ho jati hai."
     },
     "Dock": {
@@ -1908,7 +1916,7 @@
       "{name} is larger than 15 MB.": "{name} 15 MB se bari hai.",
       "{name} could not be read.": "{name} parhi nahi ja saki.",
       "Drag a file here, or copy it and paste.": "File yahan drag karein, ya copy kar ke paste karein.",
-      "BotMates is not running. Start it again with npm start.": "BotMates nahi chal raha. npm start se dobara shuru karein.",
+      "BotMates does not answer. Close it and open it again. Your chats and tasks are kept.": "BotMates jawab nahi de raha. Ise band kar ke dobara kholein. Aap ki chats aur tasks mehfooz hain.",
       "Release check": "Release check",
       "Minutes past the hour are taken from this time": "Ghante ke baad ke minute isi waqt se liye jate hain",
       "History ({n})": "History ({n})",
@@ -1994,7 +2002,7 @@
       "the {n} comments": "{n} comments",
       "Only the newest {n}. {n2} older or empty ones stay out.": "Sirf naye {n}. {n2} purane ya khali shamil nahi.",
       "BotMates cannot save. {why} What you do now is lost when BotMates closes. It tries again by itself.": "BotMates save nahi kar pa raha. {why} Jo aap abhi karein woh BotMates band hone par zaya ho jayega. Yeh khud dobara koshish karta hai.",
-      "The notes of BotMates were damaged. The copy from its last good start is used, so newer changes may be missing. The damaged file is kept in the data folder.": "BotMates ki file kharab ho gayi thi. Aakhri theek start wali copy istemal ho rahi hai, is liye nayi tabdeeliyan shayad na hon. Kharab file data folder mein rakhi hai.",
+      "The notes of BotMates were damaged. The newest good copy is used, so the last changes may be missing. The damaged file is kept in the data folder.": "BotMates ki file kharab ho gayi thi. Sab se nayi theek copy istemal ho rahi hai, is liye aakhri tabdeeliyan shayad na hon. Kharab file data folder mein rakhi hai.",
       "The notes of BotMates were damaged and no copy was found, so it starts empty. Your projects and files are untouched. The damaged file is kept in the data folder.": "BotMates ki file kharab ho gayi thi aur koi copy nahi mili, is liye yeh khali shuru hota hai. Aap ke projects aur files ko kuch nahi hua. Kharab file data folder mein rakhi hai.",
       "The computer tool is not built yet. Run npm run app once.": "Computer tool abhi bana nahi. Aik baar npm run app chalayein."
     },

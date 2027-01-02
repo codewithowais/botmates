@@ -4,6 +4,14 @@
   "BotMates is a free, open-source app that gives you a team of AI coding agents on your own computer. You write one request, and a manager agent passes it to a product owner, an architect, engineers, a reviewer and a tester until it is finished."
  ],
  [
+  "Is BotMates a GUI for Claude Code?",
+  "Yes, and more. It is a desktop app that uses the same chats and agent files as Claude Code. It adds a team with a fixed process, several tasks in separate copies, QA screenshots, workflows and schedules."
+ ],
+ [
+  "Can several AI agents work at the same time?",
+  "Yes. Each task works in its own copy of the project, so the agents do not overwrite each other. Your files change only when you press “Add to project”. If two tasks changed the same lines, nothing is added until that is solved, and the team can solve it in the copy."
+ ],
+ [
   "Is BotMates free?",
   "Yes. The app is free under the MIT license. The AI itself uses what you already have: a Claude plan, a ChatGPT plan, an API key you pay for by use, or an open model on your computer that costs nothing."
  ],
