@@ -1,3 +1,9 @@
+### New in 0.48
+
+- **You choose the order of the steps.** In a whole product, "Change the order" moves a step that is not done yet up or down, for example the phone app to the very end. A step that the team has begun can be put off too, when nobody is working on it: its task stays, and the step begins anew when its turn comes.
+- **Agents no longer wait long in one step.** What an agent has read is kept ready for five minutes. Agents that waited longer for a test paid for their whole chat again, by our estimate about 5% of the cost in our trial. Now they wait at most four minutes at a time and look in between.
+- **The guards between agents miss less.** A command that began with a setting holding a path, such as LOG=/tmp/x npm test, was not recognised.
+
 ### New in 0.47
 
 - **BotMates never works twice on the same data.** If a second one was started with the same chats and tasks, for example from the code while it was open already, it took the running tasks for broken off ones and could delete a copy that was being made. Now the second one says where the first is open, and touches nothing.
