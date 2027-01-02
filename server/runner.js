@@ -14,7 +14,7 @@ import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
 import { begins, builds, cutOff, ended, looker, stageOf, told } from './progress.js';
-import { howItEnded, installs, onlyWaits, patches, sameNumber, seen, takesBack, waitsLong, wholeCheck, writes } from './beside.js';
+import { howItEnded, installs, onlyWaits, patches, sameNumber, seen, takesBack, waitsLong, wholeCheck, wholeIn, writes } from './beside.js';
 import { visible } from '../web/diff.js'; import { sameAgent } from '../web/role.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
@@ -405,12 +405,12 @@ export class Runner {
     if (whole && i.tool_input?.run_in_background) slow.add(whole);
     if (!i.tool_input?.run_in_background) runs.set(i.tool_use_id, { at: Date.now(), whole, by: i.agent_id, from: this.tick(l), place, held: held.map(([f]) => [f, seen(f)]), sure: new Set(sure.filter(s => !s.fits).map(s => s.at)), named: new Map([...sure.filter(s => !s.fits).map(s => s.path), ...does.maybe].map(p => [placeOf(p), p]).filter(([f]) => tops.some(top => under(f, top))).map(([f, p]) => [f, [seen(f), path.relative(dir, p).split(path.sep).join('/')]])) }); return {};
   }
-  /* How the last run of each check of the whole ended, kept with the task (work.proof). One whose end cannot be told takes the older word away, because that one is no longer the last. */
+  /* How the last run of each check of the whole ended, kept with the task (work.proof). One whose end cannot be told takes "passed" away, because that is no longer the last. "Failed" stays until the same check is seen to pass. */
   proven(l, i, dir) {
-    const work = l.chat.work, command = i.tool_input?.command, whole = work && wholeCheck(command); if (!whole) return;
-    const at = path.relative(dir, l.where.get(i.tool_use_id) || i.cwd || dir), key = `${at} ${whole}`.slice(0, 300); if (at === '..' || at.startsWith(`..${path.sep}`) || path.isAbsolute(at)) return;   /* in a clean copy somewhere else it proves nothing about this one */
+    const work = l.chat.work, command = i.tool_input?.command, run = work && wholeIn(command, l.where.get(i.tool_use_id) || i.cwd || dir); if (!run) return; const real = d => { try { return fs.realpathSync.native(d); } catch { return d; } };
+    const at = path.relative(real(dir), real(run.at)), whole = run.whole, key = `${at} ${whole}`.slice(0, 300); if (at === '..' || at.startsWith(`..${path.sep}`) || path.isAbsolute(at)) return;   /* in a clean copy somewhere else it proves nothing about this one */
     const r = i.tool_response, ok = i.tool_input.run_in_background ? null : howItEnded(command, { error: i.hook_event_name === 'PostToolUseFailure' ? String(i.error ?? '') : undefined, output: typeof r === 'string' ? r : `${r?.stdout ?? ''}\n${r?.stderr ?? ''}` });
-    const all = (work.proof || []).filter(p => p.key !== key); if (ok !== null) all.push({ key, command: whole.slice(0, 120), ok, at: Date.now() }); work.proof = all.slice(-6); this.store.save();
+    const old = (work.proof || []).find(p => p.key === key), all = (work.proof || []).filter(p => p !== old); if (ok !== null) all.push({ key, command: whole.slice(0, 120), ok, at: Date.now() }); else if (old && !old.ok) all.push(old); while (all.length > 6) all.splice(Math.max(0, all.findIndex(p => p.ok)), 1); work.proof = all; this.store.save();
   }
   /* A formatter, a generator or an installer wrote over files that others have in work. It cannot be made undone here, but both learn of it at once. In doubt nothing is said: when the other one was writing itself, or ran a command of its own meanwhile. */
   commandOver(l, i) {

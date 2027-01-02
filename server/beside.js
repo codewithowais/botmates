@@ -134,21 +134,27 @@ export function patches(command, cwd) {
     return /^(apply|am)$/.test(w[i]) && !w.some(x => /^--(check|stat|numstat|summary)$/.test(x)) ? [at] : []; });
 }
 /* A check of the whole, such as "npm test" or "npx vitest run": the words of it. Empty for a part of it, when a file, a folder or the name of a test is given. */
-export function wholeCheck(command) {
-  for (const { w } of parts(command, path.sep)) {
+export const wholeCheck = command => wholeIn(command, path.sep)?.whole || '';
+/* the same with the folder it runs in, also after a "cd" */
+export function wholeIn(command, cwd) {
+  for (const { w, at } of parts(command, cwd)) {
     const all = w.filter(x => !/^\w+=/.test(x)), i = all.findIndex(x => /^(npm|pnpm|yarn|bun|npx|node|vitest|jest|mocha|playwright|pytest)$/.test(path.basename(x))); if (i) continue; const rest = all.slice(1).filter(x => x !== '--'), name = path.basename(all[0]), word = rest.find(x => !x.startsWith('-') && x !== 'run') || '';
     if (rest.some(x => /[/\\]|\.(c|m)?[jt]sx?$|\.py$|^-t$|^-k$|^--(test-name-pattern|testNamePattern|grep)/.test(x) && !/^-.*=/.test(x) || /^--(test-name-pattern|grep)/.test(x))) continue;
-    if (/^(npm|pnpm|yarn|bun)$/.test(name) ? /^(t|test|tests|prove|check|verify|ci|e2e|mutations?|load)([:-][\w:-]+)?$/.test(word) : name === 'npx' ? /^(vitest|jest|mocha)$/.test(word) || word === 'playwright' && rest.includes('test') : name === 'node' ? rest.includes('--test') : true) return rest.length ? `${name} ${rest.filter(x => x !== 'run' && !/^--(reporter|output)/.test(x)).join(' ')}` : name;
-  } return '';
+    if (/^(npm|pnpm|yarn|bun)$/.test(name) ? /^(t|test|tests|prove|check|verify|ci|e2e|mutations?|load)([:-][\w:-]+)?$/.test(word) : name === 'npx' ? /^(vitest|jest|mocha)$/.test(word) || word === 'playwright' && rest.includes('test') : name === 'node' ? rest.includes('--test') : true) return { at, whole: rest.length ? `${name} ${rest.filter(x => x !== 'run' && !/^--(reporter|output)/.test(x)).join(' ')}` : name };
+  } return null;
 }
 /* How such a check really ended, from the computer and not from the words of an agent: true, false, or null when it cannot be told. The exit code counts only when it is that of the check: behind "| tail" or "; echo done" it belongs to another program. There the count that the test program itself prints at the end decides.
    What was cut off, ran out of time or met the sandbox says nothing about the code. */
-const COUNTS = [/^\s*[#\u2139] fail (\d+)\s*$/gm, /^\s*Tests:?\s+(?:\d+ (?!failed)[a-z]+\s*[,|]\s*)*(?:(\d+) failed\b|\d+ passed\b)/gm, /^=+ (?:.*?\b(\d+) failed\b)?.*?\b(?:passed|failed)\b.* in [\d.]+.*=+\s*$/gm];
+/* One line of the count: how many failed, or null when it is none. Short lines and plain patterns only, because the output can be anything. */
+function failedIn(l) {
+  const tap = /^[#\u2139] fail (\d+)$/.exec(l); if (tap) return Number(tap[1]);
+  if (!/^Tests\b/.test(l) && !(l.startsWith('=') && l.endsWith('=') && / in \d/.test(l))) return null; const bad = /\b(\d+) failed\b/.exec(l); return bad ? Number(bad[1]) : /\b\d+ passed\b/.test(l) ? 0 : null;
+}
 export function howItEnded(command, { error, output = '' } = {}) {
   const words = String(command).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, 'x').trim(), last = words.split('&&').at(-1), said = `${output}\n${error || ''}`.slice(-20000).replace(/\x1b\[[\d;]*m/g, '');
   if (/<sandbox_violations>|\bEPERM\b|Operation not permitted/.test(said)) return null;
   if (!/[|;\n]|(?<![&>])&(?![&>])/.test(words) && wholeCheck(last)) { if (error === undefined) return true; const code = Number(/^Exit code (\d+)/.exec(error)?.[1]); return code > 0 && code < 124 ? false : null; }
-  const seen = COUNTS.map(c => [...said.matchAll(c)].at(-1)).filter(Boolean); return seen.length ? !seen.some(m => Number(m[1] || 0) > 0) : null;
+  const seen = said.split('\n').slice(-200).map(l => l.trim()).filter(l => l.length < 300).map(failedIn).filter(n => n !== null); return seen.length ? seen.every(n => n === 0) : null;
 }
 /* Nothing but waiting: "sleep 5", also with a word after it, and a command that does nothing at all: "true", "echo waiting", "# No-op". What it asks another command for, or where it goes, is something. */
 export function onlyWaits(command) {
