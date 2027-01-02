@@ -46,7 +46,8 @@ export class Store {
     for (const s of unsaved) if (s.file === this.file) s.save(true);
     fs.mkdirSync(dataDir, { recursive: true });
     this.data = { projects: [], chats: [], current: {} };
-    if (fs.existsSync(this.file)) this.data = { ...this.data, ...this.load() };
+    /* a broken one was put aside, and BotMates ended before a new one was written: the copies are still there, and starting empty would hide them */
+    if (fs.existsSync(this.file) || namesIn(dataDir).some(n => n.startsWith('state.json.broken-'))) this.data = { ...this.data, ...this.load() };
   }
   /* A file that cannot be read is put aside, never overwritten, and the newest good copy takes its place: from the last good start, or one that was kept since. */
   load() {
@@ -54,7 +55,7 @@ export class Store {
     try { const d = read(this.file); try { fs.copyFileSync(this.file, good + '.new'); fs.chmodSync(good + '.new', 0o600); fs.renameSync(good + '.new', good); } catch (e) { console.error('No copy of the state file could be made:', e.message); } return d; }
     catch (e) {
       if (['EACCES', 'EPERM', 'EIO', 'EMFILE'].includes(e.code)) throw e;   /* there, but not readable now: starting empty would hide everything */
-      const at = Date.now(), aside = `${this.file}.broken-${at}`; fs.renameSync(this.file, aside); console.error(`The state file could not be read (${e.message}). It is kept as ${aside}.`);
+      const at = Date.now(), aside = `${this.file}.broken-${at}`; if (e.code !== 'ENOENT') { fs.renameSync(this.file, aside); console.error(`The state file could not be read (${e.message}). It is kept as ${aside}.`); }
       const age = f => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs || 0, copies = [good, ...this.copies().map(n => path.join(this.kept, n))].sort((a, b) => age(b) - age(a));
       for (const f of copies) try { const d = read(f); this.repaired = { from: 'last', at }; return d; } catch { /* the next one */ }
       this.repaired = { from: 'empty', at }; return {};

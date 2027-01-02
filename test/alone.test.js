@@ -69,3 +69,7 @@ test('a copy is not begun when the disk would be full, and the project is weighe
   let weighed = 0; const with1 = (free, size, shares) => tooFull('/p', '/c', { shares, free: () => free, size: async () => { weighed++; return size; } });
   assert.equal(await with1(200e9, 90e9, false), ''); assert.equal(await with1(2e9, 90e9, true), '', 'a Mac shares the files'); assert.equal(weighed, 0); assert.match(await with1(0.5e9, 0, true), /needs 1\.0 GB, and 0\.5 GB are free/); assert.match(await with1(10e9, 12e9, false), /needs 13\.0 GB, and 10\.0 GB/); assert.equal(await with1(10e9, 2e9, false), ''); assert.equal(await tooFull('/p', '/c', { free: () => { throw new Error('x'); } }), '', 'not known is no reason to refuse');
 });
+test('BotMates ends before the repaired state file is written, for example on a full disk: the next start still has everything', () => {
+  const dir = temp(), file = path.join(dir, 'state.json'), one = new Store(dir); one.data.chats.push({ id: 'c1', title: 'Kept' }); one.save(); new Store(dir); fs.writeFileSync(file, '{"projects": [');
+  const say = console.error; console.error = () => {}; try { for (let i = 0; i < 3; i++) { const back = new Store(dir); assert.deepEqual(back.data.chats.map(c => c.title), ['Kept'], `start ${i + 1}`); assert.equal(back.repaired.from, 'last'); } } finally { console.error = say; }
+});
