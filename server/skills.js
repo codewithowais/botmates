@@ -29,8 +29,10 @@ const yours = (all, home = os.homedir()) => { const rank = n => /design/.test(n)
 
 /* Every product of an owner looks different. Which of our looks a project wears is known from the file its maker opened last; worn() names those of the other projects, the newest first.
    Never more than twelve of the eighteen, so that there is always a choice. */
-export const lookIn = (tool, input = {}) => tool === 'Read' && ours(input?.file_path) === 'modern-interface' && /^look-\d\d-[a-z0-9-]+(?=\.md$)/.exec(path.basename(input.file_path))?.[0] || '';
-export const worn = (projects, project) => [...new Set(projects.filter(p => p.id !== project.id && /^look-\d\d-[a-z0-9-]+$/.test(p.look?.name)).sort((a, b) => b.look.at - a.look.at).map(p => p.look.name))].slice(0, 12);
+const LOOK = new Set(); const aLook = n => { if (!LOOK.size) for (const f of fs.readdirSync(path.join(SHELF, 'modern-interface'))) if (/^look-\d\d-[a-z0-9-]+\.md$/.test(f)) LOOK.add(f.slice(0, -3)); return LOOK.has(n); };
+/* only names of files that are really there, both when one is kept and when it is passed on to somebody */
+export const lookIn = (tool, input = {}) => { const f = input?.file_path; if (tool !== 'Read' || typeof f !== 'string' || path.dirname(path.normalize(f)) !== path.join(SHELF, 'modern-interface')) return ''; const n = path.basename(f, '.md'); return f.endsWith('.md') && aLook(n) ? n : ''; };
+export const worn = (projects, project) => [...new Set(projects.filter(p => p.id !== project.id && aLook(p.look?.name)).sort((a, b) => b.look.at - a.look.at).map(p => p.look.name))].slice(0, 12);
 
 /* The words an agent gets when it starts, or '' for everybody who has nothing to do with screens. team: the names of the others. dir: the folder the work happens in. looks: the file for looks to choose from. */
 export function screenRules(project, name, { team = [], dir = project.path, looks, list, home, others = [] } = {}) {
