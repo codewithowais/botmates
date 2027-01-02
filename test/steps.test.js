@@ -354,3 +354,18 @@ test('a step that waited for the owner has its turn right after the running one,
     free(); await o.wait('the end', j => j.state === 'done'); assert.deepEqual(order, ['Phone', 'Two', 'Phone', 'Three', 'last']); assert.ok(o.team.heard.some(t => /runs now: `npm run phone`/.test(t)));
   } finally { free(); await o.close(); }
 });
+/* phases: [title, needs, the script that only the owner can start] */
+const waiting = async (...l) => {
+  const up = new Set(), plan = JSON.stringify({ name: 'Shop', about: 'x', phases: l.map(([title, needs]) => ({ title, goal: 'g', checks: ['c'], needs })) });
+  const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', plan); const title = (o.store.data.chats.find(c => c.work?.dir === dir)?.title || t).split('\n')[0].replace(/^\d+\. /, ''), what = l.find(x => x[0] === title)?.[2]; put(dir, `src/${title}.js`, crypto.randomUUID()); return what && !up.has(what) ? { build: true, review: true, test: 'yes', say: `PHASE: waits: x, \`npm run ${what}\`` } : GOOD; });
+  await o.begin({ alone: true }); return { o, up };
+};
+test('while one stuck step waits for the owner, the answer to another one is heard all the same', async () => {
+  const { o, up } = await waiting(['Mail', [], 'mail'], ['Phone', [], 'phone']); try {
+    const j = await o.wait('both wait', j => j.why === 'waits' && j.phases[0].aside && j); assert.equal(j.command, 'npm run phone'); up.add('mail'); await o.post('journey/ready', { id: j.id, title: 'Mail' }); await o.wait('the mail is built', j => j.phases[0].done);
+    const left = await o.wait('the phone still waits', j => j.why === 'waits' && j); assert.equal(left.command, 'npm run phone'); up.add('phone'); await o.post('journey/go', { id: j.id }); await o.wait('the end', j => j.state === 'done');
+  } finally { await o.close(); }
+});
+test('two steps wait for the same: the answer stands for both, whichever of them the owner presses', async () => {
+  const { o, up } = await waiting(['One', [], 'db'], ['Two', [], 'db']); try { const j = await o.wait('both wait', j => j.why === 'waits' && j.phases[0].aside && j); up.add('db'); await o.post('journey/ready', { id: j.id, title: 'One' }); await o.wait('the end', j => j.state === 'done'); } finally { await o.close(); }
+});

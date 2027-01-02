@@ -264,10 +264,10 @@ export class Journeys {
     if (!j.phases.some(x => x.aside)) return true; if (p.last || !p.needs || seen.has(p)) return false; seen.add(p);
     return p.needs.every(t => { const x = j.phases.find(x => x.title === t); return !x || x.done || !x.aside && this.may(j, x, new Set(seen)); });
   }
-  /* Only for a team that goes on by itself, and only what concerns this one phase. What a second phase waits for as well, such as the database, is asked for at once: every other one would stop there too. */
+  /* Only for a team that goes on by itself, and only what concerns this one phase. It makes room for what can be built, and for one that the owner has answered. What a second phase waits for as well, such as the database, is asked for at once: every other one would stop there too. */
   setAside(j, why, note) {
     const p = this.now(j); if (!j.auto || j.paused || !p?.chatId || p.aside || !STUCK.has(why) || why === 'waits' && j.phases.some(x => x.aside?.command && x.aside.command === j.command)) return false;
-    p.aside = { why, note, at: Date.now(), ...(why === 'waits' ? { command: j.command, folder: j.folder } : {}) }; if (this.now(j).aside) { delete p.aside; return false; }
+    p.aside = { why, note, at: Date.now(), ...(why === 'waits' ? { command: j.command, folder: j.folder } : {}) }; const next = this.now(j); if (next.aside && !next.aside.ready) { delete p.aside; return false; }
     for (const k of ['why', 'note', 'seen', 'command', 'folder']) delete j[k]; this.save(j); this.poke(j.projectId); return true;
   }
   /* a pause and the limit in dollars hold whatever would begin new work */
@@ -354,6 +354,8 @@ export class Journeys {
     return this.alone(this.one(id), async j => {
       const p = j.phases.find(x => !x.done && x.aside && x.title === title); if (j.state !== 'running' || !p) throw new UserError('This step does not wait any more.'); if (!['waits', 'open'].includes(p.aside.why)) throw new UserError('Open the task of this step first, and look at it there.');
       for (const x of j.phases) if (x === p || p.aside.command && x.aside?.command === p.aside.command) { x.aside.ready = true; if (x.aside.why === 'waits') x.aside.ran = true; } this.save(j);
+      /* the one that is being done may wait for the very same: then it runs for that one too */
+      const now = this.now(j), c = this.chat(now.chatId); if (!j.paused && j.why === 'waits' && p.aside.command === j.command && !now.aside && c && this.runner.status(c.id) === 'idle') await this.push(j, now, c, begun(j.command), '', true);
     });
   }
   /* The owner says: go on. What that means depends on why it waits. */
@@ -424,7 +426,7 @@ export class Journeys {
   /* a step that was cut off while its files were written is put right first: until then its state says nothing */
   async wake() { await this.desk.mending; for (const j of this.all) this.poke(j.projectId); }
   close() { this.marks.clear(); clearInterval(this.watch); for (const t of this.timers.values()) clearTimeout(t); this.timers.clear(); }
-  wait(j, why, note = '') { if (this.over(j)) return; note = line(note, 600); if (j.why === why && (j.note || '') === note) return; if (j.state === 'running' && this.setAside(j, why, note)) return; Object.assign(j, { why, note, since: Date.now() }); this.save(j); }
+  wait(j, why, note = '') { if (this.over(j)) return; note = line(note, 600); if (j.state === 'running' && this.setAside(j, why, note)) return; /* asked first: another step may have got its answer since */ if (j.why === why && (j.note || '') === note) return; Object.assign(j, { why, note, since: Date.now() }); this.save(j); }
   /* why a task does not go on by itself, or '' when it is finished. null: it still moves */
   stands(c) {
     if (!c) return 'gone'; if (this.runner.status(c.id) !== 'idle' || ['queued', 'copying'].includes(c.work.state) || this.desk.fetching.has(c.id)) return null; if (c.work.state === 'failed') return 'failed';
