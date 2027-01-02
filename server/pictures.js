@@ -75,6 +75,8 @@ export class Pictures {
       /* The files as they are now, in a place the agent cannot change. In the live copy it could put a link to a private file in the way in the moment between the check of a file and its reading,
          and get a picture of something its own sandbox does not let it read. Links are copied as links, and lead nowhere outside. */
       const was = itself(job.dir); await this.copy(job.dir, still); go(); if (itself(job.dir) !== was || !fs.lstatSync(still).isDirectory()) throw new Error(MOVED);
+      /* one page by its name, such as the page with the looks or the styles, needs no program */
+      if (/\.html?$/i.test(at) && pageAt(still, at)) { if (!pageIn(still)) fs.writeFileSync(path.join(still, 'index.html'), '', { mode: 0o600 }); if (path.resolve(pageIn(still)) === path.resolve(still)) { s = await pages(still); go(); return kept(await shootAt(s.port, { first: s.url })); } }
       if (job.command || guess(still)) throw new Error('This app has a start command, so it needs a program of its own, and BotMates runs none for a picture. Start it yourself, inside your sandbox: Bash with run_in_background: true, PORT set to a free number, and test data only. Wait until it answers, then call this tool again with that number as "port".');
       if (!pageIn(still)) throw new Error('There is no index.html, so there is no page to show.');
       s = await pages(still); go(); return kept(await shootAt(s.port, { first: s.url }));
@@ -86,6 +88,8 @@ export class Pictures {
   stop(id) { for (const c of this.jobs.get(id) || []) c.abort(); }
   closeAll() { for (const id of [...this.jobs.keys()]) this.stop(id); }
 }
+
+const pageAt = (dir, at) => { try { const f = path.join(dir, decodeURIComponent(at.split(/[?#]/)[0])); return path.relative(dir, f).split(path.sep).every(p => p !== '..' && p !== 'node_modules' && !p.startsWith('.')) && fs.lstatSync(f).isFile(); } catch { return false; } };
 
 /* The tool the agents see. job() describes this task; it is asked each time, because the project's settings may have changed. */
 /* projects: their names, when the task has a copy of several (server/linked.js) */

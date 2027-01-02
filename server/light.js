@@ -10,9 +10,9 @@ import { simple, teamIn } from './borrow.js';
 /* Tools of Claude Code that nobody uses here: BotMates has its own schedules, copies, messages and reviews. Their explanations alone are about 5,000 tokens that every agent would read with every step. */
 export const UNUSED = ['Workflow', 'ScheduleWakeup', 'CronCreate', 'CronDelete', 'CronList', 'NotebookEdit', 'ReportFindings', 'ShareOnboardingGuide', 'SendUserFile', 'RemoteTrigger', 'PushNotification', 'EnterWorktree', 'ExitWorktree', 'PublishPlugin', 'SavePlugin', 'ListAgents'];
 const read = f => { try { const o = JSON.parse(textOf(f)); return o && typeof o === 'object' ? o : {}; } catch { return {}; } }, on = o => Object.entries(o.enabledPlugins && typeof o.enabledPlugins === 'object' ? o.enabledPlugins : {}).filter(([, v]) => v).map(([k]) => k);
-/* All skills stay in the list, with shorter words about each when there are very many; one that is opened is still read in full. A command that prints very much leaves the rest in a file, where the agent can look something up.
+/* All skills stay in the list, with shorter words about each when there are very many; one that is opened is still read in full. A command that prints very much leaves the rest in a file, where the agent can look something up; with less than this, agents that read several files at once got the half and read all again (measured: 254 of 299 times).
    What the owner chose in the settings of Claude Code stays. */
-const SHORT = { skillListingBudgetFraction: .003, bashOutputMaxChars: 16000 };
+const SHORT = { skillListingBudgetFraction: .003, bashOutputMaxChars: 40000 };
 export function brief(home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')) { const own = read(path.join(home, 'settings.json')); return Object.fromEntries(Object.entries(SHORT).filter(([k]) => !(k in own))); }
 /* What the owner names in a chat comes along all the same: a skill, a plugin, or a service such as Slack that is connected on claude.ai. */
 const SERVICES = /\b(slack|jira|confluence|atlassian|notion|linear|asana|figma|gmail|google (drive|calendar|docs)|calendar|outlook|sharepoint|canva|hubspot|intercom|salesforce|zapier|airtable|clickup|connectors?)\b/i;

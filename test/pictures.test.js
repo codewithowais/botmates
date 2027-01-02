@@ -64,6 +64,14 @@ test('for a picture no program of the agents ever runs, however its start is wri
   const code = fs.readFileSync(new URL('../server/pictures.js', import.meta.url), 'utf8'); assert.doesNotMatch(code, /child_process|Previews|spawn\(|\.start\(/);
 });
 
+test('one page by its name is shown without a program, also where no index.html is, and nothing hidden or outside', async () => {
+  const p = place(), at = [], pics = new Pictures(room(p), { browser: () => 'x', shoot: async o => { at.push([o.url, await (await fetch(o.first, { redirect: 'manual' })).status]); return SHOT; } });
+  try {
+    fs.mkdirSync(path.join(p.dir, 'docs')); fs.writeFileSync(path.join(p.dir, 'docs', 'looks.html'), '<h1>Looks</h1>'); fs.writeFileSync(path.join(p.dir, '.env.html'), 'x'); fs.writeFileSync(path.join(p.dir, 'package.json'), JSON.stringify({ scripts: { dev: 'node x' } }));
+    await pics.take(job(p), { path: '/docs/looks.html' }); assert.match(at[0][0], /docs\/looks\.html$/); assert.equal(at[0][1], 200);
+    for (const no of ['/docs/none.html', '/.env.html', '/docs/../../x.html', '/']) await assert.rejects(pics.take(job(p), { path: no }), no); assert.equal(at.length, 1); assert.ok(!fs.existsSync(path.join(p.dir, 'index.html')));
+  } finally { away(p.root); }
+});
 test('the picture shows the files as they were when it was asked for, and nothing the agent does meanwhile', async () => {
   const p = place(), secret = path.join(p.root, 'secret'); fs.mkdirSync(secret); fs.writeFileSync(path.join(secret, 'key.txt'), 'private'); let linked = true, seen;
   const pics = new Pictures(room(p), { browser: () => 'browser', shoot: async o => {
@@ -372,4 +380,7 @@ test('a browser and its profile go with the program that started it, also when t
       if (!WINDOWS) { assert.ok(await within(() => !fs.existsSync(folder)), `${name} left its profile`); if (folder === home) assert.deepEqual(beside(), were, `${name} left something among the temporary files`); } else if (folder !== home) { await (await openBrowser(browser)).close(); assert.equal(fs.existsSync(folder), false, 'the next run deletes it'); }
     }
   } finally { app.end(); try { away(root); } catch { /* a closing browser may still write there */ } }
+});
+test('words to wait for may stand in the field for the text, and the keys F1 to F12 are known', () => {
+  const [a, b, c] = stepsOf([{ do: 'wait', text: 'sahi backup' }, { do: 'wait', text: '2' }, { do: 'press', text: 'F8' }]); assert.deepEqual([a.on, a.text, a.for], ['sahi backup', '', 10]); assert.deepEqual([b.on, b.for], ['', 2]); assert.equal(c.do, 'press'); assert.equal(keyOf('F8').windowsVirtualKeyCode, 119); assert.equal(keyOf('F13'), null);
 });

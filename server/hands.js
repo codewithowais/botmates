@@ -9,7 +9,7 @@ export const picturesIn = steps => steps.reduce((n, s) => n + (s.widths?.length 
 export const othersIn = steps => new Set(steps.map(s => s.as).filter(Boolean)).size;
 /* seconds that the steps may wait on purpose */
 export const waitsIn = steps => steps.reduce((n, s) => n + (s.do === 'wait' ? s.for : 0), 0);
-const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35], Space: [32, ' ', ' '] };
+const KEYS = { Enter: [13, '\r'], Escape: [27], Tab: [9], Backspace: [8], Delete: [46], ArrowUp: [38], ArrowDown: [40], ArrowLeft: [37], ArrowRight: [39], Home: [36], End: [35], Space: [32, ' ', ' '], ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, [112 + i]])) };
 /* A shortcut as people write it: "k", "?", "Ctrl+K", "Cmd+Enter", "Shift+Tab". Signs lie where they are on an American keyboard. null when it is none. */
 const HOLD = { alt: 1, option: 1, ctrl: 2, control: 2, cmd: 4, command: 4, meta: 4, shift: 8 }, SIGNS = [[';:', 'Semicolon', 186], ['=+', 'Equal', 187], [',<', 'Comma', 188], ['-_', 'Minus', 189], ['.>', 'Period', 190], ['/?', 'Slash', 191], ['`~', 'Backquote', 192], ['[{', 'BracketLeft', 219], ['\\|', 'Backslash', 220], [']}', 'BracketRight', 221], ['\'"', 'Quote', 222], ...[...')!@#$%^&*('].map((c, n) => [`${n}${c}`, `Digit${n}`, 48 + n])];
 export function keyOf(said) {
@@ -31,6 +31,8 @@ export function stepsOf(list, usual = {}) {
       return { do: 'picture', on: '', text: '', ok: true, widths: [...new Set(widths.map(n => sizeOf('width', n ?? 0)))], height: sizeOf('height', s.height ?? usual.height), from: fromOf(s.from), dark: (s.dark ?? usual.dark) === true };
     } catch (e) { bad(e.message); }
     const on = words('on', 300), text = words('text', 2000); if (['click', 'write', 'choose'].includes(s.do) && !on.trim()) bad('"on" is missing: the words on the thing, or a CSS selector.');
+    /* the words to wait for, written into the other field */
+    if (s.do === 'wait' && !on.trim() && text.trim() && isNaN(Number(text))) return { do: 'wait', on: text, text: '', ok: true, for: 10 };
     if (s.do === 'wait') { const n = text.trim() ? Number(text) : on.trim() ? 10 : 0; if (!(n >= 0.1 && n <= 90)) bad(text.trim() ? '"text" is a number of seconds, from 0.1 to 90.' : '"on" is missing: the words that will appear, or a CSS selector. Or give "text", a number of seconds up to 90.'); return { do: 'wait', on, text: on.trim() ? '' : text, ok: true, for: n }; }
     if (s.do === 'open' && (!text.startsWith('/') || text.startsWith('//') || /[\\\x00-\x20\x7f]/.test(text))) bad('"text" is the path of a page in this app, for example /students.');
     const key = text || on; if (s.do === 'press' && !keyOf(key)) bad(`"text" is one letter, digit or sign, or one of ${Object.keys(KEYS).join(', ')}, also with Ctrl, Cmd, Alt or Shift before it, such as Ctrl+K.`); return { do: s.do, on: ['press', 'open'].includes(s.do) ? '' : on, text: s.do === 'press' ? key : text, ok: s.ok !== false }; };
@@ -102,7 +104,7 @@ export async function act(ask, steps, { check, again, open, answer, look, usual 
     else if (s.do === 'offline' || s.do === 'online') await cut(s.do === 'offline');
     else if (s.do === 'press') { await before(); const { text, ...k } = keyOf(s.text); await ask('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...k, ...(text ? { text } : {}) }); await ask('Input.dispatchKeyEvent', { type: 'keyUp', ...k }); }
     else {
-      let at = await inside(find, s.on, s.do); while (at.no && Date.now() - since < (/not found|cannot be seen/.test(at.no) ? 5 : 1) * settle) { await rest(50); await check(); at = await inside(find, s.on, s.do); }   /* it may just be coming */ if (at.no) { no(at.no, [/>>|:has-text|:text|^(text|role|xpath)=/.test(s.on) && 'Give the words on it or a plain CSS selector, nothing of Playwright', at.there?.length && `There is: ${at.there.join(', ')}`].filter(Boolean).join('. ')); break; } secret = at.secret;   /* nothing searches while a password is written */
+      let at = await inside(find, s.on, s.do); while (at.no && Date.now() - since < (/not found|cannot be seen/.test(at.no) ? i ? 20 : 60 : 1) * settle) { await rest(50); await check(); at = await inside(find, s.on, s.do); }   /* it may just be coming, above all on the first page of a slow start: a call that stops here loses all its steps */ if (at.no) { no(at.no, [/>>|:has-text|:text|^(text|role|xpath)=/.test(s.on) && 'Give the words on it or a plain CSS selector, nothing of Playwright', at.there?.length && `There is: ${at.there.join(', ')}`].filter(Boolean).join('. ')); break; } secret = at.secret;   /* nothing searches while a password is written */
       if (at.choose) { let why; do { if (why) await rest(50); why = await inside(put, s.on, s.text, 'choose'); } while (/^(has no choice|was not found)/.test(why) && Date.now() - since < 5 * settle); /* the choices may just be loading */ if (why) { no(why); break; } }
       else {
         if (s.do === 'click') await before(); const mouse = (type, more) => ask('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, ...more });

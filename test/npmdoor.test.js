@@ -30,6 +30,12 @@ test('only packages and their files are fetched, and nothing goes out', async ()
 test('a team that asks for many names npm does not know is stopped, others go on', async () => {
   const door = new NpmDoor({ misses: 3, get: async url => new Response('{}', { status: url.includes('no-') ? 404 : 200 }) }), a = await door.open('a'), b = await door.open('b');
   try { for (let i = 0; i < 3; i++) assert.equal((await ask(a, `/no-${i}`)).status, 404); assert.equal((await ask(a, '/react')).status, 403); assert.equal((await ask(b, '/react')).status, 200); } finally { door.close(); }
+  /* many at once count before they go out, one that gives up early counts too, and a computer without internet owes nothing */
+  const m = new NpmDoor({ misses: 3, get: async () => { await new Promise(r => setTimeout(r, 20)); return new Response('{}', { status: 404 }); } }), c = await m.open('c');
+  try { const all = await Promise.all(Array.from({ length: 12 }, (_, i) => ask(c, `/no-${i}`))); assert.equal(all.filter(r => r.status === 404).length, 3); assert.equal(all.filter(r => r.status === 403).length, 9); } finally { m.close(); }
+  const off = new NpmDoor({ misses: 2, get: async () => { throw new TypeError('fetch failed'); } }), f = await off.open('f'); try { for (let i = 0; i < 4; i++) assert.equal((await ask(f, '/react')).status, 502); } finally { off.close(); }
+  let may = true, sent = 0; const w = new NpmDoor({ most: 1, get: async () => { sent++; may = false; await new Promise(r => setTimeout(r, 20)); return new Response('{}'); } }), q = await w.open('q', () => may);
+  try { const all = await Promise.all([ask(q, '/a'), ask(q, '/b'), ask(q, '/c')]); assert.deepEqual(all.map(r => r.status).sort(), [200, 403, 403]); assert.equal(sent, 1); } finally { w.close(); }
 });
 
 test('many at once wait for their turn, and one that fails gives its place back', async () => {
@@ -42,7 +48,9 @@ test('who has a registry of their own keeps it', () => {
   assert.equal(ownRegistry(dir, home, {}), false); rc(dir, 'save-exact=true\n# registry=https://x.test\nregistry=https://registry.npmjs.org/\n'); assert.equal(ownRegistry(dir, home, {}), false);
   rc(home, '@firm:registry=https://npm.firm.test/\n'); assert.equal(ownRegistry(dir, home, {}), true); fs.rmSync(path.join(home, '.npmrc')); rc(dir, 'registry = https://npm.firm.test'); assert.equal(ownRegistry(dir, home, {}), true);
   rc(dir, ''); for (const [f, t] of [['.config/pnpm/rc', 'registry=https://x.test'], ['.yarnrc.yml', 'npmRegistryServer: "https://x.test"'], ['.yarnrc', 'registry "https://x.test"'], ['own', '@firm:registry=https://x.test']]) { const at = path.join(home, f); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, t); assert.equal(ownRegistry(dir, home, f === 'own' ? { NPM_CONFIG_USERCONFIG: at } : {}), true, f); fs.rmSync(at); }
-  assert.ok(withoutKeys({ filesystem: { denyRead: ['/data'] } }, '/h').filesystem.denyRead.includes(path.join('/h', '.ssh'))); assert.equal(ownRegistry(dir, home, { npm_config_registry: 'https://npm.firm.test/' }), true); assert.equal(ownRegistry(dir, home, { npm_config_registry: 'https://registry.npmjs.org/' }), false);
+  assert.ok(withoutKeys({ filesystem: { denyRead: ['/data'] } }, [], '/h').filesystem.denyRead.includes(path.join('/h', '.ssh'))); assert.deepEqual(withoutKeys({ filesystem: { denyRead: [] } }, ['/c']).filesystem.allowWrite, ['/c']);
+  const part = path.join(dir, 'packages', 'a'); fs.mkdirSync(part, { recursive: true }); fs.writeFileSync(path.join(part, '.npmrc'), '@firm:registry=https://x.test'); assert.equal(ownRegistry(dir, home, {}), true); fs.rmSync(path.join(part, '.npmrc')); const lock = (f, t) => { fs.writeFileSync(path.join(dir, f), t); const r = ownRegistry(dir, home, {}); fs.rmSync(path.join(dir, f)); return r; };
+  assert.equal(lock('package-lock.json', '{"a": {"resolved": "https://registry.npmjs.org/a/-/a-1.0.0.tgz"}}'), false); assert.equal(lock('package-lock.json', '{"a": {"resolved": "https://npm.firm.test/a/-/a-1.0.0.tgz"}}'), true); assert.equal(lock('yarn.lock', '  resolved "https://npm.firm.test/a.tgz"'), true); assert.equal(ownRegistry(dir, home, { npm_config_registry: 'https://npm.firm.test/' }), true); assert.equal(ownRegistry(dir, home, { npm_config_registry: 'https://registry.npmjs.org/' }), false);
   assert.deepEqual(doorEnv(''), {}); assert.equal(doorNote(''), '');
 });
 
@@ -52,5 +60,7 @@ test('only the tasks of a product whose owner said so have the door, and a yes l
     await o.begin({ alone: true }); await o.wait('the packages', j => j.why === 'waits'); const { id } = o.j(), chats = () => o.store.data.chats.filter(c => c.work); assert.equal(o.j().npm, false); assert.ok(chats().every(c => !c.work.npm));
     await o.post('journey/npm', { id, on: 'yes' }); assert.equal(o.j().npm, false); await o.post('journey/npm', { id, on: true }); await o.wait('the end', j => j.phases.every(p => p.done));
     assert.equal(o.j().npm, true); assert.equal(o.team.heard.filter(t => /lets this team fetch packages/.test(t)).length, 1); assert.ok(!o.team.heard.some(t => /runs now/.test(t))); assert.ok(chats().find(c => c.id === o.store.data.journeys[0].phases[1].chatId).work.npm);
+    /* a no works also when all is built, and for every task */
+    await o.post('journey/npm', { id, on: false }); assert.ok(chats().every(c => !c.work.npm));
   } finally { await o.close(); }
 });

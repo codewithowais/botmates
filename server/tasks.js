@@ -578,7 +578,8 @@ Work only inside this copy. Never read or change ${project.path}; other tasks ma
 - To see only what this task changed: ${looking(dir)[0]}
   New files are not in it; this lists them: ${looking(dir)[1]}
   That Git folder belongs to BotMates. Only look at it with these two commands, from the top folder of the copy.
-- If you start a server, use a free port instead of the usual one, and stop it when you are done.
+- If you start a server, use a free port instead of the usual one, and stop it when you are done.${MAC ? `
+- The shell is zsh: quote patterns (--include='*.ts'), and write a command out instead of keeping it in a variable.` : ''}
 - Do not commit, push or switch branches. The owner adds the finished work to the project with a button in BotMates.${from ? `
 - The owner chose another commit than the project's own files as the start of this task, and the files here are of that commit. So they can be different from what you know of the project: read them here.` : ''}`;
 /* the parts that server/together.js puts together for several projects at once */

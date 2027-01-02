@@ -24,7 +24,7 @@ ${SANDBOX}`;
 
 export const RULES = {
   builder: `- Inputs are checked at the edge, rights are checked on the server, errors are handled and never swallowed, no secret stands in code or logs, and nothing asks the database inside a loop.
-- Read with care for space: search first, then read only the part of a long file you need, and do not read a file again that has not changed.
+- Read with care for space: search first, then read the parts you need all in one message, several calls at once, and do not read a file again that has not changed.
 - Before you change anything, read the files involved and search for everything that uses them: imports, calls, styles, tests and docs.
 - Change only the lines the task needs. No reformatting, renaming, moving code or unrelated fixes; mention those in your report instead.
 - Use the patterns, helpers and libraries the project already has. If you are not sure how an API works in the installed version, look at its types or documentation first. Add a dependency only if the approved design names it.

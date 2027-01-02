@@ -280,7 +280,8 @@ export class Journeys {
     if (fresh) try { await this.desk.refresh(c.id); return true; } catch (e) { if (!(e instanceof UserError)) throw e; }
     return false;
   }
-  spent(j) { return [j.plan, ...(j.plans || []), ...(j.phases || []).flatMap(p => [p.chatId, ...(p.old || [])])].reduce((n, id) => { const c = this.store.data.chats.find(c => c.id === id); return n + (!c ? 0 : this.desk.budget ? this.desk.budget.spent(c) : c.spent ?? c.used?.cost ?? 0); }, 0); }
+  ids(j) { return [j.plan, ...(j.plans || []), ...(j.phases || []).flatMap(p => [p.chatId, ...(p.old || [])])]; }
+  spent(j) { return this.ids(j).reduce((n, id) => { const c = this.store.data.chats.find(c => c.id === id); return n + (!c ? 0 : this.desk.budget ? this.desk.budget.spent(c) : c.spent ?? c.used?.cost ?? 0); }, 0); }
   view(projectId) {
     const j = this.of(projectId); if (!j) return null; const p = this.now(j), c = this.chat(p ? p.chatId : j.plan), s = c ? this.runner.status(c.id) : 'idle';
     return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, npm: !!j.npm, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, ...(this.desk.needs ? this.desk.needs.view(j, this.desk.needs.ofPlan(j, s === 'idle')) : {}), urgent: !!c?.urgent, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder, ...startsOf(j.command, j.folder, j.began, this.store.project(projectId).path) } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
@@ -336,9 +337,12 @@ export class Journeys {
   fits(r) { if (r.moved) throw new UserError('The files changed since you looked at them. Look at them again.'); if (r.conflicts?.length) throw new UserError(`These files were changed in the project meanwhile: ${r.conflicts.slice(0, 5).join(', ')}. Open the task and bring in the changes first.`); }
   /* May the team fetch packages from npm (server/npmdoor.js)? The owner says so for the whole product, never an agent, and each of its tasks carries it. */
   /* Who works at this moment goes on as before; everybody gets it with their next start. */
+  /* a yes that was taken back while the task was being made */
+  agreed(c, j) { if (c.work?.npm && !j.npm) delete c.work.npm; }
   async npm(id, on) {
-    const j = this.one(id); if (!['running', 'planning', 'agree'].includes(j.state)) throw new UserError('Nothing is being built right now.'); if (!!j.npm === on) return; if (on) j.npm = true; else delete j.npm;
-    for (const c of [j.plan, ...j.phases.filter(p => !p.done).map(p => p.chatId)].map(x => this.chat(x)).filter(Boolean)) { if (on) c.work.npm = true; else delete c.work.npm; if (this.runner.status(c.id) === 'idle') this.runner.close(c.id); } this.save(j); if (!on) return;
+    const j = this.one(id); if (on && !['running', 'planning', 'agree'].includes(j.state)) throw new UserError('Nothing is being built right now.'); if (!!j.npm === on) return; if (on) j.npm = true; else delete j.npm;
+    /* a no counts at once and for every task there ever was, also for one that works right now */
+    for (const c of (on ? [j.plan, ...j.phases.filter(p => !p.done).map(p => p.chatId)] : this.ids(j)).map(x => this.store.data.chats.find(c => c.id === x)).filter(c => c?.work)) { if (on) c.work.npm = true; else { delete c.work.npm; this.runner.door.shut(c.id); } if (this.runner.status(c.id) === 'idle') this.runner.close(c.id); } this.save(j); if (!on) return;
     /* a step that stands still, or aside, because it asked the owner to fetch packages by hand goes on by itself */
     return this.alone(j, async () => {
       if (j.state !== 'running') return; for (const x of j.phases) if (!x.done && x.aside?.why === 'waits' && FETCHES.test(x.aside.command)) { x.aside.ready = true; x.aside.ran = FETCH; } this.save(j);
@@ -382,7 +386,7 @@ export class Journeys {
       else if (why === 'undone') for (const x of j.phases) delete x.undone;
       else if (why === 'circle' && c) { delete c.circle; await this.resume(c); }
       else if (why === 'budget' && c && c.interrupted !== 'budget') this.desk.budget.allow(c);
-      else if (why === 'gone' && !p) { const n = await this.desk.create(j.projectId, planText(j.text, j.alone, this.spare(j.projectId)), j.mode, j.model, j.npm ? { npm: true } : {}); n.title = 'Plan a whole product'; (j.plans ||= []).push(j.plan); Object.assign(j, { plan: n.id, state: 'planning', phases: [] }); }
+      else if (why === 'gone' && !p) { const n = await this.desk.create(j.projectId, planText(j.text, j.alone, this.spare(j.projectId)), j.mode, j.model, j.npm ? { npm: true } : {}); this.agreed(n, j); n.title = 'Plan a whole product'; (j.plans ||= []).push(j.plan); Object.assign(j, { plan: n.id, state: 'planning', phases: [] }); }
       else if (why === 'gone' && p) { (p.old ||= []).push(p.chatId); delete p.chatId; delete p.tries; }
       else if (why === 'failed' && c) await this.desk.retry(c.id);
       else if (c?.interrupted) await this.resume(c);
@@ -471,7 +475,7 @@ export class Journeys {
         if (p.added && !j.alone && !j.moreOk) return this.wait(j, 'more', names(j.phases.filter(x => x.added).map(x => x.title)));
         this.able(j.model);
         /* before the copy is made, so that they are in it */
-        const more = j.alone && !j.team?.length ? this.join(j, expertsFor(p)) : [], n = j.phases.indexOf(p), c = await this.desk.create(j.projectId, phaseText(j, n, this.spare(j.projectId, j)), j.mode, j.model, j.npm ? { npm: true } : {}); if (this.over(j)) return this.unstart(c); c.title = `${n + 1}. ${p.title}`; c.phase = true; p.chatId = c.id; delete j.why; delete j.note; if (more.length) this.came(c, more); return this.save(j);
+        const more = j.alone && !j.team?.length ? this.join(j, expertsFor(p)) : [], n = j.phases.indexOf(p), c = await this.desk.create(j.projectId, phaseText(j, n, this.spare(j.projectId, j)), j.mode, j.model, j.npm ? { npm: true } : {}); this.agreed(c, j); if (this.over(j)) return this.unstart(c); c.title = `${n + 1}. ${p.title}`; c.phase = true; p.chatId = c.id; delete j.why; delete j.note; if (more.length) this.came(c, more); return this.save(j);
       }
       const c = this.chat(p.chatId), why = this.stands(c); if (why === null) { if (j.why) { delete j.why; delete j.note; this.save(j); } return; }
       /* Added by the owner on the task itself: then it is done, whatever the team said. But not what was added while the work was cut off or waited for the owner: that part is only a part, and the step goes on. */

@@ -1,4 +1,5 @@
 /* What npm says about packages (server/packages.js) and the file with the looks in a picture (server/pictures.js). Nothing here asks the real npm. */
+import './tidy.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
