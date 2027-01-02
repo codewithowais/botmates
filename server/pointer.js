@@ -4,6 +4,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import tls from 'node:tls';
+import { randomBytes } from 'node:crypto';
 import { pointing } from './pointing.js';
 
 const HOPS = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'te', 'trailer']), OWN = '/__botmates/';
@@ -11,9 +12,18 @@ const line = (v, n) => String(v ?? '').replace(/[\p{Cc}\p{Cf}`]+/gu, ' ').replac
 /* only known fields, short and in one line */
 export const placeOf = x => x && typeof x === 'object' && line(x.where, 300) ? { page: line(x.page, 200), where: line(x.where, 300), what: line(x.what, 40), text: line(x.text, 120), size: [number(x.width), number(x.height)], window: [number(x.across), number(x.down)] } : null;
 
+/* An app with a strict policy lets no strange script in, and then the page would have no button, without a word. So the policy of a page also names this script and the place it writes to, and nothing else.
+   Where the app counts on nonces the script has one too. Otherwise its address is named: a nonce would switch off the 'unsafe-inline' of the app. What only stands in "default-src" gets a line of its own. */
+export function letIn(csp, nonce, place) {
+  return csp.split(',').map(policy => {
+    const all = policy.split(';').map(d => d.trim().split(/\s+/)).filter(d => d[0]), of = (...names) => names.map(n => all.find(d => d[0].toLowerCase() === n)).find(Boolean), add = (name, old, by) => { if (!old) return; let d = old; if (old[0].toLowerCase() === 'default-src') all.push(d = [name, ...old.slice(1)]); const rest = d.filter(s => s.toLowerCase() !== "'none'"); d.splice(0, d.length, ...rest, by(rest)); };
+    add('script-src', of('script-src-elem', 'script-src', 'default-src'), l => l.some(s => /^'(nonce-|sha\d+-|strict-dynamic')/i.test(s)) ? `'nonce-${nonce}'` : place); add('connect-src', of('connect-src', 'default-src'), () => place); return all.map(d => d.join(' ')).join('; ');
+  }).join(', ');
+}
+
 /* to: { port, secure, url }. heard: what the owner pointed at */
 export async function pointer(to, heard = () => {}) {
-  const talk = to.secure ? https : http, there = `localhost:${to.port}`, open = new Set(); let here = '';
+  const talk = to.secure ? https : http, there = `localhost:${to.port}`, open = new Set(), nonce = randomBytes(18).toString('base64url'); let here = '';
   /* the app sees its own address, as always: some refuse a request that seems to come from another one */
   const back = v => typeof v === 'string' ? v.replace(`http://${here}`, `http${to.secure ? 's' : ''}://${there}`) : v, out = v => typeof v === 'string' ? v.replace(new RegExp(`^https?://(localhost|127\\.0\\.0\\.1):${to.port}(?=/|$)`), `http://${here}`) : v;
   const heads = req => { const h = { ...req.headers, host: there }; for (const k of ['origin', 'referer']) if (h[k]) h[k] = back(h[k]); return h; };
@@ -27,8 +37,8 @@ export async function pointer(to, heard = () => {}) {
     }
     const head = heads(req), page = req.method === 'GET' && (req.headers['sec-fetch-dest'] ? req.headers['sec-fetch-dest'] === 'document' : /text\/html/.test(req.headers.accept || '')); for (const k of HOPS) delete head[k]; if (page) head['accept-encoding'] = 'identity';
     const ask = talk.request({ host: 'localhost', port: to.port, method: req.method, path: req.url, headers: head, rejectUnauthorized: false /* the app of this computer, with a certificate it made itself */, autoSelectFamily: true }, r => {
-      const h = { ...r.headers }; for (const k of HOPS) delete h[k]; if (h.location) h.location = out(h.location); const add = page && /^text\/html/i.test(h['content-type'] || '') && !h['content-encoding'] && ![204, 304].includes(r.statusCode); if (add) { delete h['content-length']; delete h.etag; }
-      res.writeHead(r.statusCode, h); r.on('error', () => res.destroy()); r.pipe(res, { end: false }); r.on('end', () => res.end(add ? `<script src="${OWN}point.js"></script>` : undefined));
+      const h = { ...r.headers }; for (const k of HOPS) delete h[k]; if (h.location) h.location = out(h.location); const add = page && /^text\/html/i.test(h['content-type'] || '') && !h['content-encoding'] && ![204, 304].includes(r.statusCode); if (add) { delete h['content-length']; delete h.etag; const csp = h['content-security-policy']; if (csp) h['content-security-policy'] = letIn(csp, nonce, `http://${here}${OWN}`); }
+      res.writeHead(r.statusCode, h); r.on('error', () => res.destroy()); r.pipe(res, { end: false }); r.on('end', () => res.end(add ? `<script src="${OWN}point.js" nonce="${nonce}"></script>` : undefined));
     });
     ask.on('error', () => res.headersSent ? res.destroy() : no(502)); res.on('close', () => ask.destroy()); req.pipe(ask);
   });
