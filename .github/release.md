@@ -1,3 +1,7 @@
+### New in 0.55
+
+- **Long checks run when there is a reason.** In a whole product, a check that takes more than five minutes runs in a step only when that step changed what it looks at; otherwise the tester names its last result and why it still holds. All ordinary tests run in every step as before, and the last step runs every long check once more. In our trial the tester of a step that changed the look alone needed about 50 minutes, most of them for checks of the server.
+
 ### New in 0.54
 
 - **Point at what should be different.** When you try the app of a task, "Point at something" opens it with one button more. Press that button, then the thing on the page. BotMates asks what should be different there, and the team gets your words together with the exact place: the page, the thing and its size. The app itself is not pressed, and what stands in its fields stays there.
