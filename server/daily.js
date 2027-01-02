@@ -34,7 +34,12 @@ export class Daily {
   /* whether an agent could come upon it: asked each time, because projects are added and moved later */
   inside(real) {
     const under = (f, top) => { try { top = fs.realpathSync.native(top); } catch { /* not there now */ } return f === top || f.startsWith(top + path.sep); };
-    return under(real, this.data) || this.store.data.projects.some(p => !p.personal && !p.studio && p.path && (under(real, p.path) || under(path.join(real, 'BotMates backup'), p.path)));
+    return under(real, this.data) || this.store.data.projects.some(p => !p.personal && !p.studio && p.path && (under(path.join(real, 'BotMates backup', 'Chats'), p.path) || under(p.path, path.join(real, 'BotMates backup'))));
+  }
+  /* Asked right before each time something is written there, because much can change while long chats are read. '' when it may. */
+  barred(folder) {
+    const out = path.join(folder, 'BotMates backup');
+    try { if (!fs.statSync(folder).isDirectory()) throw new Error('no folder'); if (this.inside(fs.realpathSync.native(folder))) return 'The folder for the daily copy lies in a project now, where agents work. Choose another one. The copy in BotMates was made.'; own(out); own(path.join(out, 'Chats')); return ''; } catch { return 'The folder for the daily copy is not there. The copy in BotMates was made.'; }
   }
   /* Reading long chats takes strength, so it waits until nobody works. After two days it does not wait any longer. */
   works() { return Date.now() - (this.set.at || this.born) < 3 * DAY && this.store.data.chats.some(c => this.runner.status(c.id) !== 'idle'); }
@@ -43,14 +48,14 @@ export class Daily {
   async make() {
     const s = this.set, folder = s.folder, out = folder && path.join(folder, 'BotMates backup'); fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 }); let problem = '';
     /* a disk that was pulled out is said, and the copy here is made all the same */
-    if (out) try { if (!fs.statSync(folder).isDirectory()) throw new Error('no folder'); if (this.inside(fs.realpathSync.native(folder))) problem = 'The folder for the daily copy lies in a project now, where agents work. Choose another one. The copy in BotMates was made.'; else { own(out); own(path.join(out, 'Chats')); } } catch { problem = 'The folder for the daily copy is not there. The copy in BotMates was made.'; }
+    if (out) problem = this.barred(folder);
     const there = new Set(this.store.data.chats.map(c => c.id)); for (const id of this.kept()) if (!there.has(id)) fs.rmSync(path.join(this.dir, `${id}.json`), { force: true });
     for (const c of [...this.store.data.chats]) {
       if (c.dir || !(c.sessionId || c.before?.length) || this.runner.status(c.id) !== 'idle') continue;   /* an app of App Studio is in the backup; what is at work comes tomorrow */
       const f = path.join(this.dir, `${c.id}.json`), at = c.updatedAt || 0, old = this.read(c.id); let k = old; if (!old || old.at !== at) { const items = await this.runner.items(c, true).catch(() => []); if (!items.length) { if (!old) continue; } else { k = this.small(c, items, at); put(f, JSON.stringify(k)); } await calm(this.pause); }
-      if (out && !problem && k) try { const text = this.file(c), to = path.join(out, 'Chats', text); if (!fs.existsSync(to) || fs.statSync(to).mtimeMs < fs.statSync(f).mtimeMs) { for (const f of fs.readdirSync(path.join(out, 'Chats'))) if (f !== text && f.endsWith(` ${c.id.slice(0, 8)}.md`)) fs.rmSync(path.join(out, 'Chats', f), { force: true }); /* it has another name now */ put(to, this.words(c, k)); } } catch (e) { problem = `The folder for the daily copy could not be written: ${e.code || e.message}. The copy in BotMates was made.`; }
+      if (out && !problem && k && !(problem = this.barred(folder))) try { const text = this.file(c), to = path.join(out, 'Chats', text); if (!fs.existsSync(to) || fs.statSync(to).mtimeMs < fs.statSync(f).mtimeMs) { for (const f of fs.readdirSync(path.join(out, 'Chats'))) if (f !== text && f.endsWith(` ${c.id.slice(0, 8)}.md`)) fs.rmSync(path.join(out, 'Chats', f), { force: true }); /* it has another name now */ put(to, clean(this.words(c, k))); } } catch (e) { problem = `The folder for the daily copy could not be written: ${e.code || e.message}. The copy in BotMates was made.`; }
     }
-    if (out && !problem) try { put(path.join(out, `BotMates backup ${dayOf(Date.now())}.json`), JSON.stringify(this.backup.make(undefined).file, (k, v) => typeof v === 'string' ? clean(v) : v)); for (const f of fs.readdirSync(out).filter(f => NAME.test(f)).sort().slice(0, -FILES)) fs.rmSync(path.join(out, f), { force: true }); } catch (e) { problem = `The folder for the daily copy could not be written: ${e.code || e.message}. The copy in BotMates was made.`; }
+    if (out && !problem && !(problem = this.barred(folder))) try { put(path.join(out, `BotMates backup ${dayOf(Date.now())}.json`), JSON.stringify(this.backup.make(undefined).file, (k, v) => typeof v === 'string' ? clean(v) : v)); for (const f of fs.readdirSync(out).filter(f => NAME.test(f)).sort().slice(0, -FILES)) fs.rmSync(path.join(out, f), { force: true }); } catch (e) { problem = `The folder for the daily copy could not be written: ${e.code || e.message}. The copy in BotMates was made.`; }
     /* never more than this in all: the oldest go first */
     let sum = 0; for (const { f, size } of this.kept().map(id => path.join(this.dir, `${id}.json`)).flatMap(f => { try { const x = fs.statSync(f); return { f, size: x.size, at: x.mtimeMs }; } catch { return []; } }).sort((a, b) => b.at - a.at)) if ((sum += size) > ALL) fs.rmSync(f, { force: true });
     if (folder !== s.folder) return;   /* another one was chosen meanwhile: its turn comes at once */
