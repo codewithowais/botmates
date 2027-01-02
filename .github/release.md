@@ -1,3 +1,10 @@
+### New in 0.57
+
+- **The team may fetch packages from npm.** Most apps need packages, and "Do it all, to the end" stood still at the first one while you were away. Now you say it once when you start a whole product, or later on its card. The team then fetches packages by itself, only from the public npm; no other address opens, and its commands cannot read your ssh, cloud and git keys meanwhile. If you use a registry of your own, all stays as it was.
+- **Agents know the newest versions.** They ask BotMates for versions, licences and install scripts of up to 60 packages in one call, without a question to you. In our trial that took 1.3 seconds for 11 packages, where two of three architects had waited more than a minute and then planned without versions.
+- **Designs are seen before you choose.** Who makes the three looks for a new app now sees them in a real browser and repairs them before they come to you.
+- **Stricter tests.** An amount that is saved wrongly without a word ("12 50" kept as 1,250) is now a failed test and no longer a small note, and a new screen gets a test of its main button and not only of the code behind it.
+
 ### New in 0.56
 
 - **Go on with a branch or a pull request.** A new task can begin from an existing branch, or from an open pull request of the same repository: More options, "Start from". Your open files and what you have not committed stay as they are. The finished work is saved as a commit on a branch, never over one that is open or has moved, or sent to the pull request when you press the button. What others wrote is treated with care: in such a task BotMates asks before each command, as it does for issues. Pull requests from forks do not work yet.
