@@ -4,6 +4,8 @@
 
 ### New in 0.53
 
+(0.53 was not published on its own. It came with 0.54.)
+
 - **Your chats stay readable.** The words of a chat lie with Claude Code, which deletes them after a while, by default after 30 days. BotMates now keeps a copy of each chat and renews it once a day. When Claude Code has deleted a chat, you read that copy in the same place. The agent itself does not remember such a chat any more.
 - **A daily copy on another disk.** Settings, Backup, "Also in a folder": BotMates writes the backup of the last seven days there, and every chat as a text that opens without BotMates. Keys that BotMates recognises are taken out. When the disk is not there, the settings say so.
 
