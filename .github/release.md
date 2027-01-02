@@ -1,3 +1,8 @@
+### New in 0.53
+
+- **Your chats stay readable.** The words of a chat lie with Claude Code, which deletes them after a while, by default after 30 days. BotMates now keeps a copy of each chat and renews it once a day. When Claude Code has deleted a chat, you read that copy in the same place. The agent itself does not remember such a chat any more.
+- **A daily copy on another disk.** Settings, Backup, "Also in a folder": BotMates writes the backup of the last seven days there, and every chat as a text that opens without BotMates. Keys that BotMates recognises are taken out. When the disk is not there, the settings say so.
+
 ### New in 0.52
 
 - **One stuck step no longer stops a whole product.** When a product is built without you and a step cannot be finished, the team now goes on with the steps that do not need it. You see on the card which step is stuck and why. When nothing else is left to build, the team tries that step again, with everything that was built meanwhile. Only if it is still stuck does the work wait for you.

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { wholeSession } from './whole.js';
 import { Phones, phoneDoes } from './phone.js';
 import { Store, UserError, isFresh } from './store.js';
-import { role } from '../web/role.js';
+import { role, titled } from '../web/role.js';
 import { cloudNote } from './cloud.js';
 import { pastWork } from './pastwork.js';
 import { pastChats } from './pastchats.js';
@@ -49,7 +49,7 @@ import { crewFor, lacking } from './crew.js';
 import { Journeys, scriptsIn } from './journey.js';
 import { ROLES, instructionsFor } from './library.js';
 import { Budget } from './budget.js';
-import { Backup } from './backup.js';
+import { Backup } from './backup.js'; import { Daily } from './daily.js';
 import { Space } from './space.js';
 import { Line } from './line.js';
 import { Issues } from './issues.js';
@@ -147,6 +147,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   const report = new Report({ desk, dataDir, within: (p, f) => within(p, f) }), finder = new Finder({ rows: () => api['GET /api/chats'](), read: r => runner.codexChats.has(r.sessionId) ? runner.codexChats.read(r.sessionId) : null, ...findOptions });
   const space = new Space({ store, desk, dataDir, kit: process.env.BOTMATES_KIT || path.join(os.homedir(), '.botmates', 'kit') });
   const backup = new Backup({ store, studio, connections: runner.connections, dataDir, version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, busy: c => runner.status(c.id) !== 'idle', changed: () => { for (const type of ['schedules', 'workflows', 'pins', 'connections', 'budget']) send({ type }); }, taught: list => lessons.saved(...list) });
+  const daily = runner.daily = new Daily({ store, runner, backup, dataDir, label: n => n ? titled(n) : 'Manager' });
   const assistant = () => { const p = store.data.projects.find(p => p.personal && !p.studio), a = p && fs.existsSync(p.path) && store.agents(p)[0]; if (!a) throw new UserError('Your assistant is not there any more.'); return store.chatFor(p.id, a.name) || store.newChat(p.id, a.name); };
   checkin = new CheckIn({ store, say: n => send({ type: 'nudge', ...n }),
     send: async text => { const c = assistant(); if (runner.status(c.id) !== 'idle') throw new UserError('Your assistant was busy at that time.'); checkin.wait = c.id; const r = await runner.send(c, text, 'default'); if (r?.elsewhere) { checkin.wait = null; throw new UserError(`The assistant\u2019s chat is open in ${r.elsewhere.app}.`); } },
@@ -465,7 +466,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/backup': b => { const r = backup.make(b.page); return b.keep ? { path: backup.keep(r.file, downloads), left: r.left } : r; },
     'GET /api/space': () => space.view(),
     'POST /api/space/free': b => space.free({ tasks: b.ids, pictures: b.pictures }),
-    'GET /api/backup/last': () => backup.last() || {},
+    'GET /api/backup/last': () => ({ ...(backup.last() || {}), daily: daily.view() }),
+    'POST /api/backup/daily': async b => { const v = daily.folder(b.folder); if (v.folder) { await daily.job; await daily.run(); } return daily.view(); },
     'POST /api/backup/look': b => backup.look(b.text),
     'POST /api/backup/restore': b => backup.restore(b.text, b.parts, b.ids),
     'POST /api/backup/undo': () => backup.undo(),
@@ -565,7 +567,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}), ...(e.missing ? { missing: true } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, repairs, opinions, updates, budget, backup, line, newModels, issues, report, finder, lessons, phones, alerts };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, repairs, opinions, updates, budget, backup, daily, line, newModels, issues, report, finder, lessons, phones, alerts };
 }
 
 /* The servers and browsers that agents left running end with BotMates: nobody knows when it is opened again. Claude Code needs about a second to end. The windows wait three seconds for this program, so what takes longer waits for the next start. */
@@ -585,6 +587,6 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   await runner.connections.across(); const begun = Date.now(); setTimeout(() => { try { runner.pictures.tidy(); } catch (e) { console.error(e); } runner.leftovers.tidy(begun).catch(e => console.error(e)); }, 1000).unref();   /* after a BotMates that was killed */
   /* The first start of a new version proves that all of it can be read, before it says "open": else the helper of the update brings the old one back. */
   if (process.env.BOTMATES_PACKED && !mark.proven) await kit();
-  server.listen(port, '127.0.0.1', () => { openAt(dataDir, server.address().port); console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); phones.start(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => repairs.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
+  server.listen(port, '127.0.0.1', () => { openAt(dataDir, server.address().port); console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); phones.start(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => repairs.tick(), () => daily.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
   endWell({ runner, desk, previews, updates });
 }

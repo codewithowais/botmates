@@ -106,9 +106,13 @@ export class Runner {
 
   /* the names of the agents that this chat can call */
   names(chat) { const p = this.store.data.projects.find(p => p.id === chat.projectId); return !p ? [] : (p.linked ? chat.work?.copies ? this.linked.team(chat) : [] : this.store.agents(p)).map(a => a.name); }
-  async items(chat) {
+  /* own: only what Claude Code still has. Otherwise a chat that it has deleted is read from the daily copy (server/daily.js). */
+  async items(chat, own) {
     const live = this.live.get(chat.id);
-    if (live) return live.items;
+    if (live) return live.items; const all = await this.itemsOf(chat); if (own || all.length || !chat.sessionId) return all;
+    const k = this.daily?.read(chat.id); return k ? [{ kind: 'notice', id: `${chat.id}:kept`, text: 'Claude Code has deleted this chat. You read the copy that BotMates kept.' }, ...k.items] : all;
+  }
+  async itemsOf(chat) {
     const from = chat.sessionId || chat.copyOf, before = [], team = this.names(chat); for (const b of chat.before || []) before.push(...await this.told(b.sessionId, team, chat.kin?.session));
     if (!from) return withNotices(chat, before);
     return withNotices(chat, [...before, ...await this.told(from, team, chat.kin?.session)]);

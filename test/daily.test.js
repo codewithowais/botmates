@@ -1,0 +1,34 @@
+/* The daily copy of the chats (server/daily.js) */
+import './tidy.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Store } from '../server/store.js';
+import { Runner } from '../server/runner.js';
+import { Daily } from '../server/daily.js';
+
+const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
+const KEY = `sk-ant-api03-${'a1B2'.repeat(12)}`;
+function setup() {
+  const dir = temp(), data = path.join(dir, 'data'), app = path.join(dir, 'app'); fs.mkdirSync(app); const store = new Store(data), project = store.addProject(app), said = new Map(), read = [];
+  const runner = new Runner(store, () => {}, { readSession: async id => { read.push(id); return said.get(id) || []; } }), daily = runner.daily = new Daily({ store, runner, dataDir: data, pause: 0, backup: { make: () => ({ file: { app: 'BotMates' } }) } });
+  const talk = (title, ...words) => { const c = store.newChat(project.id, null); c.title = title; c.sessionId = crypto.randomUUID(); c.updatedAt = 1; said.set(c.sessionId, words.map((text, i) => i % 2 ? { type: 'assistant', uuid: crypto.randomUUID(), message: { role: 'assistant', model: 'x', content: [{ type: 'text', text }] } } : { type: 'user', uuid: crypto.randomUUID(), message: { role: 'user', content: text } })); return c; };
+  return { dir, data, app, store, project, said, read, runner, daily, talk };
+}
+
+test('a chat that Claude Code has deleted can still be read, without keys, and only what changed is read again', async () => {
+  const o = setup(), c = o.talk('Coupon codes', `Use ${KEY} for it`, 'It is built.'); await o.daily.run(); const all = fs.readFileSync(path.join(o.data, 'kept/chats', `${c.id}.json`), 'utf8'); assert.ok(!all.includes(KEY)); assert.equal(o.daily.view().chats, 1); assert.ok(o.daily.view().at);
+  const n = o.read.length; await o.daily.run(); assert.equal(o.read.length, n, 'nothing changed'); assert.deepEqual((await o.runner.items(c)).map(i => i.kind), ['user', 'text'], 'the real one comes first');
+  o.said.delete(c.sessionId); const left = await o.runner.items(c); assert.match(left[0].text, /has deleted this chat/); assert.equal(left.at(-1).text, 'It is built.'); c.updatedAt = 2; await o.daily.run(); assert.equal((await o.runner.items(c)).at(-1).text, 'It is built.', 'an empty chat does not replace the copy');
+  o.store.data.chats = []; await o.daily.run(); assert.equal(o.daily.view().chats, 0, 'a chat the owner has removed goes here too'); assert.equal(o.daily.read('../../state'), null);
+});
+test('in a folder of the owner: each chat as a text, the backups of seven days, and a folder that is gone is said', async () => {
+  const o = setup(), c = o.talk('Coupon / codes: "now"', 'Please', 'Done.'), to = path.join(o.dir, 'disk'); fs.mkdirSync(to);
+  for (const [bad, why] of [['disk', /whole path/], ['//server/x', /whole path/], [path.join(o.dir, 'none'), /not there/], [o.app, /outside/], [o.data, /outside/], [path.parse(o.dir).root, /outside|not there/]]) assert.throws(() => o.daily.folder(bad), why, bad);
+  o.daily.folder(to); const out = path.join(to, 'BotMates backup'); fs.mkdirSync(out); for (let d = 1; d < 9; d++) fs.writeFileSync(path.join(out, `BotMates backup 2020-01-0${d}.json`), '{}'); fs.writeFileSync(path.join(out, 'mine.json'), '{}'); await o.daily.run();
+  const chats = () => fs.readdirSync(path.join(out, 'Chats')); assert.deepEqual(chats(), [`app - Coupon codes now - ${c.id.slice(0, 8)}.md`]); assert.match(fs.readFileSync(path.join(out, 'Chats', chats()[0]), 'utf8'), /## You\n\nPlease\n\n## Manager\n\nDone\./); const files = fs.readdirSync(out).filter(f => /^BotMates/.test(f)); assert.equal(files.length, 7); assert.ok(fs.existsSync(path.join(out, 'mine.json')));
+  c.title = 'Vouchers'; c.updatedAt = 3; await o.daily.run(); assert.equal(chats().length, 1); assert.match(chats()[0], /Vouchers/);
+  fs.rmSync(to, { recursive: true }); await o.daily.run(); assert.match(o.daily.view().problem, /not there/); assert.ok(!fs.existsSync(to), 'nothing is made where the disk was'); assert.equal(o.daily.folder('').folder, '');
+});
