@@ -47,3 +47,10 @@ test('a copy stays when the project was set back to a time before the task, beca
 test('links are weighed but never followed, and several names count once', { skip: process.platform === 'win32' && 'needs links' }, async () => {
   const d = temp(), big = temp(); fs.writeFileSync(path.join(big, 'x'), Buffer.alloc(3e6, 1)); fs.symlinkSync(big, path.join(d, 'away')); fs.writeFileSync(path.join(d, 'y'), Buffer.alloc(1e6, 1)); fs.linkSync(path.join(d, 'y'), path.join(d, 'z')); const { size } = await weigh(d); assert.ok(size >= 1e6 && size < 1.3e6, String(size));
 });
+test('a project whose folder is away, for example on a disk that was pulled out, is said in words, and the task keeps its work', async () => {
+  const o = office(), { desk, P, project } = o, t = await desk.create(project.id, 'new1.txt=aa'), away = `${P}-away`, words = /^The folder of app is gone\. Move it back/; await soon(() => desk.view(t).state === 'ready'); await desk.add(t.id);
+  const u = await desk.create(project.id, 'new2.txt=bb'); await soon(() => desk.view(u).state === 'ready'); fs.renameSync(P, away);
+  for (const go of [() => desk.look(u.id), () => desk.add(u.id), () => desk.undo(t.id), () => desk.refresh(u.id)]) await assert.rejects(go, e => { assert.match(e.message, words); return true; });
+  const v = await desk.create(project.id, 'new3.txt=cc'); await soon(() => desk.view(v).state === 'failed'); assert.match(desk.view(v).error, words); assert.ok(!fs.existsSync(P));
+  fs.renameSync(away, P); assert.deepEqual((await desk.add(u.id)).conflicts, []); assert.ok(fs.existsSync(path.join(P, 'new2.txt'))); await desk.retry(v.id); await soon(() => desk.view(v).state === 'ready'); for (const c of [t, u, v]) o.r.close(c.id);
+});

@@ -2489,6 +2489,7 @@
       "Choose at least two projects.": "Kam az kam do projects chunein.",
       "Give the linked projects a name.": "Jure hue projects ko naam dein.",
       "The folder of {a} lies inside the folder of {b}. Choose only one of the two.": "{a} ka folder {b} ke folder ke andar hai. Dono mein se sirf ek chunein.",
+      "The folder of {name} is gone. Move it back, or choose where it is now under its project options.": "{name} ka folder ab wahan nahi hai. Use wapas rakhein, ya project ke options mein batayein ke ab woh kahan hai.",
       "{name} is not in BotMates any more, and this task needs it. Add its folder again, then go on.": "{name} ab BotMates mein nahi hai, aur is kaam ko uski zaroorat hai. Uska folder dobara add karein, phir jari rakhein.",
       "Tasks for linked projects need Claude Code for now. Choose another model.": "Jure hue projects ke kaamon ke liye abhi Claude Code chahiye. Doosra model chunein.",
       "This does not work for linked projects yet.": "Yeh abhi jure hue projects ke liye nahi hai.",

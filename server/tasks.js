@@ -309,6 +309,8 @@ const marked = text => { const t = text.toString('latin1'); return /^<{7}( |\r?$
 export const unsolved = (dir, { file, beside }) => { if (beside) return !!fs.lstatSync(path.join(dir, beside), { throwIfNoEntry: false }); const t = linkTo(dir, file) ? null : plainFile(path.join(dir, file)); return !!t && marked(t); };
 /* The name of a copy stands in commands, so it has only letters, digits and a few signs, whatever the project is called. */
 const plainName = n => n.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'project';
+/* On a disk that was pulled out, or moved away: Git would only say "spawn git ENOENT" */
+const present = p => { if (!fs.statSync(p.path, { throwIfNoEntry: false })?.isDirectory()) throw new UserError(`The folder of ${p.name} is gone. Move it back, or choose where it is now under its project options.`); };
 export class Copies {
   constructor(root) { this.root = root; this.locks = new Map(); this.away = `${root}.gone`; for (const n of namesIn(this.away)) this.sweep(path.join(this.away, n)); /* BotMates ended before all of it was deleted */ }
   inside(p) { return p === this.root || p.startsWith(this.root + path.sep); }
@@ -321,6 +323,7 @@ export class Copies {
     try { return await this.copy(project, id); } catch (e) { if (!e.moving) throw e; await this.locks.get(project.id); return this.copy(project, id); }
   }
   async copy(project, id) {
+    present(project);
     const home = path.join(this.root, id), dir = path.join(home, plainName(path.basename(project.path)));
     this.clear(home, true); fs.mkdirSync(home, { recursive: true });   /* what a crash may have left */
     try {
@@ -484,7 +487,7 @@ export class Copies {
   }
   /* Has the project moved on since this task last matched it? */
   async moved(project, dir) {
-    const p = await snapshot(dir, project.path); p.done();
+    present(project); const p = await snapshot(dir, project.path); p.done();
     return (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', BASE, p.commit])).out.split('\0').filter(Boolean);
   }
 
@@ -512,7 +515,7 @@ export class Copies {
   noteOf(dir) { return path.join(path.dirname(dir), 'step.json'); }
   step(project, dir, kind, plan, record, more) {
     return this.lock(project.id, async () => {
-      await this.repair(project, dir, record); const p = await plan(), file = this.noteOf(dir);
+      present(project); await this.repair(project, dir, record); const p = await plan(), file = this.noteOf(dir);
       try {
         if (p.moved) return { conflicts: [], moved: true }; if (p.conflicts.length) return { conflicts: p.conflicts }; let note;
         try { note = await carryOut(kind, [p], file, more, this.write); }
@@ -525,7 +528,7 @@ export class Copies {
   finish(file, note, record) { if (record?.(note.kind, note.kind === 'add' ? { before: note.moves[0].before, after: note.moves[0].after } : { after: note.of }) !== false) fs.rmSync(file, { force: true }); }
   /* A step that was cut off. Gives back what is to be said about it. */
   async repair(project, dir, record) {
-    const file = this.noteOf(dir), note = readNote(file); if (!note) return ''; if (note.phase === 'done') { this.finish(file, note, record); return ''; }
+    const file = this.noteOf(dir), note = readNote(file); if (!note) return ''; if (note.phase !== 'done') present(project); if (note.phase === 'done') { this.finish(file, note, record); return ''; }
     const { left, stuck } = await backOut(note, () => project.path); if (stuck.length) throw new UserError(`BotMates was closed while it ${note.kind === 'add' ? 'added this task' : 'took this task out'}, and the project could not be put back yet: ${stuck[0].why} Nothing else happens with this task until that works.`);
     fs.rmSync(file, { force: true }); return `BotMates was closed while it ${note.kind === 'add' ? 'added this task to the project' : 'took this task out of the project'}. The project is as it was before that, and the task still has its work.${kept(left)}`;
   }
@@ -534,7 +537,7 @@ export class Copies {
      A picture has no lines to mark. The project's version is put beside it under a name of its own, or it would be gone without a word at the next adding. */
   refresh(project, dir) {
     return this.lock(project.id, async () => {
-      await this.repair(project, dir); const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path), side = `${mine.index}-side`;
+      present(project); await this.repair(project, dir); const mine = await snapshot(dir, dir), there = await snapshot(dir, project.path), side = `${mine.index}-side`;
       try {
         /* What the project ignores may be a secret, so its text never goes into a copy that agents read. The owner hears which file it is; one that is the same in the copy already gives nothing away. */
         const other = await differing(dir, project.path, await lying(dir, project.path, there, [mine.commit]), [mine.commit]);
