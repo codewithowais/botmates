@@ -67,6 +67,8 @@ const command = v => { v = String(v ?? '').trim(); if (v.length > 500 || /[\r\n\
    A file that such a filter keeps in another form, for example with Git LFS, may then be named as not committed. That is only a line on the card. */
 async function harmless(dir, env) {
   const r = await start(program(), [...CALM, 'config', '--includes', '--name-only', '-z', '--get-regexp', '^filter\\.'], { cwd: dir, env: alone(env) }); if (![0, 1].includes(r.code)) throw new UserError(`Git could not read this project: ${line(r.err, 300)}`);
+  /* a name that is no text would change on its way through here, and the real one would keep its program */
+  if (!Buffer.from(r.out).equals(r.raw)) throw new UserError('The Git settings of this project name a filter that cannot be read as text, so BotMates does not look at it. Take it out of the settings first.');
   const names = new Set(parts(r.out).map(k => k.slice(0, k.lastIndexOf('.')))), set = [...names].flatMap(n => [[`${n}.clean`, ''], [`${n}.smudge`, ''], [`${n}.process`, ''], [`${n}.required`, 'false']]);
   if (!set.length) return {}; set.push(['botmates.calm', 'yes']); const off = { GIT_CONFIG_COUNT: String(set.length), ...Object.fromEntries(set.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k], [`GIT_CONFIG_VALUE_${i}`, v]])) };
   /* a Git from before 2.31 does not know these variables, and would start the filters without a word */

@@ -107,3 +107,8 @@ test('when BotMates is killed in the middle, the copy goes and so does what was 
   const file = path.join(temp(), 'run.mjs'); fs.writeFileSync(file, code); const c = spawn(process.execPath, [file], { stdio: ['ignore', 'pipe', 'inherit'] }); let said = ''; c.stdout.on('data', x => { said += x; }); await until(() => /pid \d+\n/.test(said)); const [dir] = fs.readdirSync(root); assert.match(dir, /^fresh-\d+-/); c.kill('SIGKILL'); await once(c, 'close');
   const pid = Number(/pid (\d+)/.exec(said)[1]); await until(() => { try { process.kill(-pid, 0); return false; } catch { return true; } }); await until(() => !fs.existsSync(path.join(root, dir, 'shop')));
 });
+
+test('a filter whose name is no text is refused, and its program does not run', { skip: WIN && 'uses a shell command' }, async () => {
+  const p = project({ 'a.txt': 'one\n' }), ran = path.join(temp(), 'ran'), b = t => Buffer.from(t); fs.appendFileSync(path.join(p.path, '.git', 'config'), Buffer.concat([b('[filter "x'), Buffer.from([0xff]), b(`"]\n\tclean = touch '${ran}'; cat\n`)])); fs.writeFileSync(path.join(p.path, '.gitattributes'), Buffer.concat([b('* filter=x'), Buffer.from([0xff]), b('\n')])); put(p.path, { 'a.txt': 'two\n' });
+  await assert.rejects(listing(p.path), /cannot be read as text/); assert.equal(fs.existsSync(ran), false); execFileSync('git', ['-C', p.path, 'status', '--porcelain']); assert.equal(fs.existsSync(ran), true, 'Git itself would have started it');
+});
