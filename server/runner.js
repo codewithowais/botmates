@@ -12,7 +12,7 @@ import { explains, ONLY, READS } from './explain.js';
 import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, unended, both, serves, VERDICT, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
-import { NpmDoor, doorEnv, doorNote, ownRegistry } from './npmdoor.js';
+import { NpmDoor, doorEnv, doorNote, freshCache, ownRegistry } from './npmdoor.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold, withoutKeys } from './walls.js';
 import { begins, builds, cutOff, ended, looker, stageOf, told } from './progress.js';
 import { howItEnded, installs, onlyWaits, patches, sameNumber, seen, takesBack, waitsLong, wholeCheck, wholeIn, writes } from './beside.js';
@@ -282,7 +282,7 @@ export class Runner {
       there(); if (linked) await linked.trust(chat, there); else await mustTrust(project, dir, chat.id); there();   /* it may have been removed during the check */
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
-      let walls = !way.codex && ownCopy(chat) && wallsFor(dir, path.dirname(this.store.file)); const npm = walls && chat.work.npm && !ownRegistry(dir) ? await this.door.open(chat.id, () => !!chat.work?.npm && ownCopy(chat)).catch(() => '') : '', cache = path.join(path.dirname(dir), '.npm-cache'); there(); if (npm) { fs.mkdirSync(cache, { recursive: true }); walls = withoutKeys(walls, [cache]); }
+      let walls = !way.codex && ownCopy(chat) && wallsFor(dir, path.dirname(this.store.file)); const npm = walls && chat.work.npm && !ownRegistry(dir) ? await this.door.open(chat.id, () => !!chat.work?.npm && ownCopy(chat)).catch(() => '') : '', cache = npm && freshCache(path.dirname(dir)); there(); if (npm) walls = withoutKeys(walls, [cache]);
       const note = [linked ? linked.note(chat) : chat.work ? taskNote(project, dir, chat.work.from) : '', doorNote(npm)].filter(Boolean).join('\n\n'), computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio && (!linked || chat.work.copies.length > 0);
       const l = { chat, mode, way: JSON.stringify(way), kind: this.kindOf(chat.model), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), where: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
       l.work = await this.savedWork(chat, l.items);

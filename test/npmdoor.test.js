@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { NpmDoor, doorEnv, doorNote, leadsToNpm, ownRegistry } from '../server/npmdoor.js';
+import { execFileSync } from 'node:child_process';
+import { NpmDoor, doorEnv, doorNote, freshCache, leadsToNpm, ownRegistry } from '../server/npmdoor.js';
 import { withoutKeys } from '../server/walls.js';
 import { DONE, place, phase, plans, PLAN, GOOD, put } from './crew.mjs';
 
@@ -49,6 +50,8 @@ test('who has a registry of their own keeps it', () => {
   rc(home, '@firm:registry=https://npm.firm.test/\n'); assert.equal(ownRegistry(dir, home, {}), true); fs.rmSync(path.join(home, '.npmrc')); rc(dir, 'registry = https://npm.firm.test'); assert.equal(ownRegistry(dir, home, {}), true);
   rc(dir, ''); for (const [f, t] of [['.config/pnpm/rc', 'registry=https://x.test'], ['.yarnrc.yml', 'npmRegistryServer: "https://x.test"'], ['.yarnrc', 'registry "https://x.test"'], ['own', '@firm:registry=https://x.test']]) { const at = path.join(home, f); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, t); assert.equal(ownRegistry(dir, home, f === 'own' ? { NPM_CONFIG_USERCONFIG: at } : {}), true, f); fs.rmSync(at); }
   assert.ok(withoutKeys({ filesystem: { denyRead: ['/data'] } }, [], '/h').filesystem.denyRead.includes(path.join('/h', '.ssh'))); assert.deepEqual(withoutKeys({ filesystem: { denyRead: [] } }, ['/c']).filesystem.allowWrite, ['/c']);
+  if (process.platform !== 'win32') { execFileSync('mkfifo', [path.join(dir, 'yarn.lock')]); assert.equal(ownRegistry(dir, home, {}), true); fs.rmSync(path.join(dir, 'yarn.lock')); fs.symlinkSync('/etc/hosts', path.join(dir, 'yarn.lock')); assert.equal(ownRegistry(dir, home, {}), true); fs.rmSync(path.join(dir, 'yarn.lock')); }
+  const one = freshCache(d), two = (fs.rmSync(one, { recursive: true }), fs.symlinkSync(home, one), freshCache(d)); assert.notEqual(one, two); assert.ok(!fs.existsSync(one) && fs.existsSync(home) && fs.lstatSync(two).isDirectory());
   const part = path.join(dir, 'packages', 'a'); fs.mkdirSync(part, { recursive: true }); fs.writeFileSync(path.join(part, '.npmrc'), '@firm:registry=https://x.test'); assert.equal(ownRegistry(dir, home, {}), true); fs.rmSync(path.join(part, '.npmrc')); const lock = (f, t) => { fs.writeFileSync(path.join(dir, f), t); const r = ownRegistry(dir, home, {}); fs.rmSync(path.join(dir, f)); return r; };
   assert.equal(lock('package-lock.json', '{"a": {"resolved": "https://registry.npmjs.org/a/-/a-1.0.0.tgz"}}'), false); assert.equal(lock('package-lock.json', '{"a": {"resolved": "https://npm.firm.test/a/-/a-1.0.0.tgz"}}'), true); assert.equal(lock('yarn.lock', '  resolved "https://npm.firm.test/a.tgz"'), true); assert.equal(ownRegistry(dir, home, { npm_config_registry: 'https://npm.firm.test/' }), true); assert.equal(ownRegistry(dir, home, { npm_config_registry: 'https://registry.npmjs.org/' }), false);
   assert.deepEqual(doorEnv(''), {}); assert.equal(doorNote(''), '');

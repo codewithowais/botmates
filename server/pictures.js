@@ -76,7 +76,7 @@ export class Pictures {
          and get a picture of something its own sandbox does not let it read. Links are copied as links, and lead nowhere outside. */
       const was = itself(job.dir); await this.copy(job.dir, still); go(); if (itself(job.dir) !== was || !fs.lstatSync(still).isDirectory()) throw new Error(MOVED);
       /* one page by its name, such as the page with the looks or the styles, needs no program */
-      if (/\.html?$/i.test(at) && pageAt(still, at)) { if (!pageIn(still)) fs.writeFileSync(path.join(still, 'index.html'), '', { mode: 0o600 }); if (path.resolve(pageIn(still)) === path.resolve(still)) { s = await pages(still); go(); return kept(await shootAt(s.port, { first: s.url })); } }
+      if (/\.html?$/i.test(at) && pageAt(still, at)) { if (!pageIn(still)) fs.writeFileSync(path.join(still, 'index.html'), '', { mode: 0o600, flag: 'wx' }); if (path.resolve(pageIn(still)) === path.resolve(still)) { s = await pages(still); go(); return kept(await shootAt(s.port, { first: s.url })); } }
       if (job.command || guess(still)) throw new Error('This app has a start command, so it needs a program of its own, and BotMates runs none for a picture. Start it yourself, inside your sandbox: Bash with run_in_background: true, PORT set to a free number, and test data only. Wait until it answers, then call this tool again with that number as "port".');
       if (!pageIn(still)) throw new Error('There is no index.html, so there is no page to show.');
       s = await pages(still); go(); return kept(await shootAt(s.port, { first: s.url }));
