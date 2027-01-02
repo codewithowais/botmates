@@ -332,3 +332,15 @@ test('a step that stays stuck waits for the owner in the end, a plan without a w
     const j = await o.wait('it waits', j => j.why && j); up = true; await o.post('journey/go', { id: j.id }); await o.wait('it is brought together', j => j.why === 'clash' || j.state === 'done' || o.team.heard.some(t => /^The project has changed/.test(t))); assert.ok(o.team.heard.some(t => /^The project has changed/.test(t)));
   } finally { await o.close(); }
 });
+
+test('a stuck step comes back neither during a pause nor over the limit, and a part that was added from it does not finish it', async () => {
+  const plan = JSON.stringify({ name: 'Shop', about: 'x', phases: ['One', 'Two'].map(title => ({ title, goal: 'g', checks: ['c'], needs: [] })) });
+  const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', plan); put(dir, `src/${path.basename(path.dirname(dir))}.js`, crypto.randomUUID()); return phase(t) === 2 ? { hold: true } : /^One/.test(t) || /^This phase is not finished yet/.test(t) ? { build: true, review: true, test: 'yes', say: 'PHASE: open: no' } : GOOD; });
+  try {
+    await o.begin({ alone: true }); await o.wait('the second is built', j => j.works && j.phases[0].aside && j); await quiet(o); const J = o.desk.journeys, j = J.of(o.p.id), one = j.phases[0], c = J.chat(one.chatId), asked = o.team.heard.length;
+    const was = c.work; c.work = { ...was, state: 'added', files: 0, undo: { after: 'tree' } }; one.half = 'tree'; await J.look(j); assert.equal(one.done, undefined, 'only a part of it was added'); assert.ok(one.aside); c.work = was; delete one.half;
+    /* nothing else is left to build */
+    j.phases[1].done = Date.now(); j.paused = true; await J.look(j); assert.equal(j.why, 'paused'); assert.ok(one.aside); delete j.paused; delete j.why; j.most = 1; const spent = J.spent; J.spent = () => 2; await J.look(j); assert.equal(j.why, 'money'); assert.ok(one.aside); assert.equal(o.team.heard.length, asked, 'nobody was asked for anything');
+    J.spent = spent; j.most = 0; delete j.why; await J.look(j); assert.equal(one.aside, undefined, 'now its turn has come'); assert.ok(o.team.heard.length >= asked);
+  } finally { await o.close(); }
+});

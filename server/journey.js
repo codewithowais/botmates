@@ -270,6 +270,8 @@ export class Journeys {
     p.aside = { why, note, at: Date.now(), ...(why === 'waits' ? { command: j.command } : {}) }; if (this.now(j).aside) { delete p.aside; return false; }
     for (const k of ['why', 'note', 'seen', 'command', 'folder']) delete j[k]; this.save(j); this.poke(j.projectId); return true;
   }
+  /* a pause and the limit in dollars hold whatever would begin new work */
+  held(j) { const why = j.paused ? 'paused' : j.most && this.spent(j) >= j.most ? 'money' : ''; if (why) this.wait(j, why); return !!why; }
   /* Its turn again. What was not good enough gets new tries once, with what was built meanwhile in its copy. */
   async comeBack(j, p) {
     const { why, ran, command } = p.aside, c = this.chat(p.chatId); delete p.aside; p.late = true; const fresh = why === 'open' && !p.again; if (fresh) { p.again = true; delete p.tries; } this.save(j); if (!c || this.stands(c) !== '') return false;
@@ -284,7 +286,7 @@ export class Journeys {
       /* it goes on without the owner, but nobody works right now */
       rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', joins: j.state === 'agree' ? (j.team || []).filter(n => this.spare(j.projectId, j).includes(n)).map(titled) : [], asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
       ...(j.state === 'agree' && j.asked?.length ? { asked: j.asked.map((t, i) => ({ text: t, steps: j.phases.flatMap((x, k) => x.covers?.includes(i + 1) ? [k + 1] : []) })) } : {}),
-      phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), ...(x.aside ? { aside: x.aside.why, asideNote: x.aside.note || '', ...(x.aside.command ? { asideCommand: x.aside.command } : {}) } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
+      phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), ...(x.aside ? { aside: x.aside.why, asideNote: x.aside.note || '' } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
   }
 
   async start({ projectId, text, alone, most, mode, model }) {
@@ -439,11 +441,11 @@ export class Journeys {
     for (;;) {
       if (j.state !== 'running') return;
       /* one that stood aside, and that the owner has added or brought to its end meanwhile */
-      for (const x of j.phases) if (x.aside && this.chat(x.chatId)?.work.state === 'added' && !this.chat(x.chatId).work.files) { delete x.aside; this.finish(j, x); }
-      const p = this.now(j); if (p?.aside && await this.comeBack(j, p)) return; if (this.over(j)) return; if (!p) { j.state = 'done'; delete j.why; delete j.note; j.end = Date.now(); return this.save(j); }
+      for (const x of j.phases) { const w = x.aside && this.chat(x.chatId)?.work; if (w?.state === 'added' && !w.files && x.half !== (w.undo?.after || 'gone')) { delete x.aside; this.finish(j, x); } }
+      const p = this.now(j); if (p?.aside && this.held(j)) return; if (p?.aside && await this.comeBack(j, p)) return; if (this.over(j)) return; if (!p) { j.state = 'done'; delete j.why; delete j.note; j.end = Date.now(); return this.save(j); }
       if (!p.chatId) {
         for (const x of j.phases) if (x.undone && this.chat(x.chatId)?.work.state === 'added') delete x.undone; const out = j.phases.filter(x => x.undone); if (out.length) return this.wait(j, 'undone', names(out.map(x => x.title)));
-        if (j.paused) return this.wait(j, 'paused'); if (j.most && this.spent(j) >= j.most) return this.wait(j, 'money');
+        if (this.held(j)) return;
         /* steps the owner has not read: only who said "do it all" has agreed to them already */
         if (p.added && !j.alone && !j.moreOk) return this.wait(j, 'more', names(j.phases.filter(x => x.added).map(x => x.title)));
         this.able(j.model);
@@ -464,7 +466,7 @@ export class Journeys {
       if (odd.length || own.runs.length || bare || !j.auto) { if (j.seen !== tree) { j.seen = tree; this.store.save(true); } return this.wait(j, odd.length ? 'look' : own.runs.length ? 'script' : 'add', names([...odd, ...own.runs])); }
       const r = await this.desk.add(c.id, tree); if (this.over(j)) return; if (r.moved) return this.poke(j.projectId); if (!r.conflicts?.length) continue;
       /* a phase that stood aside meets what was built meanwhile: the team brings both together, once. Otherwise it was the owner who changed the same place, and the owner decides */
-      if (p.late) { delete p.late; this.save(j); try { await this.desk.refresh(c.id); return; } catch (e) { if (!(e instanceof UserError)) throw e; } } return this.wait(j, 'clash', names(r.conflicts));
+      if (p.late) { if (this.held(j)) return; delete p.late; this.save(j); try { await this.desk.refresh(c.id); return; } catch (e) { if (!(e instanceof UserError)) throw e; } } return this.wait(j, 'clash', names(r.conflicts));
     }
   }
   /* Something only the owner can start. A script that the project has already is started there, because the copy of this step goes away. That proves nothing about it: with "do it all" an agent may have written it and nobody looked. So the page shows what it starts, and whether that changed since the plan began (startsOf). */
