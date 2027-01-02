@@ -1,7 +1,7 @@
 # 2. Bauhaus Blocks
 Circle, square and triangle do the work: each basic form has a job in the interface. **Feeling:** constructive, bright, curious.
 - **For:** schools, workshops, building and planning tools, kits, studios, creative courses. **Not for:** banks, mourning, medical results.
-- **Layout:** a board of square cells, 4 across on a desktop and 2 on a phone. A form may fill a cell, a quarter circle joins two cells.
+- **Layout:** a board of square cells, 4 across on a desktop and 2 on a phone; many small equal things (pupils, seats) 4 on a phone, each at least 44 px. A form may fill a cell, a quarter circle joins two cells.
 - **Type:** Jost 500/700 (OFL) for heads and labels, DM Sans 400/500 (OFL) for text. All lower case is allowed in heads, never in names. Urdu: Reem Kufi or Noto Sans Arabic (OFL) fits the geometry; check Urdu letters such as ٹ and ے first.
 - **Light:** ground `#F2EBDD`, surface `#FFFDF7`, ink `#1A1A1A`, quiet `#5A554B`, accent `#C8281E` with letters `#FFFFFF`, second `#1F4E9E` with letters `#FFFFFF`.
   Contrast: ink 14.6, quiet 6.2, letters on accent 5.5, on second 7.9. Accent on ground or surface 4.6, also as text; second 6.7, also as text.

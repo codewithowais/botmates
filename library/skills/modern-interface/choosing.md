@@ -41,7 +41,7 @@ Eighteen complete looks, each in a file beside this one. Choose here, then read 
 - All three with the same words and facts, each with its signature detail finished.
 
 ## 3. Keeping away from the defaults of AI design
-- Write down the first look that comes to mind and its second. Use neither. Today's most likely ones: violet gradient on white; cream with a large serif and one italic word; blue-black with one neon; grey with one green; three icon cards; bento of equal cells.
+- The pictures that come to mind first are the ones everybody gets. Use none of these: violet gradient on white; cream with a large serif and one italic word; blue-black with one neon; grey with one green; three icon cards; bento of equal cells.
 - **Cover test:** name covered, colours in grey: does one still know whose it is?
 - **Count test:** ground, one accent and rounded boxes only? Then there is no look yet.
 - Copy values exactly from its file first, change them afterwards and measure again. Half a look is the default again.

@@ -1,5 +1,5 @@
 # 3. Honest Instrument
-After Dieter Rams: the interface is a device one wants to hold, every key has a place and one key has a colour. **Feeling:** trust, order, quiet pleasure in pressing.
+After Dieter Rams: the interface is a device one wants to hold, every key has a place and one key has a colour: the main action, or, on a screen without one, the chosen key. **Feeling:** trust, order, quiet pleasure in pressing.
 - **For:** calculators, trackers, timers, home control, money, measuring, tools for one job. **Not for:** feeds, magazines, products with very many kinds of screen.
 - **Layout:** one body with a display on top and keys below; facts stand beside it on a bare table. What belongs together has the same kind of key.
 - **Type:** Inter Tight 400/500 (OFL) or Hanken Grotesk (OFL) at 12 to 15; display and values in IBM Plex Mono 500 (OFL). Urdu: Vazirmatn on keys, Nastaliq does not fit on a 48 px key.

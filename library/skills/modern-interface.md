@@ -32,7 +32,7 @@ A look the owner named, or the one of their brand, comes first; the files then h
 
 - **Contrast of size.** One thing is really large, the rest small and exact; in a tool that is a real number or the next thing to do. A page: main heading 64 to 104 px, on a phone 40 to 52, text 17 to 18. A tool: title 15 to 20, text 14, facts 13, never under 12 (initials in a round picture 10). Weights 400, 500 and 600; not everything bold.
 - **Letters.** One family is enough, a second only for headings. Large: lines .95 to 1.05, letters -.03em, `text-wrap: balance`. Numbers: `tabular-nums`. The picture tool shows no fonts from the internet: put the font file into the project.
-- **Colour** comes from the chosen look. Good, warning and bad stay apart from its accents. Text 4.5:1, borders of fields 3:1. A yellow, lime or orange fill carries dark letters. Other shades are mixed in OKLCH.
+- **Colour** comes from the chosen look. Good, warning and bad stay apart from its accents, or, where the look has few colours, differ by form and word. Text 4.5:1, borders of fields 3:1. A yellow, lime or orange fill carries dark letters. Other shades are mixed in OKLCH.
 - **Depth** is one material, the one of the look, used the same way everywhere.
 - **Dark** is designed by itself, when the look has one: higher is lighter, the accent lighter and softer.
 - **Buttons.** One filled in each view. The others have no border or a faint one. Delete is never a red block in a row.
