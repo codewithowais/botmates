@@ -111,6 +111,7 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
 
   ![A pull request on its task, with a failed check and a button for the team](docs/pull.webp)
 - **Only what is new.** After a correction, look at the changes since your last message, or at all of them. Below them stands how the last full run of the tests really ended, read by BotMates and not told by an agent.
+- **One stuck step stops nothing else.** In a whole product the team builds on with what does not need it, and comes back to it at the end.
 - **Nothing you asked for is forgotten.** The plan of a whole product lists each thing in your request with the step that builds it. A plan that leaves one out goes back to the team.
 - **Go back.** Set the files of a task back to before any of your last 30 messages, and undo that if you change your mind.
 - **New chat from here.** Press it on any message or answer: a new chat goes on from that place and knows nothing of what came later, and the old one stays as it is. From a task it is a task of its own, with the files of that moment where BotMates kept them.

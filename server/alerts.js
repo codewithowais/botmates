@@ -108,6 +108,7 @@ export class Alerts {
     const out = new Map(), projects = new Map(this.store.data.projects.map(p => [p.id, p])), steps = new Map(), mine = new Set(), put = (k, what, say, c, p) => out.set(k, { what, say, project: p.name, title: c?.work ? c.title : '', ...(p.personal ? { mine: true } : {}) });
     for (const j of this.journeys.all) {
       const p = projects.get(j.projectId); if (!p || j.state === 'off') continue; for (const id of [j.plan, ...(j.plans || []), ...j.phases.flatMap(x => [x.chatId, ...(x.old || [])])]) if (id) steps.set(id, j.state === 'done' ? j.end || 0 : Infinity); if (j.state === 'done') { put(`built ${j.id}`, 'product', 'built', null, p); continue; }
+      for (const x of j.phases) if (x.aside && !x.done) put(`waits ${j.id} ${x.aside.why} ${x.chatId}`, 'product', 'waits', this.journeys.chat(x.chatId), p);
       const c = this.journeys.chat(this.journeys.now(j)?.chatId || j.plan); if (c && (this.runner.status(c.id) !== 'idle' || c.goOnAt)) continue;
       /* what the owner has stopped or paused needs no message */
       if (j.why ? !['paused', 'stopped'].includes(j.why) : j.state === 'agree' && !j.alone) put(`waits ${j.id} ${j.why || j.state} ${c?.id || ''}`, 'product', 'waits', c, p);

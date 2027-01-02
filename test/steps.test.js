@@ -307,3 +307,28 @@ test('a phase is not complete while the last run of its tests failed, whatever t
     assert.equal(o.team.heard.filter(t => /^This phase is not finished yet: BotMates saw that the last run of "npm test" failed\./.test(t)).length, 1);
   } finally { await o.close(); }
 });
+
+test('a stuck step stands aside: what does not need it is built, what needs it waits, and then its turn comes again', async () => {
+  const plan = JSON.stringify({ name: 'Shop', about: 'x', phases: [['One', []], ['Phone', [1]], ['Alerts on the phone', [2]], ['Reports', [1]]].map(([title, needs]) => ({ title, goal: 'g', checks: ['c'], needs })) }), order = []; let good = false;
+  const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', plan); if (phase(t)) order.push(t.split('\n')[0]); put(dir, `src/${path.basename(path.dirname(dir))}.js`, crypto.randomUUID());
+    const mine = o.store.data.chats.find(c => c.work?.dir === dir)?.title || t; if (/^The project has changed/.test(t)) good = true; return /Phone/.test(mine) && !/Alerts/.test(mine) && !good ? { build: true, review: true, test: 'yes', say: 'PHASE: open: the camera does not work' } : GOOD; });
+  try {
+    await o.begin({ alone: true }); const at = await o.wait('the phone stands aside', j => j.phases.some(x => x.aside) && j); assert.equal(at.phases.find(x => x.aside).title, 'Phone'); assert.equal(at.phases.find(x => x.aside).aside, 'open'); assert.match(at.phases.find(x => x.aside).asideNote, /camera/);
+    const end = await o.wait('the end', j => j.state === 'done' && j); assert.deepEqual(order, ['One', 'Phone', 'Reports', 'Alerts on the phone', 'The whole product, with fresh eyes']); assert.ok(end.phases.every(x => x.done && !x.aside));
+    const told = o.team.heard.find(t => t.startsWith('Reports')); assert.match(told, /Not finished, and not in the project yet: Phone\. This phase does not need it/); assert.doesNotMatch(o.team.heard.find(t => t.startsWith('Alerts')), /not in the project yet/); assert.equal(o.team.heard.filter(t => /^The project has changed/.test(t)).length, 1, 'with what was built meanwhile');
+  } finally { await o.close(); }
+});
+test('a step that stays stuck waits for the owner in the end, a plan without a word about needs stops at once, and what every step waits for is asked for at once', async () => {
+  const plan = (...l) => JSON.stringify({ name: 'Shop', about: 'x', phases: l.map(([title, needs]) => ({ title, goal: 'g', checks: ['c'], ...(needs ? { needs } : {}) })) });
+  const run = async (p, say, same) => { const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', p); put(dir, same ? 'src/same.js' : `src/${path.basename(path.dirname(dir))}.js`, crypto.randomUUID()); const title = o.store.data.chats.find(c => c.work?.dir === dir)?.title || t; const bad = say(title); return bad ? { build: true, review: true, test: 'yes', say: bad } : GOOD; }); await o.begin({ alone: true }); return o; };
+  let o = await run(plan(['One', []], ['Two', []], ['Three', [1]]), t => /One/.test(t) && 'PHASE: open: no'); try { const j = await o.wait('it waits', j => j.why && j); assert.equal(j.why, 'open'); assert.deepEqual(j.phases.map(x => x.done), [false, true, false, false]); assert.ok(!j.phases.some(x => x.aside)); } finally { await o.close(); }
+  o = await run(plan(['One'], ['Two']), t => /One/.test(t) && 'PHASE: open: no'); try { const j = await o.wait('it waits', j => j.why && j); assert.equal(j.why, 'open'); assert.ok(!o.team.heard.some(t => t.startsWith('Two'))); } finally { await o.close(); }
+  let up = false; o = await run(plan(['One', []], ['Two', []], ['Three', []]), t => !up && 'PHASE: waits: the database, `npm run db`'); try {
+    const j = await o.wait('it waits', j => j.why && j); assert.equal(j.why, 'waits'); assert.equal(j.command, 'npm run db'); assert.deepEqual(j.phases.map(x => x.aside || ''), ['waits', '', '', '']); assert.ok(!o.team.heard.some(t => t.startsWith('Three')));
+    up = true; await o.post('journey/go', { id: j.id }); await o.wait('the end', j => j.state === 'done'); assert.ok(o.team.heard.filter(t => /runs now: `npm run db`/.test(t)).length >= 2, 'the one aside is told too');
+  } finally { await o.close(); }
+  /* both wrote the same file: the one that stood aside gets the newer project and the team brings both together */
+  up = false; o = await run(plan(['One', []], ['Two', []]), t => /One/.test(t) && !up && 'PHASE: waits: x, `npm run x`', true); try {
+    const j = await o.wait('it waits', j => j.why && j); up = true; await o.post('journey/go', { id: j.id }); await o.wait('it is brought together', j => j.why === 'clash' || j.state === 'done' || o.team.heard.some(t => /^The project has changed/.test(t))); assert.ok(o.team.heard.some(t => /^The project has changed/.test(t)));
+  } finally { await o.close(); }
+});

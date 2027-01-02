@@ -1,3 +1,8 @@
+### New in 0.52
+
+- **One stuck step no longer stops a whole product.** When a product is built without you and a step cannot be finished, the team now goes on with the steps that do not need it. You see on the card which step is stuck and why. When nothing else is left to build, the team tries that step again, with everything that was built meanwhile. Only if it is still stuck does the work wait for you.
+- **The plan says what each step stands on.** A step that needs the stuck one is never begun before it. Plans from before go on as they did.
+
 ### New in 0.51
 
 - **A running test is no longer disturbed by small repairs.** When a review approved but named small things, the builder who repairs them now waits until the test has ended. Before, only repairs after a "no" waited. In our trial a tester had to run everything a second time for that, about 18 minutes.

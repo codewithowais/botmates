@@ -102,6 +102,8 @@ export function phasesOf(text, file = FILE) {
   const list = (Array.isArray(raw?.phases) ? raw.phases : []).map(p => ({ title: line(p?.title, 90), goal: line(p?.goal, 600), checks: (Array.isArray(p?.checks) ? p.checks : []).map(c => line(c, 300)).filter(Boolean).slice(0, 20), ...(numbers(p?.covers, asked.length).length ? { covers: numbers(p.covers, asked.length) } : {}) })).filter(p => p.title && p.goal);
   if (!list.length) throw new UserError(`The plan names no phase with a title and a goal (${file}).`); if (list.length > MOST) throw new UserError(`The plan has ${list.length} phases. ${MOST} are the most.`);
   const thin = list.find(p => !p.checks.length); if (thin) throw new UserError(`The phase "${thin.title}" does not say how it is checked (${file}).`);
+  /* What a phase stands on, by title, because the owner may change the order. Said only when the plan is clear about it: without a word a phase needs all that comes before it. */
+  const own = new Set(list.map(p => p.title)).size === list.length && list.length === raw.phases.length; if (own) raw.phases.forEach((p, i) => { if (Array.isArray(p.needs) && p.needs.every(n => Number.isInteger(n) && n >= 1 && n <= i)) list[i].needs = [...new Set(p.needs)].map(n => list[n - 1].title); });
   return { name: line(raw.name, 60), about: line(raw.about, 400), phases: list, team: teamOf(raw), asked, there: numbers(raw.there, asked.length) };
 }
 /* Whether a phase is really finished: its own last word, and the review and the test after the last change, looked for in the whole task. '' means yes. */
@@ -194,7 +196,7 @@ const saidBy = i => { if (i.status === 'failed') return 'cut'; const tried = sta
 
 const files = (spare = []) => `Write the plan into these two files, and change nothing else in the project:
 - docs/product/PLAN.md: who it is for, what is there already, how it is built, the rules that are never broken, and the phases.
-- ${FILE}: {"name": "...", "about": "one sentence", "asked": ["one thing the owner asked for", "..."], "there": [], "phases": [{"title": "a few words", "goal": "what somebody can do after it, in one or two sentences", "checks": ["how one sees that it works", "..."], "covers": [1, 2]}]}. "asked" holds every separate thing that the request names, in its order and with its numbers, limits and names, also the small ones, and nothing that it does not name. "covers" has the places in that list (the first is 1) that the phase builds, and a check of the phase shows each. "there" has the places of what works already and was seen working. Each place stands in at least one of them. One to ${MOST} phases, only those that are still to be done, in the order they are built.${spare.length ? ` Beside "phases" stands "team": the experts that these phases really need and the team does not have, in exactly these names, or []: ${spare.join(', ')}. They join with the plan.` : ''}`;
+- ${FILE}: {"name": "...", "about": "one sentence", "asked": ["one thing the owner asked for", "..."], "there": [], "phases": [{"title": "a few words", "goal": "what somebody can do after it, in one or two sentences", "checks": ["how one sees that it works", "..."], "covers": [1, 2], "needs": [1]}]}. "asked" holds every separate thing that the request names, in its order and with its numbers, limits and names, also the small ones, and nothing that it does not name. "covers" has the places in that list (the first is 1) that the phase builds, and a check of the phase shows each. "there" has the places of what works already and was seen working. Each place stands in at least one of them. "needs" has the numbers of the earlier phases that this one really stands on, [] for none: when a phase is stuck, those that do not need it are built meanwhile. In doubt name one more. One to ${MOST} phases, only those that are still to be done, in the order they are built.${spare.length ? ` Beside "phases" stands "team": the experts that these phases really need and the team does not have, in exactly these names, or []: ${spare.join(', ')}. They join with the plan.` : ''}`;
 const ALONE = 'The owner gave this one request and wants the finished product. Nobody is there to answer, so ask no question and wait for no approval: choose what is best for the people who will use it, prefer what can be changed later, and write each decision down with its reason. What only the owner can give (an account, a key, a domain, a payment, a legal text) gets a stand-in that works on this computer and is named as one. Files that steer agents or run by themselves (.claude, CLAUDE.md, AGENTS.md, .github, nearly every other name that begins with a dot, Git hooks, install scripts of npm) always wait for the owner and stop everything until then, so do without them; what you would put there, a CI setup for example, goes into docs/ as a proposal.';
 const SKILL = path.join(SHELF, 'whole-product.md'), WAITS = '"PHASE: waits: what it is, `the command that starts it`"';
 /* said when the owner presses "Go on" */
@@ -226,7 +228,7 @@ ${p.checks.map(c => `- ${c}`).join('\n')}
 ${asks(j, p)}${last ? `
 Look at the whole product with fresh eyes, as if somebody else had made it. Start it from a clean copy, use it as each kind of user, and go through the list "ready for real customers" in the skill, line by line. Repair what is wrong. If something large is missing that the owner's request needs, do not begin it here: write it as at most ${MORE} more phases into ${FILE}, which then holds only these.
 ` : `
-Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title).join('; ') || 'none'}. Leave the way open for them.
+Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title).join('; ') || 'none'}. Leave the way open for them.${j.phases.some(x => x.aside) ? `\nNot finished, and not in the project yet: ${j.phases.filter(x => x.aside).map(x => x.title).join('; ')}. This phase does not need it: do not build it, do not wait for it and do not rely on it.` : ''}
 `}
 How to work:
 - First see whether the database, or whatever else nearly all tests need, answers. If the sandbox stops it, now or later, end at once with the line ${WAITS}: the owner starts it, and you go on.
@@ -241,6 +243,7 @@ ${j.alone && spare.length && !last ? `- Does a later phase need an expert whom t
 /* when only the look at the last change is missing, only that is asked for: everything else was seen already */
 const SMALL = /^(Nobody has (reviewed|tested) the last change|These files were changed after the review|These files changed while the review ran|The last report of .* has no verdict|.* was stopped before the report)/;
 export const again = why => `This phase is not finished yet: ${why}\n${SMALL.test(why) && !/ still says that it is not right|The test could not be done|Only a part of it was tested/.test(why) ? 'Now that nobody builds, have what changed last, and what it touches, reviewed and tested, both at the same time and while the files stand still, with descriptions that begin with "[all]", and repair what they find. What was seen working before does not have to be tried again.' : 'Go on with exactly that: repair or build what is missing, have the last change reviewed and tested, and look at every point of the phase again.'}${why.includes(PART) ? ' Try the part that was not tested in another way. If this computer cannot do it at all, the tester names in its last line which part and why: "TESTED: partly (...)".' : ''} If something cannot be done here at all, say what and why, and what the owner would have to do. End with the line "PHASE: complete" or "PHASE: open: " and what is missing, or ${WAITS}.`;
+const STUCK = new Set(['open', 'waits', 'look', 'script', 'clash', 'circle']);
 const ofPlan = f => f === FILE || /^docs\/.*\.md$/.test(f);
 const badPlan = (why, spare) => `The plan cannot be used yet: ${why}\n${files(spare)}`;
 const LAST = { title: 'The whole product, with fresh eyes', goal: 'Somebody who did not build it uses the whole product, finds what is wrong or missing, and it is repaired.', checks: ['It starts from a clean copy the way the README says', 'Each kind of user can do their work from beginning to end', 'Every line of "ready for real customers" is done, or named as not done with its reason', 'All tests pass'], last: true };
@@ -255,7 +258,25 @@ export class Journeys {
   /* nobody works on it right now */
   idle(j) { const c = this.chat(this.now(j)?.chatId || j.plan); return !c || this.runner.status(c.id) === 'idle'; }
   save(j) { this.store.save(true); this.changed(j.projectId); }
-  now(j) { return j.state === 'running' ? j.phases.find(p => !p.done) : null; }
+  /* The phase that is being done. One that is stuck stands aside while others can be built that do not need it; when there are none left, its turn comes again. */
+  now(j) { return j.state === 'running' ? j.phases.find(p => !p.done && !p.aside && this.may(j, p)) || j.phases.find(p => !p.done && p.aside) || j.phases.find(p => !p.done) : null; }
+  may(j, p, seen = new Set()) {
+    if (!j.phases.some(x => x.aside)) return true; if (p.last || !p.needs || seen.has(p)) return false; seen.add(p);
+    return p.needs.every(t => { const x = j.phases.find(x => x.title === t); return !x || x.done || !x.aside && this.may(j, x, new Set(seen)); });
+  }
+  /* Only for a team that goes on by itself, and only what concerns this one phase. What a second phase waits for as well, such as the database, is asked for at once: every other one would stop there too. */
+  setAside(j, why, note) {
+    const p = this.now(j); if (!j.auto || j.paused || !p?.chatId || p.aside || !STUCK.has(why) || why === 'waits' && j.phases.some(x => x.aside?.command && x.aside.command === j.command)) return false;
+    p.aside = { why, note, at: Date.now(), ...(why === 'waits' ? { command: j.command } : {}) }; if (this.now(j).aside) { delete p.aside; return false; }
+    for (const k of ['why', 'note', 'seen', 'command', 'folder']) delete j[k]; this.save(j); this.poke(j.projectId); return true;
+  }
+  /* Its turn again. What was not good enough gets new tries once, with what was built meanwhile in its copy. */
+  async comeBack(j, p) {
+    const { why, ran, command } = p.aside, c = this.chat(p.chatId); delete p.aside; p.late = true; const fresh = why === 'open' && !p.again; if (fresh) { p.again = true; delete p.tries; } this.save(j); if (!c || this.stands(c) !== '') return false;
+    if (ran) { await this.push(j, p, c, begun(command), '', true); return true; }
+    if (fresh) try { await this.desk.refresh(c.id); return true; } catch (e) { if (!(e instanceof UserError)) throw e; }
+    return false;
+  }
   spent(j) { return [j.plan, ...(j.plans || []), ...(j.phases || []).flatMap(p => [p.chatId, ...(p.old || [])])].reduce((n, id) => n + (this.store.data.chats.find(c => c.id === id)?.used?.cost || 0), 0); }
   view(projectId) {
     const j = this.of(projectId); if (!j) return null; const p = this.now(j), c = this.chat(p ? p.chatId : j.plan), s = c ? this.runner.status(c.id) : 'idle';
@@ -263,7 +284,7 @@ export class Journeys {
       /* it goes on without the owner, but nobody works right now */
       rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', joins: j.state === 'agree' ? (j.team || []).filter(n => this.spare(j.projectId, j).includes(n)).map(titled) : [], asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
       ...(j.state === 'agree' && j.asked?.length ? { asked: j.asked.map((t, i) => ({ text: t, steps: j.phases.flatMap((x, k) => x.covers?.includes(i + 1) ? [k + 1] : []) })) } : {}),
-      phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
+      phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), ...(x.aside ? { aside: x.aside.why, asideNote: x.aside.note || '', ...(x.aside.command ? { asideCommand: x.aside.command } : {}) } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
   }
 
   async start({ projectId, text, alone, most, mode, model }) {
@@ -319,9 +340,9 @@ export class Journeys {
     return this.alone(this.one(id), async j => {
       if (j.state !== 'running') throw new UserError('Nothing is being built right now.'); const left = j.phases.filter(p => !p.done), to = (Array.isArray(list) ? list : []).map(x => left.find(p => p === j.phases[x?.at] && p.title === x.title));
       if (to.length !== left.length || to.includes(undefined) || new Set(to).size !== to.length) throw new UserError('The steps have changed since you looked at them. Look at them again.');
-      const p = left[0], c = this.chat(p.chatId); if (to[0] !== p && p.chatId) {
+      const p = this.now(j), c = this.chat(p.chatId), then = this.now({ ...j, phases: [...j.phases.filter(p => p.done), ...to] }); if (then !== p && p.chatId) {
         if (c && (this.runner.status(c.id) !== 'idle' || c.work?.state === 'copying')) throw new UserError('The team works on the first step right now. Stop it, or wait until it is done. Then you can put it off.');
-        if (c) { calm(c); this.unstart(c); } (p.old ||= []).push(p.chatId); for (const k of ['chatId', 'tries', 'reviewed', 'half', 'blind', 'unsteady', 'untried', 'undone']) delete p[k]; for (const k of ['why', 'note', 'seen', 'command', 'folder']) delete j[k];
+        if (c) { calm(c); this.unstart(c); } (p.old ||= []).push(p.chatId); for (const k of ['chatId', 'tries', 'reviewed', 'half', 'blind', 'unsteady', 'untried', 'undone', 'aside', 'again', 'late']) delete p[k]; for (const k of ['why', 'note', 'seen', 'command', 'folder']) delete j[k];
       }
       j.phases = [...j.phases.filter(p => p.done), ...to]; this.save(j);
     });
@@ -333,7 +354,7 @@ export class Journeys {
       if (c && this.runner.status(c.id) !== 'idle') return this.save(j);
       if (why === 'money') { const to = this.next(j); j.step ||= j.most; j.most = to; }
       else if (['add', 'look', 'script'].includes(why)) { /* the page sends back which files it showed: a yes is only for these */ const want = String(seen || ''); if (!want || want !== j.seen) throw new UserError('The files changed since you looked at them. Look at them again.'); delete j.why; delete j.note; delete j.seen; this.fits(await this.desk.add(c.id, want)); if (this.over(j)) return; }
-      else if (why === 'waits' && c) return this.push(j, p || j, c, begun(j.command), '', true);
+      else if (why === 'waits' && c && j.phases.forEach(x => { if (x.aside?.command === j.command) x.aside.ran = true; }) === undefined) return this.push(j, p || j, c, begun(j.command), '', true);
       else if (why === 'more') j.moreOk = true;
       else if (why === 'undone') for (const x of j.phases) delete x.undone;
       else if (why === 'circle' && c) { delete c.circle; await this.resume(c); }
@@ -350,7 +371,7 @@ export class Journeys {
   }
   /* What a reviewer saw: the copy when the review began, and only if it was the same at the end. Whatever changes it later, also a command, is seen that way. */
   saw(chatId, item) {
-    if (!item?.who || stageOf(item.who) !== 3 || !['running', 'done'].includes(item.status)) return; const j = this.all.find(j => this.now(j)?.chatId === chatId), p = j && this.now(j), dir = this.chat(chatId)?.work?.dir, key = `${chatId}:${item.id}`;
+    if (!item?.who || stageOf(item.who) !== 3 || !['running', 'done'].includes(item.status)) return; const j = this.all.find(j => j.state === 'running' && j.phases.some(p => !p.done && p.chatId === chatId)), p = j?.phases.find(p => !p.done && p.chatId === chatId), dir = this.chat(chatId)?.work?.dir, key = `${chatId}:${item.id}`;
     /* an ordinary task has no phase to write it to, and a copy of the project for nothing takes time */
     if (!p || !dir) return void this.marks.delete(key); const tree = () => this.desk.copies.checked(dir).then(s => s.tree), m = this.marks.get(key);
     if (item.status === 'running') { if (!m) { const m = { chatId, at: Date.now() }; this.marks.set(key, m); m.from = tree().catch(() => null).finally(() => { m.ready = true; }); } return; }
@@ -394,7 +415,7 @@ export class Journeys {
   /* a step that was cut off while its files were written is put right first: until then its state says nothing */
   async wake() { await this.desk.mending; for (const j of this.all) this.poke(j.projectId); }
   close() { this.marks.clear(); clearInterval(this.watch); for (const t of this.timers.values()) clearTimeout(t); this.timers.clear(); }
-  wait(j, why, note = '') { if (this.over(j)) return; note = line(note, 600); if (j.why === why && (j.note || '') === note) return; Object.assign(j, { why, note, since: Date.now() }); this.save(j); }
+  wait(j, why, note = '') { if (this.over(j)) return; note = line(note, 600); if (j.why === why && (j.note || '') === note) return; if (j.state === 'running' && this.setAside(j, why, note)) return; Object.assign(j, { why, note, since: Date.now() }); this.save(j); }
   /* why a task does not go on by itself, or '' when it is finished. null: it still moves */
   stands(c) {
     if (!c) return 'gone'; if (this.runner.status(c.id) !== 'idle' || ['queued', 'copying'].includes(c.work.state) || this.desk.fetching.has(c.id)) return null; if (c.work.state === 'failed') return 'failed';
@@ -416,7 +437,10 @@ export class Journeys {
       if (!j.alone) return; try { await this.take(j); } catch (e) { if (!(e instanceof UserError)) throw e; return this.wait(j, 'error', e.message); }
     }
     for (;;) {
-      if (j.state !== 'running') return; const p = this.now(j); if (!p) { j.state = 'done'; delete j.why; delete j.note; j.end = Date.now(); return this.save(j); }
+      if (j.state !== 'running') return;
+      /* one that stood aside, and that the owner has added or brought to its end meanwhile */
+      for (const x of j.phases) if (x.aside && this.chat(x.chatId)?.work.state === 'added' && !this.chat(x.chatId).work.files) { delete x.aside; this.finish(j, x); }
+      const p = this.now(j); if (p?.aside && await this.comeBack(j, p)) return; if (this.over(j)) return; if (!p) { j.state = 'done'; delete j.why; delete j.note; j.end = Date.now(); return this.save(j); }
       if (!p.chatId) {
         for (const x of j.phases) if (x.undone && this.chat(x.chatId)?.work.state === 'added') delete x.undone; const out = j.phases.filter(x => x.undone); if (out.length) return this.wait(j, 'undone', names(out.map(x => x.title)));
         if (j.paused) return this.wait(j, 'paused'); if (j.most && this.spent(j) >= j.most) return this.wait(j, 'money');
@@ -438,7 +462,9 @@ export class Journeys {
       if (!files.length) { this.finish(j, p); continue; }
       const own = await ownRuns(files, read, project.path, packages), odd = [...new Set([...steers(files), ...own.changed])], bare = files.some(f => code(f.file)) && [3, 4].some(n => !team.some(a => stageOf(a) === n));   /* without a reviewer or a tester nobody has looked: then it is the owner */
       if (odd.length || own.runs.length || bare || !j.auto) { if (j.seen !== tree) { j.seen = tree; this.store.save(true); } return this.wait(j, odd.length ? 'look' : own.runs.length ? 'script' : 'add', names([...odd, ...own.runs])); }
-      const r = await this.desk.add(c.id, tree); if (this.over(j)) return; if (r.moved) return this.poke(j.projectId); if (r.conflicts?.length) return this.wait(j, 'clash', names(r.conflicts));
+      const r = await this.desk.add(c.id, tree); if (this.over(j)) return; if (r.moved) return this.poke(j.projectId); if (!r.conflicts?.length) continue;
+      /* a phase that stood aside meets what was built meanwhile: the team brings both together, once. Otherwise it was the owner who changed the same place, and the owner decides */
+      if (p.late) { delete p.late; this.save(j); try { await this.desk.refresh(c.id); return; } catch (e) { if (!(e instanceof UserError)) throw e; } } return this.wait(j, 'clash', names(r.conflicts));
     }
   }
   /* Something only the owner can start. A script that the project has already is started there, because the copy of this step goes away. That proves nothing about it: with "do it all" an agent may have written it and nobody looked. So the page shows what it starts, and whether that changed since the plan began (startsOf). */

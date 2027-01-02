@@ -131,6 +131,7 @@
       "Step {list}": "Step {list}",
       "passed when it last ran": "aakhri dafa chala to pass hua",
       "failed when it last ran": "aakhri dafa chala to fail hua",
+      "These steps are stuck. The team builds what does not need them, and comes back to them:": "Yeh marhale atke hue hain. Team woh cheezein bana rahi hai jinhein in ki zaroorat nahi, aur phir in par wapas aayegi:",
       "It works already": "Yeh pehle se chal raha hai",
       "{n} in progress": "{n} chal rahe hain",
       "{n} waiting to start": "{n} shuru hone ke intezar mein",
