@@ -304,6 +304,7 @@ ins,del{text-decoration:none;font-weight:650}ins{color:var(--good)}del{color:var
 
 #boot.locked{flex-direction:column;text-align:center;padding:24px}#boot.locked b{font-size:var(--t6)}#boot.locked p{margin:0;color:var(--soft)}
 .changes .warn{margin:8px 0;padding:8px 12px;border-radius:var(--r2);background:var(--raise);color:var(--stamp);font-weight:650}
+.ranlast{margin:12px 0}.ranlast p{margin:4px 0}.ranlast .warn{color:var(--bad);font-weight:650}
 dialog details pre{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 /* ---------- workflows ---------- */
 .flows{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.flows article{border:1px solid var(--edge);border-radius:var(--r3);background:var(--sheet);padding:14px 16px}.flows header{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.flows header b{display:block;font-size:var(--t5);font-weight:650;line-height:var(--lh);overflow-wrap:anywhere}.flows small{color:var(--soft);font-size:var(--t3);line-height:var(--lh)}.flows header .quiet{border-color:transparent}
