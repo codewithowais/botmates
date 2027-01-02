@@ -33,7 +33,7 @@ const MOVED = 'The folder of this task is not in its place any more, so no pictu
 export function itself(dir) { let s; try { s = fs.lstatSync(dir); } catch { /* gone */ } const up = placeOf(path.dirname(dir)); if (!s?.isDirectory() || path.dirname(placeOf(dir)) !== up) throw new Error(MOVED); return `${s.dev} ${s.ino}`; }
 /* The one file outside the project that an agent may see in a picture: the looks it made for this task to choose from. Its name comes from BotMates. Only a file of its own, never a link to another one, and nothing beside it is shown. */
 export function looksIn(file) {
-  let fd; try { if (!file || !fs.lstatSync(path.dirname(file)).isDirectory()) throw 0; fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)); } catch { throw new Error('There is no file with looks for this task yet. Write it at the place your start words name.'); }
+  let fd; try { if (!file || !fs.lstatSync(path.dirname(file)).isDirectory()) throw 0; if (!fs.lstatSync(file).isFile()) throw 0; fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));   /* a pipe put there would otherwise hold all of BotMates */ } catch { throw new Error('There is no file with looks for this task yet. Write it at the place your start words name.'); }
   try { const s = fs.fstatSync(fd); if (!s.isFile() || s.nlink > 1 || fs.lstatSync(file).isSymbolicLink()) throw new Error('The file with the looks is a link to another file, so it is not shown.'); if (s.size > 5e6) throw new Error('The file with the looks is larger than 5 MB.'); return fs.readFileSync(fd); } finally { fs.closeSync(fd); }
 }
 /* A folder without the right to write in it cannot be emptied, so it gets that first. Links are never followed. */
