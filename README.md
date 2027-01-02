@@ -112,6 +112,8 @@ Open **Models** on the left to connect one, then choose it for a chat, a task or
   ![A pull request on its task, with a failed check and a button for the team](docs/pull.webp)
 - **Only what is new.** After a correction, look at the changes since your last message, or at all of them. Below them stands how the last full run of the tests really ended, read by BotMates and not told by an agent.
 - **Go on with a branch or a pull request.** A task can begin from a branch of your project or from an open pull request, and its work goes back there. Your open files stay as they are.
+- **Check a fresh start.** BotMates copies your project as Git would give it to somebody else, installs, builds and starts it, and says what is missing.
+- **Large projects begin with a map.** The team is told at once where things are and which files many others depend on.
 - **Point at it.** Open the app of a task, press the thing that should be different, and write what you want there. The team gets the exact place.
 - **Your chats stay.** BotMates copies them once a day, so you can read them also after Claude Code has deleted its own. If you name a folder, for example on another disk, the daily backup and every chat as a text go there too.
 - **One stuck step stops nothing else.** In a whole product the team builds on with what does not need it, and comes back to it at the end.
