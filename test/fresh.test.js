@@ -20,6 +20,7 @@ const SERVER = "import http from 'node:http'; http.createServer((q, r) => { r.se
 const app = createApp({ dataDir: path.join(temp(), 'data'), sessions: async () => [], freshOptions: { rest: 0, patience: 20000 } }), { fresh, store } = app;
 const project = (files, commit = true) => { const dir = path.join(temp(), 'shop'); fs.mkdirSync(dir); put(dir, files); if (commit) { git(dir, 'init', '-q', '-b', 'main'); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'Start'); } return store.addProject(dir); };
 const check = async (p, more = {}) => { const d = await fresh.plan(p.id); await fresh.start({ projectId: p.id, commands: d.commands, seen: d.seen, ...more }); await fresh.jobs.get(p.id)?.over; return store.project(p.id).check; };
+const HOOK = { '.claude/settings.json': { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo x' }] }] } } };
 const left = () => fs.existsSync(fresh.root) ? fs.readdirSync(fresh.root).filter(n => n.startsWith('fresh-')) : [];
 
 test('a finished project is installed, built, tested and started from a copy, and the project itself stays as it was', async () => {
@@ -57,7 +58,31 @@ test('what was read is what runs, and a check can be stopped with everything it 
 test('a result counts only for the files it was for, and needs the same yes as any other command of a project', async () => {
   const p = project({ 'package.json': pack({ start: 'node server.js' }), 'server.js': SERVER }); await check(p); const r = () => fresh.view(store.project(p.id)); assert.equal(r().state, 'ok'); assert.equal(r().sum, undefined); await fresh.again(p.id); assert.equal(r().old, undefined);
   fs.appendFileSync(path.join(p.path, 'server.js'), '// more\n'); await fresh.again(p.id); assert.equal(r().old, true); assert.deepEqual(r().notes.loose.files, ['server.js']); fs.writeFileSync(path.join(p.path, 'server.js'), SERVER); await fresh.again(p.id); assert.equal(r().old, undefined, 'the same words again'); fresh.close(p.id); assert.equal(r(), null);
-  put(p.path, { '.claude/settings.json': { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo x' }] }] } } }); const d = await fresh.plan(p.id); await assert.rejects(fresh.start({ projectId: p.id, commands: d.commands, seen: d.seen }), e => !!e.trust); assert.equal(fresh.jobs.size, 0);
+  const d = await fresh.plan(p.id); put(p.path, HOOK); await assert.rejects(fresh.plan(p.id), e => !!e.trust, 'not even looked at'); await assert.rejects(fresh.start({ projectId: p.id, commands: d.commands, seen: d.seen }), e => !!e.trust); assert.equal(fresh.jobs.size, 0);
+});
+
+test('what changes between the press and the copy is never run', async () => {
+  const began = async (meanwhile, more = {}) => {
+    const ran = path.join(temp(), 'ran'), p = project({ 'package.json': pack({ build: 'node build.js' }), 'build.js': `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(ran)}, '');`, ...more }), d = await fresh.plan(p.id); let open; const gate = new Promise(r => { open = r; }), held = app.desk.copies.lock(p.id, () => gate);   /* a task is just being added */
+    await fresh.start({ projectId: p.id, commands: d.commands, seen: d.seen }); const job = fresh.jobs.get(p.id); await until(() => job.steps[0].state === 'now'); await meanwhile(p); open(); await held; await job.over; assert.equal(fs.existsSync(ran), false, 'nothing ran'); assert.deepEqual(left(), []); return store.project(p.id).check;
+  };
+  let r = await began(p => put(p.path, { 'package.json': pack({ build: 'node build.js && echo more' }) })); assert.deepEqual([r.state, r.fault.why, r.fault.step], ['unsure', 'changed', 'copy']); assert.deepEqual(r.steps.map(s => s.state), ['failed', '', '']);
+  r = await began(p => put(p.path, HOOK)); assert.equal(r.fault.why, 'odd'); assert.match(r.fault.name, /brings its own commands/);
+  r = await began(p => { const to = path.join(temp(), 'moved'); fs.cpSync(p.path, to, { recursive: true }); store.moveProject(p.id, to); }); assert.equal(r.fault.why, 'moved');
+  r = await began(p => put(p.path, { 'package.json': '{ broken' })); assert.equal(r.fault.why, 'odd'); assert.match(r.fault.name, /cannot be read/);
+});
+
+test('a package.json that cannot be read for certain starts nothing', async () => {
+  const p = project({ 'package.json': pack({ start: 'node server.js' }), 'server.js': SERVER }), d = await fresh.plan(p.id), file = path.join(p.path, 'package.json'), no = async what => { await assert.rejects(fresh.plan(p.id), /cannot be read/, what); await assert.rejects(fresh.start({ projectId: p.id, commands: d.commands, seen: d.seen }), /cannot be read/, what); assert.equal(fresh.jobs.size, 0); };
+  for (const t of ['{ broken', '[]', 'null', '{"scripts":["a"]}', '{"scripts":"a"}', '{"scripts":{"start":{"a":1}}}']) { fs.writeFileSync(file, t); await no(t); }
+  fs.rmSync(file); fs.mkdirSync(file); await no('a folder'); fs.rmdirSync(file); if (!WIN) { const far = path.join(temp(), 'p.json'); fs.writeFileSync(far, JSON.stringify(pack({ start: 'node server.js' }))); fs.symlinkSync(far, file); await no('a link'); }
+});
+
+test('looking at a project starts no filter that its settings name', { skip: WIN && 'uses a shell command' }, async () => {
+  for (const kind of ['clean', 'process']) for (const name of ['evil', 'a=b.c']) {
+    const p = project({ 'a.txt': 'one\n' }), ran = path.join(temp(), 'ran'), more = path.join(temp(), 'more'); execFileSync('git', ['config', '--file', more, `filter.${name}.${kind}`, `touch '${ran}'; cat`]); execFileSync('git', ['config', '--file', more, `filter.${name}.required`, 'true']); git(p.path, 'config', 'include.path', more);
+    put(p.path, { '.gitattributes': `* filter=${name}\n`, 'a.txt': 'two\n' }); const l = await listing(p.path); assert.deepEqual(l.loose.sort(), ['.gitattributes', 'a.txt']); await fresh.plan(p.id); assert.equal(fs.existsSync(ran), false, `${kind} of ${name}`);
+  }
 });
 
 test('only what Git would give is listed, and links out of the project are left out', { skip: WIN && 'links need a right on Windows' }, async () => {

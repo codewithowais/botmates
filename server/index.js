@@ -254,7 +254,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       store.removeProject(b.id); fresh.stop(b.id).catch(e => console.error(e)); return {};
     },
     'POST /api/projects/edit': b => { store.editProject(b.id, b); return {}; },
-    'POST /api/projects/move': b => { for (const c of store.data.chats) if (c.projectId === b.id || desk.linked.uses(c, b.id)) { if (runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.'); runner.close(c.id); } return store.moveProject(b.id, b.path); },
+    'POST /api/projects/move': b => { for (const c of store.data.chats) if (c.projectId === b.id || desk.linked.uses(c, b.id)) { if (runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.'); runner.close(c.id); } const r = store.moveProject(b.id, b.path); fresh.stop(b.id).catch(e => console.error(e)); return r; },
     'POST /api/linked': b => { const p = desk.linked.save(b); return { id: p.id }; },
     'GET /api/linked/propose': q => desk.linked.propose((q.get('ids') || '').split(',').filter(Boolean).slice(0, 12)),
     'POST /api/projects/groups': b => { for (const [id, group] of Object.entries(b.groups || {})) store.editProject(id, { group: String(group || '') }); return {}; },

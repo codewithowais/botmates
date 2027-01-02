@@ -2802,6 +2802,11 @@
       "30 messages went to this place in the last hour. That is the most. Try again later.": "Pichle ghante mein is jagah par 30 messages gaye. Is se zyada nahi ho sakte. Baad mein koshish karein."
     },
     "A fresh start": {
+      "This Git is too old for this project. Get a newer one from git-scm.com/downloads, install it, and try again.": "Yeh Git is project ke liye bohat purana hai. git-scm.com/downloads se naya lein, install karein, aur dobara koshish karein.",
+      "The commands of this project changed after you had read them, so nothing was run. Look at them again.": "Aap ke parhne ke baad is project ki commands badal gayin, is liye kuch nahi chalaya gaya. Unhein dobara dekhein.",
+      "The project was moved to another folder, so nothing was run.": "Project kisi aur folder mein chala gaya, is liye kuch nahi chalaya gaya.",
+      "The project was moved to another folder. Open this window again.": "Project kisi aur folder mein chala gaya. Yeh window dobara kholein.",
+      "The package.json of this project cannot be read, or it is a link. So BotMates cannot say what its commands run, and nothing is started.": "Is project ki package.json parhi nahi ja sakti, ya woh aik link hai. Is liye BotMates nahi bata sakta ke commands kya chalati hain, aur kuch shuru nahi kiya jata.",
       "Install": "Install karna",
       "Stopping": "Ruk raha hai",
       "done": "ho gaya",

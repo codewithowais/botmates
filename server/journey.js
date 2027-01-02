@@ -69,8 +69,8 @@ function filesIn(text, dir) {
 /* how the scripts were before any agent began: kept with the plan, because the copies go away */
 export function scriptsNow(dir) { const s = scriptsOf(dir); return s && { scripts: Object.fromEntries(Object.entries(s).map(([n, t]) => [n, sum(t)])), files: Object.assign({}, ...Object.values(s).map(t => filesIn(t, dir))) }; }
 /* since: 'changed' when a difference is seen, otherwise 'unknown'. Never "the same": PATH, settings and modules can start something else than the text says. */
-export function startsOf(command, dir, began, project = dir) {
-  const all = scriptsOf(dir) || {}, starts = [], names = new Set(), files = {}, then = began?.files || {}; let changed = false;
+export function startsOf(command, dir, began, project = dir, own = null) {
+  const all = own || scriptsOf(dir) || {}, starts = [], names = new Set(), files = {}, then = began?.files || {}; let changed = false;
   const from = text => { if (!AWAY.test(text)) for (const [, n] of text.matchAll(RUNS)) for (const k of [`pre${n}`, n, `post${n}`]) if (Object.hasOwn(all, k) && !names.has(k) && names.size < 20) { names.add(k); starts.push({ name: seen(k, 80), text: seen(all[k]) }); Object.assign(files, filesIn(all[k], dir)); if (began && began.scripts[k] !== sum(all[k])) changed = true; from(all[k]); } };
   from(command); if (began && Object.entries(files).some(([f, h]) => then[f] !== h)) changed = true;
   /* a file that the command names itself was not noted at the start. In a copy it can be compared with the project */

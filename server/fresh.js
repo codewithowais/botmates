@@ -10,19 +10,19 @@ import https from 'node:https';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { MAC, WIN, clearAfter, git as program, ownerless } from './platform.js';
-import { UserError, textOf } from './store.js';
+import { UserError } from './store.js';
 import { Previews, guess, lastWords, launch, pageIn, portWords, unpaint } from './preview.js';
 import { SETTINGS, makePlace, namesIn, ownEnv, shared } from './owndata.js';
 import { mustTrust } from './access.js';
 import { plainName, skipOf, tooFull } from './tasks.js';
 import { alone, line, start } from './pulls.js';
 import { childEnv } from './shell.js';
-import { SELF, scriptsNow, startsOf } from './journey.js';
+import { SELF, startsOf } from './journey.js';
 
 const STEPS = ['copy', 'install', 'build', 'test', 'start'], MINUTE = 60000, EXAMPLE = /(^|\/)\.?env\.(example|sample|template|dist)$/i;
 const sum = s => createHash('sha256').update(s).digest('hex'), look = f => fs.lstatSync(f, { throwIfNoEntry: false }), there = (...f) => !!look(path.join(...f));
 /* What this computer could not do says nothing about the project. */
-const UNSURE = new Set(['net', 'disk', 'port', 'late', 'odd']);
+const UNSURE = new Set(['net', 'disk', 'port', 'late', 'odd', 'changed', 'moved']);
 const fault = (why, more = {}) => { throw Object.assign(new Error(why), { fault: { why, ...more } }); };
 
 /* ---- what the commands get ---- */
@@ -36,29 +36,49 @@ export function newEnv(env) {
 }
 
 /* ---- which commands ---- */
-const packOf = dir => { try { const p = JSON.parse(textOf(path.join(dir, 'package.json')).replace(/^\uFEFF/, '')); return p && typeof p === 'object' ? p : {}; } catch { return there(dir, 'package.json') ? {} : null; } };
+/* The one reader of package.json: what is suggested, what the owner reads and what is compared later comes from here. null: there is none. What cannot be read for certain is refused, because then nobody could say what the commands run. */
+export function packOf(dir) {
+  const f = path.join(dir, 'package.json'); if (!look(f)) return null; let fd;
+  try {
+    if (!look(f).isFile()) throw new Error('not a file'); fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0)); if (!fs.fstatSync(fd).isFile()) throw new Error('not a file');
+    const p = JSON.parse(fs.readFileSync(fd, 'utf8').replace(/^\uFEFF/, '')), group = v => !!v && typeof v === 'object' && !Array.isArray(v); if (!group(p) || p.scripts !== undefined && (!group(p.scripts) || Object.values(p.scripts).some(v => typeof v !== 'string'))) throw new Error('not a package'); return p;
+  } catch { throw new UserError('The package.json of this project cannot be read, or it is a link. So BotMates cannot say what its commands run, and nothing is started.'); } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
 const LOCKS = [['pnpm-lock.yaml', 'pnpm', 'pnpm install --frozen-lockfile'], ['yarn.lock', 'yarn', 'yarn install --frozen-lockfile'], ['bun.lock', 'bun', 'bun install --frozen-lockfile'], ['bun.lockb', 'bun', 'bun install --frozen-lockfile'], ['package-lock.json', 'npm', 'npm ci'], ['npm-shrinkwrap.json', 'npm', 'npm ci']];
+/* only for words about what went wrong: a build may have written anything there */
+const safe = dir => { try { return packOf(dir); } catch { return null; } };
 const needsOf = p => ['dependencies', 'devDependencies', 'optionalDependencies'].flatMap(k => Object.keys(p?.[k] || {}));
 /* Only for Node it is clear what to do. For everything else the owner writes the commands. */
-export function commandsFor(dir, tried = '') {
-  const pack = packOf(dir), none = { install: '', build: '', test: '', start: guess(dir) || tried, lock: '', known: !!guess(dir) || !!pageIn(dir) }; if (!pack) return none;
+export function commandsFor(dir, tried = '', pack = packOf(dir)) {
+  const none = { install: '', build: '', test: '', start: guess(dir) || tried, lock: '', known: !!guess(dir) || !!pageIn(dir) }; if (!pack) return none;
   const lock = LOCKS.find(([f]) => there(dir, f)), s = pack.scripts || {}, pm = lock?.[1] || /^(npm|pnpm|yarn|bun)@/.exec(pack.packageManager || '')?.[1] || 'npm', has = n => typeof s[n] === 'string' && !!s[n].trim(), run = n => `${pm} run ${n}`;
   const install = lock ? pm === 'yarn' && (there(dir, '.yarnrc.yml') || /^yarn@[2-9]/.test(pack.packageManager || '')) ? 'yarn install --immutable' : lock[2] : needsOf(pack).length || pack.workspaces ? `${pm} install` : '';
   const go = ['start', 'serve', 'preview', 'dev'].find(has); return { install, build: has('build') ? run('build') : '', test: has('test') && !/no test specified/.test(s.test) ? run('test') : '', start: go ? run(go) : tried || (there(dir, 'server.js') ? 'npm start' : ''), lock: lock?.[0] || '', known: true };
 }
-/* What the owner has read in the window is what runs: the same scripts, letter by letter */
-const readAs = dir => sum(JSON.stringify(scriptsNow(dir)?.scripts ?? null));
+/* What the owner has read in the window is what runs: the same scripts, letter by letter. Compared when the button is pressed, and again in the copy, because the project can change in between. */
+const readAs = pack => sum(JSON.stringify(pack && Object.entries(pack.scripts || {})));
+/* the window was about this folder and this command for the tests, too */
+const seenAs = (dir, pack, test) => `${readAs(pack)}.${sum(`${dir}\0${test}`)}`;
 const command = v => { v = String(v ?? '').trim(); if (v.length > 500 || /[\r\n\0]/.test(v)) throw new UserError('Write the command in one line.'); return v; };
 
 /* ---- the files that Git would give to somebody else ---- */
-/* Like the owner's own Git would see them, with the files that are not committed yet. Without hooks, and nothing is written into the project. */
+/* Like the owner's own Git would see them, with the files that are not committed yet. Without hooks, and nothing is written into the project.
+   A .gitattributes can name a filter, and the settings of the project can say which program that is, also in a file they include. To see whether a file is changed Git would start it. So every filter that is set anywhere gets no program here; its name can hold any sign, and that is safe only in these variables.
+   A file that such a filter keeps in another form, for example with Git LFS, may then be named as not committed. That is only a line on the card. */
+async function harmless(dir, env) {
+  const r = await start(program(), [...CALM, 'config', '--includes', '--name-only', '-z', '--get-regexp', '^filter\\.'], { cwd: dir, env: alone(env) }); if (![0, 1].includes(r.code)) throw new UserError(`Git could not read this project: ${line(r.err, 300)}`);
+  const names = new Set(parts(r.out).map(k => k.slice(0, k.lastIndexOf('.')))), set = [...names].flatMap(n => [[`${n}.clean`, ''], [`${n}.smudge`, ''], [`${n}.process`, ''], [`${n}.required`, 'false']]);
+  if (!set.length) return {}; set.push(['botmates.calm', 'yes']); const off = { GIT_CONFIG_COUNT: String(set.length), ...Object.fromEntries(set.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k], [`GIT_CONFIG_VALUE_${i}`, v]])) };
+  /* a Git from before 2.31 does not know these variables, and would start the filters without a word */
+  if ((await start(program(), [...CALM, 'config', '--get', 'botmates.calm'], { cwd: dir, env: alone(off) })).out.trim() !== 'yes') throw new UserError('This Git is too old for this project. Get a newer one from git-scm.com/downloads, install it, and try again.'); return off;
+}
 const CALM = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', 'submodule.recurse=false', 'core.quotePath=false'].flatMap(x => ['-c', x]), parts = t => t.split('\0').filter(Boolean);
 export async function listing(dir) {
   const g = (args, env) => start(program(), [...CALM, ...args], { cwd: dir, env: alone({ GIT_OPTIONAL_LOCKS: '0', ...env }) }), no = r => { if (r.code) throw new UserError(`Git could not read this project: ${line(r.err, 300)}`); return r.out; };
   const at = await g(['rev-parse', '--show-prefix']), out = new Set(), inner = [], take = list => { for (const f of list) if (f.endsWith('/')) inner.push(f.slice(0, -1)); else out.add(f); };
   if (at.code === 'ENOENT') throw new UserError('BotMates needs Git for this, and it is not on this computer yet. Get it from git-scm.com/downloads, install it, and try again.');
   if (!at.code) {
-    take(parts(no(await g(['ls-files', '-z', '-c', '-o', '--exclude-standard'])))); const up = at.out.replace(/\r?\n$/, ''), rows = parts(no(await g(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=all', '--', '.'])));
+    const off = await harmless(dir); take(parts(no(await g(['ls-files', '-z', '-c', '-o', '--exclude-standard'], off)))); const up = at.out.replace(/\r?\n$/, ''), rows = parts(no(await g(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=all', '--', '.'], off)));
     return { files: [...out].sort(), inner, git: true, part: !!up, loose: rows.map(r => r.slice(3)).map(f => f.startsWith(up) ? f.slice(up.length) : f) };
   }
   if (there(dir, '.git')) no(at);
@@ -113,7 +133,7 @@ export function reason(text, { copy, real, has, names = [], code = 1, install = 
   for (const n of names) if (n.length > 3 && t.split('\n').some(l => WANTS.test(l) && new RegExp(`(^|\\W)${n}(\\W|$)`).test(l))) return { why: 'setting', name: n };
   if ((m = /(?:Cannot find (?:module|package)|Can't resolve|Could not resolve|Failed to resolve import|cannot load) ['"]([^'"\n]+)['"]/i.exec(t))) {
     const n = m[1]; if (/^[./\\]|^[a-z]:[\\/]/i.test(n) || n.includes('/') && there(real, n.split('/')[0])) { const starts = /^\./.test(n) ? [...from, '.'] : ['.'], all = starts.map(d => rel(path.join(copy, d, /^\./.test(n) ? n : rel(n)))).filter(f => !outside(f)), found = all.map(file); const r = found.find(x => x?.why === 'ignored') || found.find(Boolean); if (r) return r; }
-    else if (/^(@[\w.-]+\/)?[\w.-]+(\/|$)/.test(n) && !n.startsWith('node:')) { const name = n.split('/').slice(0, n[0] === '@' ? 2 : 1).join('/'); if (!needsOf(packOf(copy)).includes(name)) return { why: 'package', name }; }
+    else if (/^(@[\w.-]+\/)?[\w.-]+(\/|$)/.test(n) && !n.startsWith('node:')) { const name = n.split('/').slice(0, n[0] === '@' ? 2 : 1).join('/'); if (!needsOf(safe(copy)).includes(name)) return { why: 'package', name }; }
   }
   if ((m = /ENOENT: no such file or directory, \w+ ['"]([^'"\n]+)['"]/.exec(t)) && !outside(rel(m[1]))) { const r = file(rel(m[1])); if (r) return r; }
   if ((m = /(?:^|\n)[^\n]*?(?:sh|bash|zsh|\d+): (?:line \d+: |\d+: )?([\w@.-]+): (?:command )?not found|'([^'\n]+)' is not recognized as an internal/.exec(t)) || (m = /spawn ([\w@.-]+) ENOENT/.exec(t))) return { why: 'program', name: m[1] || m[2] };
@@ -137,18 +157,19 @@ export class Fresh {
 
   /* What would be done, for the owner to read before anything runs */
   async plan(id) {
-    const p = this.project(id), is = commandsFor(p.path, p.tryWith), list = await listing(p.path), set = settingsOf(p.path, list.files), { lock, known, ...usual } = is, commands = { ...usual, ...p.checkWith, test: usual.test };
+    /* before Git or anything else looks into it */
+    let p = this.project(id); await mustTrust(p); p = this.project(id); const at = p.path, pack = packOf(at), is = commandsFor(at, p.tryWith, pack), seen = seenAs(at, pack, is.test), list = await listing(at), set = settingsOf(at, list.files), { lock, known, ...usual } = is, commands = { ...usual, ...p.checkWith, test: usual.test };
     /* npm starts these by itself while it installs */
-    const own = Object.keys(packOf(p.path)?.scripts || {}).filter(n => SELF.includes(n)), { starts, files } = startsOf([...(commands.install ? own.map(n => `npm run ${n}`) : []), commands.build, commands.test, commands.start].filter(Boolean).join('; '), p.path, null);
-    return { commands, known, page: !!pageIn(p.path), starts, files, example: set.examples.filter(f => !list.files.includes(path.posix.join(path.posix.dirname(f), '.env'))), seen: readAs(p.path) };
+    const own = Object.keys(pack?.scripts || {}).filter(n => SELF.includes(n)), { starts, files } = startsOf([...(commands.install ? own.map(n => `npm run ${n}`) : []), commands.build, commands.test, commands.start].filter(Boolean).join('; '), at, null, at, pack?.scripts || {});
+    return { commands, known, page: !!pageIn(at), starts, files, example: set.examples.filter(f => !list.files.includes(path.posix.join(path.posix.dirname(f), '.env'))), seen };
   }
   async start({ projectId: id, commands = {}, tests, example, seen }) {
     let p = this.project(id); const c = Object.fromEntries(['install', 'build', 'start'].map(k => [k, command(commands[k])])), busy = () => { if (this.jobs.has(id)) throw new UserError('This project is being checked already.'); }; busy();
-    await mustTrust(p); p = this.project(id); if (seen !== readAs(p.path)) throw new UserError('The commands of this project changed since you opened this window. Close it and look at them again.');
-    const usual = commandsFor(p.path, p.tryWith); c.test = tests === true ? usual.test : ''; if (!Object.values(c).some(Boolean) && !pageIn(p.path)) throw new UserError('Write at least one command. BotMates does not know how this project is started.');
-    fs.mkdirSync(this.root, { recursive: true }); const why = await tooFull(p.path, this.root, { shares: false, what: 'a check of a fresh start' }); if (why) throw new UserError(why); p = this.project(id); busy();
+    await mustTrust(p); p = this.project(id); const at = p.path, pack = packOf(at), usual = commandsFor(at, p.tryWith, pack); if (seen !== seenAs(at, pack, usual.test)) throw new UserError('The commands of this project changed since you opened this window. Close it and look at them again.');
+    c.test = tests === true ? usual.test : ''; if (!Object.values(c).some(Boolean) && !pageIn(at)) throw new UserError('Write at least one command. BotMates does not know how this project is started.');
+    fs.mkdirSync(this.root, { recursive: true }); const why = await tooFull(at, this.root, { shares: false, what: 'a check of a fresh start' }); if (why) throw new UserError(why); p = this.project(id); busy(); if (p.path !== at) throw new UserError('The project was moved to another folder. Open this window again.');
     const own = Object.fromEntries(['install', 'build', 'start'].filter(k => c[k] !== usual[k]).map(k => [k, c[k]])); if (Object.keys(own).length) p.checkWith = own; else delete p.checkWith; this.store.save();
-    const job = { at: Date.now(), commands: c, example: example === true, steps: STEPS.filter(s => ['copy', 'start'].includes(s) || c[s]).map(what => ({ what, command: c[what] || '', state: '' })) }; this.jobs.set(id, job); this.changed(id);
+    const job = { at: Date.now(), path: at, scripts: readAs(pack), commands: c, example: example === true, steps: STEPS.filter(s => ['copy', 'start'].includes(s) || c[s]).map(what => ({ what, command: c[what] || '', state: '' })) }; this.jobs.set(id, job); this.changed(id);
     job.over = this.work(job, p).catch(e => console.error(e)).finally(() => { if (this.jobs.get(id) === job) this.jobs.delete(id); this.changed(id); });
   }
   async stop(id) { const job = this.jobs.get(id); if (!job) return; job.stopped = true; await Promise.all([job.run?.end(), job.starts?.stop('it')]); await job.over; }
@@ -157,14 +178,17 @@ export class Fresh {
   closeAll() { for (const j of this.jobs.values()) { j.stopped = true; j.run?.kill(); j.starts?.closeAll(); } }
 
   async work(job, p) {
-    const out = { at: job.at, state: 'ok', notes: {} }, going = () => { if (job.stopped) fault('stopped'); }; let base = '', cleared = () => {}, place = null, now = null, mark = null, last = 0;
+    const out = { at: job.at, state: 'ok', notes: {} }, from = job.path, going = () => { if (job.stopped) fault('stopped'); }; let base = '', cleared = () => {}, place = null, now = null, mark = null, last = 0;
     const step = async (what, f) => { now = job.steps.find(s => s.what === what); if (!now) return; going(); now.state = 'now'; const t = Date.now(); this.changed(p.id); try { await f(now); going(); if (now.state === 'now') now.state = 'ok'; } finally { now.secs = Math.round((Date.now() - t) / 1000); } };
     try {
-      base = fs.mkdtempSync(path.join(fs.realpathSync.native(this.root), `fresh-${process.pid}-`)); cleared = clearAfter(base); mark = this.leftovers?.begin(base); const dir = path.join(base, plainName(path.basename(p.path))); fs.mkdirSync(dir); let list, set;
+      base = fs.mkdtempSync(path.join(fs.realpathSync.native(this.root), `fresh-${process.pid}-`)); cleared = clearAfter(base); mark = this.leftovers?.begin(base); const dir = path.join(base, plainName(path.basename(from))); fs.mkdirSync(dir); let list, set;
       await step('copy', async () => {
-        /* not in the middle of a task that is being added */
-        const got = await this.desk.copies.lock(p.id, async () => { list = await listing(p.path); out.quick = quick(p.path, list.files); set = settingsOf(p.path, list.files); return gather(p.path, list.files, dir, going); });
-        Object.assign(out, { sum: got.sum }); this.tell(out.notes, list, { ...got, inner: [...list.inner, ...got.inner] }, set); out.notes.lock = !!job.commands.install && needsOf(packOf(dir)).length > 0 && !LOCKS.some(([f]) => there(dir, f));
+        /* Not in the middle of a task that is being added. That can take a while, so everything the owner said yes to is asked again here. */
+        const same = () => { going(); if (this.store.data.projects.find(x => x.id === p.id)?.path !== from) fault('moved'); };
+        const got = await this.desk.copies.lock(p.id, async () => { same(); await mustTrust(p, from); same(); list = await listing(from); same(); out.quick = quick(from, list.files); set = settingsOf(from, list.files); const got = await gather(from, list.files, dir, going); same(); return got; });
+        /* The copy is what runs, so the copy is what must say the same as the window. Without its package.json npm would look for one in the folders above. */
+        if (!there(dir, 'package.json') && there(from, 'package.json')) fault('ignored', { name: 'package.json' }); if (readAs(packOf(dir)) !== job.scripts) fault('changed');
+        Object.assign(out, { sum: got.sum }); this.tell(out.notes, list, { ...got, inner: [...list.inner, ...got.inner] }, set); out.notes.lock = !!job.commands.install && needsOf(safe(dir)).length > 0 && !LOCKS.some(([f]) => there(dir, f));
         if (job.example) for (const f of set.examples) { const to = path.posix.join(path.posix.dirname(f), '.env'); if (!there(dir, to)) { fs.copyFileSync(path.join(dir, f), path.join(dir, to)); out.notes.example = true; } }
         /* who gets it from Git has a Git folder too, and some scripts ask it something */
         const own = alone({ GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'BotMates', GIT_AUTHOR_EMAIL: 'botmates@localhost', GIT_COMMITTER_NAME: 'BotMates', GIT_COMMITTER_EMAIL: 'botmates@localhost' }); for (const a of [['init', '-q', '-b', 'main', '--template='], ['add', '-A'], ['commit', '-q', '--allow-empty', '-m', 'BotMates']]) await start(program(), ['-c', 'gc.auto=0', '-c', 'core.safecrlf=false', ...a], { cwd: dir, env: own });
@@ -172,7 +196,7 @@ export class Fresh {
         for (let d = base; path.dirname(d) !== d; d = path.dirname(d)) if (there(d, 'node_modules')) { out.notes.above = path.join(d, 'node_modules'); break; }
       });
       place = makePlace(path.join(base, 'home')); const env = { ...ownEnv(newEnv(this.env()), place.root, place.tmp), ...mark?.env }; out.node = await version(env);
-      const about = { copy: dir, real: p.path, has: new Set(list.files), names: [...new Set([...set.named, ...set.only])] }, words = t => lastWords(t.replaceAll(dir + path.sep, '').replaceAll(base, '').split('\n').filter(l => !/A complete log of this run|_logs[\\/]|^npm (error|ERR!)\s*$|^node:internal\/|^\s+throw new ERR_/.test(l)).join('\n'), 14, 1500);
+      const about = { copy: dir, real: from, has: new Set(list.files), names: [...new Set([...set.named, ...set.only])] }, words = t => lastWords(t.replaceAll(dir + path.sep, '').replaceAll(base, '').split('\n').filter(l => !/A complete log of this run|_logs[\\/]|^npm (error|ERR!)\s*$|^node:internal\/|^\s+throw new ERR_/.test(l)).join('\n'), 14, 1500);
       for (const what of ['install', 'build', 'test']) await step(what, async s => {
         const r = job.run = launch(s.command, dir, { ...env, ...(what === 'test' ? { CI: '1' } : {}) }); last = r.child.pid; let late = false; const t = setTimeout(() => { late = true; r.end(); }, this.limit);
         /* Something that it left running would hold its output for ever, and would be in the way of the next step. */
@@ -197,7 +221,7 @@ export class Fresh {
       await mark?.end(last); if (base) try { await fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); cleared(); } catch (e) { console.error('The copy of a check could not be removed yet:', e.message); }
     }
     /* A check that the owner stopped says nothing, and what was known before stays. */
-    const o = this.store.data.projects.find(x => x.id === p.id); if (!o || out.state === 'stopped' || this.desk.closing) return; o.check = { ...out, done: Date.now(), steps: job.steps }; this.looked.delete(p.id); this.store.save();
+    const o = this.store.data.projects.find(x => x.id === p.id); if (!o || out.state === 'stopped' || this.desk.closing || o.path !== from && out.fault?.why !== 'moved') return; o.check = { ...out, done: Date.now(), steps: job.steps }; this.looked.delete(p.id); this.store.save();
   }
   tell(notes, list, got, set) { Object.assign(notes, { git: list.git, part: list.part, loose: { n: list.loose.length, files: list.loose.slice(0, 5) }, away: got.away.slice(0, 5), inner: [...new Set(got.inner)].slice(0, 5), bare: set.bare.slice(0, 20), only: set.only.slice(0, 20), named: set.named.slice(0, 20) }); }
 
@@ -209,7 +233,7 @@ export class Fresh {
   }
   /* Is it still about these files? First only sizes and times are compared, and what is in them only when one is different: a file that was written again with the same words changes nothing. */
   async again(id) {
-    const p = this.store.project(id), r = p.check; if (!r || !fs.existsSync(p.path)) return; const was = JSON.stringify([!!r.old, r.notes]), list = await listing(p.path), q = quick(p.path, list.files), old = q === r.quick ? false : (await gather(p.path, list.files)).sum !== r.sum;
+    const p = this.store.project(id), r = p.check; if (!r?.sum || !fs.existsSync(p.path)) return; const was = JSON.stringify([!!r.old, r.notes]), list = await listing(p.path), q = quick(p.path, list.files), old = q === r.quick ? false : (await gather(p.path, list.files)).sum !== r.sum;
     if (p.check !== r) return; if (!old) { r.quick = q; delete r.old; } else r.old = true; r.notes.loose = { n: list.loose.length, files: list.loose.slice(0, 5) }; r.notes.git = list.git;
     if (JSON.stringify([!!r.old, r.notes]) !== was) { this.store.save(); this.changed(id); }
   }
