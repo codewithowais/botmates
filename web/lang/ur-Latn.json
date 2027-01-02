@@ -1783,6 +1783,7 @@
       "This folder is not there, or BotMates may not write in it.": "Yeh folder nahi mila, ya BotMates ko is mein likhne ki ijazat nahi.",
       "Choose a folder outside of your projects and of BotMates, so that no agent works with your chats.": "Apne projects aur BotMates se bahar ka folder chunein, taake koi agent aap ki chats ke sath kaam na kare.",
       "Claude Code has deleted this chat. You read the copy that BotMates kept.": "Claude Code ne yeh chat mita di hai. Aap BotMates ki rakhi hui copy parh rahe hain.",
+      "Claude Code has deleted the beginning of this chat. You read the copy that BotMates kept.": "Claude Code ne is chat ka shuru ka hissa mita diya hai. Aap BotMates ki rakhi hui copy parh rahe hain.",
       "Save the file": "File save karein",
       "Too large and left out: {what}.": "Bohat bari hone ki wajah se nahi liya: {what}.",
       "Saved as {path}.": "{path} ke naam se save ho gayi.",

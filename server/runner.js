@@ -109,11 +109,13 @@ export class Runner {
   /* own: only what Claude Code still has. Otherwise a chat that it has deleted is read from the daily copy (server/daily.js). */
   async items(chat, own) {
     const live = this.live.get(chat.id);
-    if (live) return live.items; const all = await this.itemsOf(chat); if (own || all.length || !chat.sessionId) return all;
-    const k = this.daily?.read(chat.id); return k ? [{ kind: 'notice', id: `${chat.id}:kept`, text: 'Claude Code has deleted this chat. You read the copy that BotMates kept.' }, ...k.items] : all;
+    if (live) return live.items; const lost = {}, all = await this.itemsOf(chat, lost), there = all.some(i => i.kind !== 'notice');   /* why it stopped is kept here, and is not the chat */
+    if (own || there && !lost.part || !chat.sessionId && !chat.before?.length) return all;
+    const k = this.daily?.read(chat.id); if (k && there) { const both = this.daily.whole(k, all); return both !== all ? [{ kind: 'notice', id: `${chat.id}:kept`, text: 'Claude Code has deleted the beginning of this chat. You read the copy that BotMates kept.' }, ...both] : all; }
+    return k ? [{ kind: 'notice', id: `${chat.id}:kept`, text: 'Claude Code has deleted this chat. You read the copy that BotMates kept.' }, ...k.items] : all;
   }
-  async itemsOf(chat) {
-    const from = chat.sessionId || chat.copyOf, before = [], team = this.names(chat); for (const b of chat.before || []) before.push(...await this.told(b.sessionId, team, chat.kin?.session));
+  async itemsOf(chat, lost = {}) {
+    const from = chat.sessionId || chat.copyOf, before = [], team = this.names(chat); for (const b of chat.before || []) { const part = await this.told(b.sessionId, team, chat.kin?.session); if (!part.length) lost.part = true; before.push(...part); }
     if (!from) return withNotices(chat, before);
     return withNotices(chat, [...before, ...await this.told(from, team, chat.kin?.session)]);
   }

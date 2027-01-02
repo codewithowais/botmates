@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../server/store.js';
 import { Runner } from '../server/runner.js';
+import { keepNotice } from '../server/notices.js';
 import { Daily } from '../server/daily.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
@@ -23,6 +24,14 @@ test('a chat that Claude Code has deleted can still be read, without keys, and o
   const n = o.read.length; await o.daily.run(); assert.equal(o.read.length, n, 'nothing changed'); assert.deepEqual((await o.runner.items(c)).map(i => i.kind), ['user', 'text'], 'the real one comes first');
   o.said.delete(c.sessionId); const left = await o.runner.items(c); assert.match(left[0].text, /has deleted this chat/); assert.equal(left.at(-1).text, 'It is built.'); c.updatedAt = 2; await o.daily.run(); assert.equal((await o.runner.items(c)).at(-1).text, 'It is built.', 'an empty chat does not replace the copy');
   o.store.data.chats = []; await o.daily.run(); assert.equal(o.daily.view().chats, 0, 'a chat the owner has removed goes here too'); assert.equal(o.daily.read('../../state'), null);
+});
+test('a chat that once stopped with a notice can be read from the copy too, and the notice alone does not replace the copy', async () => {
+  const o = setup(), c = o.talk('Coupon codes', 'Please', 'It is built.'); keepNotice(c, { id: 'n1', text: 'You stopped this.', at: 1 }); await o.daily.run(); o.said.delete(c.sessionId);
+  const left = await o.runner.items(c); assert.match(left[0].text, /has deleted this chat/); assert.ok(left.some(i => i.text === 'It is built.')); c.updatedAt = 2; await o.daily.run(); assert.ok(o.daily.read(c.id).items.some(i => i.text === 'It is built.'));
+});
+test('the part before a change of the model is deleted and the chat goes on: what was said there stays', async () => {
+  const o = setup(), c = o.talk('Coupon codes', 'Please build it', 'It is built.'), was = c.sessionId; await o.daily.run(); const later = o.talk('x', 'Now in green', 'It is green.'); c.before = [{ sessionId: was }]; c.sessionId = later.sessionId; o.store.data.chats = [c]; c.updatedAt = 2; await o.daily.run();
+  o.said.delete(was); c.updatedAt = 3; const texts = l => l.filter(i => i.kind !== 'notice').map(i => i.text), all = ['Please build it', 'It is built.', 'Now in green', 'It is green.']; for (let i = 0; i < 2; i++) { assert.deepEqual(texts(await o.runner.items(c)), all); await o.daily.run(); assert.deepEqual(texts(o.daily.read(c.id).items), all); c.updatedAt++; }
 });
 test('in a folder of the owner: each chat as a text, the backups of seven days, and a folder that is gone is said', async () => {
   const o = setup(), c = o.talk('Coupon / codes: "now"', 'Please', 'Done.'), to = path.join(o.dir, 'disk'); fs.mkdirSync(to);
