@@ -283,7 +283,7 @@ test('a real browser: one call signs in once and takes all pages and sizes, the 
   const [wide, phone, dark, stuck] = await Promise.all([go([sign, { do: 'open', text: '/a' }]), go([sign, { do: 'open', text: '/a' }], { width: 390 }), go([sign, { do: 'open', text: '/b?x=1' }], { width: 390, height: 700, dark: true }), go([sign, { do: 'picture' }, { do: 'click', on: 'Nowhere' }, { do: 'picture' }])]);
   for (const [one, many] of [[wide, 0], [phone, 1], [dark, 2]]) assert.ok(one.pictures.length === 1 && one.png.equals(r.pictures[many].png), `picture ${many + 1} differs from its single call`);
   assert.equal(stuck.did.failed, true); assert.equal(stuck.pictures.length, 2);   /* the second shows where it stopped */
-  await assert.rejects(go([sign, { do: 'picture' }, { do: 'open', text: '/slow' }], { patience: 6000 }), /in time\. It was at step 3 \(open\), and the pictures before it were not kept/);
+  await assert.rejects(go([sign, { do: 'picture' }, { do: 'open', text: '/slow' }], { patience: process.platform === 'win32' ? 30000 : 6000 } /* the steps before it need their time too */), /in time\. It was at step 3 \(open\), and the pictures before it were not kept/);
 });
 test('a real browser: nothing sleeps longer than the page needs, and what comes late is still in the picture', async t => {
   if (!browser) return t.skip('no browser'); const hits = [];
