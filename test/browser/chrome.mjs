@@ -18,7 +18,9 @@ export function startBrowser(program, home, args) { const c = guard(spawn(progra
 export async function openBrowser(program = findBrowser()) {
   /* its history, cookies and cache go with it, always. What a killed run could not delete goes at the next one. */
   const temp = fs.realpathSync(os.tmpdir()); for (const d of ownerless(temp, 'botmates-browser')) discard(pin(d)); const home = fs.mkdtempSync(path.join(temp, `botmates-browser-${process.pid}-`)), held = pin(home), cleared = clearAfter(home); let b;
-  const end = async () => { if (b?.child?.exitCode === null && b.child.signalCode === null) { const gone = new Promise(r => b.child.once('exit', r)); b.child.kill('SIGKILL'); await Promise.race([gone, pause(3000)]); } if (discard(held)) cleared(); };
+  const end = async () => { if (b?.child?.exitCode === null && b.child.signalCode === null) { const gone = new Promise(r => b.child.once('exit', r)); b.child.kill('SIGKILL'); await Promise.race([gone, pause(3000)]); }
+    /* the browser is gone, but a small program it started can hold its pipes a while longer, and with them the whole test file */
+    for (const s of b?.child?.stdio || []) s?.destroy(); if (discard(held)) cleared(); };
   try {
   const begin = async more => {
     const child = startBrowser(program, home, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--use-mock-keychain', '--password-store=basic', '--mute-audio', '--force-device-scale-factor=1', ...more, 'about:blank']); b = { child };
