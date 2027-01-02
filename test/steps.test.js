@@ -191,7 +191,7 @@ test('what counts as finished, and which files always wait for the owner', async
   /* one missing program stops only the part that needs it, and the owner hears of it with the plan */
   assert.match(phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), /that part alone waits: build and test everything else first/); assert.match(planText('x'), /which programs of the whole plan this computer lacks/);
   /* the whole product is looked at side by side in every third step and in the last one */
-  const four = { name: 'A', text: 'b', phases: [1, 2, 3, 4].map(k => ({ title: `S${k}`, goal: 'g', checks: ['c'], last: k === 4 })) }; for (const [n, yes] of [[0, false], [1, false], [2, true], [3, true]]) { const f = phaseText(four, n).match(/second part of (\S+new-look\.md)/)?.[1]; assert.equal(!!f, yes, `step ${n + 1}`); assert.match(phaseText(four, n), n === 3 ? /speed with a lot of data is run once more too/ : /speed with a lot of data is one of them only when this phase changed the data structure, a query/); if (f) assert.ok(fs.existsSync(f)); }
+  const four = { name: 'A', text: 'b', phases: [1, 2, 3, 4].map(k => ({ title: `S${k}`, goal: 'g', checks: ['c'], last: k === 4 })) }; for (const [n, yes] of [[0, false], [1, false], [2, true], [3, true]]) { const f = phaseText(four, n).match(/second part of (\S+new-look\.md)/)?.[1]; assert.equal(!!f, yes, `step ${n + 1}`); assert.match(phaseText(four, n), n === 3 ? /Every long check is run once more too/ : /takes more than five minutes [^.]* is one of them only when this phase changed what it looks at/); if (f) assert.ok(fs.existsSync(f)); }
 });
 
 test('the no of one reviewer is not covered by the yes of another who looked at the same time', async () => {
