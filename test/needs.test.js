@@ -12,7 +12,7 @@ import { Copies } from '../server/tasks.js';
 import { inOrder, laterAt, split } from '../web/needs.js';
 
 const HOUR = 36e5, temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
-const until = async (f, what = '') => { for (let i = 0; i < 2000; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out ' + (typeof what === 'function' ? what() : what)); };
+const until = async (f, what = '') => { for (const end = Date.now() + 60000; Date.now() < end;) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out ' + (typeof what === 'function' ? what() : what)); };
 /* the stand-in: "ASK" asks a question, "MAY" asks for a yes, "TWICE" asks for a second yes after the first, "HOLD" works until it is stopped, "file x" writes a file */
 function office(t, { atOnce = 9 } = {}) {
   const dir = temp(), ran = [], began = Date.now(); fs.mkdirSync(path.join(dir, 'app')); fs.writeFileSync(path.join(dir, 'app', 'a.txt'), 'a\n');

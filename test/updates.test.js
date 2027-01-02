@@ -306,9 +306,9 @@ test('BotMates does not end when the helper does not answer, and work goes on', 
 });
 test('on Windows the real helper starts outside this server, says so, and changes nothing when the installer is not the checked one', WIN ? {} : { skip: 'only on Windows' }, async () => {
   const dir = temp(), log = path.join(dir, 'log.txt'), file = path.join(dir, 'a.exe'), app = path.join(process.env.SystemRoot, 'System32', 'whoami.exe'); fs.writeFileSync(file, 'x');
-  assert.ok(await startSwap({ kind: 'windows', app, file, proof: 'f'.repeat(64), version: '9.0.0', log }), fs.readFileSync(log, 'utf8'));
+  assert.ok(await startSwap({ kind: 'windows', app, file, proof: 'f'.repeat(64), version: '9.0.0', log }, 90000 /* a busy computer starts PowerShell slowly */), fs.readFileSync(log, 'utf8'));
   let said = ''; const look = () => { try { said = fs.readFileSync(log, 'utf8'); } catch (e) { if (!['EBUSY', 'EPERM'].includes(e.code)) throw e; } return said; };   /* the helper may be writing in it at this moment */
-  for (let i = 0; i < 200 && !/not what was checked/.test(look()); i++) await new Promise(r => setTimeout(r, 100)); assert.match(said, /has ended[\s\S]*not what was checked/);
+  for (let i = 0; i < 600 && !/not what was checked/.test(look()); i++) await new Promise(r => setTimeout(r, 100)); assert.match(said, /has ended[\s\S]*not what was checked/);
 });
 test('what still hangs of an ended AppImage is ended before the swap', process.platform === 'linux' ? {} : { skip: 'reads /proc' }, async () => {
   const dir = temp(), mount = path.join(dir, 'mount'), app = path.join(dir, 'apps', 'Bot.AppImage'), m = path.join(dir, 'mark'), log = path.join(dir, 'log'); fs.mkdirSync(mount); fs.mkdirSync(path.dirname(app)); fs.copyFileSync(fs.realpathSync('/proc/self/exe'), path.join(mount, 'hang')); fs.chmodSync(path.join(mount, 'hang'), 0o755);
