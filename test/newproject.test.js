@@ -10,6 +10,8 @@ import { progress, proofOf } from '../server/progress.js';
 import { Desk } from '../server/desk.js';
 import { Budget } from '../server/budget.js';
 import { Runner } from '../server/runner.js';
+import { countUse } from '../server/extras.js';
+import { Journeys } from '../server/journey.js';
 import { createApp } from '../server/index.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-new-')));
@@ -49,6 +51,11 @@ test('while a long turn goes on, the task shows the estimate and not the price o
   const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true), c = store.newChat(p.id, null, { used: { cost: 1, input: 5, output: 7 }, spent: 1, work: { state: 'ready' } }); let state = 'working';
   const runner = { live: new Map(), status: () => state, requests: () => [] }, desk = new Desk({ store, runner, dataDir: dir, changed: () => {}, awake: false }); runner.live.set(c.id, { items: [], bill: { sum: .5049 } }); desk.budget = new Budget({ store, runner });
   assert.deepEqual(desk.view(c).used, { cost: 1.5, input: 5, output: 7 }); state = 'idle'; assert.equal(desk.view(c).used.cost, 1);
+});
+test('Claude Code began to count anew, for example after another model: the task and the product plan still know all that was used', () => {
+  const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true), c = store.newChat(p.id, null, { work: { state: 'ready' } }), says = (cost, out) => countUse(store, c, { total_cost_usd: cost, modelUsage: { a: { inputTokens: 1, outputTokens: out } }, service: 'claude' });
+  const runner = { live: new Map(), status: () => 'idle', requests: () => [] }, desk = new Desk({ store, runner, dataDir: dir, changed: () => {}, awake: false }); desk.budget = new Budget({ store, runner }); const all = new Journeys({ store, desk, runner }), j = { plan: c.id, phases: [], most: 10 }; all.wait = (x, why) => { x.why = why; };
+  says(9, 900); says(2, 100); assert.equal(desk.budget.spent(c), 11); assert.equal(all.spent(j), 11); assert.equal(all.held(j), true, 'the limit of the plan is reached'); assert.equal(j.why, 'money'); assert.equal(desk.view(c).used.cost, 11); all.close();
 });
 test('a task that stopped at its limit says so on the board', async () => {
   const dir = temp(), store = new Store(path.join(dir, 'data')), p = store.addProject(path.join(dir, 'app'), '', true), c = store.newChat(p.id, null, { spent: 2.01, interrupted: 'budget', work: { state: 'ready', files: 3 } });

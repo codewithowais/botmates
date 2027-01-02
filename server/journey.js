@@ -279,7 +279,7 @@ export class Journeys {
     if (fresh) try { await this.desk.refresh(c.id); return true; } catch (e) { if (!(e instanceof UserError)) throw e; }
     return false;
   }
-  spent(j) { return [j.plan, ...(j.plans || []), ...(j.phases || []).flatMap(p => [p.chatId, ...(p.old || [])])].reduce((n, id) => n + (this.store.data.chats.find(c => c.id === id)?.used?.cost || 0), 0); }
+  spent(j) { return [j.plan, ...(j.plans || []), ...(j.phases || []).flatMap(p => [p.chatId, ...(p.old || [])])].reduce((n, id) => { const c = this.store.data.chats.find(c => c.id === id); return n + (!c ? 0 : this.desk.budget ? this.desk.budget.spent(c) : c.spent ?? c.used?.cost ?? 0); }, 0); }
   view(projectId) {
     const j = this.of(projectId); if (!j) return null; const p = this.now(j), c = this.chat(p ? p.chatId : j.plan), s = c ? this.runner.status(c.id) : 'idle';
     return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, ...(this.desk.needs ? this.desk.needs.view(j, this.desk.needs.ofPlan(j, s === 'idle')) : {}), urgent: !!c?.urgent, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder, ...startsOf(j.command, j.folder, j.began, this.store.project(projectId).path) } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,

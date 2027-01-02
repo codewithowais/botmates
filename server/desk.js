@@ -50,8 +50,8 @@ export class Desk {
       crew: s === 'idle' ? [] : (l?.items || []).filter(i => i.who && i.status === 'running').map(i => ({ id: i.id, who: i.who, part: i.part || '', text: i.now || i.job || '' })),
       now: s === 'idle' ? null : { who: t?.who || null, ...(t?.part ? { part: t.part } : {}), text: l?.retrying ? l.retrying.text : s === 'waiting' ? '' : t ? t.now || t.job : '' }, asks: this.runner.requests(c.id).length };
   }
-  /* A turn can take half an hour, and its real price comes at the end: until then the estimate is shown, in whole cents. */
-  usedNow(c, s) { const n = s !== 'idle' && this.budget?.running(c) || 0; return n ? { input: 0, output: 0, ...c.used, cost: Math.round(100 * this.budget.spent(c)) / 100 } : c.used || null; }
+  /* A turn can take half an hour, and its real price comes at the end: until then the estimate is shown, in whole cents. The last count alone may be only a part: after another model, or a new start, Claude Code counts from zero. */
+  usedNow(c, s) { const n = s !== 'idle' && this.budget?.running(c) || 0; return n ? { input: 0, output: 0, ...c.used, cost: Math.round(100 * this.budget.spent(c)) / 100 } : c.used ? { ...c.used, cost: Math.round(100 * ((c.spent ?? c.used.cost) + (c.loose?.cost || 0))) / 100 } : null; }
   dirs(projectId) { return this.store.data.chats.filter(c => c.projectId === projectId && c.work?.dir).flatMap(c => [c.work.dir, ...(c.work.copies || []).map(k => k.dir)]); }
   /* the place in the project that belongs to a file of a task's copy */
   home(project, file) { const r = path.relative(this.copies.root, file).split(path.sep); return this.copies.inside(file) ? path.join(project.path, ...r.slice(2)) : file; }
