@@ -866,6 +866,7 @@ function onNews(e) {
   if (e.type === 'trouble') { state.trouble = e.why; return tellTrouble(); } if (e.type === 'budget') return soon();
   if (e.type === 'pins') { if (board === 'dashboard') drawPage(); return; } if (e.type === 'limits') { setTimeout(() => loadPlan().catch(() => {}), 1500); return; }
   if (e.type === 'nudge' && e.card) return notify('remind', e.title, e.text, { open: { words: 'Show it', to: { page: e.projectId }, go: () => toCard(e.chatId, e.projectId) } });
+  if (e.type === 'nudge' && e.page) return notify('remind', e.title, e.text, { open: { words: 'Open', to: { page: e.page }, go: () => showBoard(e.page) } });
   if (e.type === 'nudge') return notify('remind', e.title, e.text, e.chatId ? { open: { words: 'Open', to: { id: e.chatId, projectId: e.projectId || state.projects.find(p => p.personal)?.id }, go: async () => ways.open({ id: e.chatId, projectId: e.projectId || state.projects.find(p => p.personal)?.id }) } } : {});
   if (e.type === 'schedules' || e.type === 'workflows') { if (board === e.type) drawPage(); return; }
   const inside = chat?.id && chat.agent && e.chatId === managerId();

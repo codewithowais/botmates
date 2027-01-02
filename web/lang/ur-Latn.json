@@ -1064,6 +1064,10 @@
       "Finished work that is not in its project yet": "Mukammal kaam jo abhi project mein nahi gaya",
       "Work that stopped or failed": "Kaam jo ruk gaya ya fail hua",
       "One useful next step for the project you used last": "Aakhri project ke liye aik kaam ka agla step",
+      "Your daily check-in did not come: {+why}": "Aap ka rozana check-in nahi aya: {why}",
+      "Your daily check-in did not come: {why}": "Aap ka rozana check-in nahi aya: {why}",
+      "A schedule could not start: {+why}": "Ek schedule shuru nahi ho saka: {why}",
+      "A schedule could not start: {why}": "Ek schedule shuru nahi ho saka: {why}",
       "Your daily check-in is ready": "Aap ka rozana check-in tayyar hai"
     },
     "Settings: Voice and keyboard": {

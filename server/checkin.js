@@ -22,7 +22,7 @@ export class CheckIn {
     if (c.on && tooFar(c, at)) c.next = nextTime(c, at);   /* the clock was wrong before */
     if (!c.on || !c.next || c.next > at) return;
     /* the next time is saved first, so a problem can never send it again and again */
-    c.next = nextTime(c, at); c.last = at; this.store.save(); try { await this.send(this.text()); } catch (e) { c.error = e.message; this.store.save(); }
+    c.next = nextTime(c, at); c.last = at; delete c.error; this.store.save(); try { await this.send(this.text()); } catch (e) { c.error = e.message; this.store.save(); this.say({ title: `Your daily check-in did not come: ${e.message}`, text: '' }); }
   }
   /* each thing is mentioned once; the note about it goes away when the thing does */
   remind(at) {

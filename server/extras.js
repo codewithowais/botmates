@@ -20,7 +20,8 @@ const LONGEST = { hour: 1, day: 25, weekdays: 73, week: 169 };
 export const tooFar = (s, now) => !!s.next && s.next - now > (LONGEST[s.every] + 1) * 3600000;
 
 export class Schedules {
-  constructor(store, start, changed = () => {}) { Object.assign(this, { store, start, changed }); store.data.schedules ||= []; }
+  /* say: a word to the owner, who may not look at this page for weeks */
+  constructor(store, start, changed = () => {}, say = () => {}) { Object.assign(this, { store, start, changed, say }); store.data.schedules ||= []; }
   /* those of a project that is off the list wait, and come back with it */
   list() { const ids = new Set(this.store.data.projects.map(p => p.id)); return this.store.data.schedules.filter(s => ids.has(s.projectId)); }
   one(id) { const s = this.list().find(s => s.id === id); if (!s) throw new UserError('That schedule was not found.'); return s; }
@@ -39,7 +40,7 @@ export class Schedules {
     /* the next time is saved first, so a problem can never start the same work again and again */
     const late = by === 'time' && now - s.next > 10 * 60000; s.next = nextTime(s, now); s.last = { at: now, by, ...(late ? { late } : {}) }; const mine = s.last; s.runs = [mine, ...(s.runs || [])].slice(0, 20); this.store.save();
     try { mine.chatId = (await this.start(s)).id; } catch (e) { mine.error = e.message; }
-    this.store.save(); this.changed(); return mine;
+    this.store.save(); this.changed(); if (mine.error && by === 'time') this.say(s, mine.error); return mine;
   }
   /* A time that passed while BotMates was closed counts once. */
   async tick(now = Date.now()) {
