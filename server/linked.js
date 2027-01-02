@@ -123,7 +123,7 @@ export class Linked {
 
   /* ---- the copies of a task ---- */
   home(c) { return path.join(this.copies.root, c.id); }
-  begin(c) { const dir = path.join(this.home(c), '.desk'); fs.rmSync(this.home(c), { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true }); c.work.copies = []; c.work.wanted = []; return { dir }; }
+  begin(c) { const dir = path.join(this.home(c), '.desk'); this.copies.clear(this.home(c), true); fs.mkdirSync(dir, { recursive: true }); c.work.copies = []; c.work.wanted = []; return { dir }; }
   /* The manager says which projects it needs. The copies are made when it has ended its turn, because Claude Code gets its folders when it starts. */
   want(c, names) {
     const map = this.map(this.store.project(c.projectId), c), find = n => map.find(m => m.key === n) || map.find(m => m.name.toLowerCase() === String(n).toLowerCase()), list = (Array.isArray(names) ? names : []).map(String).slice(0, 40), strange = list.filter(n => !find(n)); if (strange.length || !list.length) throw new UserError(`${strange.length ? `Not one of these projects: ${strange.join(', ')}. ` : ''}Choose from: ${map.map(m => m.key).join(', ')}.`);
@@ -140,7 +140,7 @@ export class Linked {
       /* taken out of the group since it was asked for: the owner's last word counts */
       if (!p.linked.some(m => m.id === id)) { w.wanted = w.wanted.filter(x => x !== id); this.store.save(true); this.desk.tell(c, `${this.store.data.projects.find(o => o.id === id)?.name || 'One project'} does not belong to these linked projects any more, so this task gets no copy of it.`); continue; }
       if (w.copies.some(k => k.id === id)) { w.wanted = w.wanted.filter(x => x !== id); continue; }
-      const m = this.member(id); this.apart([m, ...w.copies.map(k => this.member(k.id, k.name))]); await mustTrust(m); this.still(c, id); const key = this.map(p, c).find(x => x.id === id)?.key; if (!key) throw new UserError(`${m.name} does not belong to these linked projects any more. Press Continue to go on without it.`); const at = path.join(this.home(c), key), off = () => fs.rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      const m = this.member(id); this.apart([m, ...w.copies.map(k => this.member(k.id, k.name))]); await mustTrust(m); this.still(c, id); const key = this.map(p, c).find(x => x.id === id)?.key; if (!key) throw new UserError(`${m.name} does not belong to these linked projects any more. Press Continue to go on without it.`); const at = path.join(this.home(c), key), off = () => this.copies.clear(at);
       const { dir } = await this.copies.make(this.member(id), path.join(c.id, key));
       try { this.still(c, id); await this.copies.point(dir, 'start', true); this.still(c, id); this.member(id); if (!p.linked.some(m => m.id === id)) throw new UserError(`${m.name} does not belong to these linked projects any more. Press Continue to go on without it.`); } catch (e) { off(); throw e; }
       w.copies.push({ id, key, name: m.name, dir }); w.wanted = w.wanted.filter(x => x !== id); this.store.save(true); made.push(key); if (!WIN) this.copies.changes(dir).catch(() => {});

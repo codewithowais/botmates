@@ -7,9 +7,9 @@ import path from 'node:path';
 import { known } from './known.js';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { UserError, textOf } from './store.js';
+import { UserError, namesIn, textOf } from './store.js';
 import { weigh } from './space.js';
-import { MAC, WIN, cloneWhole, copyFolder, git as program } from './platform.js';
+import { MAC, WIN, cloneWhole, copyFolder, git as program, wipe } from './platform.js';
 import { planAdd, planUndo, carryOut, backOut, readNote } from './together.js';
 
 /* No Git command may hold a project for ever, for example because a pipe lies where a file should be. First asked to end, so it can tidy up. */
@@ -310,7 +310,7 @@ export const unsolved = (dir, { file, beside }) => { if (beside) return !!fs.lst
 /* The name of a copy stands in commands, so it has only letters, digits and a few signs, whatever the project is called. */
 const plainName = n => n.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'project';
 export class Copies {
-  constructor(root) { this.root = root; this.locks = new Map(); }
+  constructor(root) { this.root = root; this.locks = new Map(); this.away = `${root}.gone`; for (const n of namesIn(this.away)) this.sweep(path.join(this.away, n)); /* BotMates ended before all of it was deleted */ }
   inside(p) { return p === this.root || p.startsWith(this.root + path.sep); }
   /* one change to a project at a time */
   lock(id, job) { const next = (this.locks.get(id) || Promise.resolve()).then(job, job); this.locks.set(id, next.catch(() => {})); return next; }
@@ -322,7 +322,7 @@ export class Copies {
   }
   async copy(project, id) {
     const home = path.join(this.root, id), dir = path.join(home, plainName(path.basename(project.path)));
-    fs.rmSync(home, { recursive: true, force: true }); fs.mkdirSync(home, { recursive: true });   /* what a crash may have left */
+    this.clear(home, true); fs.mkdirSync(home, { recursive: true });   /* what a crash may have left */
     try {
       await run(program(), ['--version']);   /* without Git the long copy would be for nothing */
       const why = await tooFull(project.path, path.dirname(dir)); if (why) throw new UserError(why);
@@ -348,7 +348,7 @@ export class Copies {
         await setBase(dir, mine.commit);
       } finally { there.done(); }
       return { dir };
-    } catch (e) { fs.rmSync(home, { recursive: true, force: true }); throw full(e); }
+    } catch (e) { this.clear(home); throw full(e); }
   }
 
   /* A new copy, in which nobody has worked yet, gets the files of another commit, and from now on the task is compared with that one (server/branches.js). What the owner has not committed goes out of the copy with the other files of the project.
@@ -388,7 +388,7 @@ export class Copies {
   /* A second task that begins with the files of this one: as they are now, or as they were at one of its points. This one is only looked at. What Git ignores (packages, .env) comes along as it is now. */
   async twin(from, id, name = '') {
     const home = path.join(this.root, id), dir = path.join(home, path.basename(from)), was = await snapshot(from, from); was.done();
-    fs.rmSync(home, { recursive: true, force: true }); fs.mkdirSync(home, { recursive: true });
+    this.clear(home, true); fs.mkdirSync(home, { recursive: true });
     try {
       await copyFolder(from, dir, false, true); if (fs.lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })?.isSymbolicLink()) throw new UserError('The Git folder of this task is a link to another place, so it cannot be copied safely.');
       const old = roomOf(from), base = await rev(from, `${BASE}^{commit}`), to = name && await rev(from, `${point(name)}^{commit}`);
@@ -553,10 +553,15 @@ export class Copies {
       } finally { mine.done(); there.done(); for (const f of [side, `${side}.lock`]) fs.rmSync(f, { force: true }); }
     });
   }
-  remove(id) { for (const k of looks) if (k.startsWith(path.join(this.root, id) + path.sep)) looks.delete(k); if (!/^[0-9a-f-]{36}$/i.test(id)) return; const dir = path.join(this.root, id);
-    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
-    /* Windows holds a folder a little longer than the program that worked in it: the rest goes later, and the task is gone already */
-    catch (e) { if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(e.code)) throw e; fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 200 }).catch(e => console.error('A copy could not be removed:', e.message)); } }
+  remove(id) { for (const k of looks) if (k.startsWith(path.join(this.root, id) + path.sep)) looks.delete(k); if (/^[0-9a-f-]{36}$/i.test(id)) this.clear(path.join(this.root, id)); }
+  /* Gone at once from where it was, and deleted beside the other work (wipe). Windows holds a folder a little longer than the program that worked in it, so there it may have to be deleted in its place, and the rest goes later.
+     must: something new comes to this place, so nothing may be left. */
+  clear(dir, must = false) {
+    if (!fs.lstatSync(dir, { throwIfNoEntry: false })) return; const to = path.join(this.away, randomUUID());
+    try { fs.mkdirSync(this.away, { recursive: true }); fs.renameSync(dir, to); } catch { try { return fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { if (must || !['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(e.code)) throw e; return this.sweep(dir); } }
+    this.sweep(to);
+  }
+  sweep(dir) { this.sweeping = wipe(dir).catch(e => console.error('A copy could not be removed:', e.message)); }
 }
 export const copiesRoot = dataDir => process.env.BOTMATES_COPIES || path.join(os.homedir(), '.botmates', 'copies', path.basename(path.dirname(path.resolve(dataDir))) + '-' + path.basename(dataDir));
 

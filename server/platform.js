@@ -84,9 +84,16 @@ export const cloneWhole = (from, to, still) => new Promise(r => execFile('/usr/b
    (1 is CLONE_NOFOLLOW; cp and Node do that anyway). */
 export function copyFolder(from, to, file = false, still = false) {
   if (WIN) return fs.promises.cp(from, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
-  if (MAC && !file) return cloneWhole(from, to, still).then(whole => { if (whole) return; fs.rmSync(to, { recursive: true, force: true }); return copyFolder(from, to, true, still); });
+  if (MAC && !file) return cloneWhole(from, to, still).then(async whole => { if (whole) return; await wipe(to); return copyFolder(from, to, true, still); });
   /* cp reports sockets and files that vanish meanwhile; the caller checks whether the copy is complete */
   return new Promise((ok, no) => execFile('cp', MAC ? ['-cRp', from, to] : ['-a', '--reflink=auto', from, to], { maxBuffer: 64 << 20 }, (e, out, err) => e && e.code !== 1 ? no(new Error((err || e.message).trim().slice(0, 600))) : ok()));
+}
+/* Takes a folder away beside the other work: a copy can have hundreds of thousands of files, and one step for all of them would hold everything up for that long.
+   Some programs leave folders that nobody may write in (the module cache of Go, for example). Those get that right first, or nothing in them could be deleted. Links are never followed. */
+export async function wipe(dir) {
+  const go = () => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: WIN ? 25 : 5, retryDelay: 200 }), gone = e => { if (e.code !== 'ENOENT') throw e; return []; };   /* what was begun before the first one failed still goes on */
+  const free = async d => { await fs.promises.chmod(d, 0o700).catch(gone); for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(gone)) if (e.isDirectory()) await free(path.join(d, e.name)); };
+  try { await go(); } catch (e) { if (WIN || !['EACCES', 'EPERM', 'ENOTEMPTY'].includes(e.code) || !fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw e; await free(dir); await go(); }
 }
 export const CLAUDE = [path.join('@anthropic-ai', 'claude-code', 'bin', 'claude.exe')];
 

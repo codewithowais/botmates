@@ -39,6 +39,18 @@ test('changes of a task are found each time, whatever the last look has kept', a
   put(p.path, 'c.txt', 'ccc\n'); assert.deepEqual(await c.moved(p, d), ['c.txt']); put(p.path, 'c.txt', 'ccd\n'); assert.deepEqual(await c.moved(p, d), ['c.txt']); fs.rmSync(path.join(p.path, 'c.txt')); assert.deepEqual(await c.moved(p, d), []);
   assert.deepEqual((await c.add(p, d)).conflicts, []); assert.equal(fs.readFileSync(path.join(p.path, 'a.txt'), 'utf8'), 'bbb\n'); assert.deepEqual(await names(), []); assert.deepEqual(await c.moved(p, d), []); c.remove(id);
 });
+test('the copy of a task is deleted beside the other work, also when nobody may write in some of its folders', async () => {
+  const dir = temp(), root = path.join(dir, 'copies'), p = { id: 'p', path: path.join(dir, 'shop') }, c = new Copies(root), [one, two] = [0, 0].map(() => crypto.randomUUID()), all = d => fs.existsSync(d) ? fs.readdirSync(d) : []; fs.mkdirSync(p.path); fs.writeFileSync(path.join(p.path, 'a.txt'), 'a\n');
+  const { dir: d } = await c.make(p, one), was = fs.rmSync, held = []; let n = 0; fs.mkdirSync(path.join(d, 'big')); for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(d, 'big', `${i}.js`), 'x');
+  /* a step that deletes all of it at once would hold up every chat: 60,000 files take four seconds */
+  fs.rmSync = (f, ...o) => { if (String(f).startsWith(path.join(root, one))) n++; return was(f, ...o); }; try { c.remove(one); } finally { fs.rmSync = was; } assert.equal(n, 0); assert.ok(!fs.existsSync(path.join(root, one))); await until(() => !all(`${root}.gone`).length);
+  if (process.platform === 'win32') return;
+  /* the module cache of Go lies in such folders, and so the task could never be removed */
+  const { dir: e } = await c.make(p, two), mod = path.join(e, '.gomodcache', 'x@v1'); fs.mkdirSync(mod, { recursive: true }); fs.writeFileSync(path.join(mod, 'x.go'), 'x', { mode: 0o444 }); fs.mkdirSync(path.join(dir, 'mine')); fs.chmodSync(path.join(dir, 'mine'), 0o555); fs.symlinkSync(path.join(dir, 'mine'), path.join(mod, 'link')); for (const f of [mod, path.dirname(mod)]) fs.chmodSync(f, 0o555);
+  const log = console.error; console.error = t => held.push(t); try { c.remove(two); assert.ok(!fs.existsSync(path.join(root, two))); await until(() => !all(`${root}.gone`).length); } finally { console.error = log; } assert.deepEqual(held, []); assert.equal(fs.statSync(path.join(dir, 'mine')).mode & 0o777, 0o555, 'nothing behind a link is touched');
+  /* BotMates ended in the middle: the next one goes on */
+  fs.mkdirSync(path.join(`${root}.gone`, 'rest', 'x'), { recursive: true }); new Copies(root); await until(() => !all(`${root}.gone`).length);
+});
 test('a folder is copied whole, with links, rights and hidden files', async () => {
   const dir = temp(), a = path.join(dir, 'a b\'c'), b = path.join(dir, 'to', 'x'); fs.mkdirSync(path.join(a, '.h', 'deep'), { recursive: true }); fs.mkdirSync(path.join(dir, 'to')); fs.writeFileSync(path.join(a, '.h', 'deep', 'ä.txt'), 'hi'); fs.writeFileSync(path.join(a, 'run'), 'x', { mode: 0o755 }); if (process.platform !== 'win32') fs.symlinkSync('nowhere', path.join(a, 'link'));
   await copyFolder(a, b); assert.equal(fs.readFileSync(path.join(b, '.h', 'deep', 'ä.txt'), 'utf8'), 'hi'); assert.equal(Math.floor(fs.statSync(path.join(a, 'run')).mtimeMs / 1000), Math.floor(fs.statSync(path.join(b, 'run')).mtimeMs / 1000)); if (process.platform !== 'win32') { assert.equal(fs.readlinkSync(path.join(b, 'link')), 'nowhere'); assert.ok(fs.statSync(path.join(b, 'run')).mode & 0o100); }
