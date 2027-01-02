@@ -88,12 +88,23 @@ export function copyFolder(from, to, file = false, still = false) {
   /* cp reports sockets and files that vanish meanwhile; the caller checks whether the copy is complete */
   return new Promise((ok, no) => execFile('cp', MAC ? ['-cRp', from, to] : ['-a', '--reflink=auto', from, to], { maxBuffer: 64 << 20 }, (e, out, err) => e && e.code !== 1 ? no(new Error((err || e.message).trim().slice(0, 600))) : ok()));
 }
-/* Takes a folder away beside the other work: a copy can have hundreds of thousands of files, and one step for all of them would hold everything up for that long.
-   Some programs leave folders that nobody may write in (the module cache of Go, for example). Those get that right first, or nothing in them could be deleted. Links are never followed. */
-export async function wipe(dir) {
-  const go = () => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: WIN ? 25 : 5, retryDelay: 200 }), gone = e => { if (e.code !== 'ENOENT') throw e; return []; };   /* what was begun before the first one failed still goes on */
-  const free = async d => { await fs.promises.chmod(d, 0o700).catch(gone); for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(gone)) if (e.isDirectory()) await free(path.join(d, e.name)); };
-  try { await go(); } catch (e) { if (WIN || !['EACCES', 'EPERM', 'ENOTEMPTY'].includes(e.code) || !fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw e; await free(dir); await go(); }
+/* Gives the owner the right to write in every folder below this one. A program of its own that stands in the folder above: it goes down one name at a time and never follows a path again. A folder is opened without following a link, and gets
+   the right through that handle; then it goes in and looks whether it really stands in the folder it has opened. A program of an agent that still lives can swap a folder for a link at any moment: then this ends, and nothing outside is touched. */
+function unlock() {
+  const fs = require('node:fs'), { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants, which = s => `${s.dev} ${s.ino}`, here = () => which(fs.lstatSync('.', { bigint: true }));
+  const into = (name, want) => {
+    let fd; try { fd = fs.openSync(name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW); } catch (e) { if (e.code !== 'EACCES' || !fs.lchmodSync) return; /* nobody may even read it. A Mac can change the right of exactly this name, also when it is a link by now */ fs.lchmodSync(name, 0o700); try { fd = fs.openSync(name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW); } catch { return; } }
+    let id; try { id = which(fs.fstatSync(fd, { bigint: true })); if (want && id !== want) process.exit(1); fs.fchmodSync(fd, 0o700); } finally { fs.closeSync(fd); }
+    const up = here(); process.chdir(name); if (here() !== id) process.exit(1);
+    for (const e of fs.readdirSync('.', { withFileTypes: true })) if (e.isDirectory()) into(e.name); process.chdir('..'); if (here() !== up) process.exit(1);
+  }; into(process.argv[1], process.argv[2]);
+}
+/* Takes a folder away beside the other work: a copy can have hundreds of thousands of files, and one step for all of them would hold everything up for that long. rm keeps hold of each folder it goes into, so nothing inside can be swapped for a link.
+   Some programs leave folders that nobody may write in (the module cache of Go, for example). Those get that right first (unlock), or nothing in them could be deleted. */
+export async function wipe(dir, run = execFile) {
+  if (WIN) return fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 25, retryDelay: 200 }); const look = () => fs.lstatSync(dir, { bigint: true, throwIfNoEntry: false }), go = (cmd, args, o = {}) => new Promise(r => run(cmd, args, { maxBuffer: 64 << 20, ...o }, (e, out, err) => r(String(err || e?.message || '').trim().split('\n')[0])));
+  const was = look(); if (!was) return; let why = await go('/bin/rm', ['-rf', '--', dir]); if (!look()) return;
+  if (was.isDirectory()) { await go(process.execPath, ['-e', `(${unlock})()`, '--', path.basename(dir), `${was.dev} ${was.ino}`], { cwd: path.dirname(dir), env: { ELECTRON_RUN_AS_NODE: '1' } }); why = await go('/bin/rm', ['-rf', '--', dir]); } if (look()) throw new Error(why || 'It is still there.');
 }
 export const CLAUDE = [path.join('@anthropic-ai', 'claude-code', 'bin', 'claude.exe')];
 

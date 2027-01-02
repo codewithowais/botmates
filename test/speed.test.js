@@ -2,7 +2,7 @@
 import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { execFileSync, spawnSync } from 'node:child_process'; import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Store } from '../server/store.js'; import { Runner } from '../server/runner.js'; import { Copies } from '../server/tasks.js'; import { pastChats } from '../server/pastchats.js'; import { copyFolder } from '../server/platform.js';
+import { Store } from '../server/store.js'; import { Runner } from '../server/runner.js'; import { Copies } from '../server/tasks.js'; import { pastChats } from '../server/pastchats.js'; import { copyFolder, wipe } from '../server/platform.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-speed-'))), wait = ms => new Promise(r => setTimeout(r, ms)), until = async f => { for (let i = 0; i < 1500; i++) { if (await f()) return; await wait(20); } throw new Error('timed out'); };
 const read = s => JSON.parse(fs.readFileSync(s.file, 'utf8')), git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@localhost', '-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8' });
@@ -50,6 +50,17 @@ test('the copy of a task is deleted beside the other work, also when nobody may 
   const log = console.error; console.error = t => held.push(t); try { c.remove(two); assert.ok(!fs.existsSync(path.join(root, two))); await until(() => !all(`${root}.gone`).length); } finally { console.error = log; } assert.deepEqual(held, []); assert.equal(fs.statSync(path.join(dir, 'mine')).mode & 0o777, 0o555, 'nothing behind a link is touched');
   /* BotMates ended in the middle: the next one goes on */
   fs.mkdirSync(path.join(`${root}.gone`, 'rest', 'x'), { recursive: true }); new Copies(root); await until(() => !all(`${root}.gone`).length);
+});
+test('while a copy is deleted, a link that takes the place of a folder in it leads nowhere: nothing outside is changed', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const swap = (at, out, was) => `if(!globalThis.did&&name==='mod'){globalThis.did=1;fs.renameSync(name,${JSON.stringify(was)});fs.symlinkSync(${JSON.stringify(out)},name);}${at}`, OPEN = 'let fd; try {', IN = 'process.chdir(name);', { execFile } = await import('node:child_process');
+  for (const where of ['chmod', OPEN, IN]) {
+    const dir = temp(), out = path.join(dir, 'outside'), copy = path.join(dir, 'gone', 'x'), mod = path.join(copy, 'mod'), was = path.join(dir, 'was'), mode = f => fs.statSync(f).mode & 0o777; for (const d of [path.join(out, 'deep'), path.join(mod, 'deep')]) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'f'), 'dear'); }
+    for (const f of [path.join(out, 'deep'), out, path.join(mod, 'deep')]) fs.chmodSync(f, 0o555); fs.symlinkSync(out, path.join(copy, 'link')); let swapped = false;
+    /* the swap comes right before the step: in the helper, or in this program where the rights were once changed by a path */
+    const chmod = fs.promises.chmod; fs.promises.chmod = async (f, m) => { if (f === mod && !swapped) { swapped = true; fs.renameSync(mod, was); fs.symlinkSync(out, mod); } return chmod(f, m); };
+    try { await wipe(copy, (cmd, args, o, back) => { if (args[0] === '-e' && where !== 'chmod') { assert.ok(args[1].includes(where)); args = [args[0], args[1].replace(where, () => swap(where, out, was)), ...args.slice(2)]; } return execFile(cmd, args, o, back); }); } finally { fs.promises.chmod = chmod; }
+    assert.ok(!fs.existsSync(copy)); assert.equal(fs.existsSync(was), where !== 'chmod' || swapped); assert.deepEqual([out, path.join(out, 'deep')].map(mode), [0o555, 0o555], where); assert.equal(fs.readFileSync(path.join(out, 'deep', 'f'), 'utf8'), 'dear');
+  }
 });
 test('a folder is copied whole, with links, rights and hidden files', async () => {
   const dir = temp(), a = path.join(dir, 'a b\'c'), b = path.join(dir, 'to', 'x'); fs.mkdirSync(path.join(a, '.h', 'deep'), { recursive: true }); fs.mkdirSync(path.join(dir, 'to')); fs.writeFileSync(path.join(a, '.h', 'deep', 'ä.txt'), 'hi'); fs.writeFileSync(path.join(a, 'run'), 'x', { mode: 0o755 }); if (process.platform !== 'win32') fs.symlinkSync('nowhere', path.join(a, 'link'));
