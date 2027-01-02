@@ -1,6 +1,6 @@
 # Three looks to choose from
 
-For a new app or page when nobody has said how it should look. It must be cheap: one file, no working parts.
+Only when the owner wants to see looks before one is built. It must be cheap: one file, no working parts.
 
 1. Read steps 2, 3 and 4 of modern-interface, then `choosing.md` beside this file, and only the files of the three looks you choose.
 2. Write **one** complete .html file with all styles inside, at the exact place your start words name for it, outside the project, and never a copy inside it. It shows the real first screen of the same page three times, one below the other, across the full width of the window and 640 to 720 px high at 1280 (on a phone as high as it needs), with a plain label above each: "A: Bright and clear". The same real words in all three, no scripts, no second section; the signature movement is only told, in the report. At 375 px each becomes one column.

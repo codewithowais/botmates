@@ -21,7 +21,7 @@ import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
 import { BUILDERS, buildersFor, managerPrompt, rulesFor, rulesBeside, CARDS, COMPUTER } from './standards.js';
 import { Maps, getsMap, signs, farFrom } from './map.js';
-import { codeRules, screenRules, screenPlan, mayRead, ownFolders, skillIn, unseen } from './skills.js';
+import { codeRules, screenRules, screenPlan, mayRead, ownFolders, skillIn, lookIn, unseen, worn } from './skills.js';
 import { fence } from './fence.js';
 import { taskNote, isLooking } from './tasks.js';
 import { wayNote } from './tries.js';
@@ -309,7 +309,7 @@ export class Runner {
       const newest = linked ? {} : renewed(dir), crew = linked ? linked.team(chat) : this.store.agents(project).map(a => Object.hasOwn(newest, a.name) ? { ...a, instructions: newest[a.name].prompt } : a), looks = this.looksFile(chat, project), team = crew.map(a => a.was || a.name);
       /* an agent of linked projects may carry the name of its project in front ("web-backend-engineer"), so its own name counts */
       const how = name => { if (!linked) return codeRules(name, dir); const a = crew.find(a => a.name === name); return a ? codeRules(a.was || name, linked.one(chat, a.from[0]).dir) : ''; };
-      const screens = name => { if (!linked) return screenRules(project, name, { team, dir, looks }); const a = crew.find(a => a.name === name); if (!a) return ''; const dirs = a.from.map(k => linked.one(chat, k).dir);
+      const screens = name => { if (!linked) return screenRules(project, name, { team, dir, looks, others: worn(this.store.data.projects, project) }); const a = crew.find(a => a.name === name); if (!a) return ''; const dirs = a.from.map(k => linked.one(chat, k).dir);
         return screenRules(project, a.was || name, { team, dir: dirs[0], looks, list: dirs.flatMap(d => skillsFor({ path: d })).filter((x, i, all) => all.findIndex(y => y.name === x.name) === i) }); };
       const atFence = fence(), taught = project.studio ? '' : [this.lessons?.give(chat, project, chat.agent || ''), !chat.agent && this.lessons?.plan(project)].filter(Boolean).join('\n\n');
       const options = {
@@ -351,7 +351,7 @@ export class Runner {
 
   /* Codex does the work alone. It cannot ask in the middle, so without the right to change files it only reads. */
   startCodex(l, project, dir, way, note) {
-    const { chat } = l; const screens = !project.personal && screenRules(project, chat.agent || 'engineer', { dir, looks: this.looksFile(chat, project) }); if (chat.copyOf) throw new UserError('Codex cannot go on with a chat from Claude Code. Start a new chat.');
+    const { chat } = l; const screens = !project.personal && screenRules(project, chat.agent || 'engineer', { dir, looks: this.looksFile(chat, project), others: worn(this.store.data.projects, project) }); if (chat.copyOf) throw new UserError('Codex cannot go on with a chat from Claude Code. Start a new chat.');
     const own = project.studio ? STUDIO : chat.agent ? readProfile(project, chat.agent).instructions : 'You do the whole request yourself: understand it, build it, review your own diff, and test it.';
     const rules = [own, chat.agent ? rulesFor(chat.agent, this.proofDir(project)) : [rulesFor('engineer'), rulesFor('qa', this.proofDir(project))].join('\n\n'), !project.studio && this.lessons?.give(chat, project, chat.agent || '', !chat.agent), screens, note, 'Answer in the language of the owner. Say plainly what you did not test.'].filter(Boolean).join('\n\n');
     const may = () => !l.explains && ['acceptEdits', 'auto'].includes(l.mode) && !Object.keys(this.taken(l)).length;
@@ -643,7 +643,9 @@ export class Runner {
   }
   nameOf(l, to) { return l.items.findLast(i => i.who && (i.agentId === to || i.who === to))?.who; }
   /* Which skill was opened by whom, so the task can say it later. '' is the manager. */
-  skilled(l, who, b) { const name = skillIn(b.name, b.input), was = l.chat.skills || []; if (!name || was.some(s => s.who === who && s.name === name)) return; l.chat.skills = [...was, { who, name }].slice(-30); this.store.save(); this.changed(l); }
+  skilled(l, who, b) {
+    const look = lookIn(b.name, b.input), of = look && this.store.data.projects.find(p => p.id === l.chat.projectId); if (of && of.look?.name !== look) { of.look = { name: look, at: Date.now() }; this.store.save(); }
+    const name = skillIn(b.name, b.input), was = l.chat.skills || []; if (!name || was.some(s => s.who === who && s.name === name)) return; l.chat.skills = [...was, { who, name }].slice(-30); this.store.save(); this.changed(l); }
   /* A message from inside an agent's own work */
   inside(l, m) {
     /* an agent woken by a new message still reports under its first task */

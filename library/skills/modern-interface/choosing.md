@@ -30,13 +30,15 @@ Eighteen complete looks, each in a file beside this one. Choose here, then read 
 | 18 Ajrak and Jali | `look-18-ajrak-and-jali.md` | textiles, heritage, hotels, culture, education, gifts, regional banks and public bodies | Place |
 
 **Time decides the volume.** All day: 3, 11, 14, or 1, with the signature in frame, numbers and empty states. Minutes a day: any except 14 and 15. Seldom: any, at full volume.
-**Strike out** what the "Not for" line forbids. Then strike out the look of our last two products for this owner. From the rest take the one whose signature detail can show a real fact of this product; if you cannot say which fact, take another.
+**Strike out** what the "Not for" line forbids. Then strike out the looks that your start words name as worn by other products of this owner: **no two products look alike.** Are all that fit worn already, cross two looks: the layout and form of one, the letters, colours and signature of another, and measure the contrast again. From the rest take the one whose signature detail can show a real fact of this product; if you cannot say which fact, take another.
 
-## 2. Three looks for an owner
+**You decide.** The owner is not asked; they get one sentence: which look, and why it fits this product.
+**Look around before you draw,** if you have a web search (when it is refused, go on without): one search for what is admired in this trade this year, one for the same task in quite another trade. Note one thing you take, as a principle, and one that everybody does and you leave out. Copy no page.
+
+## 2. Three looks when the owner asks for them
 - From **three different families**. They must differ in at least five of seven: layout, kind of letters, light or dark or coloured ground, line, depth, picture, movement.
-- Test in grey: make the three pictures small and without colour. If two look alike, one is exchanged.
 - One fits the trade, one fits the place or the people, one is the brave one (nobody in this trade looks like that, and it still serves these people). Recommend by fit and say the reason in one sentence. "Safe" is not a reason.
-- All three with the same words and facts, each with its signature detail finished. Good sets: 3 + 17 + 9 (expense app); 6 + 10 + 13 (bakery); 1 + 5 + 11 (clinic bookings, staff side); 15 + 18 + 7 (cloth shop).
+- All three with the same words and facts, each with its signature detail finished.
 
 ## 3. Keeping away from the defaults of AI design
 - Write down the first look that comes to mind and its second. Use neither. Today's most likely ones: violet gradient on white; cream with a large serif and one italic word; blue-black with one neon; grey with one green; three icon cards; bento of equal cells.
