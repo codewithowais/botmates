@@ -30,4 +30,4 @@ export function wallsHold(dir, { mac = MAC, home = HOME(), office = '/Library/Ap
   if (!mac || ['managed-settings.json', 'managed-settings.d'].some(f => fs.existsSync(path.join(office, f)))) return false;
   return files(dir, home).every(f => { if (!fs.existsSync(f)) return true; try { const s = JSON.parse(textOf(f)), p = s.permissions || {}; return !p.deny?.length && !p.ask?.length && !s.sandbox?.excludedCommands?.length; } catch { return false; } });
 }
-export const insideWalls = (name, input) => name === 'Bash' && typeof input?.command === 'string' && Object.keys(input).every(k => ['command', 'description', 'timeout', 'run_in_background'].includes(k));
+export const insideWalls = (name, input) => name === 'Bash' && typeof input?.command === 'string' && Object.entries(input).every(([k, v]) => ['command', 'description', 'timeout', 'run_in_background'].includes(k) || k === 'dangerouslyDisableSandbox' && v === false);

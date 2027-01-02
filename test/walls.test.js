@@ -30,7 +30,7 @@ test('a command that Claude Code cannot take apart passes only where the walls s
   set({}); write(path.join(at.office, 'managed-settings.json'), {}); assert.equal(wallsHold(copy, at), false);
   for (const [v, ok] of [['2.1.358', true], ['2.1.400', true], ['2.2.0', true], ['3.0.0', true], ['2.1.357', false], ['2.0.900', false], ['1.9.999', false], ['', false], [undefined, false]]) assert.equal(knowsWalls(v), ok, v);
   assert.equal(ownCopy({ work: {}, strange: true }), false); assert.equal(ownCopy({ work: {} }), true);
-  assert.equal(insideWalls('Bash', { command: 'x' }), true); for (const [n, i] of [['Bash', { command: 'x', dangerouslyDisableSandbox: true }], ['Bash', { command: 'x', odd: 1 }], ['Monitor', { command: 'x' }], ['Write', { command: 'x' }], ['Bash', {}]]) assert.equal(insideWalls(n, i), false);
+  assert.equal(insideWalls('Bash', { command: 'x' }), true); assert.equal(insideWalls('Bash', { command: 'x', dangerouslyDisableSandbox: false }), true); for (const v of ['false', 0, null, undefined, 'true']) assert.equal(insideWalls('Bash', { command: 'x', dangerouslyDisableSandbox: v }), false); for (const [n, i] of [['Bash', { command: 'x', dangerouslyDisableSandbox: true }], ['Bash', { command: 'x', odd: 1 }], ['Monitor', { command: 'x' }], ['Write', { command: 'x' }], ['Bash', {}]]) assert.equal(insideWalls(n, i), false);
 });
 test('"tested" is only said when something was tested', () => {
   for (const [t, is] of [['fine\nTESTED: yes', ''], ['x\n**TESTED: no**', 'none'], ['- `TESTED: partly`', 'part'], ['TESTED: no\nlater\nTESTED: yes', ''], ['No tests ran, the command was refused.', 'none'], ['BLOCKED: no browser', 'none'], ['PASS. Safari was not tested by me.', ''], ['', '']]) assert.equal(triedOf(t), is, t);
