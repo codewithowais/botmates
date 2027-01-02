@@ -386,13 +386,15 @@ export class Copies {
   async between(dir, a, b) { return a === b ? [] : (await git(dir, dir, ['diff', '--name-only', '--no-renames', '-z', a, b])).out.split('\0').filter(Boolean); }
   /* which of these files the task had at its start */
   async before(dir, files) { return (await git(dir, dir, ['--literal-pathspecs', 'ls-tree', '-r', '--name-only', '-z', BASE, '--', ...files])).out.split('\0').filter(Boolean); }
-  async since(dir, to) {
-    const rows = (await git(dir, dir, ['diff', '--numstat', '--no-renames', '-z', BASE, to])).out.split('\0').filter(Boolean);
+  async since(dir, to, from = BASE) {
+    const rows = (await git(dir, dir, ['diff', '--numstat', '--no-renames', '-z', from, to])).out.split('\0').filter(Boolean);
     return rows.map(r => { const [add, del, ...f] = r.split('\t'); return { file: f.join('\t'), add: Number(add) || 0, del: Number(del) || 0, binary: add === '-' }; });
   }
-  async diff(dir, file) {
+  /* What changed since a point (before a message). null when the newer state of the project came into the copy meanwhile: its changes would be shown as the team's. */
+  async sincePoint(dir, name, tree) { const at = await rev(dir, `${point(name)}^{commit}`); return await rev(dir, `${at}^1`) === await rev(dir, `${BASE}^{commit}`) ? this.since(dir, tree, at) : null; }
+  async diff(dir, file, name) {
     const now = await snapshot(dir, dir); now.done();
-    return explain((await git(dir, dir, ['diff', '--no-renames', BASE, now.commit, '--', `:(top,literal)${file}`])).out);
+    return explain((await git(dir, dir, ['diff', '--no-renames', name ? point(name) : BASE, now.commit, '--', `:(top,literal)${file}`])).out);
   }
   /* What the task changed, as two states: before and now */
   span(project, dir) { return this.lock(project.id, async () => { const now = await snapshot(dir, dir); now.done(); return { from: (await git(dir, dir, ['rev-parse', `${BASE}^{commit}`])).out.trim(), to: now.commit, tree: now.tree }; }); }

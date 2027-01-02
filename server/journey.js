@@ -14,7 +14,7 @@ import { expertsFor } from './parts.js';
 import { mustTrust } from './access.js';
 import { explains } from './explain.js';
 
-const MOST = 12, MORE = 3, TRIES = 2, FILE = 'docs/product/phases.json';
+const ASKED = 150, MOST = 12, MORE = 3, TRIES = 2, FILE = 'docs/product/phases.json';
 const line = (t, n) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 /* files that steer the agents or run by themselves elsewhere: the owner looks at these before they reach the project */
 const STEERS = /(^|\/)((CLAUDE|AGENTS|GEMINI|CONVENTIONS)(\.\w+)?\.md|lefthook(-local)?\.(ya?ml|toml|json)|bunfig\.toml|mise(\.\w+)?\.toml|Jenkinsfile|[^/]+\.gypi?|(azure|bitbucket)-pipelines\.yml)(\/|$)/i;
@@ -87,12 +87,22 @@ export function phasesIn(dir, file = FILE) {
 }
 /* The experts that the plan asks for. Only names of the ready ones in BotMates count: what such an agent is told comes from server/library.js, never from a file of the project. */
 const teamOf = raw => [...new Set((Array.isArray(raw?.team) ? raw.team : []).filter(n => ROLES.some(r => r.name === n)))].slice(0, 8);
+/* What the owner asked for, one thing after the other, and which phase answers for which. A list of a team is only data: short texts and sane numbers. */
+const numbers = (x, most) => [...new Set((Array.isArray(x) ? x : []).map(Number).filter(n => Number.isInteger(n) && n >= 1 && n <= most))].sort((a, b) => a - b);
+/* A long request loses its parts on the way to a plan, so there the list must be given. Plans from before have none and stay good. */
+const LONG = 600;
+function complete(plan, text) {
+  const { asked, phases, there } = plan; if (!asked.length) { if (String(text).length > LONG) throw new UserError(`The plan does not list what the owner asked for ("asked" in ${FILE}).`); return plan; }
+  const lost = asked.map((t, i) => i + 1).filter(n => !there.includes(n) && !phases.some(p => p.covers?.includes(n)));
+  if (lost.length) throw new UserError(`No phase covers what the owner asked for here: ${lost.slice(0, 10).map(n => `${n}. ${asked[n - 1]}`).join('; ')}${lost.length > 10 ? ` (+${lost.length - 10})` : ''}.`); return plan;
+}
 export function phasesOf(text, file = FILE) {
   let raw; try { if (text === null || text.length > 200000) throw new Error('not here'); raw = JSON.parse(text); } catch { throw new UserError(`The plan has no list of phases that can be read (${file}).`); }
-  const list = (Array.isArray(raw?.phases) ? raw.phases : []).map(p => ({ title: line(p?.title, 90), goal: line(p?.goal, 600), checks: (Array.isArray(p?.checks) ? p.checks : []).map(c => line(c, 300)).filter(Boolean).slice(0, 20) })).filter(p => p.title && p.goal);
+  const asked = (Array.isArray(raw?.asked) ? raw.asked : []).map(t => line(t, 300)).filter(Boolean); if (asked.length > ASKED) throw new UserError(`The plan lists ${asked.length} things that the owner asked for. ${ASKED} are the most: put together what belongs together.`);
+  const list = (Array.isArray(raw?.phases) ? raw.phases : []).map(p => ({ title: line(p?.title, 90), goal: line(p?.goal, 600), checks: (Array.isArray(p?.checks) ? p.checks : []).map(c => line(c, 300)).filter(Boolean).slice(0, 20), ...(numbers(p?.covers, asked.length).length ? { covers: numbers(p.covers, asked.length) } : {}) })).filter(p => p.title && p.goal);
   if (!list.length) throw new UserError(`The plan names no phase with a title and a goal (${file}).`); if (list.length > MOST) throw new UserError(`The plan has ${list.length} phases. ${MOST} are the most.`);
   const thin = list.find(p => !p.checks.length); if (thin) throw new UserError(`The phase "${thin.title}" does not say how it is checked (${file}).`);
-  return { name: line(raw.name, 60), about: line(raw.about, 400), phases: list, team: teamOf(raw) };
+  return { name: line(raw.name, 60), about: line(raw.about, 400), phases: list, team: teamOf(raw), asked, there: numbers(raw.there, asked.length) };
 }
 /* Whether a phase is really finished: its own last word, and the review and the test after the last change, looked for in the whole task. '' means yes. */
 /* the last word of a report, on a line of its own beginning. "Types: PASS" and "PASS tests/a.test.js" are about one thing only, not the verdict. */
@@ -182,7 +192,7 @@ const saidBy = i => { if (i.status === 'failed') return 'cut'; const tried = sta
 
 const files = (spare = []) => `Write the plan into these two files, and change nothing else in the project:
 - docs/product/PLAN.md: who it is for, what is there already, how it is built, the rules that are never broken, and the phases.
-- ${FILE}: {"name": "...", "about": "one sentence", "phases": [{"title": "a few words", "goal": "what somebody can do after it, in one or two sentences", "checks": ["how one sees that it works", "..."]}]}. One to ${MOST} phases, only those that are still to be done, in the order they are built.${spare.length ? ` Beside "phases" stands "team": the experts that these phases really need and the team does not have, in exactly these names, or []: ${spare.join(', ')}. They join with the plan.` : ''}`;
+- ${FILE}: {"name": "...", "about": "one sentence", "asked": ["one thing the owner asked for", "..."], "there": [], "phases": [{"title": "a few words", "goal": "what somebody can do after it, in one or two sentences", "checks": ["how one sees that it works", "..."], "covers": [1, 2]}]}. "asked" holds every separate thing that the request names, in its order and with its numbers, limits and names, also the small ones, and nothing that it does not name. "covers" has the places in that list (the first is 1) that the phase builds, and a check of the phase shows each. "there" has the places of what works already and was seen working. Each place stands in at least one of them. One to ${MOST} phases, only those that are still to be done, in the order they are built.${spare.length ? ` Beside "phases" stands "team": the experts that these phases really need and the team does not have, in exactly these names, or []: ${spare.join(', ')}. They join with the plan.` : ''}`;
 const ALONE = 'The owner gave this one request and wants the finished product. Nobody is there to answer, so ask no question and wait for no approval: choose what is best for the people who will use it, prefer what can be changed later, and write each decision down with its reason. What only the owner can give (an account, a key, a domain, a payment, a legal text) gets a stand-in that works on this computer and is named as one. Files that steer agents or run by themselves (.claude, CLAUDE.md, AGENTS.md, .github, nearly every other name that begins with a dot, Git hooks, install scripts of npm) always wait for the owner and stop everything until then, so do without them; what you would put there, a CI setup for example, goes into docs/ as a proposal.';
 const SKILL = path.join(SHELF, 'whole-product.md'), WAITS = '"PHASE: waits: what it is, `the command that starts it`"';
 /* said when the owner presses "Go on" */
@@ -198,15 +208,20 @@ Let the product manager say who it is for and what each phase must show, and the
 ${alone ? ALONE : 'Ask the owner only what would change the plan and what nobody else can decide, all at once, at most four questions, each with your recommendation first. Decide the rest yourself and write it down.'}
 ${files(spare)}
 Then tell the owner in short, plain words: what they will have at the end, the phases, what you decided for them, and what only they can give (accounts, keys, a domain, legal texts). See now which programs of the whole plan this computer lacks, and name each with the command that installs it and the phase that needs it: later it stops the work.`;
+/* what of the request this phase answers for. The last look answers for all of it */
+const asks = (j, p) => { const all = (j.asked || []).map((t, i) => [i + 1, t]), mine = p.last ? all : all.filter(([n]) => p.covers?.includes(n)); return mine.length ? `${p.last ? 'Everything the owner asked for. Try each one yourself in the running product, and write into docs/product/PROGRESS.md each that does not work, with its number' : 'Of what the owner asked for, this phase answers for these. Each was seen working too'}:\n${mine.map(([n, t]) => `- ${n}. ${t}`).join('\n')}\n` : ''; };
 export const phaseText = (j, n, spare = []) => { const p = j.phases[n], last = p.last; return `${p.title}
 
 This is phase ${n + 1} of ${j.phases.length} of "${j.name}". ${p.added ? 'The last look at the whole product added this phase to the plan.' : j.alone ? 'The owner asked for the whole product in one request, and the team made the plan.' : 'The owner has agreed to the plan.'} Do not ask for approval of it again. Read docs/product/PLAN.md, docs/product/PROGRESS.md if it is there, and ${SKILL} (its path is for your agents too). What PROGRESS.md names as weak and could show data to the wrong person or lose work is repaired first.
-What the owner asked for: ${line(j.text, 3000)}
+What the owner asked for, word for word, between the two lines:
+-----
+${String(j.text || '').trim()}
+-----
 
 Goal of this phase: ${p.goal}
 It is complete when each of these was seen working:
 ${p.checks.map(c => `- ${c}`).join('\n')}
-${last ? `
+${asks(j, p)}${last ? `
 Look at the whole product with fresh eyes, as if somebody else had made it. Start it from a clean copy, use it as each kind of user, and go through the list "ready for real customers" in the skill, line by line. Repair what is wrong. If something large is missing that the owner's request needs, do not begin it here: write it as at most ${MORE} more phases into ${FILE}, which then holds only these.
 ` : `
 Later phases are not part of this task: ${j.phases.slice(n + 1).map(x => x.title).join('; ') || 'none'}. Leave the way open for them.
@@ -245,6 +260,7 @@ export class Journeys {
     return { id: j.id, name: j.name || '', about: j.about || '', text: line(j.text, 300), state: j.state, auto: !!j.auto, most: j.most || 0, spent: Math.round(100 * this.spent(j)) / 100, ...(this.desk.needs ? this.desk.needs.view(j, this.desk.needs.ofPlan(j, s === 'idle')) : {}), urgent: !!c?.urgent, paused: !!j.paused, why: s === 'idle' ? j.why || '' : '', note: s === 'idle' ? j.note || '' : '', ...(s === 'idle' && j.why === 'waits' ? { command: j.command, folder: j.folder, ...startsOf(j.command, j.folder, j.began, this.store.project(projectId).path) } : {}), seen: j.state === 'agree' ? this.mark(j) : s === 'idle' && ['add', 'look', 'script'].includes(j.why) ? j.seen || '' : '', next: j.why === 'money' ? this.next(j) : 0,
       /* it goes on without the owner, but nobody works right now */
       rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', joins: j.state === 'agree' ? (j.team || []).filter(n => this.spare(j.projectId, j).includes(n)).map(titled) : [], asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
+      ...(j.state === 'agree' && j.asked?.length ? { asked: j.asked.map((t, i) => ({ text: t, steps: j.phases.flatMap((x, k) => x.covers?.includes(i + 1) ? [k + 1] : []) })) } : {}),
       phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
   }
 
@@ -271,7 +287,7 @@ export class Journeys {
   }
   came(c, names) { this.desk.tell(c, `${names.map(titled).join(', ')} joined the team, because the plan needs this work.`); }
   /* the plan as one short name: the owner agrees to what the page showed */
-  mark(j) { return createHash('sha256').update(JSON.stringify(j.team?.length ? [j.phases, j.team] : j.phases)).digest('hex').slice(0, 16); }
+  mark(j) { return createHash('sha256').update(JSON.stringify(j.asked?.length ? [j.phases, j.team, j.asked, j.there] : j.team?.length ? [j.phases, j.team] : j.phases)).digest('hex').slice(0, 16); }
   /* the limit after "allow more": the same amount again */
   next(j) { return Math.ceil(this.spent(j)) + (j.step || j.most || 10); }
   async files(c) {
@@ -284,7 +300,7 @@ export class Journeys {
   agree(id, { auto, most, seen } = {}) { return this.alone(this.one(id), j => { if (seen && j.state === 'agree' && seen !== this.mark(j)) throw new UserError('The plan has changed since you read it. Look at it again.'); if (auto !== undefined) j.auto = !!auto; if (most !== undefined) j.most = this.dollars(most); return this.take(j); }); }
   async take(j) {
     if (j.state !== 'agree') throw new UserError('This plan is not ready to agree to.'); const c = this.chat(j.plan); if (!c?.work?.dir) throw new UserError('The task with the plan is gone. Make a new plan.');
-    this.desk.settled(c.id); const { tree, files: all, read } = await this.files(c), plan = phasesOf(await read(FILE)), other = all.map(f => f.file).filter(f => !ofPlan(f) || steering(f)); if (this.over(j)) return; if (JSON.stringify([plan.phases, plan.team]) !== JSON.stringify([j.phases, j.team || []])) throw new UserError('The plan has changed since you read it. Look at it again.'); if (other.length) throw new UserError(`The plan also changed other files (${names(other)}). Open its task, look at them, and add it there first.`);
+    this.desk.settled(c.id); const { tree, files: all, read } = await this.files(c), plan = complete(phasesOf(await read(FILE)), j.text), other = all.map(f => f.file).filter(f => !ofPlan(f) || steering(f)); if (this.over(j)) return; if (JSON.stringify([plan.phases, plan.team, plan.asked, plan.there]) !== JSON.stringify([j.phases, j.team || [], j.asked || [], j.there || []])) throw new UserError('The plan has changed since you read it. Look at it again.'); if (other.length) throw new UserError(`The plan also changed other files (${names(other)}). Open its task, look at them, and add it there first.`);
     if (all.length) this.fits(await this.desk.add(c.id, tree)); if (this.over(j)) return; Object.assign(j, { name: plan.name || this.store.project(j.projectId).name, about: plan.about, phases: [...plan.phases, { ...LAST }], state: 'running' }); delete j.why; delete j.note; this.join(j, plan.team, c); this.save(j);
   }
   /* whether the list of phases was in what the owner added from the task of the plan itself: then its copy has nothing new any more */
@@ -391,10 +407,10 @@ export class Journeys {
         const { files, read } = await this.files(c), all = files.map(f => f.file); if (this.over(j) || this.stands(c) !== '') return;
         /* an earlier plan may have left its list in the project. It is no answer to this request, or all of it would be built once more */
         if (!all.includes(FILE) && !await this.gave(c)) throw new UserError(`${FILE} is still the one from before this request. Look what is done already and what this request needs, then write it anew, also with "request": "${j.id.slice(0, 8)}" in it.`);
-        plan = phasesOf(await read(FILE)); const stray = j.alone && !all.some(steering) ? all.filter(f => !ofPlan(f)) : [];   /* with one that steers agents it is the owner who looks */
+        plan = complete(phasesOf(await read(FILE)), j.text); const stray = j.alone && !all.some(steering) ? all.filter(f => !ofPlan(f)) : [];   /* with one that steers agents it is the owner who looks */
         if (stray.length) throw new UserError(`These files do not belong to a plan: ${names(stray)}. Put them back as they were, or remove them when they are new.`);
       } catch (e) { if (!(e instanceof UserError)) throw e; j.state = 'planning'; return this.push(j, j, c, badPlan(e.message, this.spare(j.projectId)), e.message); }
-      const was = JSON.stringify([j.state, j.name, j.phases, j.team]); Object.assign(j, plan, { state: 'agree' }); delete j.why; delete j.note; delete j.tries; if (JSON.stringify([j.state, j.name, j.phases, j.team]) !== was) { j.since = Date.now(); this.save(j); }
+      const was = JSON.stringify([j.state, j.name, j.phases, j.team, j.asked, j.there]); Object.assign(j, plan, { state: 'agree' }); delete j.why; delete j.note; delete j.tries; if (JSON.stringify([j.state, j.name, j.phases, j.team, j.asked, j.there]) !== was) { j.since = Date.now(); this.save(j); }
       if (!j.alone) return; try { await this.take(j); } catch (e) { if (!(e instanceof UserError)) throw e; return this.wait(j, 'error', e.message); }
     }
     for (;;) {
@@ -439,7 +455,7 @@ export class Journeys {
     /* with "do it all" a step may ask for an expert that a later one needs; otherwise the owner has agreed to a team and adds the rest */
     const c = this.chat(p.chatId); if (j.alone && c) { let t = null; try { t = phasesIn(this.store.project(j.projectId).path).team; } catch { /* no list that can be read */ } if (t) this.join(j, t, c); }
     /* the look at the whole may find that something large is missing. Once: a plan that never ends helps nobody */
-    if (p.last && !j.more) { j.more = true; try { const known = new Set(j.phases.map(x => x.title)), add = phasesIn(this.store.project(j.projectId).path).phases.filter(x => !known.has(x.title)).slice(0, MORE); if (add.length) j.phases.push(...add.map(x => ({ ...x, added: true })), { ...LAST, title: 'The whole product, once more', added: true }); } catch (e) { if (!(e instanceof UserError)) throw e; } }
+    if (p.last && !j.more) { j.more = true; try { const known = new Set(j.phases.map(x => x.title)), add = phasesIn(this.store.project(j.projectId).path).phases.filter(x => !known.has(x.title)).slice(0, MORE); if (add.length) j.phases.push(...add.map(({ covers, ...x }) => ({ ...x, added: true })), { ...LAST, title: 'The whole product, once more', added: true }); } catch (e) { if (!(e instanceof UserError)) throw e; } }
     this.save(j);
   }
 }

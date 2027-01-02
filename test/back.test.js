@@ -41,6 +41,17 @@ test('a task goes back to before a message, once undone, and the team is told', 
   await n.r.send(u, 'b.txt=1', 'default'); await soon2(() => n.go.length); await assert.rejects(n.desk.behind(u.id, 1), /still working/); await work2(u, n.desk, n.go); assert.match(n.sent[0], /set the files in this folder back[\s\S]*b\.txt=1$/); assert.equal(cleanUserText(n.sent[0]), 'b.txt=1'); assert.ok(!n.desk.view(u).back); await assert.rejects(n.desk.ahead(u.id), /nothing to undo/);
   assert.equal(sent.some(s => /set the files/.test(s)), false); await n.desk.remove(u.id); assert.ok(!fs.existsSync(path.join(dir, 'copies', u.id))); assert.deepEqual([u.work.points, u.work.back, u.work.notes], [undefined, undefined, undefined]); n.r.close(u.id);
 });
+test('after a correction the owner can look at only what is new', LINUXLIKE, async () => {
+  const { dir, store, project } = setup(), P = project.path; fs.writeFileSync(path.join(P, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(P, 'z.txt'), 'z\n');
+  const { desk, r, go } = crew(store, dir, await parts2()), t = await desk.create(project.id, 'a.txt=two|'); await work2(t, desk, go); const say = async m => { await r.send(t, m, 'default'); await work2(t, desk, go); }, names = l => l && l.files.map(f => f.file);
+  assert.equal((await desk.look(t.id)).latest, null, 'the first message: everything is new');
+  await say('b.txt=1|2'); let d = await desk.look(t.id); assert.deepEqual(names(d), ['a.txt', 'b.txt']); assert.deepEqual(d.latest, { n: 2, files: [{ file: 'b.txt', add: 2, del: 0, binary: false }] });
+  await say('a.txt=three|'); d = await desk.look(t.id); assert.deepEqual(names(d.latest), ['a.txt']); assert.match((await desk.diff(t.id, 'a.txt', null, d.latest.n)).diff, /-two\n\+three/); assert.match((await desk.diff(t.id, 'a.txt')).diff, /-one\n\+three/); assert.throws(() => desk.diff(t.id, 'a.txt', null, '9'), /no way back/);
+  /* back to how the project has it: gone from the whole list, and still news */ await say('a.txt=one|'); d = await desk.look(t.id); assert.deepEqual(names(d), ['b.txt']); assert.deepEqual(names(d.latest), ['a.txt']);
+  /* a message that changed nothing */ await say('thanks'); assert.equal((await desk.look(t.id)).latest, null);
+  /* the newer state of the project came in after the message: that is not the work of the team */
+  await say('b.txt=5|'); fs.writeFileSync(path.join(P, 'z.txt'), 'newer\n'); assert.deepEqual(names((await desk.look(t.id)).latest), ['b.txt']); await desk.copies.refresh(project, t.work.dir); assert.equal((await desk.look(t.id)).latest, null); r.close(t.id);
+});
 test('going back after the work was added never takes anything out of the project', LINUXLIKE, async () => {
   const { dir, store, project } = setup(), f = path.join(project.path, 'a.txt'), other = path.join(project.path, 'b.txt'); fs.writeFileSync(f, 'one\n'); fs.writeFileSync(other, 'b\n'); const { desk, go, r } = crew(store, dir, await parts2()), t = await desk.create(project.id, 'a.txt=two|'); await work2(t, desk, go);
   fs.writeFileSync(other, 'mine\n'); await desk.add(t.id); await desk.back(t.id, 1, (await desk.behind(t.id, 1)).tree); assert.equal(t.work.files, 0); assert.deepEqual((await desk.add(t.id)).conflicts, []); assert.deepEqual([fs.readFileSync(f, 'utf8'), fs.readFileSync(other, 'utf8')], ['two\n', 'mine\n']);

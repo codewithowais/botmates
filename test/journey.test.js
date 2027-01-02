@@ -445,3 +445,16 @@ test('what the planner left lying is taken out again by the team, without the ow
   try { await o.begin({ alone: true }); await o.wait('phase 1', j => j.phases[0]?.done); assert.equal(o.has('coverage'), false); } finally { await o.close(); }
   let n = 0; const x = await place((t, dir) => { n++; put(dir, 'src/a.js', 'x'); put(dir, 'docs/product/phases.json', PLAN('One')); }); try { await x.begin({ alone: true }); const j = await x.wait('the owner', j => j.why && j); assert.equal(j.why, 'open'); assert.equal(n, 3, 'not for ever'); } finally { await x.close(); }
 });
+
+test('a long request reaches every phase whole, and a plan that leaves a part of it out goes back to the team', async () => {
+  const long = `Bookings for clinics\n\n${Array.from({ length: 900 }, (_, i) => `- rule ${i + 1} of the owner`).join('\n')}\nThe last wish: a receipt as a PDF`; assert.ok(long.length > 20000);
+  const plan = (covers, more = {}) => JSON.stringify({ name: 'Clinic', asked: ['Bookings', 'Receipt as a PDF', 'A list of doctors'], there: [3], phases: [{ title: 'Ground', goal: 'g', checks: ['c'], covers }], ...more });
+  const tries = [PLAN('Ground'), plan([1, 9, 'x']), plan([2, 1, 1])], back = []; let n = 0;
+  const o = await place((t, dir) => { if (plans(t) || t.startsWith('The plan cannot be used yet')) { if (n) back.push(t); return void put(dir, 'docs/product/phases.json', tries[n++]); } put(dir, `src/p${phase(t)}.js`, 'export default 1;\n'); return GOOD; });
+  try {
+    await o.begin({ text: long }); const j = await o.wait('the plan', j => j.state === 'agree' && j); assert.equal(back.length, 2); assert.match(back[0], /does not list what the owner asked for/); assert.match(back[1], /No phase covers what the owner asked for here: 2\. Receipt as a PDF\./);
+    assert.deepEqual(j.asked, [{ text: 'Bookings', steps: [1] }, { text: 'Receipt as a PDF', steps: [1] }, { text: 'A list of doctors', steps: [] }]);
+    await o.post('journey/agree', { id: j.id, auto: true }); await o.wait('the end', j => j.state === 'done'); const told = o.team.heard.filter(t => phase(t)); assert.equal(told.length, 2);
+    for (const t of told) assert.ok(t.includes(long), 'the whole request, with its lines'); assert.match(told[0], /this phase answers for these[^\n]*\n- 1\. Bookings\n- 2\. Receipt as a PDF\n(?!- 3)/); assert.match(told[1], /Everything the owner asked for[^\n]*\n- 1\. Bookings\n- 2\. Receipt as a PDF\n- 3\. A list of doctors\n/);
+  } finally { await o.close(); }
+});

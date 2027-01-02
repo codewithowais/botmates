@@ -241,7 +241,12 @@ export class Desk {
     if (this.runner.status(id) !== 'idle' || c.work.copies && c.work.state === 'copying') throw new UserError('The team is still working on this task. Wait until it is finished, or stop it first.');
     return c;
   }
-  async look(id) { const c = this.settled(id); if (c.work.copies) return this.linked.look(c); await this.mend(c); const p = this.store.project(c.projectId), { tree, files } = await this.copies.seen(c.work.dir); this.tally(c, files); return { tree, files, moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo }; }
+  async look(id) { const c = this.settled(id); if (c.work.copies) return this.linked.look(c); await this.mend(c); const p = this.store.project(c.projectId), { tree, files } = await this.copies.seen(c.work.dir); this.tally(c, files); return { tree, files, moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo, latest: await this.latest(c, tree, files) }; }
+  /* Only what came after the owner's last message, so that after a correction nobody has to read everything again. Nothing for the first message, and nothing when it would be the same list. */
+  async latest(c, tree, all) {
+    const p = c.work.points?.at(-1); if (!p || p.n < 2 || c.work.back) return null;
+    try { const files = await this.copies.sincePoint(c.work.dir, `point/${p.n}`, tree); return files?.length && JSON.stringify(files) !== JSON.stringify(all) ? { n: p.n, files } : null; } catch (e) { console.error('The changes since the last message could not be read:', e.message); return null; }
+  }
   single(c) { if (c.work.copies) throw new UserError('This does not work for linked projects yet.'); }
   /* ---- trying the app of a task before it is added ---- */
   trying(id) { const c = this.settled(id); this.single(c); return { command: this.store.project(c.projectId).tryWith ?? guess(c.work.dir), page: !!pageIn(c.work.dir), own: !this.store.project(c.projectId).tryUsual, shared: shared(c.work.dir, childEnv()) }; }
@@ -250,7 +255,7 @@ export class Desk {
     if (command) { if (own) delete p.tryUsual; else p.tryUsual = true; }
     if (command !== guess(c.work.dir)) p.tryWith = command; else delete p.tryWith; this.store.save(); this.changed(c.projectId);
   }
-  diff(id, file, project) { const c = this.settled(id); return this.copies.diff(c.work.copies ? this.linked.one(c, project).dir : c.work.dir, String(file || '')); }
+  diff(id, file, project, n) { const c = this.settled(id); if (n) this.single(c); return this.copies.diff(c.work.copies ? this.linked.one(c, project).dir : c.work.dir, String(file || ''), n ? this.pointOf(c, n) : ''); }
   /* Nobody may be changing the project's own files at that moment. */
   free(c) {
     const p = this.store.project(c.projectId);
