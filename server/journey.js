@@ -12,6 +12,7 @@ import { ROLES, fingerprint, instructionsFor } from './library.js';
 import { HALVES, halfAgain, halfAt, halfOf, looksAgain, looksAt, modulesOf, openIn, partOf, touches, touchesAgain } from './looks.js';
 import { expertsFor } from './parts.js';
 import { mustTrust } from './access.js';
+import { explains } from './explain.js';
 
 const MOST = 12, MORE = 3, TRIES = 2, FILE = 'docs/product/phases.json';
 const line = (t, n) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -107,9 +108,13 @@ function says(l, who) {
 const verdict = i => String(i.result || '').split(/\r?\n/).map(l => says(l, i.who)).findLast(Boolean) || '';
 /* The last line of the team. Only what was said since the last message counts. */
 const lastWord = (items, asked = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text))) => items.slice(asked + 1).filter(i => i.kind === 'text' && !i.who).flatMap(i => [...String(i.text || '').matchAll(/^[\s>*_`#-]*PHASE[*_`]*\s*:[\s*_`]*(complete|open|waits)\b(.*)$/gim)]).at(-1);
+/* A turn without any work is left out of the looks (settled), but when the team was only asked for its last line, that line is the whole answer. What it says about "Explain the changes" is none. */
+function finalWord(all, items = settled(all), asked) {
+  let calm = false; const rest = all.slice(all.indexOf(items.at(-1)) + 1).filter(i => { if (i.kind === 'user') calm = explains(i.text); return !calm; }); return lastWord(rest, -1) || lastWord(items, asked);
+}
 /* "PHASE: waits: the project's database, `npm run db`": the sandbox does not let the team start it, so only the owner can. The command is the word of an agent: it is shown and never run, and one that is cut short, or hides a sign that nobody sees, is none. */
 export function waitsFor(all) {
-  const said = lastWord(settled(all)), m = said?.[1].toLowerCase() === 'waits' && /^([^`]*)`([^`]+)`[^`]*$/.exec(said[2]), command = m && m[2].trim();
+  const said = finalWord(all), m = said?.[1].toLowerCase() === 'waits' && /^([^`]*)`([^`]+)`[^`]*$/.exec(said[2]), command = m && m[2].trim();
   return command && command.length <= 200 && !/\p{C}|[^\S ]/u.test(command) ? { what: line(m[1].replace(/^[\s*_:.,\u2013-]+|[\s*_:,(\u2013-]+$/g, ''), 200), command } : null;
 }
 /* What a tester could not try, in its own words: "TESTED: partly (two real phones)". '' when it names nothing. */
@@ -154,7 +159,7 @@ export function unseen(all, team = []) { const { list, m } = looksOf(settled(all
 export function missing(all, team = [], files = [], alone = false) {
   const items = settled(all), asked = items.findLastIndex(i => i.kind === 'user' && !/^To [\w-]+: /.test(i.text)), has = n => team.some(a => stageOf(a) === n);
   /* "complete" with an exception is not complete */
-  const said = lastWord(items, asked);
+  const said = finalWord(all, items, asked);
   if (!said) return 'The last line does not say whether the phase is complete.'; const more = said[2].replace(/^[\s*_`:.,\u2013-]+|[\s*_`]+$/g, '');
   if (said[1].toLowerCase() === 'waits') return `Nobody can see what the owner has to start. The line is ${WAITS}, with one command of at most 200 signs in backquotes.`;
   if (said[1].toLowerCase() === 'open' || more) return line(more, 600) || 'The team says that the phase is not complete.';

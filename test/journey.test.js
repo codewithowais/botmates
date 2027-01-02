@@ -145,6 +145,9 @@ test('the line that waits: one command that can be shown whole, and only what wa
   assert.equal(of('PHASE: waits: x, `a`', 'PHASE: complete'), null); assert.equal(waitsFor([user, say('PHASE: waits: x, `a`'), user, { kind: 'tool', name: 'Edit', summary: 'Edit a.js', status: 'done' }, say('Done.')]), null, 'the team went on'); assert.equal(waitsFor([user, { ...say('PHASE: waits: x, `a`'), who: 'qa' }]), null, 'only the manager speaks for the team');
   assert.equal(of('PHASE: waits: x, `a`').command, waitsFor([user, say('PHASE: waits: x, `a`'), user, say('It is Postgres.')]).command, 'a question of the owner in between changes nothing');
   assert.match(missing([user, say('PHASE: waits: the database')], []), /one command of at most 200 signs/);
+  /* asked for the last line, the team only has to say it: no tool is needed for that */
+  const did = { kind: 'tool', name: 'Bash', summary: 'Look', status: 'done' }; assert.equal(missing([user, did, say('I wait for the review.'), user, say('PHASE: complete')], []), ''); assert.match(missing([user, did, say('PHASE: complete'), user, say('PHASE: open: no backup')], []), /no backup/);
+  assert.match(missing([user, did, say('I wait for the review.'), user, say('It is Postgres.')], []), /does not say/); assert.match(missing([user, did, say('PHASE: open: no backup'), { kind: 'user', text: 'Explain the changes' }, say('PHASE: complete')], []), /no backup/, 'an explanation is no last word');
   for (const t of [planText('x'), planText('x', true), phaseText({ name: 'A', text: 'b', phases: [{ title: 'One', goal: 'g', checks: ['c'] }] }, 0), again('x')]) assert.ok(of(t.match(/PHASE: waits: [^`]*`[^`]+`/)[0]), 'what the team is told is what is read');
 });
 

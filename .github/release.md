@@ -1,3 +1,8 @@
+### New in 0.46
+
+- **A long chat is read to its first word.** When Claude had shortened the memory of a long chat, BotMates could lose what stood before that after a restart, and could then ask for reviews and tests that were already done. Now the earlier part is found in that case too, in the chat and in the check of a phase.
+- **The last word of a team always counts.** An answer that only said "the phase is complete", without any further work, was not heard, and the phase stood still. Now it goes on by itself.
+
 ### New in 0.45
 
 - **The right expert is there when a step begins.** In a whole product that runs without you, BotMates now reads what the next step is about. A phone app brings a mobile engineer, putting it into production a DevOps engineer, and a load test a performance engineer. They join before the step starts, also in plans made with an older version. A plan that names its own experts is left as it is, and an expert you removed does not come back.

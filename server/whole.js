@@ -14,7 +14,9 @@ export async function wholeSession(id, { read = async id => (await kit()).getSes
   const file = await fileOf(id, root), text = file && await fs.promises.readFile(file, 'utf8').catch(() => ''); if (!text) return rest;
   const all = new Map(), order = []; for (const line of text.split('\n')) if (line) try { const m = JSON.parse(line); if (m.uuid && !all.has(m.uuid)) { all.set(m.uuid, m); order.push(m); } } catch { /* a line cut off in the middle */ }
   /* from the summary back to the first message; at each summary the way goes on with what was said before it */
-  const way = new Set(), marks = new Set(); for (let m = all.get(rest[first].uuid); m && !way.has(m.uuid);) { way.add(m.uuid); const cut = m.subtype === 'compact_boundary'; if (cut) marks.add(m.uuid); m = all.get(cut ? m.logicalParentUuid || m.parentUuid : m.parentUuid); }
+  /* Claude Code sometimes names a message there that it never wrote down. Then it is the last one of this chat that stands before the summary in the file. */
+  const lastBefore = cut => { const at = order.indexOf(cut); return order.findLast((m, k) => k < at && !m.isSidechain && (m.type === 'user' || m.type === 'assistant')); };
+  const way = new Set(), marks = new Set(); for (let m = all.get(rest[first].uuid); m && !way.has(m.uuid);) { way.add(m.uuid); const cut = m.subtype === 'compact_boundary'; if (cut) marks.add(m.uuid); m = cut ? all.get(m.logicalParentUuid || m.parentUuid) || lastBefore(m) : all.get(m.parentUuid); }
   if (!marks.size) return rest;
   /* steps made side by side hang on the same answer, but only one of them lies on the way */
   const answers = new Set(order.filter(m => way.has(m.uuid) && m.type === 'assistant').map(m => m.message?.id).filter(Boolean)), used = new Set(); for (const m of order) if (m.type === 'assistant' && (way.has(m.uuid) || answers.has(m.message?.id))) { way.add(m.uuid); for (const b of Array.isArray(m.message.content) ? m.message.content : []) if (b.type === 'tool_use') used.add(b.id); }
