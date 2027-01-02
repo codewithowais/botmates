@@ -302,7 +302,7 @@ export class Pulls {
     } catch (e) { pr.error = e instanceof UserError ? e.message : 'The answer of GitHub could not be read.'; pr.at = Date.now(); this.save(c); if (soft) return; throw e; }
     this.save(c); this.watch(c); this.repairs?.soon(c);
   }
-  async inline(pr) { return JSON.parse(await this.gh(['api', '--hostname=github.com', `repos/${pr.repo}/pulls/${pr.number}/comments?per_page=100`])); }
+  async inline(pr) { return JSON.parse(await this.gh(['api', '--hostname=github.com', `repos/${pr.repo}/pulls/${pr.number}/comments?per_page=100&sort=created&direction=desc`])); }   /* the newest: of a long review the oldest hundred would hide them */
   waits(pr) { return !!pr?.number && !['merged', 'closed'].includes(pr.state) && (this.repairs?.looks(pr) || pr.checks?.state === 'running' || pr.checks?.state !== 'failed' && !pr.checks?.list.length && this.young(pr)); }
   /* Looks again by itself only while checks run and a page is open, first after some seconds, later every five minutes, and never more than 40 times. While failed checks are repaired by themselves no page has to be open, and the times are counted across a restart. */
   watch(c, fresh = false) {

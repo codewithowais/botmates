@@ -97,3 +97,10 @@ test('going back to before the work was added also takes it out of the pull requ
   await go(2); assert.deepEqual(await names(), ['one.txt']); await s.press(c); assert.ok(!s.tree('botmates/add-coupons-to-the-cart').includes('two.txt')); await s.desk.ahead(c.id); assert.deepEqual(await names(), ['one.txt', 'three.txt', 'two.txt']); await go(3); assert.deepEqual(await names(), ['one.txt', 'two.txt']); await s.desk.undo(c.id); assert.deepEqual(await names(), ['one.txt', 'two.txt']); s.pulls.closeAll();
 });
 });
+test('of more than a hundred notes on lines the newest are shown, not the oldest', notHere, async () => {
+  const s = await shopWithRemote(), c = await s.task(), was = s.pulls.gh.bind(s.pulls); s.put(c.work.dir, 'n.txt', '1'); await s.press(c);
+  /* GitHub gives the oldest first unless it is asked for the newest, and never more than a hundred at once */
+  const all = Array.from({ length: 130 }, (_, i) => ({ user: { login: 'kim' }, body: `note ${i + 1}`, path: 'n.txt', line: 1, author_association: 'OWNER', created_at: new Date(1e12 + i * 1000).toISOString() }));
+  s.pulls.gh = async (a, i) => { const at = a.find(x => x.includes('/comments')); if (!at) return was(a, i); const q = new URL(at, 'http://x').searchParams, l = q.get('direction') === 'desc' && q.get('sort') === 'created' ? all.toReversed() : all; return JSON.stringify(l.slice(0, Number(q.get('per_page')))); };
+  const { items } = await s.pulls.news(c.id, 'comments'); assert.equal(items.length, 40); assert.match(items.at(-1).text, /note 130$/); assert.match(items[0].text, /note 91$/); s.pulls.closeAll();
+});
