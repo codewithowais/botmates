@@ -91,7 +91,8 @@ export class Repairs {
     /* nobody looks at it before it goes out, so a team that has somebody for it must have said yes. A light task has no team, and there the owner chose that. */
     if (!c.work.light && unseen(items.slice(at), this.desk.store.agents(this.desk.store.project(c.projectId)).map(a => a.name))) throw new UserError('Nobody in the team has said yes to the last change, in the review or in the test.');
     const d = await this.pulls.prepare(c.id); if (d.gh === 'offline' && (r.looks = (r.looks || 0) + 1) < 40) return;   /* the next tick tries again */ if (d.gh !== 'ready') throw new UserError(d.error); const keys = d.files.filter(f => f.risk && !d.allowed.includes(f.file) && !r.left?.includes(f.file)).map(f => f.file); if (keys.length) throw new UserError(`These files may hold keys or passwords: ${few(keys)}. Look at them before you send the repair.`);
-    await this.pulls.stale(c); if (!p.changed) throw new UserError('The team changed nothing that could be sent.');
+    await this.pulls.stale(c); if (over(p)) throw new UserError('The pull request is merged or closed.');   /* noticed while this was prepared: then nobody has looked any more whether there is something to send */
+    if (!p.changed) throw new UserError('The team changed nothing that could be sent.');
     await this.pulls.send(c.id, { ...d, title: 'Fix the failed checks', allow: d.allowed }, (...a) => this.may(c, r, ...a));
   }
   /* The last look before the push, at exactly what is new for GitHub */
