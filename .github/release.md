@@ -1,3 +1,8 @@
+### New in 0.51
+
+- **A running test is no longer disturbed by small repairs.** When a review approved but named small things, the builder who repairs them now waits until the test has ended. Before, only repairs after a "no" waited. In our trial a tester had to run everything a second time for that, about 18 minutes.
+- **Testers get the exact points.** In a whole product each tester gets the points of the step that are theirs word for word, and a condition that holds for everything goes to all of them.
+
 ### New in 0.50
 
 - **No long speed check without a reason.** In a whole product, the check of the speed with a lot of data runs when a step changed the data structure, a query or work on many rows, and once more at the very end. In our trial it took ten to fifty minutes in several steps, also in steps that changed nothing it measures.
