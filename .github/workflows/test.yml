@@ -22,7 +22,7 @@ jobs:
           - { os: windows-latest, part: 5/6, beside: --test-concurrency=2 }
           - { os: windows-latest, part: 6/6, beside: --test-concurrency=2 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 20   # the longest part on Windows needed 11:40
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
