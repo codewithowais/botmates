@@ -299,6 +299,8 @@ async function plain(dir, half, from) {
 }
 /* the files of this task that lie in the folder in another form than in the repository, by a program that BotMates does not start */
 export const codedIn = dir => new Set(String(plainFile(path.join(roomOf(dir), CODED)) || '').split('\0').filter(Boolean));
+/* A commit of a stranger can hold names that Git itself would never write into a folder: ".." leads out of the copy, ".git" into its settings, also in the forms that a Mac or Windows takes for the same. Git looks at them only when it writes the files, and here files are taken away before that. */
+export const badName = f => path.posix.isAbsolute(f) || f.split(WIN ? /[\\/]/ : '/').some(p => { const n = p.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[. ]+$/, '').toLowerCase(); return !n || n === '.git' || /^git~\d+$/.test(n) || /^\.git(:|$)/.test(n) || WIN && p.includes(':'); });
 export const SHORT = 'Your project has only a part of its history here, and the commit of this branch is not whole. Get the rest in a terminal first, for example with git fetch --unshallow, then try again.';
 const kept = left => left.length ? ` These files were changed by somebody else in the same moment and were left as they are: ${left.map(l => l.file).join(', ')}. Look at them.` : '';
 /* The marks Git leaves where two changes clash */
@@ -357,6 +359,7 @@ export class Copies {
     if (objects) for (const [to, link] of [[room, !WIN], [g, false]]) await gather(path.join(objects, 'objects'), path.join(to, 'objects'), link, ['info']);
     const lacks = async ids => ids.length > 0 && / missing$/m.test(await out(['cat-file', '--batch-check'], { input: ids.join('\n') + '\n' }));
     let names, ids; try { const rows = list(await out(['ls-tree', '-r', '-z', '--full-tree', commit])).map(l => /^\d+ (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(l)); names = rows.map(r => r[3]); ids = [...new Set(rows.filter(r => r[1] === 'blob').map(r => r[2]))]; } catch { throw new UserError(SHORT); }
+    if (names.some(badName)) throw new UserError('This branch holds a file with a name that Git does not allow, and that could reach files outside of the copy. Nothing was taken from it.');
     if (await lacks(ids)) throw new UserError(SHORT); const now = await snapshot(dir, dir); let team;
     try {
       const mode = f => fs.lstatSync(path.join(dir, f), { throwIfNoEntry: false })?.mode; team = (await only(dir, now.commit, commit)).filter(f => /^\.claude\/(agents|skills)\//.test(f) && !linkTo(dir, f)).map(f => ({ f, mode: mode(f), data: plainFile(path.join(dir, f)) })).filter(t => t.data);

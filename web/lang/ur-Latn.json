@@ -148,6 +148,7 @@
       "It opens in your editor. This is the copy of the task, so what you change there belongs to the task.": "Yeh aap ke editor mein khul rahi hai. Yeh is kaam ki copy hai, is liye wahan jo badlein ge woh isi kaam ka hissa hoga.",
       "No editor that BotMates knows was found on this computer, such as VS Code or Cursor.": "Is computer par aisa koi editor nahi mila jise BotMates jaanta ho, maslan VS Code ya Cursor.",
       "An editor would load this file as a project or run it, not show it. Read its changes here.": "Editor is file ko dikhane ke bajaye project ki tarah load karega ya chala dega. Is ke badlaw yahin parh lein.",
+      "This branch holds a file with a name that Git does not allow, and that could reach files outside of the copy. Nothing was taken from it.": "Is branch mein ek file ka naam aisa hai jise Git ijazat nahi deta, aur jo copy se bahar ki files tak pahunch sakta tha. Is se kuch nahi liya gaya.",
       "This file is not there any more.": "Yeh file ab wahan nahi hai.",
       "It works already": "Yeh pehle se chal raha hai",
       "{n} in progress": "{n} chal rahe hain",

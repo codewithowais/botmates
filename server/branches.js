@@ -61,8 +61,8 @@ export class Branches {
   /* The new copy gets the files of that commit. */
   async begin(c, dir, tip) {
     const f = c.work.from, { copies, pulls } = this.desk;
-    /* What others wrote is in its files from the first moment, and an agent reads it: so every step is asked for, as after the comments of a pull request (server/walls.js). A branch that lies in the owner's own project is the owner's. */
-    if (f.kind === 'pull' || f.remote) { c.strange = true; this.desk.store.save(); } if (f.kind === 'branch') { await copies.at(dir, tip); f.tip = tip; return; }
+    /* What others wrote is in its files from the first moment, and an agent reads it: so every step is asked for, as after the comments of a pull request (server/walls.js). Also for a branch that lies in the project: "gh pr checkout" puts the work of a stranger there, and its name and its author prove nothing. */
+    c.strange = true; this.desk.store.save(); if (f.kind === 'branch') { await copies.at(dir, tip); f.tip = tip; return; }
     const room = await pulls.room({ work: { dir } }); f.tip = await pulls.fetch(room, f.repo, f.branch); await copies.at(dir, f.tip, room.dir); f.tree = await rev(dir, `${f.tip}^{tree}`); c.work.pr = this.asPull(f);
   }
   /* What server/pulls.js knows of a pull request that was opened by somebody else: everything in it until now is theirs, and the task adds to it. */

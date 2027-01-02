@@ -96,7 +96,13 @@ test('the lists say what cannot be chosen, and a second chat from such a task go
 test('a folder that is not the top of its own repository is refused in words', notHere, async () => {
   const s = await shop(), { d, g } = s, two = path.join(s.dir, 'two'); s.here(); g(d, 'worktree', 'add', '-q', two, 'feature'); const p = s.store.addProject(two); await assert.rejects(s.desk.branches.list(p.id), /top folder of its own Git repository/); assert.deepEqual(await s.desk.branches.pick(p.id, {}), {});
 });
-test('files that others wrote get no free hand: each step of such a task is asked for', notHere, async () => {
-  const { ownCopy } = await import('../server/walls.js'), s = await shop(); s.remote(); s.here(); const c = await s.begin({ from: 'branch', ref: 'refs/remotes/origin/main' }).catch(() => null), far = s.g(s.d, 'for-each-ref', '--format=%(refname)', 'refs/remotes').split('\n').find(r => !r.endsWith('/HEAD')), a = c?.work.dir ? c : await s.begin({ from: 'branch', ref: far }); assert.ok(a.work.dir, a.work.error); assert.equal(ownCopy(a), false); const b = await s.begin({ from: 'branch', ref: 'refs/heads/feature' }); assert.equal(ownCopy(b), true, 'a branch of the owner');
+test('files that others may have written get no free hand: each step of such a task is asked for', notHere, async () => {
+  const { ownCopy } = await import('../server/walls.js'), s = await shop(); s.here(); const c = await s.begin({ from: 'branch', ref: 'refs/heads/feature' }); assert.ok(c.work.dir, c.work.error); assert.equal(ownCopy(c), false);
+});
+test('a commit with names that lead out of the copy takes nothing away and is refused', notHere, async () => {
+  const { badName } = await import('../server/tasks.js'); for (const f of ['../x', 'a/../x', '..', '/etc/x', 'a//b', './a', '.git/config', 'a/.GIT/hooks/x', '.g\u200cit/config', 'git~1/x', '.git /x']) assert.equal(badName(f), true, f); for (const f of ['a.txt', 'src/..a', '.gitignore', '.github/x', 'a b/c', 'گاہک/فیس.txt', 'x.git/y']) assert.equal(badName(f), false, f);
+  const s = await shop(), { d } = s, raw = (type, data) => execFileSync('git', ['hash-object', '-t', type, '-w', '--stdin', '--literally'], { cwd: d, input: data, encoding: 'utf8' }).trim(), row = (mode, name, id) => Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(id, 'hex')]);
+  const blob = raw('blob', 'x'), inner = raw('tree', row('100644', 'victim.txt', blob)), up = raw('tree', row('40000', '..', inner)), top = raw('tree', row('40000', '..', up)), bad = s.g(d, 'commit-tree', top, '-m', 'x'); s.g(d, 'update-ref', 'refs/heads/evil', bad);
+  const victim = path.join(s.desk.copies.root, 'victim.txt'); fs.mkdirSync(s.desk.copies.root, { recursive: true }); fs.writeFileSync(victim, 'of the owner'); const c = await s.begin({ from: 'branch', ref: 'refs/heads/evil' }); assert.equal(c.work.state, 'failed'); assert.match(c.work.error, /name that Git does not allow/); assert.equal(fs.readFileSync(victim, 'utf8'), 'of the owner');
 });
 });
