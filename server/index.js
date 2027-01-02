@@ -103,6 +103,7 @@ const body = (req, max = 2e6) => new Promise((resolve, reject) => {
 const needs = (files, first, all = []) => { all.push(first); for (const [, u] of String(files.get(first)).matchAll(/^import\s[^'"]*['"](\/[\w./-]+)['"]/gm)) if (files.has(u) && !all.includes(u)) needs(files, u, all); return all; };
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
+const released = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, opinionOptions = {}, linePause, phoneOptions = {}, journeyPatience, journeyPause, alertOptions = {} } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
@@ -399,7 +400,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/checkin/now': async () => { const c = assistant(); await checkin.send(checkin.text()); return chatView(c); },
     'GET /api/version': async () => ({ ...await versionNow(root), page: version }),
     'GET /api/update': () => updates.view(),
-    'GET /api/trouble': () => ({ text: troubleText({ version, diary: new Diary(dataDir), projects: [...store.data.projects.map(p => p.path), dataDir], counts: { projects: store.data.projects.length, chats: store.data.chats.length }, connections: [...new Set(runner.connections.list().map(c => c.kind))], claude: findClaude() ? 'installed' : runner.claude ? 'came with BotMates' : '' }) }),
+    'GET /api/trouble': () => ({ text: troubleText({ version: released, diary: new Diary(dataDir), projects: [...store.data.projects.map(p => p.path), dataDir], counts: { projects: store.data.projects.length, chats: store.data.chats.length }, connections: [...new Set(runner.connections.list().map(c => c.kind))], claude: findClaude() ? 'installed' : runner.claude ? 'came with BotMates' : '' }) }),
     'POST /api/update/on': b => updates.turn(!!b.on),
     'POST /api/update/check': () => updates.check(),
     'POST /api/update/get': () => updates.start(),
@@ -576,7 +577,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   const port = Number(process.env.PORT) || 4747, dataDir = process.env.BOTMATES_DATA || path.join(root, 'data');
   await pathReady(path.join(dataDir, 'path'));
   const why = await hindered(dataDir, port); if (why) { if (process.env.BOTMATES_PACKED) console.log(`botmates-problem: ${why}`); else console.error(why); process.exit(1); }
-  const diary = new Diary(dataDir); diary.listen(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version);
+  const diary = new Diary(dataDir); diary.listen(released);
   const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels, repairs, phones } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${port} was taken by another program at this moment. Start BotMates again.` : e); process.exit(1); });

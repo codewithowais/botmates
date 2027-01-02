@@ -33,5 +33,5 @@ export class Diary {
 /* The page the owner can send to somebody: no names of projects, no words of chats, no paths and no keys. */
 export function troubleText({ version, diary, projects = [], counts = {}, connections = [], claude = '' }) {
   return cleaner(projects)([`BotMates ${version}`, `System: ${process.platform} ${process.arch}, ${os.release()}`, `Node ${process.versions.node}, ${process.env.BOTMATES_PACKED ? 'downloaded app' : 'from the code'}`, `Claude Code: ${claude || 'not found'}`,
-    `Models: ${connections.length ? connections.join(', ') : 'only Claude'}`, `Projects ${counts.projects || 0}, chats and tasks ${counts.chats || 0}`, `Memory: ${Math.round(process.memoryUsage().rss / 1e6)} MB, open for ${Math.round(process.uptime() / 60)} min`, '', 'Last errors:', ...(diary.last().length ? diary.last() : ['none'])].join('\n'));
+    `Models: ${connections.length ? connections.join(', ') : 'only Claude'}`, `Projects ${counts.projects || 0}, chats and tasks ${counts.chats || 0}`, `Memory: ${Math.round(process.memoryUsage().rss / 1e6)} MB, open for ${Math.round(process.uptime() / 60)} min`, '', 'Last errors and starts:', ...(diary.last().length ? diary.last() : ['none'])].join('\n'));
 }

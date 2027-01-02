@@ -25,6 +25,7 @@ test('a second BotMates with the same data is refused before it touches anything
     /* work that is going on, as the first one noted it */
     await new Promise(r => setTimeout(r, 900)); const f = path.join(dir, 'state.json'), now = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : { projects: [], current: {} }, copy = path.join(dir, 'copies', 'c1'); fs.mkdirSync(copy, { recursive: true });
     fs.writeFileSync(f, JSON.stringify({ ...now, chats: [...(now.chats || []), { id: 'c1', projectId: 'p', work: { state: 'copying' } }, { id: 'c2', projectId: 'p', open: true }] })); const was = fs.readFileSync(f, 'utf8');
+    const key = accessKey(dir), { text } = await (await fetch(`http://127.0.0.1:${port}/api/trouble`, { headers: { 'x-botmates-key': key } })).json(), { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')); assert.ok(text.startsWith(`BotMates ${version}\n`), text); assert.match(text, /begins$/); assert.ok(!text.includes(key) && !text.includes(dir), text);
     for (const p of [port, await spare()]) { const second = begin(p); assert.equal(await second.end, 1, second.said); assert.match(second.said, new RegExp(`already open with these chats and tasks.*localhost:${port}`)); assert.equal(fs.readFileSync(f, 'utf8'), was); assert.ok(fs.existsSync(copy)); }
   } finally { first.kill('SIGKILL'); await first.end; }
   /* killed: what it left behind hinders nobody */

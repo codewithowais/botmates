@@ -25,7 +25,7 @@ export function settingsPage({ el, api, post, guard, toast, dialog, go, mac, sta
 
   async function problem() {
     const { text } = await api('GET', '/api/trouble'), area = el('textarea', { readOnly: true, rows: 14, value: text, dir: 'ltr', ariaLabel: 'What you can send' });
-    dialog('Report a problem', 'Read it before you send it to anybody. An error can name a file or a project.', [area, el('p', {}, el('a', { href: 'https://github.com/codewithowais/botmates/issues/new', target: '_blank', rel: 'noopener noreferrer' }, 'Open the page for problems on GitHub'))], 'Copy', async () => { await navigator.clipboard.writeText(text); toast('Copied. Paste it anywhere.'); }, true);
+    dialog('Report a problem', 'Read it before you send it to anybody. An error can name a file or a project.', [area, el('p', { className: 'fine' }, el('a', { href: 'https://github.com/codewithowais/botmates/issues/new', target: '_blank', rel: 'noopener noreferrer' }, 'Open the page for problems on GitHub'))], 'Copy', async () => { await navigator.clipboard.writeText(text); toast('Copied. Paste it anywhere.'); }, true);
   }
   function swatches() { const b = el('div', { className: 'accents', role: 'group' }, ...Object.entries(ACCENTS).map(([name, [light]]) => { const s = el('button', { type: 'button', title: name, ariaLabel: name, onclick: () => { opensUp(() => setPref('accent', name)); for (const x of b.children) x.setAttribute('aria-pressed', x === s); } }); s.style.setProperty('--c', light); s.setAttribute('aria-pressed', pref('accent') === name); return s; })); b.setAttribute('aria-label', tr('Colour')); return b; }
   function scenes() {
