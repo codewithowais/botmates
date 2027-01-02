@@ -2,6 +2,7 @@
 
 - **A running test is no longer disturbed by small repairs.** When a review approved but named small things, the builder who repairs them now waits until the test has ended. Before, only repairs after a "no" waited. In our trial a tester had to run everything a second time for that, about 18 minutes.
 - **Testers get the exact points.** In a whole product each tester gets the points of the step that are theirs word for word, and a condition that holds for everything goes to all of them.
+- **The picture tool names the real reason.** A page of your own app that the browser cannot show, for example because it sends visitors round in a circle, was called "an address outside this app". Agents then looked in the wrong place.
 
 ### New in 0.50
 

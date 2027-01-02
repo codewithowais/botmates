@@ -120,7 +120,15 @@ export async function snap({ browser, home, port, host, url, first = '', width, 
       if (first) { await go(first); await quiet(300); }
       await go(url); await (['picture', 'read', undefined].includes(steps[0]?.do) ? rest : quiet)(settle);
       /* The browser says itself whose page it shows. That is compared letter by letter, not an address that was read a second time here. */
-      const where = async () => { const { frame } = (await ask('Page.getFrameTree')).frameTree; if (off && frame.unreachableUrl) throw new Error(GONE); if (![`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(frame.securityOrigin) || !mine(frame.url)) throw new Error('The page went on to an address outside this app. That was refused.'); return frame.url + (frame.urlFragment || ''); };
+      /* While one page follows another there is a moment in which the browser names none. Only a yes lets anything through, so it is asked again for a second. */
+      const where = async () => {
+        for (const till = Date.now() + 1000; ; await rest(50)) {
+          const { frame } = (await ask('Page.getFrameTree')).frameTree; if (off && frame.unreachableUrl) throw new Error(GONE);
+          if ([`http://localhost:${port}`, `http://127.0.0.1:${port}`].includes(frame.securityOrigin) && mine(frame.url)) return frame.url + (frame.urlFragment || '');
+          if (Date.now() < till) continue;
+          throw new Error(frame.unreachableUrl && mine(frame.unreachableUrl) ? `The browser could not show ${new URL(frame.unreachableUrl).pathname.slice(0, 120)} of this app: it sends the visitor round in a circle, or the connection broke off.` : 'The page went on to an address outside this app. That was refused.');
+        }
+      };
       await where(); const again = async () => { const done = new Promise(r => { loaded = r; }); await ask('Page.reload'); await done; };
       const shoot = async ({ width, height, dark, from }) => {
         /* the part of a long page that begins so far down, or its end */
