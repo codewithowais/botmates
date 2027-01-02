@@ -344,3 +344,13 @@ test('a stuck step comes back neither during a pause nor over the limit, and a p
     J.spent = spent; j.most = 0; delete j.why; await J.look(j); assert.equal(one.aside, undefined, 'now its turn has come'); assert.ok(o.team.heard.length >= asked);
   } finally { await o.close(); }
 });
+
+test('a step that waited for the owner has its turn right after the running one, once the owner has answered', async () => {
+  const plan = JSON.stringify({ name: 'Shop', about: 'x', phases: ['Phone', 'Two', 'Three'].map(title => ({ title, goal: 'g', checks: ['c'], needs: [] })) }), order = []; let free; const gate = new Promise(r => { free = r; }); let up = false;
+  const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', plan); const title = o.store.data.chats.find(c => c.work?.dir === dir)?.title || t; order.push(/Phone/.test(title) ? 'Phone' : /Two/.test(title) ? 'Two' : /Three/.test(title) ? 'Three' : 'last'); put(dir, `src/${path.basename(path.dirname(dir))}.js`, crypto.randomUUID()); return /Phone/.test(title) && !up ? { build: true, review: true, test: 'yes', say: 'PHASE: waits: the phone, \`npm run phone\`' } : /Two/.test(title) ? { ...GOOD, first: () => gate } : GOOD; });
+  try {
+    await o.begin({ alone: true }); const j = await o.wait('the second is at work', j => j.works && j.phases[0].aside && j.phases[1].now && j); assert.equal(j.phases[0].start.command, 'npm run phone'); assert.ok(j.phases[0].start.since, 'with the warning');
+    await assert.rejects(o.post('journey/ready', { id: j.id, title: 'Two' }), /does not wait/); up = true; await o.post('journey/ready', { id: j.id, title: 'Phone' }); await quiet(o); const now = o.j(); assert.equal(now.phases[0].ready, true); assert.equal(now.phases[1].now, true, 'never in the middle of the running one'); assert.deepEqual(order, ['Phone', 'Two']);
+    free(); await o.wait('the end', j => j.state === 'done'); assert.deepEqual(order, ['Phone', 'Two', 'Phone', 'Three', 'last']); assert.ok(o.team.heard.some(t => /runs now: `npm run phone`/.test(t)));
+  } finally { free(); await o.close(); }
+});

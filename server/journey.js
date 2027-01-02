@@ -258,8 +258,8 @@ export class Journeys {
   /* nobody works on it right now */
   idle(j) { const c = this.chat(this.now(j)?.chatId || j.plan); return !c || this.runner.status(c.id) === 'idle'; }
   save(j) { this.store.save(true); this.changed(j.projectId); }
-  /* The phase that is being done. One that is stuck stands aside while others can be built that do not need it; when there are none left, its turn comes again. */
-  now(j) { return j.state === 'running' ? j.phases.find(p => !p.done && !p.aside && this.may(j, p)) || j.phases.find(p => !p.done && p.aside) || j.phases.find(p => !p.done) : null; }
+  /* The phase that is being done. One that is stuck stands aside while others can be built that do not need it; when there are none left, its turn comes again. Once the owner has answered, it is the next one after what is being done now. */
+  now(j, fresh) { return j.state === 'running' ? !fresh && j.phases.find(p => !p.done && !p.aside && p.chatId) || j.phases.find(p => !p.done && p.aside?.ready) || j.phases.find(p => !p.done && !p.aside && this.may(j, p)) || j.phases.find(p => !p.done && p.aside) || j.phases.find(p => !p.done) : null; }
   may(j, p, seen = new Set()) {
     if (!j.phases.some(x => x.aside)) return true; if (p.last || !p.needs || seen.has(p)) return false; seen.add(p);
     return p.needs.every(t => { const x = j.phases.find(x => x.title === t); return !x || x.done || !x.aside && this.may(j, x, new Set(seen)); });
@@ -267,7 +267,7 @@ export class Journeys {
   /* Only for a team that goes on by itself, and only what concerns this one phase. What a second phase waits for as well, such as the database, is asked for at once: every other one would stop there too. */
   setAside(j, why, note) {
     const p = this.now(j); if (!j.auto || j.paused || !p?.chatId || p.aside || !STUCK.has(why) || why === 'waits' && j.phases.some(x => x.aside?.command && x.aside.command === j.command)) return false;
-    p.aside = { why, note, at: Date.now(), ...(why === 'waits' ? { command: j.command } : {}) }; if (this.now(j).aside) { delete p.aside; return false; }
+    p.aside = { why, note, at: Date.now(), ...(why === 'waits' ? { command: j.command, folder: j.folder } : {}) }; if (this.now(j).aside) { delete p.aside; return false; }
     for (const k of ['why', 'note', 'seen', 'command', 'folder']) delete j[k]; this.save(j); this.poke(j.projectId); return true;
   }
   /* a pause and the limit in dollars hold whatever would begin new work */
@@ -286,7 +286,7 @@ export class Journeys {
       /* it goes on without the owner, but nobody works right now */
       rest: s !== 'idle' || !c ? '' : c.goOnAt ? 'later' : c.work.state === 'queued' ? this.desk.budget?.full() ? 'day' : 'line' : '', joins: j.state === 'agree' ? (j.team || []).filter(n => this.spare(j.projectId, j).includes(n)).map(titled) : [], asks: s === 'waiting', works: s === 'working', chatId: c?.id || null,
       ...(j.state === 'agree' && j.asked?.length ? { asked: j.asked.map((t, i) => ({ text: t, steps: j.phases.flatMap((x, k) => x.covers?.includes(i + 1) ? [k + 1] : []) })) } : {}),
-      phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), ...(x.aside ? { aside: x.aside.why, asideNote: x.aside.note || '' } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
+      phases: (j.phases || []).map(x => ({ title: x.title, goal: x.goal, checks: x.checks, done: !!x.done, ...(x.done && x.untried ? { untried: x.untried } : {}), ...(x.aside ? { aside: x.aside.why, asideNote: x.aside.note || '', ...(x.aside.ready ? { ready: true } : x.aside.command ? { start: { command: x.aside.command, folder: x.aside.folder, ...startsOf(x.aside.command, x.aside.folder, j.began, this.store.project(projectId).path) } } : {}) } : {}), now: x === p, chatId: this.chat(x.chatId)?.id || null })) };
   }
 
   async start({ projectId, text, alone, most, mode, model }) {
@@ -342,11 +342,18 @@ export class Journeys {
     return this.alone(this.one(id), async j => {
       if (j.state !== 'running') throw new UserError('Nothing is being built right now.'); const left = j.phases.filter(p => !p.done), to = (Array.isArray(list) ? list : []).map(x => left.find(p => p === j.phases[x?.at] && p.title === x.title));
       if (to.length !== left.length || to.includes(undefined) || new Set(to).size !== to.length) throw new UserError('The steps have changed since you looked at them. Look at them again.');
-      const p = this.now(j), c = this.chat(p.chatId), then = this.now({ ...j, phases: [...j.phases.filter(p => p.done), ...to] }); if (then !== p && p.chatId) {
+      const p = this.now(j), c = this.chat(p.chatId), then = this.now({ ...j, phases: [...j.phases.filter(p => p.done), ...to] }, true); if (then !== p && p.chatId) {
         if (c && (this.runner.status(c.id) !== 'idle' || c.work?.state === 'copying')) throw new UserError('The team works on the first step right now. Stop it, or wait until it is done. Then you can put it off.');
         if (c) { calm(c); this.unstart(c); } (p.old ||= []).push(p.chatId); for (const k of ['chatId', 'tries', 'reviewed', 'half', 'blind', 'unsteady', 'untried', 'undone', 'aside', 'again', 'late']) delete p[k]; for (const k of ['why', 'note', 'seen', 'command', 'folder']) delete j[k];
       }
       j.phases = [...j.phases.filter(p => p.done), ...to]; this.save(j);
+    });
+  }
+  /* The owner has answered a step that stands aside: what it waited for runs now, or it may try again. title: a list that has changed meanwhile is refused. */
+  ready(id, title) {
+    return this.alone(this.one(id), async j => {
+      const p = j.phases.find(x => !x.done && x.aside && x.title === title); if (j.state !== 'running' || !p) throw new UserError('This step does not wait any more.'); if (!['waits', 'open'].includes(p.aside.why)) throw new UserError('Open the task of this step first, and look at it there.');
+      for (const x of j.phases) if (x === p || p.aside.command && x.aside?.command === p.aside.command) { x.aside.ready = true; if (x.aside.why === 'waits') x.aside.ran = true; } this.save(j);
     });
   }
   /* The owner says: go on. What that means depends on why it waits. */
