@@ -1,3 +1,7 @@
+### New in 0.50
+
+- **No long speed check without a reason.** In a whole product, the check of the speed with a lot of data runs when a step changed the data structure, a query or work on many rows, and once more at the very end. In our trial it took ten to fifty minutes in several steps, also in steps that changed nothing it measures.
+
 ### New in 0.49
 
 - **Nothing of a long request gets lost.** In a whole product each step was told only the first 3,000 characters of what you wrote. Now it gets all of it. The plan lists every separate thing you asked for, and a plan that leaves one out goes back to the team by itself. Before you agree you see the list, and which step builds what. At the end the team tries each one in the running product.
