@@ -417,6 +417,15 @@ test('a limit in dollars is called a limit, Codex and "Plan only" do not begin w
   } finally { await o.close(); }
 });
 
+test('the owner puts the steps into another order, also the one that was begun, and nothing done is lost', async () => {
+  const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('One', 'Phone', 'Three')); const p = phase(t) || 9; put(dir, `src/${p}-${o?.team.heard.length || 0}.js`, 'export default 1;\n'); return /^Phone/m.test(t) && !/PHASE: waits: x/.test(t) ? { build: true, say: 'PHASE: waits: x, `npm run x`' } : GOOD; });
+  try {
+    await o.begin({ alone: true }); const at = await o.wait('the second step waits', j => j.why === 'waits' && j), list = at.phases.map((x, i) => ({ at: i, title: x.title })).filter(x => !at.phases[x.at].done); assert.deepEqual(list.map(x => x.title), ['Phone', 'Three', 'The whole product, with fresh eyes']);
+    const say = async l => o.post('journey/order', { id: at.id, steps: l }).then(() => '', e => e.message); for (const l of [undefined, [], list.slice(1), [...list, { at: 0, title: 'One' }], [list[0], list[0], list[1]], [{ at: 1, title: 'Three' }, list[1], list[2]], [{ at: 0, title: 'One' }, list[1], list[2]], ['x', null, 3]]) assert.match(await say(l), /steps have changed/, JSON.stringify(l)); assert.equal(o.j().phases[1].title, 'Phone');
+    const began = at.chatId; assert.equal(await say([list[1], list[2], list[0]]), ''); assert.deepEqual(o.j().phases.map(x => x.title), ['One', 'Three', 'The whole product, with fresh eyes', 'Phone']); assert.equal(o.j().phases[0].done, true); assert.notEqual(o.j().why, 'waits');
+    const again = await o.wait('the phone is last and begins anew', j => j.why === 'waits' && j); assert.deepEqual(again.phases.map(x => x.done), [true, true, true, false]); assert.notEqual(again.chatId, began); const old = o.store.data.chats.find(c => c.id === began); assert.ok(old && old.work.state !== 'removed', 'the task of the first try stays'); assert.ok(o.desk.journeys.spent(o.desk.journeys.of(o.p.id)) >= 0);
+  } finally { await o.close(); }
+});
 test('a part that the owner adds from a stopped step does not finish the step', async () => {
   let hold = true; const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('One')); if (hold) { put(dir, 'src/half.js', 'x'); return { hold: true }; } put(dir, 'src/rest.js', 'x'); return GOOD; }); try {
     await o.begin(); const { id } = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id }); const { chatId } = await o.wait('work', j => j.works && j); await new Promise(r => setTimeout(r, 300)); await o.post('stop', { chatId }); await o.wait('the stop', j => j.why === 'stopped');

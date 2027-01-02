@@ -355,6 +355,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/journey/limit': b => { journeys.limit(b.id, b.most); return {}; },
     'POST /api/journey/go': async b => { await journeys.go(b.id, b.seen); return {}; },
     'POST /api/journey/pause': b => { journeys.pause(b.id); return {}; },
+    'POST /api/journey/order': async b => { await journeys.order(b.id, b.steps, c => resume.clear(c)); return {}; },
     'POST /api/journey/end': b => { journeys.end(b.id); return {}; },
     'GET /api/workflows': () => workflows.list(),
     'POST /api/workflows': b => workflows.save(b),

@@ -295,6 +295,19 @@ export class Journeys {
   /* also while a step is being built: it counts from the next look on */
   limit(id, most) { const j = this.one(id); if (!['running', 'planning'].includes(j.state)) throw new UserError('Nothing is being built right now.'); j.most = this.dollars(most); delete j.step; this.save(j); if (j.why === 'money' && (!j.most || this.spent(j) < j.most)) { delete j.why; this.save(j); this.poke(j.projectId); } }
   pause(id) { const j = this.one(id); if (j.state !== 'running') throw new UserError('Nothing is being built right now.'); j.paused = true; this.save(j); }
+  /* The owner puts the steps that are not done into another order. list: [{ at: place now, title }, ...], so an order for a list that has changed meanwhile is refused.
+     The step that is being done can be put off too, when nobody works on it: its task stays as it is, and the step begins anew when its turn comes. */
+  order(id, list, calm = () => {}) {
+    return this.alone(this.one(id), async j => {
+      if (j.state !== 'running') throw new UserError('Nothing is being built right now.'); const left = j.phases.filter(p => !p.done), to = (Array.isArray(list) ? list : []).map(x => left.find(p => p === j.phases[x?.at] && p.title === x.title));
+      if (to.length !== left.length || to.includes(undefined) || new Set(to).size !== to.length) throw new UserError('The steps have changed since you looked at them. Look at them again.');
+      const p = left[0], c = this.chat(p.chatId); if (to[0] !== p && p.chatId) {
+        if (c && (this.runner.status(c.id) !== 'idle' || c.work?.state === 'copying')) throw new UserError('The team works on the first step right now. Stop it, or wait until it is done. Then you can put it off.');
+        if (c) { calm(c); this.unstart(c); } (p.old ||= []).push(p.chatId); for (const k of ['chatId', 'tries', 'reviewed', 'half', 'blind', 'unsteady', 'untried', 'undone']) delete p[k]; for (const k of ['why', 'note', 'seen', 'command', 'folder']) delete j[k];
+      }
+      j.phases = [...j.phases.filter(p => p.done), ...to]; this.save(j);
+    });
+  }
   /* The owner says: go on. What that means depends on why it waits. */
   go(id, seen) {
     return this.alone(this.one(id), async j => {
