@@ -14,7 +14,7 @@ import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold } from './walls.js';
 import { begins, builds, cutOff, ended, looker, stageOf, told } from './progress.js';
-import { installs, onlyWaits, patches, sameNumber, seen, takesBack, wholeCheck, writes } from './beside.js';
+import { installs, onlyWaits, patches, sameNumber, seen, takesBack, waitsLong, wholeCheck, writes } from './beside.js';
 import { visible } from '../web/diff.js'; import { sameAgent } from '../web/role.js';
 import { plainAsk, kindsOf, unboxed } from './plain.js';
 import { openElsewhere } from './elsewhere.js';
@@ -390,6 +390,8 @@ export class Runner {
     if (!i.agent_id && l.items.some(x => x.who && x.agentId && x.status === 'running') && onlyWaits(i.tool_input?.command)) {
       /* said once; who does it again while nobody has begun or ended rests at once, without another answer */
       const now = l.items.filter(x => x.who && x.status === 'running').map(x => x.id).join(), again = l.idled === now; l.idled = now; return { ...(again ? { continue: false, stopReason: 'The agents are at work.' } : {}), ...this.no('your agents are at work, and waiting with a command only costs. End your turn now: you are told when they finish.') }; }
+    /* What an agent has read is kept for five minutes at the service. A longer wait in one step makes it read its whole chat again, at twelve times the price. */
+    if (i.agent_id && !i.tool_input?.run_in_background && waitsLong(i.tool_input?.command, i.tool_input?.timeout)) return this.no('this waits longer than four minutes in one step, and after five all you have read must be read again from the start, which costs much. Wait at most 240 seconds at a time (sleep 240, or for a loop a timeout of 240000), look, and wait again if it is not there yet. Better: do something else of your task meanwhile.');
     const more = this.others(l, i.agent_id), mine = this.runOf(l, i.agent_id); if (!more || !more.length && !mine) return {}; const cwd = i.cwd || dir, command = i.tool_name === 'PowerShell' ? String(i.tool_input?.command || '').replace(/\\/g, '/') : i.tool_input?.command, names = [...new Set(more.map(nameOf))].join(', '), tops = (l.chat.work?.copies?.map(k => k.dir) || [dir]).map(d => placeOf(d)), under = (f, d) => f === d || f.startsWith(d + path.sep), no = this.no;
     const held = [...l.wrote || []].filter(([, x]) => x.run.agentId !== i.agent_id && x.run.status === 'running');
     if (more.length) for (const { path: p, all, fits } of takesBack(command, cwd)) { const at = placeOf(p); if (all ? tops.some(top => under(at, top) || under(top, at)) : held.some(([f]) => fits ? fits(f) : under(f, at))) return no(`${names} ${more.length > 1 ? 'are' : 'is'} at work in the same files, and this would take back their changes too. To see how it was before, use a copy in a new temporary folder (mktemp -d "\${TMPDIR:-/tmp}/bm.XXXXXX"). To take back something of your own, name only your files.`); }

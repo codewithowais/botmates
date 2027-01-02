@@ -10,7 +10,7 @@ import { mayRead } from '../server/skills.js';
 import { Runner } from '../server/runner.js';
 import { elsewhere, foreign, placeNamed } from '../server/platform.js';
 import { toItems, serves, unended } from '../server/messages.js';
-import { drive, installs, onlyWaits, patches, sameNumber, takesBack, wholeCheck, writes } from '../server/beside.js';
+import { drive, installs, onlyWaits, patches, sameNumber, takesBack, waitsLong, wholeCheck, writes } from '../server/beside.js';
 import { builds, progress, stageOf } from '../server/progress.js';
 import { kindOf, managerPrompt, rolesRules } from '../server/standards.js';
 import { codeRules, eyeOf } from '../server/skills.js';
@@ -269,6 +269,15 @@ test('a long check of the whole is not started again by a builder, and a part of
   const t = await team(); t.r.limits.whole = -1; t.go('q', 'qa-engineer', 'x'); assert.equal(await t.run('q', 'true; npm test'), ''); t.go('a', 'backend-engineer', 'y');
   assert.match(await t.run('a', 'npm test'), /takes long.*Run only the tests of what you changed/); assert.equal(await t.run('a', 'npm test'), '', 'the second try goes through'); assert.equal(await t.run('a', 'npm run lint'), ''); assert.equal(await t.run('q', 'npm test'), '', 'who tests may');
   t.go('b', 'frontend-engineer', 'z'); t.r.limits.whole = 60000; assert.equal(await t.run('b', 'npm run check'), ''); assert.equal(await t.run('b', 'npm run check'), '', 'a quick one holds nobody up'); for (const x of 'qab') t.over(x); t.r.close(t.chat.id);
+});
+test('a setting in front of a command does not hide it, also when its value is a path', () => {
+  for (const c of ['npm test', 'A=1 npm test', 'LOG=/tmp/x/y.log npm test', 'LOG=/tmp/x; npm test', 'A=/a/b B=/c/d npm test']) assert.equal(wholeCheck(c), 'npm test', c);
+});
+test('an agent waits at most four minutes in one step, and a command that works may take its time', async () => {
+  const loop = 'until grep -q "^prove [0-9]" /tmp/x/b.output; do sleep 15; done; tail -20 /tmp/x/b.output', long = [['sleep 590; uptime'], ['cd /p; sleep 420; grep -n "a" b.ts | head'], ['sleep 5m'], ['sleep 340; node a.mjs'], [loop, 600000], ['f=/tmp/l; for i in $(seq 1 118); do grep -q "^exit" $f && break; sleep 5; done; cat $f', 600000], ['until [ -s /tmp/a ]; do sleep 2; done', 300000]];
+  const fine = [['sleep 240; cat out.txt'], ['sleep 3; npm test', 600000], [loop, 240000], [loop], ['until curl -sf localhost:4630; do sleep 1; done; node setup.mjs', 600000], ['npm test', 600000], ['echo sleep 900'], ['grep -rn "sleep 900" server', 600000], ['node -e "setTimeout(() => {}, 9e5)"', 600000], ['for f in a b; do node $f; sleep 1; done', 600000]];
+  for (const [c, t] of long) assert.ok(waitsLong(c, t), c); for (const [c, t] of fine) assert.equal(waitsLong(c, t), false, c);
+  const t = await team(); t.go('a', 'backend-engineer', 'x'); assert.match(await t.run('a', 'sleep 590'), /at most 240 seconds at a time/); assert.match(await t.run('a', 'sleep 590'), /240 seconds/, 'each time'); assert.equal(await t.run('a', 'sleep 240'), ''); assert.deepEqual(t.r.mayRun(t.l, { tool_name: 'Bash', tool_use_id: 'bg', agent_id: 'a', tool_input: { command: 'sleep 9000', run_in_background: true } }, t.app), {}, 'beside the talk it holds up nobody'); t.over('a'); t.r.close(t.chat.id);
 });
 test('the manager does not wait with a command while its agents work', async () => {
   const t = await team(); assert.equal(await t.run('', 'sleep 5'), '', 'nobody is at work'); t.go('a', 'backend-engineer', 'x');

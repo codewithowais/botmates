@@ -33,6 +33,7 @@ function split(text) {
 /* The command itself: without settings, words of the shell, and programs that only start another one */
 function bare(w) {
   const { to, doc } = w; w = [...w]; for (;;) {
+    if (/^\w+=/.test(w[0] || '')) { w.shift(); continue; }   /* before the name is taken from it: the value may hold a path */
     if (/^(\w+=.*|then|do|else|elif|if|while|until|!|\{|nohup|exec|time|sudo|env|command|nice|timeout)$/s.test(path.basename(w[0] || ''))) { const by = path.basename(w.shift()); if (by === 'command' && /^-[vV]/.test(w[0] || '')) return []; const own = { nice: /^-n$/, timeout: /^-[sk]$/, env: /^-u$/, sudo: /^-u$/ }[by]; while (own && w[0]?.startsWith('-') || by === 'time' && w[0] === '-p') { const f = w.shift(); if (own?.test(f)) w.shift(); } if (by === 'timeout') w.shift(); }
     else return Object.assign(w.length ? [path.basename(w[0]).replace(/\.(exe|cmd)$/i, ''), ...w.slice(1)] : w, { to, doc });
   }
@@ -145,6 +146,13 @@ export function onlyWaits(command) {
   if (String(command ?? '').split('\n').every(l => /^\s*(#|$)/.test(l))) return true; const all = parts(command, path.sep).map(p => p.w);
   if (!/\b(cd|pushd|popd)\b/.test(command) && all.length && all.every(w => !w.to && /^(echo|printf|true|:|wait)$/i.test(w[0]) && !w.some(dark))) return true;
   return all.some(w => /^(sleep|start-sleep)$/i.test(w[0])) && all.every(w => !w.to && /^(sleep|start-sleep|echo|printf|true|:|date|for|done)$/i.test(w[0]));
+}
+/* A wait of more than about four minutes in one step: "sleep 590", or a loop that only looks whether something is there ("until grep -q done log; do sleep 5; done") and may run that long. Where the loop is followed by work of its own, the time may be meant for that, so nothing is said. */
+const LOOKING = /^(sleep|start-sleep|echo|printf|true|:|date|for|seq|done|break|fi|test|\[\[?|grep|egrep|rg|cat|head|tail|sed|awk|wc|ls|uptime|ps|pgrep|lsof|kill|curl|sort|uniq|tr|cut)$/i, SPAN = { s: 1, m: 60, h: 3600, d: 86400 };
+export function waitsLong(command, timeout, most = 270) {
+  const all = parts(command, path.sep).map(p => p.w), naps = all.filter(w => /^sleep$/i.test(w[0])); if (!naps.length) return false;
+  if (naps.some(w => w.slice(1).reduce((n, x) => { const m = /^(\d+(?:\.\d+)?)([smhd]?)$/.exec(x); return m ? n + m[1] * SPAN[m[2] || 's'] : n; }, 0) > most)) return true;
+  return Number(timeout) > most * 1000 && /(^|[\s;&|])done(?![\w-])/.test(command) && all.every(w => !w.length || LOOKING.test(w[0]));
 }
 /* What a file looks like from outside: cheap, also for fifty of them */
 const isFolder = f => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
