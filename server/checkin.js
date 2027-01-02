@@ -1,6 +1,6 @@
 /* BotMates speaks first: free reminders about things that wait, and, if the owner wants it, a daily message from the assistant. */
 import { UserError } from './store.js';
-import { nextTime, tooFar } from './extras.js';
+import { newZone, nextTime, tooFar } from './extras.js';
 
 const HOUR = 3600000, TOPICS = { answers: 'Questions and approvals that wait for you', ready: 'Finished work that is not in its project yet', stuck: 'Work that stopped or failed', ideas: 'One useful next step for the project you used last' };
 export class CheckIn {
@@ -19,7 +19,7 @@ export class CheckIn {
   }
   async tick(at = Date.now()) {
     const c = this.now; if (c.reminders) this.remind(at);
-    if (c.on && tooFar(c, at)) c.next = nextTime(c, at);   /* the clock was wrong before */
+    const moved = newZone(c); if (c.on && (tooFar(c, at) || moved && c.next > at)) c.next = nextTime(c, at);   /* the clock was wrong before */
     if (!c.on || !c.next || c.next > at) return;
     /* the next time is saved first, so a problem can never send it again and again */
     c.next = nextTime(c, at); c.last = at; delete c.error; this.store.save(); try { await this.send(this.text()); } catch (e) { c.error = e.message; this.store.save(); this.say({ title: `Your daily check-in did not come: ${e.message}`, text: '' }); }

@@ -39,3 +39,13 @@ test('a schedule or a check-in that could not start is told, and the next answer
   /* in the whole program: the limit in dollars, for example, keeps the message from going out */
   ensurePersonal(a.store, path.join(dir, 'data')); const heard = []; a.checkin.say = n => heard.push(n); a.runner.send = async () => { throw new UserError('The limit is reached.'); }; await assert.rejects(a.checkin.send('x'), /limit/); const chat = a.store.data.chats.find(c => c.agent); assert.ok(chat); a.checkin.done(chat.id); assert.deepEqual(heard, []); a.previews.closeAll();
 });
+test('after a journey to another time zone a schedule and the check-in come at the same time of the day there', async () => {
+  const { Schedules } = await import('../server/extras.js'), { CheckIn } = await import('../server/checkin.js'), dir = temp(), a = createApp({ dataDir: path.join(dir, 'data') }), folder = path.join(dir, 'p'), was = process.env.TZ, ran = []; fs.mkdirSync(folder); const p = a.store.addProject(folder), zone = z => { process.env.TZ = z; }, at = ms => new Date(ms).toTimeString().slice(0, 5);
+  try {
+    zone('Asia/Karachi'); const s = new Schedules(a.store, x => { ran.push(x.text); return { id: 'x' }; }), x = s.save({ projectId: p.id, text: 'Tests', every: 'day', at: '09:00' }), sent = [], c = new CheckIn({ store: a.store, facts: () => ({ waiting: [], ready: [], stuck: [], last: '' }), say: () => {}, send: async () => { sent.push(1); } }); c.save({ on: true, every: 'day', at: '09:00', topics: ['answers'], reminders: false });
+    const early = x.next - 6 * 36e5; await s.tick(early); await c.tick(early); assert.equal(at(x.next), '09:00'); const first = x.next; zone('Europe/London'); assert.notEqual(at(x.next), '09:00');
+    await s.tick(early + 20000); await c.tick(early + 20000); assert.deepEqual([at(x.next), at(c.now.next)], ['09:00', '09:00']); await s.tick(first + 1000); await c.tick(first + 1000); assert.deepEqual([ran, sent], [[], []], 'not in the middle of the night'); await s.tick(x.next + 1000); await c.tick(c.now.next + 1000); assert.deepEqual([ran.length, sent.length], [1, 1]);
+    /* a time that passed meanwhile is not lost */
+    zone('Asia/Karachi'); await s.tick(x.next + 1000); assert.equal(ran.length, 2);
+  } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; } a.previews.closeAll();
+});

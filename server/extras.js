@@ -19,6 +19,9 @@ export function nextTime({ every, day = 1, at }, from = Date.now()) {
 const LONGEST = { hour: 1, day: 25, weekdays: 73, week: 169 };
 export const tooFar = (s, now) => !!s.next && s.next - now > (LONGEST[s.every] + 1) * 3600000;
 
+/* The owner has travelled: nine o'clock is nine o'clock there. "next" was worked out in the zone before, and would come in the middle of the night or hours too late. Says so once, and keeps the new zone in "of". */
+export function newZone(of) { const z = Intl.DateTimeFormat().resolvedOptions().timeZone, was = of.zone; if (was === z) return false; of.zone = z; return !!was; }
+
 export class Schedules {
   /* say: a word to the owner, who may not look at this page for weeks */
   constructor(store, start, changed = () => {}, say = () => {}) { Object.assign(this, { store, start, changed, say }); store.data.schedules ||= []; }
@@ -45,7 +48,7 @@ export class Schedules {
   /* A time that passed while BotMates was closed counts once. */
   async tick(now = Date.now()) {
     const here = this.list(); for (const s of this.store.data.schedules) if (!here.includes(s) && s.next && s.next <= now) s.next = nextTime(s, now);   /* what passed without its project is not made up for */
-    for (const s of here) { if (s.on && tooFar(s, now)) { s.next = nextTime(s, now); this.store.save(); } if (s.on && s.next && s.next <= now && this.list().includes(s)) await this.run(s, now, 'time'); }
+    const moved = newZone(this.store.data); for (const s of here) { if (s.on && (tooFar(s, now) || moved && s.next > now)) { s.next = nextTime(s, now); this.store.save(); } if (s.on && s.next && s.next <= now && this.list().includes(s)) await this.run(s, now, 'time'); }
   }
 }
 
