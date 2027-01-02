@@ -21,7 +21,7 @@ export function tableIn(text, team) {
   if (rows.some((r, i) => rows.some((o, k) => k !== i && r.files.some(f => o.files.some(g => under(f, g)))))) return null;
   return rows.map(({ part, who, needs }) => { const names = FREE.test(needs) ? [] : needs.split(/\s*(?:[,;&+]|\sand\s)\s*/i).map(n => rows.find(r => r.part !== part && samePart(r.part, n))?.part); return { part, who, needs: names.every(Boolean) ? names : null }; }).filter(r => team.includes(r.who) && builds(r));
 }
-const names = (job, part) => new RegExp(`(^|[^\\p{L}\\p{N}])${part.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'iu').test(job);
+const names = (job, part) => new RegExp(`(^|[^\\p{L}\\p{N}])${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'iu').test(job);
 /* The one sentence for the manager when the table has more builders than began, or ''. items: the chat of the manager, at a moment when all it has sent has begun. Only the first builders after the newest design count: later somebody may have changed the plan. */
 export function unstarted(items, team, most) {
   const at = items.findLastIndex(x => x.who && stageOf(x.who) === 1 && role(x.who) !== 'ux-designer'), design = items[at]; if (!design || design.status !== 'done') return null;

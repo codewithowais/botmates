@@ -25,7 +25,7 @@ export function headOf(job) {
 export const partOf = job => headOf(job).part;
 export const samePart = (a, b) => low(String(a || '')) === low(String(b || ''));
 
-const pieces = s => s.split(/\s*(?:[,&+/]|\s(?:and|aur|und)\s)\s*/iu).filter(Boolean), inside = (text, name) => new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')}($|[^\\p{L}\\p{M}\\p{N}])`, 'iu').test(text);
+const pieces = s => s.split(/\s*(?:[,&+/]|\s(?:and|aur|und)\s)\s*/iu).filter(Boolean), inside = (text, name) => new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{M}\\p{N}])`, 'iu').test(text);
 /* A word that means everything wins over a module beside it ("the whole phase after the Orders fix"), but not when it belongs to that module ("all screens of Orders"), and "everything except Orders" is no look that can be counted. */
 const WHOLE = /(?<![\p{L}\p{N}])(all|everything|whole|entire|complete)(?![\p{L}\p{N}])/giu, LESS = /(?<![\p{L}\p{N}])(except|excluding|without|but|not|only|just)(?![\p{L}\p{N}])/iu, OF = /^\s*(([\p{L}\p{N}-]+\s+){0,2}(of|in|for|at|on|about)\s+)?(the\s+)?$/iu;
 const LOOK = /^(review|test|check|audit|look|run|suite|round|pass|qa|acceptance|inspection)/u;

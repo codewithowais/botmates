@@ -36,6 +36,10 @@ test('each module needs a review and a test after its last change, and one look 
   assert.match(story(...two, 'q [all] x'), /begins with "\[all\]"/, 'the way out stands in the message'); assert.match(again('Nobody has reviewed the last change of Orders.'), /descriptions that begin with "\[all\]"/);
 });
 
+test('a part may have any name a manager writes, also with a hyphen or signs of a pattern', () => {
+  for (const name of ['Setup, database, sign-in', 'sign-in', 'A+B (new) [x', 'C:\\files.*']) assert.doesNotThrow(() => { const m = modulesOf([{ part: name }, { part: 'Screens' }]); looksAt({ part: '', job: `Review of ${name}: please` }, m); touches({ part: '', job: `Repair ${name}` }, m); }, name);
+  table([['', 'f [Sign-in] x', '|f [Stock] x', 'r [all] x', 'q [all] x', 'f Repair the sign-in text', 'r Sign-in: the repair', 'q Sign-in: the repair'], ['', 'f [Setup, database, sign-in] x', '|f [Screens] x', 'r Setup, database, sign-in: review', 'r Screens: review', 'q [all] x']]);
+});
 test('a team without modules is asked for no more than before, whatever stands before a colon', () => {
   for (const [a, b] of [['Review: phase 1', 'Re-review: phase 1'], ['Review: phase 1', 'Second review: phase 1'], ['Orders: review', 'Everything: last review'], ['Orders: review', 'Whole product: last review'], ['Review', 'Last round: review of everything'], ['Total: review', 'Login: check']]) for (const f of ['build', 'Phase 1: build', 'Orders: screens']) assert.equal(story(`f ${f}`, `r! ${a}`, 'f Repair: findings', `r ${b}`, 'q test'), '', `${f} | ${a} | ${b}`);
   table([['', 'f build', 'r review', 'q test'], [/^Nobody has reviewed the last change\.$/, 'f build', 'q test']]);
