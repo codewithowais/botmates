@@ -6,6 +6,7 @@ For a page or product whose look is new. Count and measure; what cannot be seen 
 |---|---|
 | A page that sells does not show the thing itself on the first screen, only words about it | Put a built piece of the product, or the real things with prices, beside or below the headline |
 | With the name covered it could belong to any other company; or it wears the uniform of its trade | Name the one real thing of this subject that could carry it, and make that large |
+| No signature detail can be named; there is only a ground, one accent and round boxes | Take the detail of the chosen look, or choose one in `modern-interface/choosing.md`, and build it so that it shows a real fact |
 | A third of the first screen or more is empty, or a part has content on one side only | Say what fills it, or close the gap |
 | All letters nearly one size, everything bold, or the plain system font | One thing clearly largest, text quiet |
 | A tool: bars, filters and heads take more than a quarter of the height, or fewer than eight rows fit at 1280 by 800 | One bar, the rest in a menu; rows of 36 to 64 px |

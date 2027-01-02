@@ -26,14 +26,22 @@ test('only those who make or judge screens hear of the design skills', () => {
 });
 
 test('every file the agents are sent to is there', () => {
-  for (const f of ['modern-interface.md', 'clear-flows.md', 'motion-with-meaning.md', 'design-check.md', 'design-check/new-look.md', ...['looks', 'system', 'selling', 'tools', 'phone'].map(n => `modern-interface/${n}.md`)]) assert.ok(fs.statSync(path.join(SHELF, f)).size > 500, f);
+  for (const f of ['modern-interface.md', 'clear-flows.md', 'motion-with-meaning.md', 'design-check.md', 'design-check/new-look.md', ...['looks', 'choosing', 'joys', 'system', 'selling', 'tools', 'phone'].map(n => `modern-interface/${n}.md`)]) assert.ok(fs.statSync(path.join(SHELF, f)).size > 500, f);
   /* every file that a skill or a role names is there, and no other is left over */
   const text = f => fs.readFileSync(path.join(SHELF, f), 'utf8'), main = text('modern-interface.md'); for (const n of ['system', 'selling', 'tools', 'phone']) assert.ok(main.includes(`\`${n}.md\``), n);
-  for (const d of ['modern-interface', 'design-check']) for (const f of fs.readdirSync(path.join(SHELF, d))) { const t = text(`${d}/${f}`); for (const [, n] of t.matchAll(/`([\w-]+\.md)`/g)) assert.ok(fs.existsSync(path.join(SHELF, d, n)) || fs.existsSync(path.join(SHELF, n)) || n === 'DESIGN.md', `${f} names ${n}`); assert.ok(f === 'looks.md' || ['modern-interface.md', 'design-check.md'].some(m => text(m).includes(f)), `nobody is sent to ${f}`); }
+  for (const d of ['modern-interface', 'design-check']) for (const f of fs.readdirSync(path.join(SHELF, d))) { const t = text(`${d}/${f}`); for (const [, n] of t.matchAll(/`([\w-]+\.md)`/g)) assert.ok(fs.existsSync(path.join(SHELF, d, n)) || fs.existsSync(path.join(SHELF, n)) || n === 'DESIGN.md', `${f} names ${n}`); assert.ok(f === 'looks.md' || f.startsWith('look-') && text('modern-interface/choosing.md').includes(`\`${f}\``) || ['modern-interface.md', 'design-check.md'].some(m => text(m).includes(f)), `nobody is sent to ${f}`); }
   assert.match(text('design-check.md'), /`design-check\/new-look\.md`/); assert.match(text('whole-product.md'), /`modern-interface\/system\.md`[\s\S]*`design-check\/new-look\.md`/);
   /* paid for with every screen: the main files stay short, the rest is read only when it is needed */
-  for (const [f, most] of [['modern-interface.md', 5656], ['design-check.md', 3000], ...['system', 'selling', 'tools', 'phone', 'looks'].map(n => [`modern-interface/${n}.md`, 6000]), ['motion-with-meaning.md', 3600], ['design-check/new-look.md', 2600]]) assert.ok(text(f).length <= most, `${f} is ${text(f).length} letters long`);
+  for (const [f, most] of [['modern-interface.md', 5656], ['design-check.md', 3000], ...['system', 'selling', 'tools', 'phone', 'looks', 'choosing', 'joys'].map(n => [`modern-interface/${n}.md`, 6000]), ['motion-with-meaning.md', 3600], ['design-check/new-look.md', 2600]]) assert.ok(text(f).length <= most, `${f} is ${text(f).length} letters long`);
   for (const n of ['modern-interface', 'clear-flows', 'motion-with-meaning', 'design-check']) assert.ok(ownSkills().some(s => s.name === n), n);
+});
+
+test('each of the eighteen looks is complete, and its letters can be read', () => {
+  const dir = path.join(SHELF, 'modern-interface'), all = fs.readdirSync(dir).filter(f => f.startsWith('look-')); assert.equal(all.length, 18); const light = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; }, apart = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  for (const f of all) {
+    const t = fs.readFileSync(path.join(dir, f), 'utf8'); assert.ok(t.length < 3000, f); for (const w of ['For:', 'Not for:', 'Layout:', 'Type:', 'Form:', 'Motion:', 'Remembered for:', 'Dense tool:', 'Start page:', 'Goes wrong:']) assert.ok(t.includes(`**${w}**`), `${f}: ${w}`); assert.match(t, /Signature:/, f);
+    for (const line of t.split('\n').filter(l => /^- \*\*(Light|Dark):/.test(l))) { const c = n => new RegExp(`\\b${n} \`(#[0-9A-F]{6})\``).exec(line)?.[1], [g, s, i, q, a, on] = [...['ground', 'surface', 'ink', 'quiet', 'accent'].map(c), /accent `#[0-9A-F]{6}` with letters `(#[0-9A-F]{6})`/.exec(line)?.[1]]; if (g && s && i && q && !/ground `#\w+` with/.test(line)) for (const on of [g, s]) for (const ink of [i, q]) assert.ok(apart(on, ink) >= 4.5, `${f}: ${ink} on ${on}`); if (a && on) assert.ok(apart(a, on) >= 4.5, `${f}: ${on} on ${a}`); }
+  }
 });
 
 test('design skills of the project come first, then the owner\u2019s, and a changed copy of ours counts', () => {

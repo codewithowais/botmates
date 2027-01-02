@@ -39,6 +39,7 @@ The title in the one bar; the facts (who has it, how urgent, by when) in the pan
 Sections at the side (a menu on a phone), each with its own address, one on the screen at a time. In it rows: words on the left, the control on the right, a fine line between, one frame around the group. A switch or choice is saved at once and says so beside it; text fields have one "Save" that appears when something changed. What cannot be undone stands last, as a quiet button with red letters.
 
 ## Numbers and charts
+If the look has a chart of its own (tuning scale, shapes, poster), take that for the one number that matters. All others:
 - First the one number that answers "is it going well", 40 px or more, with its change and the period; then two or three smaller ones without boxes. Never seven equal boxes.
 - One colour for this period, a dashed grey for the one before. Line 2 px, its ground a wash of the accent fading to nothing, three lines in the grid at most, the last point marked with its value. Bars with 3 px corners, the best or worst one in the accent, the others grey. Words at the lines, no legend for two. A table behind it for those who want it. Words are HTML under the drawing, never letters in an SVG that shrinks: on a phone they become 5 px.
 

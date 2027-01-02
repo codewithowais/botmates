@@ -56,6 +56,7 @@ Go through this list when you plan and again at the end. For each line: which ph
 ## The files that carry it
 
 - `docs/product/PLAN.md`: who it is for, how it is built, rules that are never broken, the phases.
+- `README.md`: what it is in two sentences, then **real pictures of the app as it is now** (wide and phone, with example data, in `docs/screenshots/`), how to start it, how to test it. When a phase changes how the main screens look, whoever tested them puts the new pictures in place of the old ones.
 - `docs/product/PROGRESS.md`: after each phase what works, how it was checked, what was decided, what is weak. Short: whoever goes on reads only this and the plan.
 
 ## Finish a phase

@@ -37,7 +37,7 @@ The product as hero:
 One content width of 1160 to 1280 and one left edge for everything that is not meant to run out. Between parts 96 to 160 px, inside a part 24 to 40. No part is half empty: a heading on the left alone beside a list on the right is a hole.
 
 ## Without photos
-Draw no food, people or buildings, use no emoji, leave no grey boxes. Letters, colour, real lists, a map of hours and the product itself carry a page. Say in the report where a photo would help most, and in what size.
+Use no emoji and leave no grey boxes. Letters, colour, real lists, a map of hours and the product itself carry a page. Draw only as a system: pattern and figures made of basic forms with one line and few colours, as the look says, and looked at in the picture; a single clumsy drawing of food or a person is worse than none. Say in the report where a photo would help most, and in what size.
 
 ## The one movement
 One moment when it opens or along the scroll, at the idea: see motion-with-meaning. Everything can be read without it.

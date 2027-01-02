@@ -7,16 +7,16 @@ Hand over three things, all in the project:
 2. **The parts** with all their states: button (filled, quiet, danger; hover, focus, busy, off), field (empty, filled, wrong, off), choice, switch, tag, row, menu, dialog, side panel or sheet, message, empty place, waiting shape, and the frame of the app with its navigation.
 3. **The style page,** a route such as `/style` that is not shown to customers, or `style.html`: every value and part once, with real words, in light and dark side by side (`color-scheme: dark` on one half). It uses the real parts, never copies of them. Whoever builds a screen looks here first. Whoever needs a new part adds it here first.
 
-And `DESIGN.md`, at most one page: the five lines of the direction, what each colour may be used for, and five things that are not done here.
+And `DESIGN.md`, at most one page: the look by number and name with its signature detail and movement, the five lines of step 2, what each colour may be used for, and five things that are not done here.
 
 ## Values
 
-Change the two hues, then look. `--c-` stands before every colour: a length with the name of a colour (`--line: 3rem`) has turned all borders of a product black, and nobody saw it in the code.
+The names stay, so that every part finds them. **The values are those of the chosen look:** its ground, surface, ink, quiet, accents, corners, line, depth, letters and movement. What stands below is only the form, with grey in it: a product that still has these numbers has no look yet. `--c-` stands before every colour: a length with the name of a colour (`--line: 3rem`) has turned all borders of a product black, and nobody saw it in the code.
 
 ```css
 :root {
   color-scheme: light dark;
-  --hue: 250; --acc: 25;                       /* the breath in the greys; the accent */
+  --hue: 250; --acc: 25;                       /* only for shades the look does not name */
   --c-page:    light-dark(oklch(97.5% .004 var(--hue)), oklch(16% .012 var(--hue)));
   --c-surface: light-dark(oklch(100% 0 0),              oklch(20% .014 var(--hue)));
   --c-raised:  light-dark(oklch(100% 0 0),              oklch(25% .016 var(--hue)));  /* menus, dialogs */
@@ -37,6 +37,7 @@ Change the two hues, then look. `--c-` stands before every colour: a length with
   --r-s: 6px; --r-m: 10px; --r-l: 16px;        /* inside = outside minus the space between */
   --lift: 0 0 0 1px var(--c-line), 0 1px 2px oklch(20% .03 var(--hue) / .06), 0 12px 32px -12px oklch(20% .03 var(--hue) / .22);
   --quick: 120ms; --calm: 220ms; --ease: cubic-bezier(.2, .8, .2, 1);
+  --sign-time: 400ms; --ease-sign: linear;     /* the signature movement of the look */
 }
 [hidden] { display: none !important }
 :focus-visible { outline: 2px solid var(--c-strong); outline-offset: 2px }
@@ -46,7 +47,7 @@ Change the two hues, then look. `--c-` stands before every colour: a length with
 In dark add light from above to what lies on top: `box-shadow: inset 0 1px 0 oklch(100% 0 0 / .07)`. Measure the accent against its letters, each hue needs its own lightness: about 54 % with white letters. A bright one (yellow, lime, orange) is the other way round: 80 to 88 % in both themes, `--c-on` at 25 %, and `--c-strong` a dark tone for text in light, such as `oklch(45% .09 165)`, because bright letters on white cannot be read.
 
 ## Sizes of letters
-Tool: 12, 13, 14, 16, 20, 28. Page: 15, 17, 20, 28, 44, then `clamp(2.6rem, 6.4vw, 6rem)`. Open fonts with a character, as a file: Geist, Instrument Sans, Hanken Grotesk, Figtree (tools); Bricolage Grotesque, Familjen Grotesk, Schibsted Grotesk, Funnel Display (headings); Newsreader, Fraunces, Instrument Serif (one large serif); Geist Mono, Commit Mono (values). Say in the report where the file came from.
+Tool: 12, 13, 14, 16, 20, 28. Page: 15, 17, 20, 28, 44, then `clamp(2.6rem, 6.4vw, 6rem)`. The family comes from the look. Say in the report where the file came from.
 
 ## Faults nobody sees in the code
 - A flex or grid child is not narrower than its content without `min-width: 0`.
