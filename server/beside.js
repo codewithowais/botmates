@@ -145,10 +145,11 @@ export function wholeIn(command, cwd) {
 }
 /* How such a check really ended, from the computer and not from the words of an agent: true, false, or null when it cannot be told. The exit code counts only when it is that of the check: behind "| tail" or "; echo done" it belongs to another program. There the count that the test program itself prints at the end decides.
    What was cut off, ran out of time or met the sandbox says nothing about the code. */
-/* One line of the count: how many failed, or null when it is none. Short lines and plain patterns only, because the output can be anything. */
+/* One line of the count: how many failed, or null when it is none. Short lines and plain patterns only, because the output can be anything.
+   A file of tests that cannot be read has no tests to fail, so it is only counted among the files ("Test Files", "Test Suites") or as an error, while "Tests" says that all passed. */
 function failedIn(l) {
-  const tap = /^[#\u2139] fail (\d+)$/.exec(l); if (tap) return Number(tap[1]);
-  if (!/^Tests\b/.test(l) && !(l.startsWith('=') && l.endsWith('=') && / in \d/.test(l))) return null; const bad = /\b(\d+) failed\b/.exec(l); return bad ? Number(bad[1]) : /\b\d+ passed\b/.test(l) ? 0 : null;
+  const own = /^[#\u2139] (?:fail|cancelled) (\d+)$/.exec(l) || /^Errors +(\d+) errors?$/.exec(l); if (own) return Number(own[1]);
+  if (!/^(Tests|Test Files|Test Suites)\b/.test(l) && !(l.startsWith('=') && l.endsWith('=') && / in \d/.test(l))) return null; const bad = [...l.matchAll(/\b(\d+) (?:failed|errors?)\b/g)]; return bad.length ? bad.reduce((n, m) => n + Number(m[1]), 0) : /\b\d+ passed\b/.test(l) ? 0 : null;
 }
 export function howItEnded(command, { error, output = '' } = {}) {
   const words = String(command).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, 'x').trim(), last = words.split('&&').at(-1), said = `${output}\n${error || ''}`.slice(-20000).replace(/\x1b\[[\d;]*m/g, '');
