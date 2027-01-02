@@ -147,6 +147,7 @@
       "Open in {editor}": "{editor} mein kholein",
       "It opens in your editor. This is the copy of the task, so what you change there belongs to the task.": "Yeh aap ke editor mein khul rahi hai. Yeh is kaam ki copy hai, is liye wahan jo badlein ge woh isi kaam ka hissa hoga.",
       "No editor that BotMates knows was found on this computer, such as VS Code or Cursor.": "Is computer par aisa koi editor nahi mila jise BotMates jaanta ho, maslan VS Code ya Cursor.",
+      "An editor would load this file as a project or run it, not show it. Read its changes here.": "Editor is file ko dikhane ke bajaye project ki tarah load karega ya chala dega. Is ke badlaw yahin parh lein.",
       "This file is not there any more.": "Yeh file ab wahan nahi hai.",
       "It works already": "Yeh pehle se chal raha hai",
       "{n} in progress": "{n} chal rahe hain",

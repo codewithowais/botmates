@@ -2,6 +2,7 @@
 
 - **Your answer counts at once.** When a step of a whole product waits for something that only you can start, its card now shows the command with the usual warning and the button "It runs, go on". Press it, and the step is the next one, right after the step that is being done now. A step that could not be finished can be sent on in the same way.
 - **Open a changed file in your editor.** In the list of changes each file has a button for it, when VS Code, Cursor, Zed, Sublime Text or a JetBrains editor is installed. It opens the copy of the task, so what you change there belongs to the task.
+- **Nine repairs after a hunt for faults.** Among them: the limit in dollars of a whole product counted too little after a change of the model; a file of tests that could not even begin was taken for passed tests; a failed check in one part of a monorepo could hold a step for ever; your answer to one waiting step was not heard while another one waited too; and a repaired list of projects that was never written could leave BotMates empty at the next start.
 - **No copy on a full disk.** Before a task copies your project, BotMates looks whether there is room for it, and says how much is needed. When the disk becomes full in the middle, the copy is taken away again and you read why.
 
 ### New in 0.55
