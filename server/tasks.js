@@ -312,7 +312,7 @@ const plainName = n => n.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[
 /* On a disk that was pulled out, or moved away: Git would only say "spawn git ENOENT" */
 const present = p => { if (!fs.statSync(p.path, { throwIfNoEntry: false })?.isDirectory()) throw new UserError(`The folder of ${p.name} is gone. Move it back, or choose where it is now under its project options.`); };
 export class Copies {
-  constructor(root) { this.root = root; this.locks = new Map(); this.away = `${root}.gone`; for (const n of namesIn(this.away)) this.sweep(path.join(this.away, n)); /* BotMates ended before all of it was deleted */ }
+  constructor(root) { this.root = root; this.locks = new Map(); this.away = `${root}.gone`; for (const n of namesIn(this.away)) if (/^[0-9a-f-]{36}$/.test(n)) this.sweep(path.join(this.away, n)); /* BotMates ended before all of it was deleted */ }
   inside(p) { return p === this.root || p.startsWith(this.root + path.sep); }
   /* one change to a project at a time */
   lock(id, job) { const next = (this.locks.get(id) || Promise.resolve()).then(job, job); this.locks.set(id, next.catch(() => {})); return next; }

@@ -1,3 +1,9 @@
+### New in 0.58
+
+- **Agents of a large project begin with a map.** In a project with 150 code files or more, the team is told at the start which folders and packages there are, how they are run, where routes, screens and the database are, and which files many others depend on. BotMates makes the map from the files of the task's own copy, without AI. Small projects work as before.
+- **Removing a large task no longer holds everything up.** All chats stood still while a large copy was deleted, for 4 seconds with 60,000 files and much longer on a busy computer. A copy with folders that nobody may write in could not be removed at all. Both are repaired.
+- **More repairs.** A project whose folder is away, for example on a disk that was pulled out, is said in words, and its tasks keep their work. A short fault of GitHub no longer ends the repair of failed checks. Of a long review on GitHub the team gets the newest notes, not the oldest. A schedule or a daily check-in that could not start is told to you. After a journey to another time zone both come at the same time of the day there.
+
 ### New in 0.57
 
 - **The team may fetch packages from npm.** Most apps need packages, and "Do it all, to the end" stood still at the first one while you were away. Now you say it once when you start a whole product, or later on its card. The team then fetches packages by itself, only from the public npm; no other address opens, and its commands cannot read your ssh, cloud and git keys meanwhile. If you use a registry of your own, all stays as it was.
