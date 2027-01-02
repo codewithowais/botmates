@@ -12,7 +12,7 @@ import { explains, ONLY, READS } from './explain.js';
 import { wordsOf, toItems, toolItem, finishTool, fit, describeTool, askTitle, realReport, ownWords, restOfQuestion, endOf, unended, both, serves, VERDICT, toolDetail, handback, relayText, cleanUserText, signedOut, withNote, SHORTENED, saidSoFar } from './messages.js';
 import { usedUp, away } from './resume.js';
 import { lightOptions, UNUSED, brief, named, workers, ownThings, SPARE, renewed } from './light.js';
-import { NpmDoor, doorEnv, doorNote, freshCache, ownRegistry } from './npmdoor.js';
+import { NpmDoor, doorEnv, doorNote, freshCache, ownRegistry, throughDoor } from './npmdoor.js';
 import { insideWalls, knowsWalls, ownCopy, wallsFor, wallsHold, withoutKeys } from './walls.js';
 import { begins, builds, cutOff, ended, looker, stageOf, told } from './progress.js';
 import { howItEnded, installs, onlyWaits, patches, sameNumber, seen, takesBack, waitsLong, wholeCheck, wholeIn, writes } from './beside.js';
@@ -321,7 +321,7 @@ export class Runner {
       }
       /* a role as BotMates wrote it once is given in its words of today; the file stays as it is */
       if (Object.keys(newest).length) options.agents = { ...newest, ...options.agents };
-      l.walls = !!walls && !linked; l.priced = !!way.claude; l.resumed = !!options.resume; l.query = this.query({ prompt: l.inbox, options });
+      l.walls = !!walls && !linked; l.door = !!npm; l.priced = !!way.claude; l.resumed = !!options.resume; l.query = this.query({ prompt: l.inbox, options });
       this.live.set(chat.id, l);
       this.read(l);
       return l;
@@ -671,6 +671,7 @@ export class Runner {
 
   /* Asks the person. The promise stays open until they answer. */
   ask(l, name, input, { signal, suggestions = [], title, decisionReason, agentID, toolUseID, matchedAskRule } = {}) {
+    if (l.door && name === 'Bash') input = throughDoor(input);
     if (l.walls && knowsWalls(l.version) && ownCopy(l.chat) && !matchedAskRule && l.mode !== 'plan' && insideWalls(name, input) && wallsHold(this.dirOf(l.chat))) return Promise.resolve({ behavior: 'allow', updatedInput: input });
     const many = l.chat.work?.copies; if (name === 'Bash' && l.chat.work && (many ? many.some(k => isLooking(k.dir, input)) : isLooking(this.dirOf(l.chat), input))) return Promise.resolve({ behavior: 'allow', updatedInput: input });
     return new Promise(resolve => {

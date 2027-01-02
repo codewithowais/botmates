@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { NpmDoor, doorEnv, doorNote, freshCache, leadsToNpm, ownRegistry } from '../server/npmdoor.js';
+import { NpmDoor, doorEnv, doorNote, freshCache, throughDoor, leadsToNpm, ownRegistry } from '../server/npmdoor.js';
 import { withoutKeys } from '../server/walls.js';
 import { DONE, place, phase, plans, PLAN, GOOD, put } from './crew.mjs';
 
@@ -42,6 +42,11 @@ test('a team that asks for many names npm does not know is stopped, others go on
 test('many at once wait for their turn, and one that fails gives its place back', async () => {
   let now = 0, top = 0, n = 0; const door = new NpmDoor({ most: 3, get: async () => { top = Math.max(top, ++now); await new Promise(r => setTimeout(r, 10)); now--; if (++n % 4 === 0) throw new Error('x'); return new Response('{}'); } }), at = await door.open('a');
   try { const all = await Promise.all(Array.from({ length: 20 }, (_, i) => ask(at, `/p${i}`))); assert.equal(all.filter(r => r.status === 502).length, 5); assert.equal(all.filter(r => r.status === 200).length, 15); assert.equal(top, 3); assert.equal(door.busy, 0); } finally { door.close(); }
+});
+
+test('a command that names npm as its address needs no question, and any other address does', () => {
+  assert.deepEqual(throughDoor({ command: 'npm ci', allowed_domains: ['registry.npmjs.org'] }), { command: 'npm ci' }); assert.deepEqual(throughDoor({ command: 'npm ci' }), { command: 'npm ci' });
+  for (const to of [['registry.npmjs.org', 'evil.test'], ['registry.npmjs.org.evil.test'], ['*.npmjs.org'], 'registry.npmjs.org', [1]]) { const i = { command: 'npm ci', allowed_domains: to }; assert.equal(throughDoor(i), i); }
 });
 
 test('who has a registry of their own keeps it', () => {
