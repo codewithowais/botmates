@@ -20,7 +20,9 @@ export async function openBrowser(program = findBrowser()) {
   const temp = fs.realpathSync(os.tmpdir()); for (const d of ownerless(temp, 'botmates-browser')) discard(pin(d)); const home = fs.mkdtempSync(path.join(temp, `botmates-browser-${process.pid}-`)), held = pin(home), cleared = clearAfter(home); let b;
   const end = async () => { if (b?.child?.exitCode === null && b.child.signalCode === null) { const gone = new Promise(r => b.child.once('exit', r)); b.child.kill('SIGKILL'); await Promise.race([gone, pause(3000)]); }
     /* the browser is gone, but a small program it started can hold its pipes a while longer, and with them the whole test file */
-    for (const s of b?.child?.stdio || []) s?.destroy(); if (discard(held)) cleared(); };
+    for (const s of b?.child?.stdio || []) s?.destroy();
+    /* for a moment such a program can also still write, and then the folder is there again or cannot be moved. The name is ours alone: it holds our number */
+    let gone = discard(held); for (let i = 0; i < 20 && fs.existsSync(home); i++) { await pause(250); gone = discard(pin(home)); } if (gone) cleared(); };
   try {
   const begin = async more => {
     const child = startBrowser(program, home, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--use-mock-keychain', '--password-store=basic', '--mute-audio', '--force-device-scale-factor=1', ...more, 'about:blank']); b = { child };
