@@ -1,3 +1,9 @@
+### New in 0.59
+
+- **Every product gets a look of its own.** The designs of our teams were tidy and joyless, and one looked like the other; our own instructions were the cause. Now the designer picks one of eighteen complete looks, from Swiss grid and Bauhaus to ajrak and Pakistani truck art, by what the product is for, who uses it and where. Each comes with colours, letters, a detail people remember and one movement, and has to show something real, such as a lit window for each doctor who is free today.
+- **The designer decides, and never the same twice.** You are no longer asked to choose. BotMates remembers which look each of your projects wears, and a new one gets another. In the report one sentence says which look it is and why. Would you like to choose yourself? Ask for looks to choose from, and you see three.
+- **Pictures in the README.** A whole product gets a README with real pictures of the app, wide and on a phone, which are renewed when the screens change.
+
 ### New in 0.58
 
 - **Check a fresh start.** Does your project also start somewhere else? BotMates copies only the files that Git would give to somebody else, then installs, builds and starts it, without AI and without cost. When something is missing, such as a file that Git ignores or a package that is not named, it says so and prepares a message for your team. You see the commands before they run. It is a check on your own computer, so it does not prove that the project works in production. The button is on the card of a finished whole product and in the menu of a project.
