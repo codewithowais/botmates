@@ -1,3 +1,8 @@
+### New in 0.56
+
+- **Your answer counts at once.** When a step of a whole product waits for something that only you can start, its card now shows the command with the usual warning and the button "It runs, go on". Press it, and the step is the next one, right after the step that is being done now. A step that could not be finished can be sent on in the same way.
+- **No copy on a full disk.** Before a task copies your project, BotMates looks whether there is room for it, and says how much is needed. When the disk becomes full in the middle, the copy is taken away again and you read why.
+
 ### New in 0.55
 
 - **Long checks run when there is a reason.** In a whole product, a check that takes more than five minutes runs in a step only when that step changed what it looks at; otherwise the tester names its last result and why it still holds. All ordinary tests run in every step as before, and the last step runs every long check once more. In our trial the tester of a step that changed the look alone needed about 50 minutes, most of them for checks of the server.

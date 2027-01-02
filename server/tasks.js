@@ -8,6 +8,7 @@ import { known } from './known.js';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { UserError, textOf } from './store.js';
+import { weigh } from './space.js';
 import { MAC, WIN, cloneWhole, copyFolder, git as program } from './platform.js';
 import { planAdd, planUndo, carryOut, backOut, readNote } from './together.js';
 
@@ -18,6 +19,13 @@ export function noGit(e, err = '', cwd = '', mac = MAC) {
   if (e.code === 'ENOENT' && (!cwd || fs.existsSync(cwd))) return 'BotMates needs Git for tasks, and it is not on this computer yet. Get it from git-scm.com/downloads, install it, and try again.';
   return mac && /xcode-select|xcrun: error: invalid active developer path/.test(err) ? 'Git on this Mac is not ready yet. Open Terminal, run xcode-select --install, press Install, and try again when it is finished.' : '';
 }
+/* A full disk stops everything on a computer, so a copy is not begun when it would not fit, with some room left for the work itself. On a Mac a copy shares its files with the project and takes hardly anything. Elsewhere the project is weighed, but only when the disk is not nearly empty anyway. '' when there is room. */
+const LEFT = 1e9, PLENTY = 50e9, gb = n => `${(Math.max(0, n) / 1e9).toFixed(1)} GB`;
+export async function tooFull(from, to, { shares = MAC, free = d => { const s = fs.statfsSync(d); return s.bavail * s.bsize; }, size = async d => (await weigh(d)).size } = {}) {
+  let left; try { left = free(to); } catch { return ''; } if (left >= PLENTY || shares && left >= LEFT) return ''; const need = (shares ? 0 : await size(from)) + LEFT;
+  return left >= need ? '' : `The disk is too full for another task. A copy of this project needs ${gb(need)}, and ${gb(left)} are free. Settings, Storage shows what BotMates can clear.`;
+}
+const full = e => e?.code === 'ENOSPC' || /No space left on device|not enough space on the disk/i.test(e?.message || '') ? new UserError('The disk is full, so the copy for this task was taken away again. Settings, Storage shows what BotMates can clear.') : e;
 const run = (cmd, args, opt = {}) => new Promise((resolve, reject) => {
   let late = null; const p = execFile(cmd, args, { maxBuffer: 256 << 20, windowsHide: true, ...opt }, (e, out, err) => { clearTimeout(t); clearTimeout(late); if (late) reject(new UserError('Git took too long and was stopped. Something in the files of this task may block it, for example a pipe where a file should be.')); else if (e && noGit(e, err, opt.cwd)) reject(new UserError(noGit(e, err, opt.cwd))); else if (e && !opt.ok?.includes(e.code)) reject(Object.assign(new Error((err || e.message).trim().slice(0, 600)), { code: e.code })); else resolve({ out, code: e ? e.code : 0 }); });
   const t = setTimeout(() => { late = setTimeout(() => p.kill('SIGKILL'), 3000); p.kill(); }, patience.ms); if (opt.input !== undefined) { p.stdin.on('error', () => {}); p.stdin.end(opt.input); }
@@ -310,6 +318,7 @@ export class Copies {
     fs.rmSync(home, { recursive: true, force: true }); fs.mkdirSync(home, { recursive: true });   /* what a crash may have left */
     try {
       await run(program(), ['--version']);   /* without Git the long copy would be for nothing */
+      const why = await tooFull(project.path, path.dirname(dir)); if (why) throw new UserError(why);
       const from = project.path; await copyFolder(from, dir);   /* whether it is complete is checked below */
       const g = path.join(dir, '.git');
       if (fs.lstatSync(g, { throwIfNoEntry: false })?.isSymbolicLink()) throw new UserError('The Git folder of this project is a link to another place, so it cannot be copied safely. Clone the project into its own folder and add that one.');
@@ -332,7 +341,7 @@ export class Copies {
         await setBase(dir, mine.commit);
       } finally { there.done(); }
       return { dir };
-    } catch (e) { fs.rmSync(home, { recursive: true, force: true }); throw e; }
+    } catch (e) { fs.rmSync(home, { recursive: true, force: true }); throw full(e); }
   }
 
   /* A second task that begins with the files of this one: as they are now, or as they were at one of its points. This one is only looked at. What Git ignores (packages, .env) comes along as it is now. */

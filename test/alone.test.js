@@ -11,7 +11,7 @@ import { accessKey, proves } from '../server/access.js';
 import { hindered, openAt } from '../server/alone.js';
 import { Diary, troubleText } from '../server/diary.js';
 import { Store } from '../server/store.js';
-import { noGit } from '../server/tasks.js';
+import { noGit, tooFull } from '../server/tasks.js';
 
 const root = path.join(import.meta.dirname, '..'), temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
 const open = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address().port))), shut = s => new Promise(r => { s.closeAllConnections?.(); s.close(r); });
@@ -64,4 +64,8 @@ test('errors can be read after a restart, without keys and paths', () => {
 /* each of the regular jobs is started by the real program, and none of them is unknown there */
 test('the jobs that run by themselves begin without an error', () => {
   const text = fs.readFileSync(path.join(root, 'server/index.js'), 'utf8'), jobs = [...new Set([.../jobs = \[([^\]]*)\]/.exec(text)[1].matchAll(/=> (\w+)\./g)].map(m => m[1]))], given = text.slice(text.lastIndexOf('{', text.indexOf('} = createApp(')), text.indexOf('} = createApp(')); assert.ok(jobs.includes('daily') && jobs.length > 4); for (const j of jobs) assert.match(given, new RegExp(`\\b${j}\\b`), j);
+});
+test('a copy is not begun when the disk would be full, and the project is weighed only when it matters', async () => {
+  let weighed = 0; const with1 = (free, size, shares) => tooFull('/p', '/c', { shares, free: () => free, size: async () => { weighed++; return size; } });
+  assert.equal(await with1(200e9, 90e9, false), ''); assert.equal(await with1(2e9, 90e9, true), '', 'a Mac shares the files'); assert.equal(weighed, 0); assert.match(await with1(0.5e9, 0, true), /needs 1\.0 GB, and 0\.5 GB are free/); assert.match(await with1(10e9, 12e9, false), /needs 13\.0 GB, and 10\.0 GB/); assert.equal(await with1(10e9, 2e9, false), ''); assert.equal(await tooFull('/p', '/c', { free: () => { throw new Error('x'); } }), '', 'not known is no reason to refuse');
 });

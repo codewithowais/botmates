@@ -142,6 +142,8 @@
       "It is the next one, as soon as the step that is being done is finished.": "Chalta hua marhala khatam hote hi is ki baari hai.",
       "This step does not wait any more.": "Yeh marhala ab intezar mein nahi hai.",
       "Open the task of this step first, and look at it there.": "Pehle is marhale ka kaam kholein aur wahan dekhein.",
+      "The disk is too full for another task. A copy of this project needs {need}, and {free} are free. Settings, Storage shows what BotMates can clear.": "Disk itni bhari hui hai ke naya kaam shuru nahi ho sakta. Is project ki copy ko {need} chahiye, aur {free} khaali hai. Settings, Storage mein dekhein ke BotMates kya saaf kar sakta hai.",
+      "The disk is full, so the copy for this task was taken away again. Settings, Storage shows what BotMates can clear.": "Disk bhar gayi, is liye is kaam ki copy wapas hata di gayi. Settings, Storage mein dekhein ke BotMates kya saaf kar sakta hai.",
       "It works already": "Yeh pehle se chal raha hai",
       "{n} in progress": "{n} chal rahe hain",
       "{n} waiting to start": "{n} shuru hone ke intezar mein",
