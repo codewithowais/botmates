@@ -49,7 +49,7 @@ import { crewFor, lacking } from './crew.js';
 import { Journeys, scriptsIn } from './journey.js';
 import { ROLES, instructionsFor } from './library.js';
 import { Budget } from './budget.js';
-import { Backup } from './backup.js'; import { Daily } from './daily.js';
+import { findEditor } from './editor.js'; import { Backup } from './backup.js'; import { Daily } from './daily.js';
 import { Space } from './space.js';
 import { Line } from './line.js';
 import { Issues } from './issues.js';
@@ -476,6 +476,8 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/light': b => { store.data.light = !!b.on; store.save(); return {}; },
     'POST /api/goon': b => { if (b.chatId) resume.clear(store.chat(b.chatId)); else resume.turn(b.on); return {}; },
     'GET /api/task/diff': q => desk.diff(q.get('id'), q.get('file'), q.get('project'), q.get('since')),
+    'GET /api/editor': () => ({ name: findEditor()?.name || '' }),
+    'POST /api/task/edit': b => desk.edit(b.id, b.file, b.project),
     'POST /api/task/add': b => { resume.clear(store.chat(b.id)); if (!b.seen) throw new UserError('The files changed since you looked at them. Look at them again.'); return desk.add(b.id, String(b.seen)); },
     'POST /api/task/undo': async b => { resume.clear(store.chat(b.id)); const r = await desk.undo(b.id); if (!r?.conflicts?.length) journeys.undone(b.id); return r; },
     'POST /api/task/refresh': b => desk.refresh(b.id),

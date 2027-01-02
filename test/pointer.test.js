@@ -29,3 +29,10 @@ test('a place is only data, and nobody else may say one', async t => {
 test('an app that has stopped is said in words', async t => {
   const p = await pointer({ port: 1, url: 'http://localhost:1/' }); t.after(() => p.end()); const r = await ask(p.url, { headers: PAGE }); assert.equal(r.status, 502); assert.match(r.text, /does not answer/);
 });
+
+test('a changed file opens in an editor that is installed, and nothing outside of the copy does', async () => {
+  const { findEditor, openFile } = await import('../server/editor.js'), fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-'))), dir = path.join(d, 'copy'); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, '-a.js'), ''); fs.writeFileSync(path.join(d, 'out.txt'), '');
+  const find = (o, ...there) => findEditor({ home: '/h', env: { PATH: '/usr/bin:bin', LOCALAPPDATA: '/l', ProgramFiles: '/p' }, has: f => there.includes(f.split(path.sep).join('/')), mac: false, win: false, ...o }); assert.equal(find({ mac: true }), null); assert.equal(find({ mac: true }, '/Applications/Zed.app').name, 'Zed'); assert.deepEqual(find({}, '/usr/bin/code').run('/x/a.js', 4), [path.join('/usr/bin', 'code'), ['--goto', '/x/a.js:4']]); assert.equal(find({}, 'bin/code'), null, 'never from the folder one is in'); assert.equal(find({ win: true }, '/l/Programs/Microsoft VS Code/Code.exe').name, 'VS Code');
+  const went = [], editor = { name: 'X', run: f => ['x', [f]] }, start = (...a) => went.push(a); openFile(dir, '-a.js', { editor, start }); assert.deepEqual(went, [['x', [path.join(dir, '-a.js')]]]); if (process.platform !== 'win32') fs.symlinkSync(path.join(d, 'out.txt'), path.join(dir, 'l'));
+  for (const f of ['../out.txt', 'l', '', '.', 'none', null]) assert.throws(() => openFile(dir, f, { editor, start }), /not there any more/, String(f)); assert.equal(went.length, 1); assert.throws(() => openFile(dir, '-a.js', { editor: null, start }), /No editor/);
+});

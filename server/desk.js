@@ -1,4 +1,5 @@
 /* Runs several tasks side by side: makes their copies, keeps the rest in line, and adds finished work to the project. */
+import { openFile } from './editor.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -255,6 +256,8 @@ export class Desk {
     if (command) { if (own) delete p.tryUsual; else p.tryUsual = true; }
     if (command !== guess(c.work.dir)) p.tryWith = command; else delete p.tryWith; this.store.save(); this.changed(c.projectId);
   }
+  /* the file as it lies in the copy of the task, for the owner's own editor */
+  edit(id, file, project) { const c = this.settled(id); return openFile(c.work.copies ? this.linked.one(c, project).dir : c.work.dir, file); }
   diff(id, file, project, n) { const c = this.settled(id); if (n) this.single(c); return this.copies.diff(c.work.copies ? this.linked.one(c, project).dir : c.work.dir, String(file || ''), n ? this.pointOf(c, n) : ''); }
   /* Nobody may be changing the project's own files at that moment. */
   free(c) {
