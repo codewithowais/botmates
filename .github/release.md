@@ -1,3 +1,7 @@
+### New in 0.54
+
+- **Point at what should be different.** When you try the app of a task, "Point at something" opens it with one button more. Press that button, then the thing on the page. BotMates asks what should be different there, and the team gets your words together with the exact place: the page, the thing and its size. The app itself is not pressed, and what stands in its fields stays there.
+
 ### New in 0.53
 
 - **Your chats stay readable.** The words of a chat lie with Claude Code, which deletes them after a while, by default after 30 days. BotMates now keeps a copy of each chat and renews it once a day. When Claude Code has deleted a chat, you read that copy in the same place. The agent itself does not remember such a chat any more.
