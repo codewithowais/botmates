@@ -1633,6 +1633,7 @@
       "Review and merge on GitHub": "GitHub par review aur merge karein",
       "The GitHub CLI is not installed on this computer.": "GitHub CLI is computer par install nahi.",
       "The GitHub CLI is not signed in on this computer.": "GitHub CLI is computer par sign in nahi.",
+      "GitHub has a problem right now. Try again in a few minutes.": "GitHub mein abhi koi masla hai. Kuch minute baad dobara koshish karein.",
       "GitHub cannot be reached right now. Check the internet connection.": "Abhi GitHub tak pohanch nahi ho rahi. Internet connection check karein.",
       "GitHub cannot be reached right now. Check the internet connection and press the button again.": "Abhi GitHub tak pohanch nahi ho rahi. Internet connection check karein aur button dobara dabayein.",
       "There is no branch {base} in {repo} on GitHub.": "GitHub par {repo} mein {base} naam ki branch nahi hai.",

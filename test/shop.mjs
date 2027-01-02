@@ -14,7 +14,7 @@ export const setup = () => { const dir = temp(), store = new Store(path.join(dir
 const GH = `#!${process.execPath}
 const fs = require('fs'), dir = __dirname, a = process.argv.slice(2), input = a.includes('--body-file=-') ? fs.readFileSync(0, 'utf8') : '', s = JSON.parse(fs.readFileSync(dir + '/says.json', 'utf8'));
 fs.appendFileSync(dir + '/asked.jsonl', JSON.stringify({ a, input }) + '\\n'); const no = (t, c = 1) => { console.error(t); process.exit(c); };
-if (s.signedOut) no('To get started with GitHub CLI, please run:  gh auth login', 4);
+if (s.signedOut) no('To get started with GitHub CLI, please run:  gh auth login', 4); if (s.down) no(s.down);
 const k = a[0] + ' ' + a[1]; if (k === 'repo view') console.log(JSON.stringify({ nameWithOwner: 'me/shop', visibility: 'PUBLIC', viewerPermission: 'WRITE', defaultBranchRef: { name: 'main' }, isArchived: false, isFork: false, parent: null, ...s.repo }));
 else if (k === 'pr create') s.createFails ? no(s.createFails) : console.log('https://github.com/me/shop/pull/7');
 else if (k === 'pr view') console.log(JSON.stringify({ number: 7, title: 'x', state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', reviewDecision: '', statusCheckRollup: [], comments: [], reviews: [], headRefOid: '', ...s.pr }));

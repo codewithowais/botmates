@@ -72,6 +72,14 @@ test('GitHub that says no ends it, and nothing is switched on without a sign-in'
   let o = await ready(); o.says({ signedOut: true }); await assert.rejects(o.repairs.set(o.c.id, true), /not signed in/); assert.equal(o.pr.repair, undefined); o.says({}); await o.repairs.set(o.c.id, true); o.says({ signedOut: true }); o.repairs.woken.clear(); o.repairs.tick(); await o.gone(/not signed in/);
   o = await ready(); o.fails(); await o.repairs.set(o.c.id, true); await tried(o, 1); o.pulls.push = async () => { throw new (await import('../server/store.js')).UserError('Your GitHub account may not write to me/shop.'); }; await o.done(() => o.work('2')); await o.gone(/may not write/); assert.equal(o.commits(), 1);
 });
+test('a short fault of GitHub or a connection that broke off does not end it', notHere, async () => {
+  for (const down of ['HTTP 502: 502 Bad Gateway (https://api.github.com/graphql)', 'Post "https://api.github.com/graphql": EOF', 'read tcp 10.0.0.2:5123->140.82.121.6:443: read: connection reset by peer', 'GraphQL: Something went wrong while executing your query. Please include `C0:1` when reporting this issue.']) {
+    const o = await ready(); await o.repairs.set(o.c.id, true); o.says({ down }); o.repairs.woken.clear(); o.repairs.tick(); await until2(() => o.pr.error); await wait(60); assert.equal(o.pr.repair.on, true, down); assert.match(o.pr.error, /^GitHub (has a problem|cannot be reached) right now/);
+    o.fails(); await o.pulls.look(o.c.id); await tried(o, 1); o.pulls.closeAll();
+  }
+  /* also in the moment when the fix is sent */
+  const o = await ready(); o.fails(); await o.repairs.set(o.c.id, true); await tried(o, 1); o.says({ down: 'HTTP 503: Service Unavailable' }); await o.done(() => o.work('2')); await until2(() => !o.repairs.going.size && o.pr.repair.looks); assert.equal(o.pr.repair.on, true); o.says({ pr: { statusCheckRollup: GOOD } }); o.repairs.tick(); await until2(() => o.commits() === 2); o.pulls.closeAll();
+});
 test('GitHub is asked with no page open, but not for ever', notHere, async () => {
   const o = await ready({ pace: 1 }), asks = () => o.asked().filter(x => x.a[1] === 'view' && x.a[0] === 'pr').length; o.pulls.watched = () => false; o.says({ pr: { statusCheckRollup: [{ name: 'test', status: 'IN_PROGRESS' }] } }); await o.repairs.set(o.c.id, true); const first = asks(); await until2(() => asks() > first + 1);
   const w = o.pulls.watches.get(o.c.id); clearTimeout(w.t); await wait(300); w.n = 40; o.pulls.watch(o.c); await o.gone(/did not finish/); await wait(300); const last = asks(); await wait(500); assert.equal(asks(), last);

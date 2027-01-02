@@ -68,7 +68,7 @@ export class Repairs {
   async go(c) {
     const r = this.of(c); if (!r || this.desk.closing) return; if (this.going.has(c.id)) return void this.again.add(c.id); this.going.add(c.id);
     try { if (over(c.work.pr)) this.off(c, 'The pull request is merged or closed.'); else await (r.step === 'team' ? this.send(c, r) : this.give(c, r)); }
-    catch (e) { if (!(e instanceof UserError)) console.error('Failed checks could not be repaired:', e); if (this.of(c) !== r || this.atWork(c)) return; if (e.gh === 'offline' && r.step === 'watch') this.pulls.watch(c); else this.off(c, e instanceof UserError ? e.message : 'Something went wrong in BotMates.'); }
+    catch (e) { if (!(e instanceof UserError)) console.error('Failed checks could not be repaired:', e); if (this.of(c) !== r || this.atWork(c)) return; if (e.gh === 'offline' && r.step === 'watch') this.pulls.watch(c); else if (e.gh === 'offline' && (r.looks = (r.looks || 0) + 1) < 40) return; /* nothing was sent: the next tick tries again */ else this.off(c, e instanceof UserError ? e.message : 'Something went wrong in BotMates.'); }
     finally { this.going.delete(c.id); if (this.again.delete(c.id)) this.soon(c); }
   }
   /* only the team's own work, on a branch nobody else has touched */

@@ -196,7 +196,9 @@ export class Pulls {
     const env = { ...process.env, GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_PAGER: 'cat', NO_COLOR: '1' }; for (const k of ['GH_REPO', 'GH_DEBUG', 'DEBUG', 'GH_FORCE_TTY', 'CLICOLOR_FORCE']) delete env[k];
     const r = await start(f, args, { cwd: this.desk.dataDir, env, input, timeout: 60000 }); if (!r.code) return r.out;
     if (r.code === 4 || /gh auth login|HTTP 401|bad credentials/i.test(r.err)) throw Object.assign(new UserError('The GitHub CLI is not signed in on this computer.'), { gh: 'signedout' });
-    if (r.late || /error connecting|could not resolve host|dial tcp|timeout|network is|no such host/i.test(r.err)) throw Object.assign(new UserError('GitHub cannot be reached right now. Check the internet connection.'), { gh: 'offline' });
+    /* a fault on their side is over in some minutes. It is no answer about this project, so nothing may end because of it. */
+    if (/\bHTTP 5\d\d\b|something went wrong while executing your query/i.test(r.err)) throw Object.assign(new UserError('GitHub has a problem right now. Try again in a few minutes.'), { gh: 'offline' });
+    if (r.late || /error connecting|could not resolve host|dial tcp|timeout|network is|no such host|connection reset|broken pipe|\bEOF\s*$/im.test(r.err)) throw Object.assign(new UserError('GitHub cannot be reached right now. Check the internet connection.'), { gh: 'offline' });
     throw Object.assign(new UserError(`GitHub said no: ${lastWords(r.err) || 'no reason given'}`), { said: r.err });
   }
   /* The one door for Git to the internet: only this repository, only with the sign-in of the GitHub CLI. */
@@ -207,7 +209,7 @@ export class Pulls {
     const set = ['credential.helper=', 'credential.https://github.com.helper=', `credential.https://github.com.helper=${helper}`, `url.${url}.insteadOf=${url}`, `url.${url}.pushInsteadOf=${url}`].flatMap(x => ['-c', x]);
     const r = await room.g(args.map(a => a === 'URL' ? url : a), { set, timeout: 300000, env: { GIT_ALLOW_PROTOCOL: this.protocol, GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1' } }); if (!r.code) return r.out; const t = `${r.err}\n${r.out}`;
     if (/couldn't find remote ref/i.test(t)) throw new UserError(`There is no branch ${base} in ${repo} on GitHub.`);
-    if (r.late || /could not resolve host|failed to connect|timed out|connection (was )?reset|unable to access.*(SSL|connect)/i.test(t)) throw new UserError('GitHub cannot be reached right now. Check the internet connection and press the button again.');
+    if (r.late || /could not resolve host|failed to connect|timed out|connection (was )?reset|unable to access.*(SSL|connect)/i.test(t)) throw Object.assign(new UserError('GitHub cannot be reached right now. Check the internet connection and press the button again.'), { gh: 'offline' });
     if (/workflow[`'"]? scope/i.test(t)) throw new UserError('This changes a GitHub Actions file, and your sign-in of the GitHub CLI may not do that yet. Run gh auth refresh -s workflow in a terminal, then try again.');
     if (/non-fast-forward|fetch first|\[rejected\]/i.test(t)) throw new UserError('Somebody changed this branch on GitHub at the same moment. Nothing was overwritten. Press the button again.');
     if (/authentication failed|could not read (username|password)|terminal prompts disabled/i.test(t)) throw new UserError('GitHub did not accept the sign-in of the GitHub CLI. Sign in again with gh auth login.');
