@@ -10,7 +10,7 @@ import { mayRead } from '../server/skills.js';
 import { Runner } from '../server/runner.js';
 import { elsewhere, foreign, placeNamed } from '../server/platform.js';
 import { toItems, serves, unended } from '../server/messages.js';
-import { drive, installs, onlyWaits, patches, sameNumber, takesBack, waitsLong, wholeCheck, writes } from '../server/beside.js';
+import { drive, howItEnded, installs, onlyWaits, patches, sameNumber, takesBack, waitsLong, wholeCheck, writes } from '../server/beside.js';
 import { builds, progress, stageOf } from '../server/progress.js';
 import { kindOf, managerPrompt, rolesRules } from '../server/standards.js';
 import { codeRules, eyeOf } from '../server/skills.js';
@@ -304,4 +304,14 @@ test('a repair begins while a test still runs: it reads and prepares, and its fi
   /* never for ever: after the limit it goes on, and a stop ends it */
   t = await begin(); t.r.limits.tested = 0.005; t.go('g', 'frontend-engineer', 'x'); assert.equal(await t.edit('g', 'src/a.js'), ''); t.r.close(t.chat.id);
   t = await begin(); t.go('g', 'frontend-engineer', 'x'); p = t.edit('g', 'src/a.js'); assert.equal(await soon(p), 'waits'); t.l.stopping = true; assert.match(await p, /stopped/); t.r.close(t.chat.id);
+});
+
+test('how a check of the whole really ended is read from the computer, and in doubt nothing is claimed', async () => {
+  const bad = { error: 'Exit code 1\nboom' }, tap = n => ({ output: `# tests 9\n# pass ${9 - n}\n# fail ${n}\n# cancelled 0` });
+  for (const [c, how, is] of [['npm test', {}, true], ['cd app && npm test 2>&1', {}, true], ['npm test', bad, false], ['npm run build && npm test', bad, false], ['npm test', { error: 'Command timed out' }, null], ['npm test', { error: 'Exit code 143' }, null], ['npm test', { error: 'Exit code 1\nlisten EPERM' }, null],
+    ['npm test | grep fail', bad, null], ['npm test; echo done', {}, null], ['npm test || true', {}, null], ['npm test && git diff --quiet', bad, null], ['npm test & sleep 1', {}, null], ['npm test 2>&1 | tail -5', tap(0), true], ['npm test 2>&1 | tail -5', tap(2), false],
+    ['npx vitest run | tail', { output: '      Tests  \x1b[31m2 failed\x1b[39m | 7 passed (9)' }, false], ['npx vitest run | tail', { output: '      Tests  7 passed (7)' }, true], ['npx jest | tail', { output: 'Tests:       1 skipped, 2 failed, 7 passed, 10 total' }, false], ['npx jest | tail', { output: 'Tests:       7 passed, 7 total' }, true], ['pytest | tail', { output: '==== 2 failed, 7 passed in 1.20s ====' }, false], ['pytest | tail', { output: '==== 7 passed in 1.20s ====' }, true]]) assert.equal(howItEnded(c, how), is, `${c} ${JSON.stringify(how)}`);
+  const t = await team(); t.chat.work = { dir: t.app }; const go = async (command, event, more, tool) => { const { i } = await t.begin(undefined, command, tool); Object.assign(i, more); await t.end(i, event); return (t.chat.work.proof || []).map(p => [p.command, p.ok]); };
+  assert.deepEqual(await go('npm test', 'PostToolUseFailure', { error: 'Exit code 1' }), [['npm test', false]]); assert.deepEqual(await go('npm test -- a.test.js'), [['npm test', false]], 'a part says nothing about the whole'); assert.deepEqual(await go('npm run check'), [['npm test', false], ['npm check', true]]);
+  assert.deepEqual(await go('npm test', 'PostToolUse', {}, { run_in_background: true }), [['npm check', true]], 'the older word is no longer the last'); assert.deepEqual(await go('npm test'), [['npm check', true], ['npm test', true]]); assert.deepEqual(await go('npm test', 'PostToolUseFailure', { error: 'Exit code 1', cwd: '/elsewhere' }), [['npm check', true], ['npm test', false]], 'where it began counts'); t.r.close(t.chat.id);
 });

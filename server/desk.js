@@ -241,7 +241,7 @@ export class Desk {
     if (this.runner.status(id) !== 'idle' || c.work.copies && c.work.state === 'copying') throw new UserError('The team is still working on this task. Wait until it is finished, or stop it first.');
     return c;
   }
-  async look(id) { const c = this.settled(id); if (c.work.copies) return this.linked.look(c); await this.mend(c); const p = this.store.project(c.projectId), { tree, files } = await this.copies.seen(c.work.dir); this.tally(c, files); return { tree, files, moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo, latest: await this.latest(c, tree, files) }; }
+  async look(id) { const c = this.settled(id); if (c.work.copies) return this.linked.look(c); await this.mend(c); const p = this.store.project(c.projectId), { tree, files } = await this.copies.seen(c.work.dir); this.tally(c, files); return { tree, files, moved: await this.copies.moved(p, c.work.dir), undo: !!c.work.undo, proof: (c.work.proof || []).map(({ command, ok, at }) => ({ command, ok, at })), latest: await this.latest(c, tree, files) }; }
   /* Only what came after the owner's last message, so that after a correction nobody has to read everything again. Nothing for the first message, and nothing when it would be the same list. */
   async latest(c, tree, all) {
     const p = c.work.points?.at(-1); if (!p || p.n < 2 || c.work.back) return null;

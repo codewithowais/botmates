@@ -458,3 +458,11 @@ test('a long request reaches every phase whole, and a plan that leaves a part of
     for (const t of told) assert.ok(t.includes(long), 'the whole request, with its lines'); assert.match(told[0], /this phase answers for these[^\n]*\n- 1\. Bookings\n- 2\. Receipt as a PDF\n(?!- 3)/); assert.match(told[1], /Everything the owner asked for[^\n]*\n- 1\. Bookings\n- 2\. Receipt as a PDF\n- 3\. A list of doctors\n/);
   } finally { await o.close(); }
 });
+
+test('a phase is not complete while the last run of its tests failed, whatever the team says', async () => {
+  let tried = 0; const o = await place((t, dir) => { if (plans(t)) return void put(dir, 'docs/product/phases.json', PLAN('Ground')); put(dir, `src/p${tried}.js`, 'export default 1;\n'); const c = o.store.data.chats.find(c => c.work?.dir === dir); tried++; c.work.proof = [{ key: ' npm test', command: 'npm test', ok: tried !== 1, at: 1 }]; return GOOD; });
+  try {
+    await o.begin(); const j = await o.wait('the plan', j => j.state === 'agree' && j); await o.post('journey/agree', { id: j.id, auto: true }); await o.wait('the end', j => j.state === 'done');
+    assert.equal(o.team.heard.filter(t => /^This phase is not finished yet: BotMates saw that the last run of "npm test" failed\./.test(t)).length, 1);
+  } finally { await o.close(); }
+});

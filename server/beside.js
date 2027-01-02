@@ -141,6 +141,15 @@ export function wholeCheck(command) {
     if (/^(npm|pnpm|yarn|bun)$/.test(name) ? /^(t|test|tests|prove|check|verify|ci|e2e|mutations?|load)([:-][\w:-]+)?$/.test(word) : name === 'npx' ? /^(vitest|jest|mocha)$/.test(word) || word === 'playwright' && rest.includes('test') : name === 'node' ? rest.includes('--test') : true) return rest.length ? `${name} ${rest.filter(x => x !== 'run' && !/^--(reporter|output)/.test(x)).join(' ')}` : name;
   } return '';
 }
+/* How such a check really ended, from the computer and not from the words of an agent: true, false, or null when it cannot be told. The exit code counts only when it is that of the check: behind "| tail" or "; echo done" it belongs to another program. There the count that the test program itself prints at the end decides.
+   What was cut off, ran out of time or met the sandbox says nothing about the code. */
+const COUNTS = [/^\s*[#\u2139] fail (\d+)\s*$/gm, /^\s*Tests:?\s+(?:\d+ (?!failed)[a-z]+\s*[,|]\s*)*(?:(\d+) failed\b|\d+ passed\b)/gm, /^=+ (?:.*?\b(\d+) failed\b)?.*?\b(?:passed|failed)\b.* in [\d.]+.*=+\s*$/gm];
+export function howItEnded(command, { error, output = '' } = {}) {
+  const words = String(command).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, 'x').trim(), last = words.split('&&').at(-1), said = `${output}\n${error || ''}`.slice(-20000).replace(/\x1b\[[\d;]*m/g, '');
+  if (/<sandbox_violations>|\bEPERM\b|Operation not permitted/.test(said)) return null;
+  if (!/[|;\n]|(?<![&>])&(?![&>])/.test(words) && wholeCheck(last)) { if (error === undefined) return true; const code = Number(/^Exit code (\d+)/.exec(error)?.[1]); return code > 0 && code < 124 ? false : null; }
+  const seen = COUNTS.map(c => [...said.matchAll(c)].at(-1)).filter(Boolean); return seen.length ? !seen.some(m => Number(m[1] || 0) > 0) : null;
+}
 /* Nothing but waiting: "sleep 5", also with a word after it, and a command that does nothing at all: "true", "echo waiting", "# No-op". What it asks another command for, or where it goes, is something. */
 export function onlyWaits(command) {
   if (String(command ?? '').split('\n').every(l => /^\s*(#|$)/.test(l))) return true; const all = parts(command, path.sep).map(p => p.w);

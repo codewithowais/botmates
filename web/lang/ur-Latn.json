@@ -129,6 +129,8 @@
       "Ready for the first task": "Pehle kaam ke liye tayyar",
       "What you asked for: {n}": "Aap ne jo manga: {n}",
       "Step {list}": "Step {list}",
+      "passed when it last ran": "aakhri dafa chala to pass hua",
+      "failed when it last ran": "aakhri dafa chala to fail hua",
       "It works already": "Yeh pehle se chal raha hai",
       "{n} in progress": "{n} chal rahe hain",
       "{n} waiting to start": "{n} shuru hone ke intezar mein",
