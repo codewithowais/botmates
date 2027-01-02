@@ -564,3 +564,5 @@ dialog .err:not([hidden]){animation:nudge .32s ease-out}@keyframes nudge{25%{tra
 /* a finger needs 40 px: the two controls that were lower on a phone */
 @media (max-width:860px){.bar .perm :is(select,button),#places .icon{min-height:40px}#places .icon{min-width:40px}}
 .pane .place{margin:0;padding:0 16px 12px;overflow-wrap:anywhere}.pane .place.warn{color:var(--bad);font-weight:650}
+/* what a new task begins from: web/start.js */
+.startlist{margin:-4px 0 16px}.startlist[hidden]{display:none}.startlist .starts{max-height:36vh;margin:8px 0}.startlist input[type=search]{margin:0}dialog .heard.starts label{padding:10px 13px}.startlist .starts>div{padding:0}.starts span{min-width:0}.starts :is(b,small){overflow-wrap:anywhere}.starts label:has(:disabled){opacity:.7;cursor:default}.fromtag{display:inline-block;max-width:16em;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}

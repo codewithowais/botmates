@@ -69,7 +69,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'opinion', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'needs', 'wait', 'fold', 'about', 'art', 'journey', 'tries', 'alerts', 'fromhere'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'opinion', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'needs', 'wait', 'fold', 'about', 'art', 'journey', 'tries', 'alerts', 'fromhere', 'start'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   ...Object.fromEntries(['phone.html', 'phone.js', 'phone.css', 'phones.js', 'locks.js'].map(n => [`/${n}`, web(n)])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
@@ -344,7 +344,11 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/task/urgent': b => { desk.order.urgent(b.id, b.on === true); return {}; },
     'POST /api/later': b => desk.needs.put(b),
     'POST /api/task/now': b => desk.order.now(b.id),
-    'POST /api/task': async b => { runner.connections.resolve(b.model); return chatView(b.ways > 1 ? (await tries.create(b.projectId, b.text, b.mode, b.model || '', b.ways))[0] : await desk.create(b.projectId, b.text, b.mode, b.model || '')); },
+    'POST /api/task': async b => { runner.connections.resolve(b.model); const begins = await desk.branches.pick(b.projectId, b); return chatView(b.ways > 1 ? (await tries.create(b.projectId, b.text, b.mode, b.model || '', b.ways))[0] : await desk.create(b.projectId, b.text, b.mode, b.model || '', begins)); },
+    /* what a new task can begin from besides the open files */
+    'GET /api/start/branches': q => desk.branches.list(q.get('project')),
+    'GET /api/start/pulls': q => desk.branches.pulls(q.get('project')),
+    'POST /api/task/give': b => desk.branches.give(b.id, b),
     'GET /api/task/ways': q => tries.compare(q.get('id')),
     'POST /api/model': async b => { return runner.setModel((await target(store.chat(b.chatId))).chat, b.model || ''); },
     'POST /api/models/refresh': b => newModels(b.now === true),

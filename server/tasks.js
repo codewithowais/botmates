@@ -56,8 +56,8 @@ const PLACE = 'place', WRITES = 'writes', IGNORE = '--ignore-submodules=all';
    So they go one after another in each room; whatever only reads waits for nobody. A program of somebody else, such as a virus scanner, can hold a file too, for a moment: then once more, which changes nothing that was done. */
 const ADDS = new Set(['add', 'write-tree', 'commit-tree', 'merge-tree', 'apply']), HELD = /unable to write file/, turns = new Map();
 const inTurn = (copy, job) => { const mine = (turns.get(copy) || Promise.resolve()).then(job), end = mine.catch(() => {}); turns.set(copy, end); end.then(() => { if (turns.get(copy) === end) turns.delete(copy); }); return mine; };
-async function git(copy, tree, args, { index, ok, input, same, raw, begun } = {}) {
-  await settle(copy); const env = around(copy, tree); there(copy); if (index) env.GIT_INDEX_FILE = index; if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', IGNORE, ...args.slice(1)];
+async function git(copy, tree, args, { index, ok, input, same, raw, begun, env: more } = {}) {
+  await settle(copy); const env = { ...around(copy, tree), ...more }; there(copy); if (index) env.GIT_INDEX_FILE = index; if (args[0] === 'diff') args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', IGNORE, ...args.slice(1)];
   const go = () => run(program(), [...CALM, ...(same ? SAME : []), ...args], { cwd: tree, env, ok, input, begun, ...(raw ? { encoding: 'buffer' } : {}) });
   return ADDS.has(args.find(a => !a.startsWith('--'))) ? inTurn(copy, async () => { there(copy); try { return await go(); } catch (e) { if (!HELD.test(e.message)) throw e; console.error('Git tries once more to write:', e.message); await new Promise(r => setTimeout(r, 250)); there(copy); return go(); } }) : go();
 }
@@ -284,17 +284,22 @@ async function outer(folder) {
 /* Git can keep a file in another form than it lies in the folder: other line ends, or what a program of the project makes of it (git-crypt, Git LFS). BotMates reads and writes the files as they are.
    So what the index of the owner says about those is not used: they are read once from the folder. Else each of them would look changed as a whole, and taking a task out would write the other form. */
 const CODED = 'coded';
+/* Which of these files a program changes on the way that is not set up here */
+async function codedOf(ask, names) {
+  if (!names.length) return []; const by = new Map(), coded = [], out = (await ask(['check-attr', '--stdin', '-z', 'filter'], { input: names.join('\0') + '\0' })).split('\0');
+  for (let i = 0; i + 2 < out.length; i += 3) if (!['unspecified', 'unset', 'set', ''].includes(out[i + 2])) by.set(out[i + 2], [...(by.get(out[i + 2]) || []), out[i]]);
+  for (const [n, files] of by) if (!(await ask(['config', '--get-regexp', `^filter\\.${n.replace(/[^\w-]/g, '\\$&')}\\.(clean|process)$`], { ok: [1] })).trim()) coded.push(...files); return coded;
+}
 async function plain(dir, half, from) {
   const env = { ...around(dir, dir), GIT_DIR: half }, ask = async (a, o) => (await run(program(), [...CALM, ...a], { cwd: dir, env, ...o })).out, own = {}; for (const [k, v] of Object.entries(env)) if (!/^GIT_(DIR|WORK_TREE)$/.test(k)) own[k] = v;
   let ends = ''; try { ends = (await run(program(), ['config', '--get', 'core.autocrlf'], { cwd: from, env: own, ok: [1] })).out.trim(); } catch { /* no settings that can be read */ }
-  const names = (await ask(['ls-files', '-z'])).split('\0').filter(Boolean); if (!names.length) return; const by = new Map(), out = (await ask(['check-attr', '--stdin', '-z', 'filter'], { input: names.join('\0') + '\0' })).split('\0');
-  for (let i = 0; i + 2 < out.length; i += 3) if (!['unspecified', 'unset', 'set', ''].includes(out[i + 2])) by.set(out[i + 2], [...(by.get(out[i + 2]) || []), out[i]]);
-  const coded = []; for (const [n, files] of by) if (!(await ask(['config', '--get-regexp', `^filter\\.${n.replace(/[^\w-]/g, '\\$&')}\\.(clean|process)$`], { ok: [1] })).trim()) coded.push(...files);
+  const names = (await ask(['ls-files', '-z'])).split('\0').filter(Boolean); if (!names.length) return; const coded = await codedOf(ask, names);
   if (coded.length) fs.writeFileSync(path.join(half, CODED), coded.join('\0')); const all = /^(true|input|yes|on|1)$/i.test(ends), some = new Set(coded); if (!all && !some.size) return;
   const rows = (await ask(['ls-files', '-s', '-z'])).split('\0').filter(l => l && (all || some.has(l.slice(l.indexOf('\t') + 1)))); if (rows.length) await ask(['update-index', '-z', '--index-info'], { input: rows.join('\0') + '\0' });
 }
 /* the files of this task that lie in the folder in another form than in the repository, by a program that BotMates does not start */
 export const codedIn = dir => new Set(String(plainFile(path.join(roomOf(dir), CODED)) || '').split('\0').filter(Boolean));
+export const SHORT = 'Your project has only a part of its history here, and the commit of this branch is not whole. Get the rest in a terminal first, for example with git fetch --unshallow, then try again.';
 const kept = left => left.length ? ` These files were changed by somebody else in the same moment and were left as they are: ${left.map(l => l.file).join(', ')}. Look at them.` : '';
 /* The marks Git leaves where two changes clash */
 const marked = text => { const t = text.toString('latin1'); return /^<{7}( |\r?$)/m.test(t) && /^>{7}( |\r?$)/m.test(t); };
@@ -343,6 +348,39 @@ export class Copies {
       return { dir };
     } catch (e) { fs.rmSync(home, { recursive: true, force: true }); throw full(e); }
   }
+
+  /* A new copy, in which nobody has worked yet, gets the files of another commit, and from now on the task is compared with that one (server/branches.js). What the owner has not committed goes out of the copy with the other files of the project.
+     What Git ignores stays, such as packages and an .env. Where the rules of the other commit do not know it, it is ignored in this task alone, or it would look like work of the task and go out with it. The agents and skills of the project come along in the same way, where the commit has no file of that name: else there would be no team.
+     objects: a Git folder with what the project does not have itself, from GitHub. */
+  async at(dir, commit, objects = '') {
+    const g = path.join(dir, '.git'), room = roomOf(dir), own = path.join(room, 'index'), out = async (a, o) => (await git(dir, dir, a, o)).out, list = t => t.split('\0').filter(Boolean);
+    if (objects) for (const [to, link] of [[room, !WIN], [g, false]]) await gather(path.join(objects, 'objects'), path.join(to, 'objects'), link, ['info']);
+    const lacks = async ids => ids.length > 0 && / missing$/m.test(await out(['cat-file', '--batch-check'], { input: ids.join('\n') + '\n' }));
+    let names, ids; try { const rows = list(await out(['ls-tree', '-r', '-z', '--full-tree', commit])).map(l => /^\d+ (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(l)); names = rows.map(r => r[3]); ids = [...new Set(rows.filter(r => r[1] === 'blob').map(r => r[2]))]; } catch { throw new UserError(SHORT); }
+    if (await lacks(ids)) throw new UserError(SHORT); const now = await snapshot(dir, dir); let team;
+    try {
+      const mode = f => fs.lstatSync(path.join(dir, f), { throwIfNoEntry: false })?.mode; team = (await only(dir, now.commit, commit)).filter(f => /^\.claude\/(agents|skills)\//.test(f) && !linkTo(dir, f)).map(f => ({ f, mode: mode(f), data: plainFile(path.join(dir, f)) })).filter(t => t.data);
+      /* ignored by the project, but a file of the commit: what lies there makes room. Git takes out by itself only what it knows. */
+      for (const f of await only(dir, commit, now.commit)) { const p = f.split('/'); for (let i = 1; i <= p.length; i++) { const d = path.join(dir, ...p.slice(0, i)), s = fs.lstatSync(d, { throwIfNoEntry: false }); if (!s) break; if (i < p.length && s.isDirectory()) continue; fs.rmSync(d, { recursive: true, force: true }); break; } }
+      await show(dir, dir, now.tree, `${commit}^{tree}`, now); await setBase(dir, commit);
+    } finally { now.done(); const k = path.join(room, 'look-copy'); looks.delete(k); fs.rmSync(k, { force: true }); }
+    const loose = async (...o) => list(await out(['ls-files', '-o', '--exclude-standard', '-z', ...o])), rest = await loose('--directory', '--no-empty-directory'), came = [];
+    for (const { f, mode, data } of team) if (!linkTo(dir, f)) try { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), data, { flag: 'wx', mode }); came.push(f); } catch { /* the commit has something else in this place */ }
+    const rules = [...rest, ...came].filter(f => !/[\r\n]/.test(f)).map(f => `/${f.replace(/[\\*?[\]]/g, '\\$&').replace(/ +$/, s => '\\ '.repeat(s.length))}\n`).join('');
+    for (const at of [room, g]) { const d = path.join(at, 'info'), f = path.join(d, 'exclude'); if (!fs.lstatSync(d, { throwIfNoEntry: false })) fs.mkdirSync(d); if (!rules || !real(d)) continue; const was = (textOf(f, 1e6) || '').replace(/\n?$/, '\n'); fs.rmSync(f, { force: true }); fs.writeFileSync(f, was + rules); }
+    for (const f of await loose('--directory', '--no-empty-directory')) fs.rmSync(path.join(dir, f), { recursive: true, force: true });   /* a rule of the commit wants it all the same, or its name cannot stand in a rule: better not here than in the result */
+    const coded = await codedOf(out, names); if (coded.length) fs.writeFileSync(path.join(room, CODED), coded.join('\0')); else fs.rmSync(path.join(room, CODED), { force: true });
+    const is = await snapshot(dir, dir); try { takeIndex(is.index, own); await setBase(dir, is.commit); } finally { is.done(); }
+    /* The agents may ask the Git of their copy too: it stands at the same commit, on no branch, and knows where its history ends. */
+    const parents = [...(await out(['cat-file', 'commit', commit])).split('\n\n')[0].matchAll(/^parent ([0-9a-f]+)$/gm)].map(m => m[1]), edge = path.join(g, 'shallow'), ends = new Set(String(plainFile(edge) ?? '').split('\n').filter(Boolean)); if (await lacks(parents)) ends.add(commit);
+    if (ends.size) for (const f of [edge, path.join(room, 'shallow')]) { fs.rmSync(f, { force: true }); fs.writeFileSync(f, [...ends].join('\n') + '\n'); }
+    if (fs.existsSync(path.join(g, 'reftable'))) return;
+    for (const f of ['HEAD', 'index', 'MERGE_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'AUTO_MERGE', 'SQUASH_MSG', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_START', 'BISECT_LOG', 'rebase-merge', 'rebase-apply', 'sequencer']) fs.rmSync(path.join(g, f), { recursive: true, force: true });
+    fs.writeFileSync(path.join(g, 'HEAD'), `${commit}\n`); const index = path.join(room, `new-${randomUUID()}`); await git(dir, dir, ['-c', 'core.splitIndex=false', 'read-tree', commit], { index }); fs.copyFileSync(index, path.join(g, 'index')); fs.rmSync(index, { force: true });
+  }
+  /* what a commit has and another one has not, for the repository of the owner */
+  async pack(dir, commit, not) { return (await git(dir, dir, ['pack-objects', '--revs', '--stdout', '-q'], { input: `${commit}\n^${not}\n`, raw: true })).out; }
+  coded(dir, files) { return codedOf(async (a, o) => (await git(dir, dir, a, o)).out, files); }
 
   /* A second task that begins with the files of this one: as they are now, or as they were at one of its points. This one is only looked at. What Git ignores (packages, .env) comes along as it is now. */
   async twin(from, id, name = '') {
@@ -532,12 +570,13 @@ export function isLooking(dir, input) {
     const next = /^( && |; ?|\n)/.exec(c); if (!next) return false; c = c.slice(next[0].length);
   }
 }
-export const taskNote = (project, dir) => `This task has its own copy of the project: ${dir}
+export const taskNote = (project, dir, from) => `This task has its own copy of the project: ${dir}
 Work only inside this copy. Never read or change ${project.path}; other tasks may be running at the same time in their own copies.
 - To see only what this task changed: ${looking(dir)[0]}
   New files are not in it; this lists them: ${looking(dir)[1]}
   That Git folder belongs to BotMates. Only look at it with these two commands, from the top folder of the copy.
 - If you start a server, use a free port instead of the usual one, and stop it when you are done.
-- Do not commit, push or switch branches. The owner adds the finished work to the project with a button in BotMates.`;
+- Do not commit, push or switch branches. The owner adds the finished work to the project with a button in BotMates.${from ? `
+- The owner chose another commit than the project's own files as the start of this task, and the files here are of that commit. So they can be different from what you know of the project: read them here.` : ''}`;
 /* the parts that server/together.js puts together for several projects at once */
 export { snapshot, reveal, ended, merge, show, open as clear, setBase, commit, git, rev, BASE };

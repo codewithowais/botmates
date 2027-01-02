@@ -58,13 +58,15 @@ export class FromHere {
     return { c, items, at, it, files, point, hit, uuid, whole, key: [whole ? 'whole' : 'quoted', files, point || 0].join() };
   }
   async look(b) { const { c, it, files, whole, key } = await this.plan(b); return { task: !!c.work, own: it.kind === 'user', files, whole, codex: this.runner.connections.who(c.model) === 'codex', seen: key }; }
+  /* a task that began from a branch or a pull request: the new one goes back there too */
+  start(from) { return !from ? {} : { from: { ...from }, ...(from.kind === 'pull' ? { pr: this.desk.branches.asPull(from) } : {}) }; }
   /* seen: what the owner has read. When it is something else by now, nothing is made and the window says it again. */
   make(b) { const c = this.store.chat(b.chatId), go = () => this.branch(b); return c.work ? this.desk.alone(c.id, async () => { if (this.offers(c)) await this.desk.mend(c); return go(); }) : go(); }
   async branch(b) {
     const p = await this.plan(b), { c, hit } = p; if (p.key !== b.seen) return { again: true };
     const id = randomUUID(), title = nextTitle(c.title, this.store.data.chats.filter(o => o.projectId === c.projectId).map(o => o.title)), { copies } = this.desk; let work = null, sessionId = null, before = c.before || [], made;
     try {
-      if (c.work) { const r = await copies.twin(c.work.dir, id, p.files === 'then' ? `point/${p.point}` : ''); work = { state: 'ready', dir: r.dir, files: r.files }; }
+      if (c.work) { const r = await copies.twin(c.work.dir, id, p.files === 'then' ? `point/${p.point}` : ''); work = { state: 'ready', dir: r.dir, files: r.files, ...this.start(c.work.from) }; }
       if (p.whole) try { sessionId = (await this.runner.branchSession(hit.session, { upToMessageId: p.uuid, title })).sessionId; } catch (e) { console.error('A chat could not be branched, so it is quoted:', e.message); this.cannot.add(`${hit.session} ${p.uuid}`); copies.remove(id); return { again: true }; }
       else { const file = randomUUID(); before = [...before.slice(0, hit ? hit.n : 0), { sessionId: file, model: c.model || '' }]; this.runner.codexChats.copy(file, hit ? hit.messages.slice(0, hit.messages.findIndex(m => m.uuid === p.uuid) + 1).map(slim) : this.spoken(p)); }
       const end = p.it.at || 0;

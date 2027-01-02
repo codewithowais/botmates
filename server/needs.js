@@ -23,7 +23,7 @@ export class Needs {
     if (v.state === 'failed') return { kind: 'stopped', at, is: [`failed ${end} ${v.error}`] };
     if (v.state === 'interrupted') return v.goOnAt || v.inTurn ? null : { kind: 'stopped', at, is: [`${c.interrupted} ${end} ${v.goOnWhy}`] };   /* one that goes on by itself waits for nobody */
     if (v.state === 'queued') return v.behind?.why === 'gone' ? { kind: 'stopped', at, is: ['gone'] } : null;
-    if (!['ready', 'added'].includes(v.state) || !v.files || v.fetching || v.line && !v.line.held || v.pull?.pr) return null;
+    if (!['ready', 'added'].includes(v.state) || !v.files || v.fetching || v.line && !v.line.held || v.pull?.pr && !v.from) return null;
     if (c.way && this.chats.some(o => o !== c && o.way?.id === c.way.id && o.work?.state === 'added')) return null;   /* another way was taken already */
     return { kind: 'finished', at, is: [`${v.files} ${end}`] };
   }

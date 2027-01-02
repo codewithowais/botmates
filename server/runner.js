@@ -281,7 +281,7 @@ export class Runner {
       there(); if (linked) await linked.trust(chat, there); else await mustTrust(project, dir, chat.id); there();   /* it may have been removed during the check */
       if (!chat.model && !chat.sessionId && !chat.copyOf && this.usual()) { chat.model = this.usual(); this.store.save(); }
       const way = this.connections.resolve(chat.model);
-      const note = linked ? linked.note(chat) : chat.work ? taskNote(project, dir) : '', computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio && (!linked || chat.work.copies.length > 0);
+      const note = linked ? linked.note(chat) : chat.work ? taskNote(project, dir, chat.work.from) : '', computer = this.device.available(), photo = !!chat.work && !project.personal && !project.studio && (!linked || chat.work.copies.length > 0);
       const l = { chat, mode, way: JSON.stringify(way), kind: this.kindOf(chat.model), items: await this.items(chat), work: new Map(), tools: new Map(), inner: new Map(), where: new Map(), pending: new Map(), helpers: new Map(), inbox: inbox(), working: false, streaming: null, stopping: false, count: { agents: 0, over: 0, steps: new Map() }, seen: Date.now() };
       l.work = await this.savedWork(chat, l.items);
       fs.mkdirSync(this.proofDir(project), { recursive: true });

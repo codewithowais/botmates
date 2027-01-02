@@ -53,7 +53,7 @@ export function pulls({ el, api, post, guard, toast, live, dialog, field, close,
   }
 
   return {
-    signIn,
+    signIn, send: t => open(t),
     button(t, act) { const p = t.pull; if (!p?.able || p.busy || t.state === 'cloud' || p.pr && !over(p.pr)) return false; const b = act(p.pr ? 'Open a new pull request' : 'Open pull request', () => wait(b, 'Asking GitHub…', () => open(t))()); return b; },
     link: t => t.pull?.pr && out(t.pull.pr.url, `Pull request #${t.pull.pr.number}`),
     /* somebody opened this task: how is it now? Once each time, the server asks GitHub only when its news is old. */
@@ -66,10 +66,10 @@ export function pulls({ el, api, post, guard, toast, live, dialog, field, close,
       j.pull.replaceChildren(el('div', { className: 'pulltop' }, el('span', { className: 'state' }, STATES[pr.state]), el('a', { href: pr.url, target: '_blank', rel: 'noreferrer', dir: 'auto' }, el('b', {}, `#${pr.number}`), ` ${pr.title}`), again),
         el('ul', {}, el('li', { className: `check ${tone}` }, pr.checks.list.length ? el('details', { open: j.pullOpen, ontoggle: e => { j.pullOpen = e.target.open; } }, el('summary', {}, words), el('div', {}, ...pr.checks.list.map(c => el('span', { className: `check ${c.state}` }, c.url ? out(c.url, c.name, '') : c.name, el('small', {}, { passed: 'Passed', failed: 'Failed', running: 'Running' }[c.state])))) ) : words),
           (pr.review || pr.comments > 0) && el('li', { className: `check ${{ APPROVED: 'passed', CHANGES_REQUESTED: 'failed' }[pr.review] || 'none'}` }, [REVIEW[pr.review], pr.comments > 0 && some(pr.comments, 'comment')].filter(Boolean).map(tr).join(', ')),
-          pr.clash && !over(pr) && el('li', { className: 'check failed' }, `It clashes with newer work in ${pr.base}. Bring your project up to date with ${pr.base}, use Update and test again under Add to project, then update the pull request.`),
+          pr.clash && !over(pr) && el('li', { className: 'check failed' }, t.from ? `It clashes with newer work in ${pr.base}. BotMates cannot solve that in a pull request that began outside of it. Solve it on GitHub.` : `It clashes with newer work in ${pr.base}. Bring your project up to date with ${pr.base}, use Update and test again under Add to project, then update the pull request.`),
           pr.error && el('li', { className: 'check failed' }, `Not up to date: ${pr.error}`)),
         over(pr) ? '' : repairSwitch({ el, post, guard, dialog, refresh }, t, free && !pr.changed),
-        el('div', { className: 'acts' }, busy ? el('b', {}, `${tr(busy)}…`) : '', free && (pr.changed || pr.clash) && press('Update pull request', 'Asking GitHub…', () => open(t), true), free && !pr.changed && !pr.repair?.on && pr.checks.list.some(c => c.state === 'failed') && press('Let the team fix it', 'Reading the logs…', () => give(t, 'checks'), true), free && pr.comments > 0 && press('Give the comments to the team', 'Reading the comments…', () => give(t, 'comments')), out(pr.url, over(pr) ? 'See it on GitHub' : 'Review and merge on GitHub')));
+        el('div', { className: 'acts' }, busy ? el('b', {}, `${tr(busy)}…`) : '', free && !t.from && (pr.changed || pr.clash) && press('Update pull request', 'Asking GitHub…', () => open(t), true), free && !pr.changed && !pr.repair?.on && pr.checks.list.some(c => c.state === 'failed') && press('Let the team fix it', 'Reading the logs…', () => give(t, 'checks'), true), free && pr.comments > 0 && press('Give the comments to the team', 'Reading the comments…', () => give(t, 'comments')), out(pr.url, over(pr) ? 'See it on GitHub' : 'Review and merge on GitHub')));
     },
   };
 }
