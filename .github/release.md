@@ -1,3 +1,10 @@
+### New in 0.49
+
+- **Nothing of a long request gets lost.** In a whole product each step was told only the first 3,000 characters of what you wrote. Now it gets all of it. The plan lists every separate thing you asked for, and a plan that leaves one out goes back to the team by itself. Before you agree you see the list, and which step builds what. At the end the team tries each one in the running product.
+- **"The tests pass" is checked.** BotMates now reads from the computer how the last full run of the tests ended. While it has seen it fail, a step does not count as finished, whatever the agents say. You see the result under "Add to project".
+- **Only what is new.** After you sent a correction, "Since my last message" shows only what changed after it.
+- **A security reviewer joins by itself** when a step of a whole product that runs without you is about sign-in, rights, several customers in one system, or payments.
+
 ### New in 0.48
 
 - **You choose the order of the steps.** In a whole product, "Change the order" moves a step that is not done yet up or down, for example the phone app to the very end. A step that the team has begun can be put off too, when nobody is working on it: its task stays, and the step begins anew when its turn comes.
