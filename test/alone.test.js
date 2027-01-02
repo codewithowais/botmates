@@ -61,3 +61,7 @@ test('errors can be read after a restart, without keys and paths', () => {
   for (let i = 0; i < 100; i++) d.note('again', i); const size = f => fs.statSync(path.join(dir, f)).size; assert.ok(size('errors.log') <= 2000 && size('errors.before.log') <= 2000); assert.match(new Diary(dir).last().at(-1), /again 99$/); assert.equal(troubleText({ version: '1', diary: new Diary(temp()) }).split('\n').at(-1), 'none');
   /* a disk that refuses makes no second error */ new Diary(path.join(dir, 'not', 'there')).note('x');
 });
+/* each of the regular jobs is started by the real program, and none of them is unknown there */
+test('the jobs that run by themselves begin without an error', () => {
+  const text = fs.readFileSync(path.join(root, 'server/index.js'), 'utf8'), jobs = [...new Set([.../jobs = \[([^\]]*)\]/.exec(text)[1].matchAll(/=> (\w+)\./g)].map(m => m[1]))], given = text.slice(text.lastIndexOf('{', text.indexOf('} = createApp(')), text.indexOf('} = createApp(')); assert.ok(jobs.includes('daily') && jobs.length > 4); for (const j of jobs) assert.match(given, new RegExp(`\\b${j}\\b`), j);
+});

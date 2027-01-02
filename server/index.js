@@ -581,7 +581,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   await pathReady(path.join(dataDir, 'path'));
   const why = await hindered(dataDir, port); if (why) { if (process.env.BOTMATES_PACKED) console.log(`botmates-problem: ${why}`); else console.error(why); process.exit(1); }
   const diary = new Diary(dataDir); diary.listen(released);
-  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels, repairs, phones } = createApp({ dataDir });
+  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels, repairs, daily, phones } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${port} was taken by another program at this moment. Start BotMates again.` : e); process.exit(1); });
   await runner.connections.across(); const begun = Date.now(); setTimeout(() => { try { runner.pictures.tidy(); } catch (e) { console.error(e); } runner.leftovers.tidy(begun).catch(e => console.error(e)); }, 1000).unref();   /* after a BotMates that was killed */

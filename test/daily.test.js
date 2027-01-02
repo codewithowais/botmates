@@ -13,7 +13,7 @@ const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 
 const KEY = `sk-ant-api03-${'a1B2'.repeat(12)}`;
 function setup() {
   const dir = temp(), data = path.join(dir, 'data'), app = path.join(dir, 'app'); fs.mkdirSync(app); const store = new Store(data), project = store.addProject(app), said = new Map(), read = [];
-  const runner = new Runner(store, () => {}, { readSession: async id => { read.push(id); return said.get(id) || []; } }), daily = runner.daily = new Daily({ store, runner, dataDir: data, pause: 0, backup: { make: () => ({ file: { app: 'BotMates' } }) } });
+  const runner = new Runner(store, () => {}, { readSession: async id => { read.push(id); return said.get(id) || []; } }), daily = runner.daily = new Daily({ store, runner, dataDir: data, pause: 0, backup: { make: () => ({ file: { app: 'BotMates', parts: { notes: `my key ${KEY}` } } }) } });
   const talk = (title, ...words) => { const c = store.newChat(project.id, null); c.title = title; c.sessionId = crypto.randomUUID(); c.updatedAt = 1; said.set(c.sessionId, words.map((text, i) => i % 2 ? { type: 'assistant', uuid: crypto.randomUUID(), message: { role: 'assistant', model: 'x', content: [{ type: 'text', text }] } } : { type: 'user', uuid: crypto.randomUUID(), message: { role: 'user', content: text } })); return c; };
   return { dir, data, app, store, project, said, read, runner, daily, talk };
 }
@@ -31,4 +31,14 @@ test('in a folder of the owner: each chat as a text, the backups of seven days, 
   const chats = () => fs.readdirSync(path.join(out, 'Chats')); assert.deepEqual(chats(), [`app - Coupon codes now - ${c.id.slice(0, 8)}.md`]); assert.match(fs.readFileSync(path.join(out, 'Chats', chats()[0]), 'utf8'), /## You\n\nPlease\n\n## Manager\n\nDone\./); const files = fs.readdirSync(out).filter(f => /^BotMates/.test(f)); assert.equal(files.length, 7); assert.ok(fs.existsSync(path.join(out, 'mine.json')));
   c.title = 'Vouchers'; c.updatedAt = 3; await o.daily.run(); assert.equal(chats().length, 1); assert.match(chats()[0], /Vouchers/);
   fs.rmSync(to, { recursive: true }); await o.daily.run(); assert.match(o.daily.view().problem, /not there/); assert.ok(!fs.existsSync(to), 'nothing is made where the disk was'); assert.equal(o.daily.folder('').folder, '');
+});
+
+test('no key gets out through a title, a name or the backup, no link is followed, and a project that came later is noticed', async () => {
+  const o = setup(), c = o.talk(`Try ${KEY}`, 'Please', 'Done.'), to = path.join(o.dir, 'disk'), out = path.join(to, 'BotMates backup'); fs.mkdirSync(to); o.daily.folder(to); await o.daily.run();
+  const all = d => fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)); for (const f of [...all(to), ...all(path.join(o.data, 'kept/chats'))]) { assert.ok(!f.includes('a1B2a1B2'), f); assert.ok(!fs.readFileSync(f, 'utf8').includes('a1B2a1B2'), f); }
+  const day = all(out).find(f => f.endsWith('.json')), mine = path.join(o.dir, 'mine.txt'); fs.writeFileSync(mine, 'mine'); if (process.platform !== 'win32') { fs.rmSync(day); fs.symlinkSync(mine, day); await o.daily.run(); assert.equal(fs.readFileSync(mine, 'utf8'), 'mine'); assert.ok(fs.lstatSync(day).isFile()); const else1 = path.join(o.dir, 'else'); fs.mkdirSync(else1); fs.rmSync(out, { recursive: true }); fs.symlinkSync(else1, out); await o.daily.run(); assert.deepEqual(fs.readdirSync(else1), []); assert.ok(o.daily.view().problem); fs.rmSync(out); }
+  o.store.addProject(to); await o.daily.run(); assert.match(o.daily.view().problem, /lies in a project now/); assert.ok(!fs.existsSync(out)); assert.ok(c);
+});
+test('it waits while somebody works, but not for ever', () => {
+  const o = setup(), c = o.talk('x', 'a', 'b'); let runs = 0; o.daily.run = async () => { runs++; }; o.daily.born = Date.now() - 10 * 60000; o.runner.status = () => 'working'; o.daily.tick(); assert.equal(runs, 0); o.daily.set.at = Date.now() - 4 * 864e5; o.daily.tick(); assert.equal(runs, 1); o.runner.status = () => 'idle'; o.daily.set.at = Date.now() - 2 * 864e5; o.daily.tick(); assert.equal(runs, 2); o.daily.set.at = Date.now(); o.daily.tick(); assert.equal(runs, 2); assert.ok(c);
 });
