@@ -43,8 +43,9 @@ export class Daily {
   }
   /* Reading long chats takes strength, so it waits until nobody works. After two days it does not wait any longer. */
   works() { return Date.now() - (this.set.at || this.born) < 3 * DAY && this.store.data.chats.some(c => this.runner.status(c.id) !== 'idle'); }
-  tick() { if (this.job || Date.now() - this.born < 2 * 60000 /* the start of BotMates stays quick */ || Date.now() - (this.set.at || 0) < DAY || this.works()) return; this.run().catch(e => console.error('The daily copy could not be made:', e.message)); }
-  run() { return this.job ||= this.make().finally(() => { this.job = null; }); }
+  tick() { if (this.job || Date.now() - this.born < 2 * 60000 /* the start of BotMates stays quick */ || Date.now() - (this.set.at || 0) < DAY || Date.now() - (this.failed || 0) < 36e5 || this.works()) return; this.run().catch(e => console.error('The daily copy could not be made:', e.message)); }
+  /* A full disk, for example. The date of the last copy alone would look as if all were well, and long chats are not read again every minute for nothing. */
+  run() { return this.job ||= this.make().then(() => { this.failed = 0; }, e => { this.failed = Date.now(); this.set.problem = `The daily copy could not be made: ${e.code || e.message}. It is tried again in an hour.`; this.store.save(true); throw e; }).finally(() => { this.job = null; }); }
   async make() {
     const s = this.set, folder = s.folder, out = folder && path.join(folder, 'BotMates backup'); fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 }); let problem = '';
     /* a disk that was pulled out is said, and the copy here is made all the same */

@@ -53,3 +53,8 @@ test('no key gets out through a title, a name or the backup, no link is followed
 test('it waits while somebody works, but not for ever', () => {
   const o = setup(), c = o.talk('x', 'a', 'b'); let runs = 0; o.daily.run = async () => { runs++; }; o.daily.born = Date.now() - 10 * 60000; o.runner.status = () => 'working'; o.daily.tick(); assert.equal(runs, 0); o.daily.set.at = Date.now() - 4 * 864e5; o.daily.tick(); assert.equal(runs, 1); o.runner.status = () => 'idle'; o.daily.set.at = Date.now() - 2 * 864e5; o.daily.tick(); assert.equal(runs, 2); o.daily.set.at = Date.now(); o.daily.tick(); assert.equal(runs, 2); assert.ok(c);
 });
+test('a copy that cannot be made is said to the owner, and not tried again every minute', async () => {
+  const o = setup(), c = o.talk('x', 'a', 'b'), dir = path.join(o.data, 'kept', 'chats'), say = console.error; await o.daily.run(); const at = o.daily.view().at; o.daily.set.at = at - 2 * 864e5; o.daily.born = Date.now() - 10 * 60000; c.updatedAt = 2; fs.rmSync(path.dirname(dir), { recursive: true }); fs.writeFileSync(path.dirname(dir), 'not a folder'); let runs = 0; const make = o.daily.make.bind(o.daily); o.daily.make = () => { runs++; return make(); };
+  console.error = () => {}; try { o.daily.tick(); await o.daily.job?.catch(() => {}); assert.match(o.daily.view().problem, /^The daily copy could not be made: E\w+\. It is tried again in an hour\.$/); o.daily.tick(); await o.daily.job?.catch(() => {}); assert.equal(runs, 1); } finally { console.error = say; }
+  fs.rmSync(path.dirname(dir)); o.daily.failed -= 61 * 60000; o.daily.tick(); await o.daily.job; assert.equal(runs, 2); assert.equal(o.daily.view().problem, ''); assert.equal(o.daily.view().chats, 1);
+});

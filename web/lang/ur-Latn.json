@@ -1777,6 +1777,7 @@
       "BotMates writes there once a day. Keys that BotMates recognises are taken out, but it is private text: choose a place where only you can read it. Leave it empty to stop. What lies there stays.": "BotMates wahan din mein ek dafa likhta hai. Jo keys BotMates pehchanta hai woh nikaal di jati hain, magar yeh zaati text hai: aisi jagah chunein jo sirf aap parh sakein. Band karne ke liye khaali chhor dein. Jo wahan pehle se hai woh rehta hai.",
       "The first copy is there.": "Pehli copy ban gayi.",
       "No more copies are written there.": "Ab wahan copies nahi likhi jayengi.",
+      "The daily copy could not be made: {why}. It is tried again in an hour.": "Rozana copy nahi ban saki: {why}. Ek ghante baad dobara koshish hogi.",
       "The folder for the daily copy is not there. The copy in BotMates was made.": "Rozana copy wala folder nahi mila. BotMates ke andar wali copy ban gayi.",
       "The folder for the daily copy could not be written: {why}. The copy in BotMates was made.": "Rozana copy wale folder mein likha nahi ja saka: {why}. BotMates ke andar wali copy ban gayi.",
       "Write the whole path of a folder on this computer.": "Is computer ke kisi folder ka poora path likhein.",
