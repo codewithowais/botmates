@@ -72,6 +72,7 @@ export function describeTool(name, input = {}) {
     case 'mcp__computer__look': return 'Look at the screen';
     case 'mcp__computer__act': return cut({ click: 'Click', double_click: 'Double-click', right_click: 'Right-click', move: 'Move the mouse', drag: 'Drag', scroll: 'Scroll', type: 'Type text', key: `Press ${input.key}`, open: `Open ${input.app}` }[input.action] || 'Use the Mac', 80);
     case 'mcp__app__picture': { const n = Array.isArray(input.steps) ? input.steps.reduce((n, s) => n + (s?.do === 'picture' ? s.widths?.length || 1 : 0), 0) : 0; if (n > 1) return `Take ${n} pictures of the app`; } return `Take a picture of ${cut(input.path || 'the start page', 80)}`;
+    case 'mcp__app__packages': return `Look up packages at npm: ${cut((Array.isArray(input.names) ? input.names : []).join(', '), 80)}`;
     case 'AskUserQuestion': return 'Question for you';
     case 'ToolSearch': return 'Look for the right tool'; case 'TaskStop': case 'KillShell': return 'End something it started'; case 'TaskOutput': case 'BashOutput': return 'Wait for something it started';
     /* it runs a command of its own, or listens to an address: always say which */

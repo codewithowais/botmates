@@ -13,6 +13,7 @@ import { clearAfter, copyFolder, identity, ownerless, placeOf } from './platform
 import { findBrowser, snap } from './camera.js';
 import { DOES, MOST, PICTURES, fromOf, sizeOf, stepsOf } from './hands.js';
 import { listener } from './listens.js';
+import { packageTool } from './packages.js';
 
 export { sizeOf };
 /* The page inside the app. Anything that could be read as another address is refused, not repaired. */
@@ -30,6 +31,11 @@ export function keep(root, id, at, width, png) {
 /* The folder of the task must still be the folder that BotMates made, in its place, and no link to another one. Says which folder it is. */
 const MOVED = 'The folder of this task is not in its place any more, so no picture is taken.';
 export function itself(dir) { let s; try { s = fs.lstatSync(dir); } catch { /* gone */ } const up = placeOf(path.dirname(dir)); if (!s?.isDirectory() || path.dirname(placeOf(dir)) !== up) throw new Error(MOVED); return `${s.dev} ${s.ino}`; }
+/* The one file outside the project that an agent may see in a picture: the looks it made for this task to choose from. Its name comes from BotMates. Only a file of its own, never a link to another one, and nothing beside it is shown. */
+export function looksIn(file) {
+  let fd; try { if (!file || !fs.lstatSync(path.dirname(file)).isDirectory()) throw 0; fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)); } catch { throw new Error('There is no file with looks for this task yet. Write it at the place your start words name.'); }
+  try { const s = fs.fstatSync(fd); if (!s.isFile() || s.nlink > 1 || fs.lstatSync(file).isSymbolicLink()) throw new Error('The file with the looks is a link to another file, so it is not shown.'); if (s.size > 5e6) throw new Error('The file with the looks is larger than 5 MB.'); return fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+}
 /* A folder without the right to write in it cannot be emptied, so it gets that first. Links are never followed. */
 const open = d => { fs.chmodSync(d, 0o700); for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) open(path.join(d, e.name)); };
 const clear = d => { const go = () => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); try { go(); } catch { try { open(d); go(); } catch { /* tidied before the next picture */ } } };
@@ -50,7 +56,8 @@ export class Pictures {
     const key = `${job.id} ${want?.port ?? ''}`, p = (this.lines.get(key) || Promise.resolve()).then(async () => { go(); if (this.free > 0) this.free--; else await new Promise(r => this.waiting.push(r)); try { return await this.one(job, want, cut.signal, go); } finally { const next = this.waiting.shift(); if (next) next(); else this.free++; } }), done = p.catch(() => {}); this.lines.set(key, done);
     return p.finally(() => { if (this.lines.get(key) === done) this.lines.delete(key); mine.delete(cut); if (!mine.size && this.jobs.get(job.id) === mine) this.jobs.delete(job.id); });
   }
-  async one(job, { path: at, port, width, height, dark, from, steps } = {}, signal, go) {
+  async one(job, { path: at, port, width, height, dark, from, steps, looks } = {}, signal, go) {
+    if (looks === true) { if (port !== undefined) throw new Error('Either the file with the looks or an app with a port, not both.'); at = '/looks.html'; }
     at = pathOf(at); width = sizeOf('width', width); height = sizeOf('height', height); fromOf(from); steps = stepsOf(steps, { width, height, dark }); if (port !== undefined) portOf(port); go();
     const browser = this.browser(); if (!browser) throw new Error('No Chrome, Edge, Chromium or Brave was found on this computer, so no picture can be taken. Say so in your report.');
     fs.mkdirSync(this.room, { recursive: true, mode: 0o700 }); if (!identity(this.room)) throw new Error('The folder for pictures leads somewhere else.'); this.tidy();
@@ -64,6 +71,7 @@ export class Pictures {
         go(); const shot = await shootAt(port, { host: mine.host, still }); await still(); go();
         return kept(shot);
       }
+      if (looks === true) { fs.mkdirSync(still, { mode: 0o700 }); const page = looksIn(job.looks); for (const f of ['index.html', 'looks.html']) fs.writeFileSync(path.join(still, f), page, { mode: 0o600 }); s = await pages(still); go(); return kept(await shootAt(s.port, { first: s.url })); }
       /* The files as they are now, in a place the agent cannot change. In the live copy it could put a link to a private file in the way in the moment between the check of a file and its reading,
          and get a picture of something its own sandbox does not let it read. Links are copied as links, and lead nowhere outside. */
       const was = itself(job.dir); await this.copy(job.dir, still); go(); if (itself(job.dir) !== was || !fs.lstatSync(still).isDirectory()) throw new Error(MOVED);
@@ -84,7 +92,7 @@ export class Pictures {
 export function pictureServer(pictures, job, projects) {
   return sdk.createSdkMcpServer({ name: 'app', version: '1.0.0', alwaysLoad: true, tools: [
     sdk.tool('picture', 'Takes a screenshot of one page of the app in this task\'s copy, in a real browser, and saves it as proof, also when the sandbox stops your own browser. Plain pages (an index.html with its scripts and styles) need nothing else. An app with a server of its own: start it first with Bash and run_in_background: true, then give its port. Each call opens the page in an empty browser, nobody signed in, does your steps one after the other and then takes the picture, so one call holds a whole test: sign in, write, click, open another page, reload, wait for words to appear, read. A call costs seconds and a further picture in it almost nothing: with "picture" among the steps, each in one or more widths, take all pages, states and sizes in one call (then none is added at the end). You also get what became of each step, the errors of the page and its words at the end. Below a picture stands what was measured as wrong in its layout: repair each line before you report, or name it in your report with the reason. It does not find everything, so look at the picture with Read before you use it.',
-      { ...(projects ? { project: z.enum(projects).describe('the project the page belongs to') } : {}), path: z.string().optional().describe('page in the app, such as /about.html; the start page if left out'), port: z.number().optional().describe('only for an app with a server of its own: the port of the one you started'), width: z.number().optional().describe('320 to 1920, usually 1280, or 390 for a phone'), height: z.number().optional().describe('320 to 3000, usually 800'), from: z.number().optional().describe('for a long page: how many pixels from the top the picture begins, usually 0'), dark: z.boolean().optional().describe('true shows the page as somebody with a dark screen sees it'),
+      { ...(projects ? { project: z.enum(projects).describe('the project the page belongs to') } : {}), path: z.string().optional().describe('page in the app, such as /about.html; the start page if left out'), port: z.number().optional().describe('only for an app with a server of its own: the port of the one you started'), width: z.number().optional().describe('320 to 1920, usually 1280, or 390 for a phone'), height: z.number().optional().describe('320 to 3000, usually 800'), from: z.number().optional().describe('for a long page: how many pixels from the top the picture begins, usually 0'), dark: z.boolean().optional().describe('true shows the page as somebody with a dark screen sees it'), looks: z.boolean().optional().describe('true shows the file with the looks to choose from that you wrote for this task, instead of a page of the app'),
         steps: z.array(z.object({ do: z.enum(DOES).describe('offline takes the server away from this person\'s page, online gives it back: no need to stop the server'), on: z.string().optional().describe('for click, write and choose: the words on the thing (its text, label or placeholder), or a CSS selector; for wait: the words, or a CSS selector, that will appear within 10 seconds, or within "text" seconds'), text: z.string().optional().describe('what to write or to choose; for press the key or shortcut, such as Enter, ? or Ctrl+K; for open the path of the page; for wait a number of seconds up to 90'), ok: z.boolean().optional().describe('false answers a question box of the page with Cancel, otherwise OK'),
           widths: z.array(z.number()).optional().describe(`for picture: one picture in each width, such as [1280, 390]; up to ${PICTURES} pictures in a call`), height: z.number().optional().describe('for picture'), as: z.string().optional().describe('a second person at the same time, also for "somebody else changes it meanwhile", with no script or wait: any name. Each name gets a browser of its own, nobody signed in, that begins at "path"; steps without it are the first person'), from: z.number().optional().describe('for picture'), dark: z.boolean().optional().describe('for picture') })).optional().describe(`what to do on the page, like a person, up to ${MOST} steps`) },
       async a => {
@@ -97,5 +105,6 @@ export function pictureServer(pictures, job, projects) {
           return { content: [{ type: 'text', text: [...saved, ...notes, ...(r.did ? ['', ...r.did.lines, ...(r.did.failed ? [`The steps after it were not done.${many ? ' The last picture shows where it stopped.' : ''}`] : []), ...(a.steps.at(-1).do === 'read' && !r.did.failed ? [] : ['', 'The words on the page now:', r.did.words])] : [])].join('\n') }] };
         } catch (e) { return { isError: true, content: [{ type: 'text', text: e.message }] }; }
       }, { searchHint: 'screenshot of the app in a browser, proof picture for QA' }),
+    packageTool(),
   ] });
 }

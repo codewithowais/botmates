@@ -302,7 +302,7 @@ export class Runner {
         canUseTool: (name, input, o) => this.ask(l, name, input, o),
         ...(computer || photo ? { mcpServers: { ...(computer ? { computer: computerServer(() => this.useMac(l), this.device) } : {}), ...(photo ? { app: linked ? pictureServer(this.pictures, name => { const k = linked.one(chat, name); return this.photoJob(l, { id: project.id, tryWith: this.store.project(k.id).tryWith }, k.dir); }, chat.work.copies.map(k => k.key)) : pictureServer(this.pictures, () => this.photoJob(l, project, dir)) } : {}) } } : {}),
         /* The assistant may keep its own memory file without asking each time. The computer tools ask the owner themselves. */
-        allowedTools: [...(project.personal ? [`Edit(/${project.path}/memory.md)`] : []), ...(computer ? ['mcp__computer__look', 'mcp__computer__act'] : []), ...(photo ? ['mcp__app__picture'] : [])],
+        allowedTools: [...(project.personal ? [`Edit(/${project.path}/memory.md)`] : []), ...(computer ? ['mcp__computer__look', 'mcp__computer__act'] : []), ...(photo ? ['mcp__app__picture', 'mcp__app__packages'] : [])],
         ...(this.claude ? { pathToClaudeCodeExecutable: this.claude } : {}),
         /* a studio app is one file: no commands, so nothing waits for a yes */
         disallowedTools: project.studio ? ['Bash', 'Agent', 'Task', ...UNUSED] : UNUSED, settings: { ...brief(), ...(walls ? { sandbox: walls } : {}) },
@@ -506,7 +506,7 @@ export class Runner {
   /* So that what an agent leaves running can be told from everything else later (server/leftovers.js) */
   marked(l, dir) { l.mark = this.leftovers.begin(l.chat.work ? dir : ''); return l.mark.env; }
   /* What the camera may know about this task (server/pictures.js) */
-  photoJob(l, project, dir) { return { id: l.chat.id, dir, root: this.proofRoot, project: project.id, command: project.tryWith, pid: l.query?.pid?.(), env: l.mark?.env, off: () => l.stopping || !!l.closed }; }
+  photoJob(l, project, dir) { return { id: l.chat.id, dir, root: this.proofRoot, project: project.id, looks: this.looksFile(l.chat, project), command: project.tryWith, pid: l.query?.pid?.(), env: l.mark?.env, off: () => l.stopping || !!l.closed }; }
   /* Two chats must not change the same project's files at once. The one that started first keeps going. */
   taken(l) {
     const first = [...this.live.values()].find(o => o !== l && this.dirOf(o.chat) === this.dirOf(l.chat) && this.status(o.chat.id) !== 'idle' && o.since < l.since);
