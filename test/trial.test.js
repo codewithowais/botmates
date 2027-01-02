@@ -11,7 +11,8 @@ import { Previews, portWords } from '../server/preview.js';
 import { Store } from '../server/store.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-trial-'))), WIN = process.platform === 'win32';
-const until = async f => { for (let i = 0; i < 200 && !f(); i++) await new Promise(r => setTimeout(r, 50)); assert.ok(f()); };
+/* npm and npx alone need eight seconds on a busy computer */
+const until = async f => { for (const end = Date.now() + 60000; !f() && Date.now() < end;) await new Promise(r => setTimeout(r, 50)); assert.ok(f()); };
 
 test('a tried app finds an empty home on every system, and its tools at their old place', () => {
   const nix = ownEnv({ PATH: '/bin', HOME: '/home/me', XDG_DATA_HOME: '/home/me/d', NVM_DIR: '/opt/nvm', npm_config_cache: '/c' }, '/t/home', '/tmp/bm-1', { platform: 'linux', home: '/home/me', there: f => /\.nvm|\.cargo|\.npm$/.test(f) });

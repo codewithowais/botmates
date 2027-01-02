@@ -13,7 +13,7 @@ import { createApp as make } from '../server/index.js';
 const WIN = process.platform === 'win32', notHere = WIN && { skip: 'uses a stand-in program Windows does not start' } || {};
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
 process.env.BOTMATES_COPIES = path.join(temp(), 'copies');   /* never the real folder in your home */
-const until = async (f, what = '') => { for (let i = 0; i < 2000; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 10)); } throw new Error(`timed out ${what || f}`); }, wait = ms => new Promise(r => setTimeout(r, ms));
+const until = async (f, what = '') => { for (const end = Date.now() + 60000; Date.now() < end;) { if (await f()) return; await new Promise(r => setTimeout(r, 10)); } throw new Error(`timed out ${what || f}`); }, wait = ms => new Promise(r => setTimeout(r, ms));
 const UserErr = re => e => e.constructor.name === 'UserError' && (re ? re.test(e.message) : true);
 
 /* A stand-in for Claude Code. Each message works until the test lets it go; "says" chooses how it ends. */

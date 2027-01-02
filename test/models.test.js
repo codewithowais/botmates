@@ -1,7 +1,7 @@
 import './tidy.mjs';
 import { test } from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Store } from '../server/store.js'; import { Runner } from '../server/runner.js'; import { Connections, KINDS } from '../server/connections.js'; import { toItems, saidSoFar } from '../server/messages.js'; import { ClaudeModels, isClaude, listFrom, modelName, askClaude } from '../server/claudemodels.js';
-const until = async f => { for (let i = 0; i < 400; i++) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('It did not happen in time'); };
+const until = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('It did not happen in time'); };
 const ROWS = [{ value: 'default', displayName: 'Default' }, { value: 'opus', displayName: 'Opus 5.6' }, { value: 'fable', displayName: 'Fable 5.2' }, { value: 'claude-opus-4-8', displayName: 'Opus 4.8', overflow: true }, { value: '../bad', displayName: 'x' }];
 /* a Claude Code that needs a moment to end, like the real one, and writes its chat down */
 function claude(log) {

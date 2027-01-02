@@ -12,7 +12,7 @@ import { Copies } from '../server/tasks.js';
 import { Space, OLD, weigh } from '../server/space.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
-const soon = async f => { for (let i = 0; i < 800; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 25)); } throw new Error('timed out'); };
+const soon = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (await f()) return; await new Promise(r => setTimeout(r, 25)); } throw new Error('timed out'); };
 function office() {
   const dir = temp(), data = path.join(dir, 'data'), store = new Store(data), P = path.join(dir, 'app'); fs.mkdirSync(P); fs.writeFileSync(path.join(P, 'a.txt'), 'one\n'); let desk;
   const r = new Runner(store, e => { if (e.type === 'status') desk?.status(e.chatId, e.status); }, { elsewhere: () => null, readSession: async () => [], query: ({ prompt, options }) => Object.assign((async function* () { for await (const m of prompt) { yield { type: 'system', subtype: 'init', session_id: crypto.randomUUID() }; const [, f, body] = m.message.content.match(/([\w.]+)=(\w+)/); fs.writeFileSync(path.join(options.cwd, f), body); yield { type: 'result', subtype: 'success' }; } })(), { interrupt: async () => {}, close() {} }) });

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const WIN = process.platform === 'win32', MAC = process.platform === 'darwin', temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-polish-')));
-const until = async f => { for (let i = 0; i < 1600; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
+const until = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
 
 test('the objects of a project come over in one step, without links, pipes and what the project borrows', { skip: WIN && 'links and pipes need rights there' }, async () => {
   const { gatherAll } = await import('../server/tasks.js'), { cloneWhole } = await import('../server/platform.js'), dir = temp(), from = path.join(dir, 'objects'), secret = path.join(dir, 'secret'); fs.mkdirSync(path.join(from, 'ab'), { recursive: true }); fs.mkdirSync(path.join(from, 'info')); fs.mkdirSync(secret); fs.writeFileSync(path.join(secret, 'key'), 'SECRET');

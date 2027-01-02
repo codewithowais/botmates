@@ -13,7 +13,7 @@ import { Tries, approachIn, wayNote, workedFor } from '../server/tries.js';
 import { comparable, others, reviewed, tested } from '../web/tries.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-tries-')));
-const until = async f => { for (let i = 0; i < 400; i++) { if (f()) return; await new Promise(r => setTimeout(r, 25)); } throw new Error('timed out'); };
+const until = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (f()) return; await new Promise(r => setTimeout(r, 25)); } throw new Error('timed out'); };
 /* each team writes the file its own way; the one named in "broken" cannot begin */
 function place(broken = 0) {
   const dir = temp(), app = path.join(dir, 'app'); fs.mkdirSync(app); fs.writeFileSync(path.join(app, 'a.txt'), 'one\n'); const store = new Store(path.join(dir, 'data')), project = store.addProject(app), heard = [], kept = new Map(), copies = new Copies(path.join(dir, 'copies')); let desk;

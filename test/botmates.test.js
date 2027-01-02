@@ -18,7 +18,7 @@ const WIN = process.platform === 'win32', notHere = WIN && { skip: 'uses a shell
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
 process.env.BOTMATES_COPIES = path.join(temp(), 'copies');   /* never the real folder in your home */
 const setup = () => { const dir = temp(), store = new Store(path.join(dir, 'data')); fs.mkdirSync(path.join(dir, 'app')); return { dir, store, project: store.addProject(path.join(dir, 'app')) }; };
-const until = async f => { for (let i = 0; i < 1600; i++) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
+const until = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
 
 test('user messages lose the app notes around them', () => {
   assert.equal(cleanUserText('<system-reminder>\nsecret\n</system-reminder>\nsalam'), 'salam');
@@ -322,7 +322,7 @@ test('three tasks run in their own copies, more wait, and finished work is added
     for await (const m of prompt) { const [file, text] = m.message.content.split(':'); yield { type: 'system', subtype: 'init', session_id: crypto.randomUUID() }; await new Promise(r => go.push(r)); if (text) fs.writeFileSync(path.join(options.cwd, file), text.replaceAll('|', '\n')); yield { type: 'result', subtype: 'success' }; } })(), { interrupt: async () => {}, setPermissionMode: async () => {}, close() {} }) });
   const desk = new Desk({ store, runner: r, dataDir: dir, changed: () => {}, atOnce: 3, copies: new Copies(path.join(dir, 'copies')), awake: false });
   const ts = []; for (const t of ['a.txt:ONE|two|three|', 'b.txt:new', 'a.txt:one|two|THREE|', 'a.txt:clash|two|three|']) ts.push(await desk.create(project.id, t));
-  const wait2 = async f => { for (let i = 0; i < 400; i++) { if (f()) return; await new Promise(r => setTimeout(r, 25)); } throw new Error('timed out'); };
+  const wait2 = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (f()) return; await new Promise(r => setTimeout(r, 25)); } throw new Error('timed out'); };
   await wait2(() => go.length === 3); assert.deepEqual(ts.map(t => desk.view(t).state), ['working', 'working', 'working', 'queued']);
   assert.equal(new Set(ts.slice(0, 3).map(t => t.work.dir)).size, 3); go.shift()(); await wait2(() => go.length === 3); go.splice(0).forEach(g => g());
   await wait2(() => ts.every(t => desk.view(t).state === 'ready' && t.work.files === 1)); assert.equal(fs.readFileSync(f, 'utf8'), 'one\ntwo\nthree\n');

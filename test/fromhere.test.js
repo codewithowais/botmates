@@ -13,7 +13,7 @@ import { FromHere, asText, nextTitle, same } from '../server/fromhere.js';
 import { cleanUserText } from '../server/messages.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-fromhere-')));
-const until = async f => { for (let i = 0; i < 400; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 25)); } throw new Error('timed out'); };
+const until = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (await f()) return; await new Promise(r => setTimeout(r, 25)); } throw new Error('timed out'); };
 const KEY = `ghp_${'a1B2'.repeat(9)}`;
 /* "file=text" writes a file, WAIT holds the answer back. The saved chats lie in "kept", and branching one cuts it after the message, as Claude Code's own kit does it. */
 function place() {

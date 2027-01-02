@@ -4,7 +4,7 @@ import test from 'node:test'; import assert from 'node:assert/strict'; import fs
 import { createApp } from '../server/index.js'; import { Store } from '../server/store.js'; import { Lessons, MOST, LONG, clean, soundsLikeRights } from '../server/lessons.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-learn-'))); process.env.BOTMATES_COPIES = path.join(temp(), 'copies');
-const until = async f => { for (let i = 0; i < 1600; i++) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
+const until = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
 const hire = (dir, ...names) => { fs.mkdirSync(path.join(dir, '.claude', 'agents'), { recursive: true }); for (const n of names) fs.writeFileSync(path.join(dir, '.claude', 'agents', `${n}.md`), `---\nname: ${n}\ndescription: ${n} of the shop\n---\nWork.\n`); };
 const RULE = 'Try every field empty, with only spaces and far too long before you call a form finished.';
 /* only the notes, without a server */

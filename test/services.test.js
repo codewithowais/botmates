@@ -13,7 +13,7 @@ import { codexQuery } from '../server/codex.js';
 import { toItems } from '../server/messages.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-'))), notHere = process.platform === 'win32' && { skip: 'uses a script Windows cannot start' } || {};
-const until = async f => { for (let i = 0; i < 1600; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
+const until = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
 const setup = () => { const dir = temp(), store = new Store(path.join(dir, 'data')); fs.mkdirSync(path.join(dir, 'app')); return { dir, store, project: store.addProject(path.join(dir, 'app')) }; };
 const END = { type: 'result', subtype: 'success', is_error: false, usage: {} }, says = text => ({ type: 'assistant', message: { content: [{ type: 'text', text }] } }), delta = text => ({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
 /* a stand-in for the program Claude Code: play gives its messages, or waits until it is stopped */

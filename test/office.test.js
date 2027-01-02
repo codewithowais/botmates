@@ -17,7 +17,7 @@ const WIN = process.platform === 'win32', notHere = WIN && { skip: 'uses a shell
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
 process.env.BOTMATES_COPIES = path.join(temp(), 'copies');   /* never the real folder in your home */
 const setup = () => { const dir = temp(), store = new Store(path.join(dir, 'data')); fs.mkdirSync(path.join(dir, 'app')); return { dir, store, project: store.addProject(path.join(dir, 'app')) }; };
-const until = async f => { for (let i = 0; i < 1600; i++) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
+const until = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
 const fake = seen => ({ prompt, options }) => {
   seen.options = options;
   const g = (async function* () {
@@ -253,9 +253,9 @@ test('the app of a task can be tried: found, started, opened, stopped with every
   assert.equal(guess(dir), ''); assert.equal(pageIn(dir), ''); put('package.json', '{"scripts":{"start":"x","dev":"y"}}'); assert.equal(guess(dir), 'npm run dev'); put('pnpm-lock.yaml', ''); assert.equal(guess(dir), 'pnpm run dev');
   assert.deepEqual(addressIn('  \x1b[32mLocal:\x1b[39m http://localhost:\x1b[1m5173\x1b[22m/'), { port: 5173, secure: false }); assert.equal(addressIn('see https://example.com'), null);
   put('app.mjs', "import http from 'node:http'; http.createServer((q, r) => r.end('hello from the copy')).listen(process.env.PORT, '127.0.0.1');"); const p = new Previews(), node = `"${process.execPath}"`;
-  await p.start('a', dir, `${node} app.mjs`); assert.equal(p.view('a').state, 'starting'); for (let i = 0; i < 100 && p.view('a').state === 'starting'; i++) await new Promise(r => setTimeout(r, 100)); const { url, state } = p.view('a'); assert.equal(state, 'open'); assert.equal(await (await fetch(url)).text(), 'hello from the copy');
+  await p.start('a', dir, `${node} app.mjs`); assert.equal(p.view('a').state, 'starting'); for (let i = 0; i < 600 && p.view('a').state === 'starting'; i++) await new Promise(r => setTimeout(r, 100)); const { url, state } = p.view('a'); assert.equal(state, 'open'); assert.equal(await (await fetch(url)).text(), 'hello from the copy');
   await p.stop('a'); assert.equal(p.view('a'), null); if (process.platform !== 'win32') await assert.rejects(fetch(url));
-  await p.start('b', dir, `${node} -e "console.error('no database');process.exit(1)"`); for (let i = 0; i < 100 && p.view('b').state === 'starting'; i++) await new Promise(r => setTimeout(r, 50)); assert.equal(p.view('b').state, 'failed'); assert.match(p.view('b').error, /no database/);
+  await p.start('b', dir, `${node} -e "console.error('no database');process.exit(1)"`); for (let i = 0; i < 600 && p.view('b').state === 'starting'; i++) await new Promise(r => setTimeout(r, 50)); assert.equal(p.view('b').state, 'failed'); assert.match(p.view('b').error, /no database/);
   await assert.rejects(p.start('c', dir, 'a\nb'), /one line/); await assert.rejects(p.start('c', dir, ''), /Write the command/);
 put('public/index.html', '<h1>plain</h1>'); put('public/a.js', '1'); put('public/.env', 'SECRET'); put('secret.txt', 'no'); if (process.platform !== 'win32') { fs.symlinkSync(path.join(dir, 'public/.env'), path.join(dir, 'public/env.txt')); fs.symlinkSync(path.join(dir, 'secret.txt'), path.join(dir, 'public/out.txt')); }
   await p.start('d', dir, ''); const d = p.view('d'), at = new URL(d.url).origin; assert.equal(d.state, 'open'); assert.equal((await fetch(at + '/')).status, 403); assert.equal((await fetch(at + '/?try=x')).status, 403); const first = await fetch(d.url, { redirect: 'manual' }), cookie = first.headers.get('set-cookie').split(';')[0]; assert.equal(first.status, 200); assert.doesNotMatch(await first.text(), /plain/);

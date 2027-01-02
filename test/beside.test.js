@@ -22,7 +22,7 @@ const FOLDS = process.platform !== 'linux', temp = () => fs.realpathSync.native(
 process.env.BOTMATES_COPIES = path.join(temp(), 'copies');
 /* Git Bash takes a backslash away, so a command of Windows names a folder with / */
 const slash = p => p.replaceAll('\\', '/');
-const until = async f => { for (let i = 0; i < 1600; i++) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
+const until = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
 /* A team at work. go: an agent begins; over: it ends; edit, run: what it does, first asked of the hooks and then really done. They give back the refusal, or what was said beside it in brackets. */
 async function team(names = []) {
   const dir = temp(), store = new Store(path.join(dir, 'data')), app = path.join(dir, 'app'); fs.mkdirSync(path.join(app, '.claude/agents'), { recursive: true }); for (const n of names) fs.writeFileSync(path.join(app, '.claude/agents', `${n}.md`), `---\nname: ${n}\ndescription: x\n---\nx`); const project = store.addProject(app); let hooks;

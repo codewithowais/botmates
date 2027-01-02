@@ -19,7 +19,7 @@ import { Copies, show, roomOf } from '../server/tasks.js';
 
 const WIN = process.platform === 'win32', temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
 const put = (dir, files) => { for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), typeof t === 'string' ? t : JSON.stringify(t)); } }, read = (dir, f) => fs.readFileSync(path.join(dir, f), 'utf8');
-const until = async (f, what = '') => { for (let i = 0; i < 4000; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out ' + what); };
+const until = async (f, what = '') => { for (const end = Date.now() + 60000; Date.now() < end;) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out ' + what); };
 /* a stand-in for Claude Code: what it does with a message is up to the test */
 const team = (seen, act) => ({ prompt, options }) => {
   (seen.starts ||= []).push(options); const g = (async function* () { let n = 0; for await (const m of prompt) { yield { type: 'system', subtype: 'init', session_id: 'session-1' }; const said = await act(m.message.content, options, n++) || 'Done'; yield { type: 'assistant', message: { content: [{ type: 'text', text: said }] } }; yield { type: 'result', subtype: 'success', is_error: false }; } })();

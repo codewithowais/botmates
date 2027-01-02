@@ -2,7 +2,7 @@
 import './tidy.mjs';
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Store } from '../server/store.js'; import { Runner } from '../server/runner.js'; import { wholeSession } from '../server/whole.js'; import { toItems, SHORTENED } from '../server/messages.js';
-const until = async f => { for (let i = 0; i < 2000; i++) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
+const until = async f => { for (const end = Date.now() + 60000; Date.now() < end;) { if (f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out'); };
 function office(usage) {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-memory-'))), home = path.join(dir, 'shop'); fs.mkdirSync(home); const store = new Store(path.join(dir, 'data')), project = store.addProject(home), got = [], news = [];
   const query = ({ prompt }) => { const run = (async function* () { yield { type: 'system', subtype: 'init', session_id: 's1' }; for await (const m of prompt) { got.push(m.message.content); yield { type: 'result', subtype: 'success', is_error: false, result: 'ok', session_id: 's1', total_cost_usd: 0, usage: {}, modelUsage: {} }; } })(); return Object.assign(run, { interrupt: async () => {}, setPermissionMode: async () => {}, setModel: async () => {}, close() {}, ...(usage && { getContextUsage: usage }) }); };

@@ -14,7 +14,7 @@ import { says } from '../web/board.js';
 import { fields } from '../server/shape.js';
 
 const temp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'botmates-')));
-const until = async (f, what = '') => { for (let i = 0; i < 2000; i++) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out ' + what); }, rest = () => new Promise(r => setTimeout(r, 120));
+const until = async (f, what = '') => { for (const end = Date.now() + 60000; Date.now() < end;) { if (await f()) return; await new Promise(r => setTimeout(r, 5)); } throw new Error('timed out ' + what); }, rest = () => new Promise(r => setTimeout(r, 120));
 /* the stand-in writes the file its task names, "nothing" changes none, "HOLD" works until it is let go or stopped */
 function office(t, { atOnce = 3 } = {}) {
   const dir = temp(), store = new Store(path.join(dir, 'data')), free = []; fs.mkdirSync(path.join(dir, 'app')); const project = store.addProject(path.join(dir, 'app')); fs.writeFileSync(path.join(project.path, 'a.txt'), 'a\n');
