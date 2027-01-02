@@ -21,9 +21,9 @@ export function noGit(e, err = '', cwd = '', mac = MAC) {
 }
 /* A full disk stops everything on a computer, so a copy is not begun when it would not fit, with some room left for the work itself. On a Mac a copy shares its files with the project and takes hardly anything. Elsewhere the project is weighed, but only when the disk is not nearly empty anyway. '' when there is room. */
 const LEFT = 1e9, PLENTY = 50e9, gb = n => `${(Math.max(0, n) / 1e9).toFixed(1)} GB`;
-export async function tooFull(from, to, { shares = MAC, free = d => { const s = fs.statfsSync(d); return s.bavail * s.bsize; }, size = async d => (await weigh(d)).size } = {}) {
+export async function tooFull(from, to, { shares = MAC, free = d => { const s = fs.statfsSync(d); return s.bavail * s.bsize; }, size = async d => (await weigh(d)).size, what = 'another task' } = {}) {
   let left; try { left = free(to); } catch { return ''; } if (left >= PLENTY || shares && left >= LEFT) return ''; const need = (shares ? 0 : await size(from)) + LEFT;
-  return left >= need ? '' : `The disk is too full for another task. A copy of this project needs ${gb(need)}, and ${gb(left)} are free. Settings, Storage shows what BotMates can clear.`;
+  return left >= need ? '' : `The disk is too full for ${what}. A copy of this project needs ${gb(need)}, and ${gb(left)} are free. Settings, Storage shows what BotMates can clear.`;
 }
 const full = e => e?.code === 'ENOSPC' || /No space left on device|not enough space on the disk/i.test(e?.message || '') ? new UserError('The disk is full, so the copy for this task was taken away again. Settings, Storage shows what BotMates can clear.') : e;
 const run = (cmd, args, opt = {}) => new Promise((resolve, reject) => {
@@ -263,7 +263,7 @@ export function explain(out, max = 200000) {
 
 /* In a folder without Git: what a program makes again is left out. Where nothing makes it, "build" is a folder like any other. */
 const MAKERS = ['package.json', 'Makefile', 'CMakeLists.txt', 'Cargo.toml', 'go.mod', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'pyproject.toml', 'setup.py', 'pubspec.yaml', 'composer.json'];
-const skipOf = folder => MAKERS.some(f => fs.existsSync(path.join(folder, f))) ? SKIP : SKIP.filter(l => !MADE.includes(l) || !real(path.join(folder, l)));
+export const skipOf = folder => MAKERS.some(f => fs.existsSync(path.join(folder, f))) ? SKIP : SKIP.filter(l => !MADE.includes(l) || !real(path.join(folder, l)));
 /* A project can be a part of a repository above it, or a second working folder of one. Then its own rules say what is ignored, and what it follows is followed here too, also in a folder with a name such as "build".
    Only looked at, with the settings of the owner. */
 export const ruleBelow = (line, way) => {
@@ -308,7 +308,7 @@ const marked = text => { const t = text.toString('latin1'); return /^<{7}( |\r?$
 /* Does this file of a clash still wait for somebody to choose? */
 export const unsolved = (dir, { file, beside }) => { if (beside) return !!fs.lstatSync(path.join(dir, beside), { throwIfNoEntry: false }); const t = linkTo(dir, file) ? null : plainFile(path.join(dir, file)); return !!t && marked(t); };
 /* The name of a copy stands in commands, so it has only letters, digits and a few signs, whatever the project is called. */
-const plainName = n => n.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'project';
+export const plainName = n => n.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'project';
 /* On a disk that was pulled out, or moved away: Git would only say "spawn git ENOENT" */
 const present = p => { if (!fs.statSync(p.path, { throwIfNoEntry: false })?.isDirectory()) throw new UserError(`The folder of ${p.name} is gone. Move it back, or choose where it is now under its project options.`); };
 export class Copies {

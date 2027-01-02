@@ -39,7 +39,7 @@ import { Updates } from './updater.js';
 import { LEAVE, mark } from './swap.js';
 import { accessKey, sameKey, hasKey, maySee, proves, Tickets, cookieName, mustTrust, ownPart, readCommands, versionOf } from './access.js';
 import { execFile } from 'node:child_process';
-import { Previews } from './preview.js';
+import { Previews } from './preview.js'; import { Fresh } from './fresh.js';
 import { Pulls } from './pulls.js';
 import { Repairs } from './repair.js';
 import { explain } from './explain.js';
@@ -69,7 +69,7 @@ const LANGUAGES = fs.readdirSync(web('lang')).filter(f => /^[\w-]+\.json$/.test(
 const FILES = {
   ...Object.fromEntries(LANGUAGES.map(l => [`/lang/${l.code}.json`, l.file])),
   '/': web('index.html'), '/dock': web('dock.html'),
-  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'opinion', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'needs', 'wait', 'fold', 'about', 'art', 'journey', 'tries', 'alerts', 'fromhere', 'start'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
+  ...Object.fromEntries(['app', 'role', 'choose', 'glance', 'flow', 'when', 'net', 'cards', 'board', 'people', 'icons', 'more', 'models', 'motion', 'prefs', 'settings', 'market', 'home', 'moments', 'voice', 'dock', 'shell', 'brands', 'welcome', 'pull', 'repair', 'explain', 'opinion', 'updates', 'life', 'stream', 'points', 'budget', 'backup', 'space', 'diff', 'guide', 'dress', 'line', 'steps', 'moves', 'issues', 'report', 'find', 'lang', 'heard', 'keys', 'trial', 'joy', 'learn', 'asks', 'linked', 'tasklist', 'needs', 'wait', 'fold', 'about', 'art', 'journey', 'tries', 'alerts', 'fromhere', 'start', 'fresh'].map(n => [`/${n}.js`, web(`${n}.js`)])), '/early.js': web('early.js'), '/style.css': web('style.css'), '/pages.css': web('pages.css'), '/dock.css': web('dock.css'), '/life.css': web('life.css'), '/icon.svg': web('icon.svg'),
   ...Object.fromEntries(templates().filter(t => fs.existsSync(t.file.replace(/html$/, 'jpg'))).map(t => [`/ready/${t.name}.jpg`, t.file.replace(/html$/, 'jpg')])),
   ...Object.fromEntries(['phone.html', 'phone.js', 'phone.css', 'phones.js', 'locks.js'].map(n => [`/${n}`, web(n)])),
   '/lib/marked.js': nm('marked/lib/marked.esm.js'), '/lib/purify.js': nm('dompurify/dist/purify.es.mjs'),
@@ -104,7 +104,7 @@ const needs = (files, first, all = []) => { all.push(first); for (const [, u] of
 /* The cloud has no BotMates, so the way of working goes along with the task. */
 const askRemote = cwd => new Promise(r => execFile(findClaude() || 'claude', ['remote-control', '--continue'], { cwd, timeout: 8000, env: childEnv() }, (e, out, err) => r(`${out}${err}`)).stdin.end());
 const released = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
-export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, opinionOptions = {}, linePause, phoneOptions = {}, journeyPatience, journeyPause, alertOptions = {} } = {}) {
+export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sessions = pastChats(), downloads, deskOptions = {}, marketOptions = {}, limits: askLimits, open = openTerminal, pullOptions = {}, updateOptions = {}, findOptions = {}, opinionOptions = {}, linePause, phoneOptions = {}, journeyPatience, journeyPause, alertOptions = {}, freshOptions = {} } = {}) {
   /* Opens a terminal window with one command. */
   const terminal = (name, command) => {
     const f = path.join(dataDir, scriptName(name)), dirs = [path.dirname(findClaude() || process.execPath), ...(process.env.PATH || '').split(path.delimiter)];
@@ -117,6 +117,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
   let desk, checkin, journeys, cards, alerts; const emit = e => { send(e); if (e.type === 'status' || e.type === 'requests') alerts?.heard(e.chatId, e.status); if (e.type === 'status') cards?.(); if (e.type === 'status' && e.status === 'idle') checkin?.done(e.chatId); if (e.type === 'status') desk.status(e.chatId, e.status); if (e.type === 'item' && !e.agent) journeys?.saw(e.chatId, e.item); if (e.type === 'requests' || (e.type === 'item' && (e.agent || e.item.who))) desk.tick(e.chatId); };
   const runner = new Runner(store, emit, runnerOptions);
   desk = new Desk({ store, runner, dataDir, changed: projectId => { send({ type: 'tasks', projectId }); journeys?.poke(projectId); cards?.(); alerts?.heard(); }, news: (projectId, task) => send({ type: 'task', projectId, task }), ...deskOptions });
+  const fresh = new Fresh({ store, desk, leftovers: runner.leftovers, watched: () => clients.size > 0, changed: projectId => send({ type: 'tasks', projectId }), ...freshOptions });
   desk.previews = previews; const pulls = desk.pulls = new Pulls({ desk, watched: () => clients.size > 0, ...pullOptions }); runner.before = (c, shown) => desk.before(c, shown); runner.linked = desk.linked; desk.said = (c, item) => send({ type: 'item', chatId: c.id, item });
   const claude = new ClaudeModels(dataDir, async () => (await kit(), askClaude)(runner.query, { cwd: dataDir, env: childEnv(), ...(runner.claude ? { pathToClaudeCodeExecutable: runner.claude } : {}) }), () => send({ type: 'connections' }));
   /* new models show up by themselves: at the start, and when somebody looks at the list. A press on the button asks at once. */
@@ -156,7 +157,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       for (const c of store.data.chats) { if (!by.has(c.projectId)) continue; const s = runner.status(c.id), x = { id: c.id, projectId: c.projectId, project: by.get(c.projectId), title: c.title || 'Untitled', said: nameForModel(c), since: c.updatedAt }; if (s === 'waiting') out.waiting.push(x); else if (s === 'idle' && c.work && !['removed', 'added', 'queued', 'copying', 'cloud'].includes(c.work.state)) { if (c.work.state === 'failed' || c.interrupted) out.stuck.push({ ...x, note: c.work.error || '' }); else if (c.work.files) out.ready.push({ ...x, note: `${c.work.files} changed files` }); } }
       return out;
     } });
-  const updates = new Updates({ root, dataDir, send: v => send({ type: 'update', ...v }), busy: () => store.data.chats.filter(c => runner.status(c.id) !== 'idle').length + desk.jobs.size + opinions.jobs.size, leave: on => { desk.closing = on; if (!on) desk.next(); }, ...updateOptions });
+  const updates = new Updates({ root, dataDir, send: v => send({ type: 'update', ...v }), busy: () => store.data.chats.filter(c => runner.status(c.id) !== 'idle').length + desk.jobs.size + opinions.jobs.size + fresh.jobs.size, leave: on => { desk.closing = on; if (!on) desk.next(); }, ...updateOptions });
   /* A page made by an agent is opened with a word that is only good for that one file, because the page can read its own address. */
   const papers = new Map(), paper = f => { for (const [id, p] of papers) if (p === f) return `/api/paper?id=${id}`; if (papers.size > 3000) papers.delete(papers.keys().next().value); const id = randomBytes(24).toString('hex'); papers.set(id, f); return `/api/paper?id=${id}`; };
   const mac = c => ({ ...c, ...(c.file && PAPERS[path.extname(c.file).toLowerCase()] ? { url: paper(c.file) } : {}) });
@@ -175,7 +176,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     studio: studio.project ? { ...studio.project, tasks: [], agents: [{ name: null, title: 'Makes small apps', description: '', chat: null }] } : null,
     projects: store.data.projects.filter(p => !p.studio && (!only || only.has(p.id))).map(p => {
       const missing = !fs.existsSync(p.path);
-      return { ...p, missing, fresh: !missing && !p.linked && isFresh(p.path), ...(l => ({ tasks: l, asking: desk.needs.asking(p.id, new Set(l.map(t => t.id))) }))(desk.list(p.id)), journey: journeys.view(p.id), ...(p.linked && !missing ? { left: desk.linked.left(p) } : {}),
+      return { ...p, missing, fresh: !missing && !p.linked && isFresh(p.path), ...(l => ({ tasks: l, asking: desk.needs.asking(p.id, new Set(l.map(t => t.id))) }))(desk.list(p.id)), journey: journeys.view(p.id), check: fresh.view(p), ...(p.linked && !missing ? { left: desk.linked.left(p) } : {}),
         agents: [...(p.personal ? [] : [{ name: null, title: 'Runs the project and gives work to the others', description: '' }]), ...(missing ? [] : store.agents(p))].map(({ instructions, file, ...a }) => ({ ...a, chat: chatView(store.chatFor(p.id, a.name)) })) };
     }),
   });
@@ -250,7 +251,7 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       for (const c of store.data.chats) if ((c.projectId === b.id || desk.linked.uses(c, b.id)) && runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.');
       if (store.project(b.id).linked && store.data.chats.some(c => c.projectId === b.id && c.work?.copies)) throw new UserError('These linked projects still have tasks with copies. Remove those tasks first.');
       for (const c of store.data.chats) if (desk.linked.uses(c, b.id)) runner.close(c.id); for (const c of store.data.chats) if (c.projectId === b.id) { desk.cancel(c.id); opinions.gone(c); runner.close(c.id); }   /* what waits must not begin for a project that is gone */
-      store.removeProject(b.id); return {};
+      store.removeProject(b.id); fresh.stop(b.id).catch(e => console.error(e)); return {};
     },
     'POST /api/projects/edit': b => { store.editProject(b.id, b); return {}; },
     'POST /api/projects/move': b => { for (const c of store.data.chats) if (c.projectId === b.id || desk.linked.uses(c, b.id)) { if (runner.status(c.id) !== 'idle') throw new UserError('An agent is still working on this project. Stop it first.'); runner.close(c.id); } return store.moveProject(b.id, b.path); },
@@ -354,6 +355,10 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
     'POST /api/models/refresh': b => newModels(b.now === true),
     'POST /api/upload': b => { const p = store.project(b.projectId); return { path: keepFile(path.join(runner.proofDir(p), 'added'), b.name, b.data) }; },
     'GET /api/skills': q => skillsFor(store.project(q.get('project'))).map(({ name, about, where }) => ({ name, about: String(about || '').slice(0, 160), where })),
+    'GET /api/fresh': q => fresh.plan(q.get('project')),
+    'POST /api/fresh': async b => { await fresh.start({ ...b, commands: { install: b.install, build: b.build, start: b.start } }); return {}; },
+    'POST /api/fresh/stop': async b => { await fresh.stop(b.projectId); return {}; },
+    'POST /api/fresh/close': b => { fresh.close(b.projectId); return {}; },
     'GET /api/journey/scripts': q => ({ scripts: scriptsIn(store.project(q.get('project')).path) }),
     'POST /api/journey/start': b => { runner.connections.resolve(b.model); return journeys.start(b); },
     'POST /api/journey/agree': async b => { await journeys.agree(b.id, { auto: b.auto === true, most: b.most, seen: b.seen }); return {}; },
@@ -575,13 +580,13 @@ export function createApp({ dataDir, remoteSays = askRemote, runnerOptions, sess
       if (!res.headersSent) send(e instanceof UserError ? 400 : 500, { error: e instanceof UserError ? e.message : `Something went wrong: ${e.message}`, ...(e.trust ? { trust: e.trust } : {}), ...(e.budget ? { budget: e.budget } : {}), ...(e.missing ? { missing: true } : {}) });
     }
   });
-  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, pulls, repairs, opinions, updates, budget, backup, daily, line, newModels, issues, report, finder, lessons, phones, alerts };
+  return { server, store, runner, desk, schedules, checkin, studio, board, key, resume, previews, fresh, pulls, repairs, opinions, updates, budget, backup, daily, line, newModels, issues, report, finder, lessons, phones, alerts };
 }
 
 /* The servers and browsers that agents left running end with BotMates: nobody knows when it is opened again. Claude Code needs about a second to end. The windows wait three seconds for this program, so what takes longer waits for the next start. */
-export function endWell({ runner, desk, previews, updates }) {
+export function endWell({ runner, desk, previews, fresh, updates }) {
   const pause = ms => new Promise(r => setTimeout(r, ms)); let going = false;
-  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, async () => { if (going) return; going = true; desk.closing = true; const over = runner.closeAll(); previews.closeAll(); await Promise.all([pause(300), Promise.race([over, pause(2500)])]).catch(e => console.error(e)); process.exit(updates.leaving ? LEAVE : 0); });
+  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, async () => { if (going) return; going = true; desk.closing = true; const over = runner.closeAll(); previews.closeAll(); fresh?.closeAll(); await Promise.all([pause(300), Promise.race([over, pause(2500)])]).catch(e => console.error(e)); process.exit(updates.leaving ? LEAVE : 0); });
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -589,12 +594,12 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   await pathReady(path.join(dataDir, 'path'));
   const why = await hindered(dataDir, port); if (why) { if (process.env.BOTMATES_PACKED) console.log(`botmates-problem: ${why}`); else console.error(why); process.exit(1); }
   const diary = new Diary(dataDir); diary.listen(released);
-  const { server, store, runner, desk, schedules, checkin, key, resume, previews, updates, line, newModels, repairs, daily, phones } = createApp({ dataDir });
+  const { server, store, runner, desk, schedules, checkin, key, resume, previews, fresh, updates, line, newModels, repairs, daily, phones } = createApp({ dataDir });
   ensurePersonal(store, dataDir);
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${port} was taken by another program at this moment. Start BotMates again.` : e); process.exit(1); });
   await runner.connections.across(); const begun = Date.now(); setTimeout(() => { try { runner.pictures.tidy(); } catch (e) { console.error(e); } runner.leftovers.tidy(begun).catch(e => console.error(e)); }, 1000).unref();   /* after a BotMates that was killed */
   /* The first start of a new version proves that all of it can be read, before it says "open": else the helper of the update brings the old one back. */
   if (process.env.BOTMATES_PACKED && !mark.proven) await kit();
   server.listen(port, '127.0.0.1', () => { openAt(dataDir, server.address().port); console.log(`BotMates is open at http://localhost:${port}/?key=${key}\nThis link is only for you. Do not share it.`); desk.next(); phones.start(); if (process.env.BOTMATES_PACKED) mark('open'); setTimeout(newModels, 4000).unref(); setInterval(newModels, 6 * 36e5).unref(); const safe = f => async () => { try { await f(); } catch (e) { console.error(e); } }, jobs = [() => schedules.tick(), () => checkin.tick(), () => resume.tick(), () => line.tick(), () => repairs.tick(), () => daily.tick(), () => desk.next()].map(safe), tick = () => { try { updates.tick(); } catch (e) { console.error(e); } if (updates.leaving) return; for (const j of jobs) j(); };   /* a new day may let waiting tasks begin */ tick(); setInterval(tick, 20000).unref(); });
-  endWell({ runner, desk, previews, updates });
+  endWell({ runner, desk, previews, fresh, updates });
 }

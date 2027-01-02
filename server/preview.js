@@ -47,6 +47,20 @@ export async function pages(copy) {
   await new Promise((ok, no) => { s.on('error', no); s.listen(port, '127.0.0.1', ok); }); return { port, url: `http://localhost:${port}/?try=${word}`, end: () => { s.close(); s.closeAllConnections(); } };
 }
 
+/* One command of a project, with everything it starts: all of it ends together, also when BotMates is gone all of a sudden. Used by "Try it" and by the check of a fresh start (fresh.js). */
+export function launch(command, dir, env) {
+  const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env }); guard(child, true);
+  const r = { child, said: '', gone: false }, hear = d => { r.said = (r.said + d).slice(-8000); }; child.stdout.on('data', hear); child.stderr.on('data', hear);
+  r.over = new Promise(ok => { child.on('error', e => { r.said += e.message; r.gone = true; ok(); }); child.on('close', () => { r.gone = true; ok(); }); });
+  const tree = (o = {}) => spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, ...o }).on('error', () => {});
+  r.end = async () => { if (!child.pid || r.gone) return; const hit = s => { try { if (WIN) tree(); else process.kill(-child.pid, s); } catch { /* it has ended */ } }; hit('SIGTERM'); let t; await Promise.race([r.over, new Promise(ok => { t = setTimeout(ok, 2500); })]); clearTimeout(t); if (!r.gone) hit('SIGKILL'); };
+  r.kill = () => { try { if (!child.pid || r.gone) return; if (WIN) tree({ detached: true }).unref(); else process.kill(-child.pid, 'SIGKILL'); } catch { /* it has ended */ } };
+  return r;
+}
+export const unpaint = text => text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+/* the last words of a command, without the places inside of programs that help nobody */
+export const lastWords = (text, lines = 10, max = 900) => unpaint(text).split('\n').filter(l => l.trim() && !/^\s+at |^\s*\^+\s*$|^Node\.js v/.test(l)).slice(-lines).join('\n').slice(-max);
+
 export class Previews {
   constructor({ env = () => process.env, changed = () => {}, patience = 120000 } = {}) { Object.assign(this, { env, changed, patience }); this.all = new Map(); }
   view(id) { const p = this.all.get(id); return p ? { state: p.state, url: p.url, error: p.error, own: p.own, ...(p.taken ? { taken: true, other: p.other } : {}), ...(p.state === 'open' && p.place ? { pointUrl: p.place.url, ...(p.point ? { point: p.point } : {}) } : {}) } : null; }
@@ -59,20 +73,14 @@ export class Previews {
     command = String(command || '').trim(); if (command.length > 500 || /[\r\n\0]/.test(command)) throw new UserError('Write the command in one line.');
     if (!command && !pageIn(dir)) throw new UserError('Write the command that starts this app.');
     await this.stop(id); if ([...this.all.values()].filter(p => ['starting', 'open'].includes(p.state)).length >= 3) throw new UserError('Three apps are open already. Stop one first.');
-    const p = { state: 'starting', url: '', error: '', said: '', own: command ? false : null, end: () => {} }; this.all.set(id, p);
+    const p = { state: 'starting', url: '', error: '', own: command ? false : null, end: () => {} }; this.all.set(id, p);
     if (!command) { try { const s = await pages(dir); if (this.all.get(id) !== p) return s.end(); Object.assign(p, { state: 'open', url: s.url, end: s.end }); this.pointAt(id, p, { port: s.port, url: s.url }); } catch (e) { Object.assign(p, { state: 'failed', error: e.message }); } this.changed(id); return; }
     const port = await freePort(); if (this.all.get(id) !== p) return;
     let env = this.env(), place = null; if (own) try { place = makePlace(own); env = ownEnv(env, place.root, place.tmp); p.own = true; } catch (e) { Object.assign(p, { state: 'failed', error: `Its own empty data could not be prepared, so it was not started. ${e.message}` }); return this.changed(id); }
-    const child = spawn(command, { cwd: dir, shell: true, detached: !WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' } }); guard(child, true);
-    const hear = d => { p.said = (p.said + d).slice(-8000); }; child.stdout.on('data', hear); child.stderr.on('data', hear);
-    let gone = false; p.over = new Promise(ok => { child.on('error', e => { p.said += e.message; gone = true; ok(); }); child.on('close', () => { gone = true; ok(); }); });
-    p.over.then(() => place?.clean());
-    /* the command starts others; all of them end together */
-    p.end = async () => { if (!child.pid || gone) return; const hit = s => { try { if (WIN) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {}); else process.kill(-child.pid, s); } catch { /* it has ended */ } }; hit('SIGTERM'); let t; await Promise.race([p.over, new Promise(ok => { t = setTimeout(ok, 2500); })]); clearTimeout(t); if (!gone) hit('SIGKILL'); };
-    p.kill = () => { try { if (!gone && !WIN) process.kill(-child.pid, 'SIGKILL'); else if (!gone) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', detached: true, windowsHide: true }).on('error', () => {}).unref(); } catch { /* it has ended */ } };
-    this.changed(id); p.over.then(async () => { const taken = portWords(p.said), next = taken ? await freePort().catch(() => 0) : 0; if (this.all.get(id) !== p || p.stopped) return; const was = p.state; p.place?.end(); delete p.place; if (taken) Object.assign(p, { taken: true, other: next ? withPort(dir, command, next) : '' }); Object.assign(p, { state: was === 'open' ? 'ended' : 'failed', url: '', error: taken + (p.said.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n').filter(l => l.trim() && !/^\s+at |^\s*\^+\s*$|^Node\.js v/.test(l)).slice(-10).join('\n').slice(-900) || 'It ended without a word.') }); this.changed(id); });
+    const run = p.run = launch(command, dir, { ...env, PORT: String(port), BROWSER: 'none', FORCE_COLOR: '0' }); p.over = run.over; p.over.then(() => place?.clean()); p.end = run.end; p.kill = run.kill;
+    this.changed(id); p.over.then(async () => { const taken = portWords(run.said), next = taken ? await freePort().catch(() => 0) : 0; if (this.all.get(id) !== p || p.stopped) return; const was = p.state; p.place?.end(); delete p.place; if (taken) Object.assign(p, { taken: true, other: next ? withPort(dir, command, next) : '' }); Object.assign(p, { state: was === 'open' ? 'ended' : 'failed', url: '', error: taken + (lastWords(run.said) || 'It ended without a word.') }); this.changed(id); });
     const until = Date.now() + this.patience, look = async () => {
-      if (gone || p.stopped || this.all.get(id) !== p) return; const said = addressIn(p.said), at = said && await answers(said.port) ? said : await answers(port) ? { port } : null; if (gone || p.stopped) return;
+      if (run.gone || p.stopped || this.all.get(id) !== p) return; const said = addressIn(run.said), at = said && await answers(said.port) ? said : await answers(port) ? { port } : null; if (run.gone || p.stopped) return;
       /* Not the port it was given: another program may be answering there, while this app is about to end because of that. */
       if (at && at.port !== port && !p.sure) { p.sure = true; return void setTimeout(look, 1200).unref(); }
       if (at) { Object.assign(p, { state: 'open', url: `http${at.secure ? 's' : ''}://localhost:${at.port}/` }); this.pointAt(id, p, { port: at.port, secure: at.secure, url: p.url }); return this.changed(id); }

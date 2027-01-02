@@ -137,7 +137,7 @@ export class Store {
   moveProject(id, input) {
     const p = this.project(id), dir = this.folder(input); if (p.personal || p.studio || p.linked) throw new UserError('This folder belongs to BotMates.');
     if (this.data.projects.some(o => o !== p && o.path === dir)) throw new UserError('That folder is already another project here.');
-    p.path = dir; delete p.trust; delete p.tryWith; delete p.tryUsual; this.save(); return p;
+    p.path = dir; delete p.trust; delete p.tryWith; delete p.tryUsual; delete p.check; delete p.checkWith; this.save(); return p;
   }
   workOf(id) { return KEPT.some(k => (this.data[k] || []).some(x => x.projectId === id)); }
   /* Only takes it off the list. The folder and its chats stay, also those of another project that had this folder before. */

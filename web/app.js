@@ -51,6 +51,7 @@ import { fold } from '/fold.js';
 import { about as jobOf } from '/about.js';
 import { kindOf, role, stageOf, titled } from '/role.js';
 import { products } from '/journey.js';
+import { freshly } from '/fresh.js';
 import { tries as severalWays } from '/tries.js';
 import { starts } from '/start.js';
 import { needs } from '/needs.js';
@@ -380,7 +381,7 @@ function paintBoard() {
   const mine = every && mind.read(state.projects, id => !!jobs.get(id)?.slips.querySelector('.slip.done')), everything = (every ? state.projects.flatMap(q => q.tasks) : p?.tasks || []).slice().sort((a, b) => rank(a) - rank(b) || (a.turn || 0) - (b.turn || 0) || b.updatedAt - a.updatedAt), list = every ? everything.filter(t => !mine.ids.has(t.id)) : everything;
   /* asked before anything changes, or the browser would have to lay out the half-built page for the answer */
   const down = !!box.querySelector('.work2 .jobs')?.firstChild && $('board').scrollTop > 60;
-  $('pname').textContent = every ? tr(newHere() ? 'Welcome' : 'All work') : p ? seat(p) : 'BotMates'; $('pmore').hidden = every || !p; $('addagent').hidden = !p || p.missing || !!p.linked; $('newagent').hidden = !!p?.linked;
+  $('pname').textContent = every ? tr(newHere() ? 'Welcome' : 'All work') : p ? seat(p) : 'BotMates'; $('pmore').hidden = every || !p; $('addagent').hidden = !p || p.missing || !!p.linked; $('newagent').hidden = !!p?.linked; $('freshstart').hidden = !p || p.missing || !!p.linked || !!p.personal;
   const n = s => list.filter(t => s.includes(t.state)).length, add = list.filter(t => t.files && !live(t) && t.state !== 'interrupted').length, parts = [n(['waiting']) && `${n(['waiting'])} waiting for you`, n(['working']) && `${n(['working'])} in progress`, n(['queued', 'copying']) && `${n(['queued', 'copying'])} waiting to start`, n(['interrupted']) && `${n(['interrupted'])} stopped`, add && `${add} ready to add`].filter(Boolean).map(tr);
   /* the line is always there, so the page below it does not jump when work starts or ends */
   $('psub').textContent = parts.join(', ') || (!every && p && !p.personal && !p.missing ? tr(list.length ? 'Nobody is working right now' : 'Ready for the first task') : '');
@@ -391,7 +392,7 @@ function paintBoard() {
   if (box.firstChild && !box.querySelector('.jobs')) box.replaceChildren();   /* a welcome, or a folder that is back */
   if (!box.firstChild) box.append(...(every ? [mind.section()] : p.personal ? [] : [ask(p)]), el('section', { className: 'work2' }, every ? el('h2', { className: 'others', hidden: true }, 'Other work') : el('h2', {}, 'Work'), el('div', { className: 'glance', role: 'group', ariaLabel: 'At a glance', hidden: true }), el('div', { className: 'jobs' }), el('div', { className: 'none' })), ...(every ? [] : [el('section', { className: 'team2' }, el('div', { className: 'teamhead' }, el('h2', {}, 'Team'), !p.personal && !p.linked && fold([el('button', { type: 'button', onclick: () => $('newagent').click() }, 'New agent'), el('button', { type: 'button', onclick: () => $('addagent').click() }, 'Add several experts')], 'Add to the team', 'plus', 'Add')), el('div', { className: 'crew', role: 'list', ariaLabel: 'Team' }))]));
   if (!every && p.linked) { const old = box.querySelector('.members'), is = linked.sign(p); if (old?.dataset.is !== is) { const n = linked.section(p); n.dataset.is = is; if (old) old.replaceWith(n); else box.querySelector('.team2').before(n); } }
-  if (!every && !p.personal) whole.draw(box, p);
+  if (!every && !p.personal) { whole.draw(box, p); checks.draw(box, p); }
   if (!every) drawTeam(); if (!every && !p.personal) askNow(box, p);
   /* a hundred finished tasks are not drawn at once: a few, then more on request. What the owner opened stays */
   const older = list.filter(t => rank(t) === 5), more = box.dataset.older === board ? Number(box.dataset.more) : 0, hide = [...list.filter(t => rank(t) === 4).slice(8 + more), ...older.slice((every ? 5 : 3) + more)].filter(t => !openJobs.has(t.id)), rows = list.filter(t => !hide.includes(t));
@@ -521,7 +522,10 @@ const plainly = explaining({ post, toast, openIn: t => openIn(t) });
 /* the card of another model: web/opinion.js. It stands on the task, so from everywhere else the task is shown */
 const toCard = (id, project) => { unfold(id); if (board !== project && board !== 'all') showBoard(project); else drawBoard(); setTimeout(() => jobs.get(id)?.opinion.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }), 400); };
 const second = opinions({ el, api, post, guard, once, toast, models, state: () => state, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: () => refresh(), show: t => toCard(t.id, t.projectId), openIn: t => openIn(t), openModels: () => { $('dlg').close(); showBoard('models'); } });
-const whole = products({ el, icon, api, post, guard, toast, seal, money, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: only => refresh(only), open: id => { unfold(id); drawBoard(); const n = jobs.get(id)?.node; if (!n) return void openIn(taskOf(id)).catch(e => toast(e.message, null, true)); n?.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }); jobs.get(id)?.top.focus({ preventScroll: true }); } });
+/* a request that BotMates proposes for a whole project: it stands in the box of its page, and the owner sends it. What is written there already stays. */
+function proposeIn(id, words) { if (board !== id) showBoard(id); const t = $('ask'); if (!t) return; if (t.value.trim()) throw new Error('There is something in the box for a new request already. Send it or clear it first.'); t.value = words; t.oninput(); t.focus(); t.scrollIntoView({ block: 'center' }); }
+const checks = freshly({ el, icon, api, post, guard, toast, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: only => refresh(only), ask: proposeIn });
+const whole = products({ checks, el, icon, api, post, guard, toast, seal, money, dialog: (...a) => dialog(...a), field: (...a) => field(...a), refresh: only => refresh(only), open: id => { unfold(id); drawBoard(); const n = jobs.get(id)?.node; if (!n) return void openIn(taskOf(id)).catch(e => toast(e.message, null, true)); n?.scrollIntoView({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }); jobs.get(id)?.top.focus({ preventScroll: true }); } });
 /* everything that waits for the owner: web/needs.js */
 const mind = needs({ el, icon, fold, post, toast, when, hour, full, stirs, act: (words, fn) => el('button', { type: 'button', className: 'quiet', onclick: once(fn) }, ...[words].flat()), place: id => project2(id), says: t => says(t, label), sayPlan: j => whole.say(j), planCard: id => { const p = state.projects.find(p => p.id === id); return whole.card(p, p.journey); },
   asks: (r, x) => inShort(r, r.helper === 'helper' ? tr('A helper') : `${label(r.helper || x.agent || null)}${r.part ? ` (${r.part})` : ''}`), go: x => x.plan ? showBoard(x.projectId) : openIn(x, x.agent), draw: () => drawBoard(), refresh: () => refresh() });
@@ -1086,6 +1090,7 @@ $('profile').onclick = guard(async () => {
   }, true);
   $('dlg').oncancel = e => { if (dirty) { e.preventDefault(); toast('Press Save profile to keep your changes, or Cancel to drop them.'); } };
 });
+$('freshstart').onclick = guard(() => checks.begin(project()));
 $('pmenu').onclick = () => {
   if (project().linked) return linked.edit(project()); const p = project(), name = el('input', { value: p.name, autocomplete: 'off' }), group = el('input', { value: p.group || '', placeholder: 'For example Office', autocomplete: 'off' }), used = groupNames(); group.maxLength = 30;
   const off = el('button', { type: 'button', className: 'quiet', onclick: () => dialog(`Take ${own(p.name)} off the list?`, `Only the list in BotMates changes. The folder ${p.path} and its chats stay on your computer.`, [], 'Take off the list', async () => { await post('/api/projects/remove', { id: p.id }); projectId = null; closeChat(); await refresh(); showBoard(projectId); }) }, 'Take off the list');

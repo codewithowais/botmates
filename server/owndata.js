@@ -55,6 +55,9 @@ export function readStart(file, max = 200000) {
   } catch { return ''; } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 const lines = text => [...text.matchAll(/^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*=[ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|([^\r\n]*))/gm)].map(m => [m[1], m[2] ?? m[3] ?? m[4].replace(/(^|\s)#.*$/, '').trim()]);
+/* The names of the settings in a file, and never what they are. bare: only those that have no value there. */
+export const namesIn = (file, bare = false) => [...new Set(lines(readStart(file)).filter(([, v]) => !bare || !v).map(([k]) => k))];
+export { FILES as SETTINGS };
 /* What a tried app would still share with the real one */
 export function shared(dir, env = {}, opt = {}) {
   const out = [], add = (from, name, value) => { const to = whereTo(name, value, dir, opt); if (to && !out.some(x => x.name === name && x.to === to)) out.push({ from, name, to }); };

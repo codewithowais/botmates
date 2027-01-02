@@ -22,7 +22,7 @@ const STEERS = /(^|\/)((CLAUDE|AGENTS|GEMINI|CONVENTIONS)(\.\w+)?\.md|lefthook(-
 const CALM = /^\.(gitignore|gitkeep|keep|dockerignore|npmignore|easignore|editorconfig|prettierignore|eslintignore|nvmrc|node-version|env\.example|env\.sample|well-known|last-run\.json)$/i;
 const steering = f => STEERS.test(f) || f.split('/').some(n => n.startsWith('.') && !CALM.test(n));
 /* scripts that npm starts without being asked */
-const SELF = ['preinstall', 'install', 'postinstall', 'prepublish', 'postpublish', 'preprepare', 'prepare', 'postprepare', 'predependencies', 'dependencies', 'postdependencies', 'pnpm:devPreinstall'];
+export const SELF = ['preinstall', 'install', 'postinstall', 'prepublish', 'postpublish', 'preprepare', 'prepare', 'postprepare', 'predependencies', 'dependencies', 'postdependencies', 'pnpm:devPreinstall'];
 /* npm reads a file with a mark at its start too. A file that is there and cannot be read here is never taken for harmless. */
 const selfRun = (t, side) => { if (t === null) t = '{}'; try { const s = JSON.parse(t.replace(/^\uFEFF/, ''))?.scripts || {}; return JSON.stringify(SELF.map(k => s[k] || '')); } catch { return side; } };
 /* whether two texts of a package.json start the same by themselves; null: there is no such file */
