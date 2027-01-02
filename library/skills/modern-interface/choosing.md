@@ -35,7 +35,7 @@ Eighteen complete looks, each in a file beside this one. Choose here, then read 
 ## 2. Three looks for an owner
 - From **three different families**. They must differ in at least five of seven: layout, kind of letters, light or dark or coloured ground, line, depth, picture, movement.
 - Test in grey: make the three pictures small and without colour. If two look alike, one is exchanged.
-- One fits the trade, one fits the place or the people, one is the brave one. Recommend by fit and say the reason in one sentence. "Safe" is not a reason.
+- One fits the trade, one fits the place or the people, one is the brave one (nobody in this trade looks like that, and it still serves these people). Recommend by fit and say the reason in one sentence. "Safe" is not a reason.
 - All three with the same words and facts, each with its signature detail finished. Good sets: 3 + 17 + 9 (expense app); 6 + 10 + 13 (bakery); 1 + 5 + 11 (clinic bookings, staff side); 15 + 18 + 7 (cloth shop).
 
 ## 3. Keeping away from the defaults of AI design

@@ -1,6 +1,6 @@
 # 13. Poster Type
 Words are the picture: one word or number as large as the window allows. **Feeling:** bold, rhythmic, sure of itself.
-- **For:** events, campaigns, sport, studios, one strong number, announcements. **Not for:** long forms, many equal facts, soft subjects.
+- **For:** events, campaigns, sport, studios, one strong number, announcements. **Not for:** long forms, many equal facts, illness, grief and other soft subjects.
 - **Layout:** type from edge to edge, cut, stacked or turned by 90 degrees; small text sits in the gaps of the large letters.
 - **Type:** Anton (OFL) or Big Shoulders 900 (OFL) for the giant, Hanken Grotesk 400/500 (OFL) for the rest. Urdu: Noto Nastaliq Urdu 700 as giant word is the strongest picture of all; leave 40 % of its height free below.
 - **Light:** ground `#FF5B2E`, surface `#FFE8DF`, ink `#1F0A05`, quiet `#4A1C10`, accent `#1F0A05` with letters `#FFE8DF`, second `#0B3BD9` with letters `#FFFFFF`.

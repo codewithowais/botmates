@@ -1,7 +1,7 @@
 # 18. Ajrak and Jali
 Cloth and stone: a repeated star or hexagon builds ground, frames and light. Choose ONE source, the Sindhi ajrak (indigo, madder, white on black lines) or the Mughal screen (marble, red stone, inlay). **Feeling:** dignified, rooted, exact.
 - **For:** textiles, heritage, hotels, culture, education, gifts, regional banks and public bodies. **Not for:** products from elsewhere that want a bit of pattern, jokes, loud sales.
-- **Layout:** a border and a field as in cloth: a pattern band at one edge, a plain middle where the work lies. Multiples of 8 and of the star's unit.
+- **Layout:** a border and a field as in cloth: where people work, a pattern band at one edge and a plain middle; only the start page shows more cloth. Multiples of 8 and of the star's unit.
 - **Type:** Gulzar (OFL) or Noto Nastaliq Urdu (OFL) for heads, beside them Lora 500 (OFL); text in Karla or Figtree (OFL). For Sindhi check every letter in the chosen font first.
 - **Light:** ground `#E8ECF1`, surface `#FAFBFC`, ink `#14203F`, quiet `#4B5674`, accent `#1E3A7B` with letters `#FFFFFF`, second `#9C2A22` with letters `#FFFFFF`.
   Contrast: ink 13.5, quiet 6.1, letters on accent 10.7, on second 7.5. Accent on ground or surface 9.0, also as text; second 6.3, also as text.

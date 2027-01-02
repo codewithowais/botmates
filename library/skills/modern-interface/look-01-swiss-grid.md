@@ -9,7 +9,7 @@ The grid is the picture: few sizes, hard alignment, one strong colour, and white
   Contrast: ink 15.4, quiet 7.1, letters on accent 6.1, on second 17.1. Accent on ground or surface 5.5, also as text; second 15.4, also as text.
 - **Form:** corners 0, no shadow. Black rules of 2 px above a group, none around it.
 - **Motion:** 180 ms, `cubic-bezier(.2,0,0,1)`. Signature: on a change of month or tab the whole column slides one grid unit sideways, as a timetable board does.
-- **Remembered for:** a number of 160 px or more, cut at the edge of the window, that is the real fact of the day.
+- **Remembered for:** a number of 160 px or more that is the real fact of the day. It may run off the edge only if it can still be read at once and stands whole beside it as well; on a phone it is whole.
 - **Pictures:** black and white photos cut to grid units; icons as plain as road signs; no decoration.
 - **Dense tool:** table as wide as its facts, rule above each group, rows 36, red only for the one item that is due.
 - **Start page:** headline in columns 1 to 7, the real timetable or price list on the right, one red field.

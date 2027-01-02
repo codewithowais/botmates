@@ -22,7 +22,7 @@ Modern is clear at once and sure of its own character. It may be quiet or loud: 
 Read `choosing.md`: eighteen complete looks, from Swiss grid to Pakistani truck art. Then write these lines; they go into your report:
 1. Who opens this, on what device, for which one thing, and how long: all day, some minutes, or seldom.
 2. **The idea:** one real thing of the subject that only this page can have, and that shows or does something: the oven times of a bakery, the next free hour of a clinic. It is the largest thing beside the headline. The headline says in plain words what one gets.
-3. **The look:** its number and name, and why it fits these people. Take its values, its signature detail and its signature movement exactly, all three: half a look is the dull page again. Then fit the detail to the idea, so that it shows a real fact.
+3. **The look:** its number and name, and why it fits these people. Take its values, its signature detail and its signature movement exactly, all three: half a look is the dull page again. Where its sizes differ from those below, the look wins. Then fit the detail to the idea, so that it shows a real fact.
 4. What is on the first screen at 1280 and at 375.
 5. Two small joys from `joys.md`, such as the empty place and the first success.
 
